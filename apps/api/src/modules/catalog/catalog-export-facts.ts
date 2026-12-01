@@ -1,4 +1,5 @@
-import { productCapacitySchema } from '@imbc/contracts';
+import { productCapacitySchema, splitCompanyName } from '@imbc/contracts';
+import { legalFormShortRu } from './catalog-company-name.js';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import type { CatalogExportRow } from './catalog-export.js';
@@ -15,6 +16,7 @@ type Facts = {
   bin: string;
   companyNameEn: string | null;
   legalName: string | null;
+  legalFormSource: string | null;
   region: string | null;
   city: string | null;
   legalAddress: string | null;
@@ -117,6 +119,7 @@ export async function readCatalogExportRows(
     ), company AS MATERIALIZED (
       SELECT p.id, p.bin, p.verified_at, p.has_pending_changes, m.id AS main_id,m.organization_id,
         m.name_en AS "companyNameEn",m.legal_name AS "legalName",m.legal_address AS "legalAddress",
+        coalesce(nullif(m.legal_form_source_name,''),(SELECT e.code FROM dictionary_entry e WHERE e.id=m.legal_form_id)) AS "legalFormSource",
         m.website,m.contact_email AS "companyEmail",m.company_phone AS "companyPhone",
         focal.full_name AS "focalName",focal.position AS "focalPosition",focal.email AS "focalEmail",focal.phone AS "focalPhone",
         coalesce(oked.codes,'') AS oked, n.workshop_count AS "workshopCount",n.utilisation_percent::text AS utilisation,
@@ -170,7 +173,7 @@ export async function readCatalogExportRows(
       WHERE EXISTS (SELECT 1 FROM lines l WHERE l.profile_id=p.id)
     )
     ${budget ? sql`, facts AS MATERIALIZED (` : sql``}
-    SELECT ${budget ? sql`l.position_in_list,l.identity_id,` : sql``} c.id AS "profileId",c.bin,c."companyNameEn",c."legalName",region.label AS region,site.city,c."legalAddress",
+    SELECT ${budget ? sql`l.position_in_list,l.identity_id,` : sql``} c.id AS "profileId",c.bin,c."companyNameEn",c."legalName",c."legalFormSource",region.label AS region,site.city,c."legalAddress",
       site.address AS "productionAddress",c.website,c."companyEmail",c."companyPhone",c."focalName",c."focalPosition",
       c."focalEmail",c."focalPhone",c.oked,commodity_group.code AS "commodityGroup",commodity_type.label AS "commodityType",
       l.name_en AS "productNameEn",l.name_ru AS "productNameRu",l.tn_ved_code AS "tnVed",coalesce(k.codes,'') AS kpved,
@@ -201,7 +204,8 @@ export async function readCatalogExportRows(
     eligibleIds.add(r.profileId);
     const quantity = productCapacitySchema.parse(r.capacityQuantity);
     const capacity = quantity === null ? r.capacityText : [quantity, r.capacityUnit].filter(Boolean).join(' ');
-    return [r.bin,r.companyNameEn,r.legalName,r.region,r.city,r.legalAddress,r.productionAddress,r.website,r.companyEmail,
+    // Delta v1.4: the short legal form in Russian (ТОО, АО), from the same verified legal name and ОПФ.
+    return [r.bin,r.companyNameEn,r.legalName,legalFormShortRu(splitCompanyName(r.legalName,r.legalFormSource).legalForm),r.region,r.city,r.legalAddress,r.productionAddress,r.website,r.companyEmail,
       r.companyPhone,r.focalName,r.focalPosition,r.focalEmail,r.focalPhone,r.oked,r.commodityGroup,r.commodityType,
       r.productNameEn,r.productNameRu,r.tnVed,r.kpved,capacity,r.workshopCount,productCapacitySchema.parse(r.utilisation),
       r.headcount,r.certificates,r.visitOn!==null,day(r.visitOn),r.tier,r.tier3,

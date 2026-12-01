@@ -1,10 +1,11 @@
-import type { SectionKind } from "@imbc/contracts";
+import type { LegalFormCode, SectionKind } from "@imbc/contracts";
 import type { ReactNode, RefObject } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { CatalogDownloadControl, type CatalogDownload } from "@/features/catalog-downloads/actions";
 import { FreshnessStatusBadge } from "@/features/catalogue/freshness-badge";
+import { LegalFormBadge } from "@/features/catalogue/legal-form";
 import { useProfileRequest } from "@/features/portal-inquiries/profile-request-context";
 import { Badge } from "@/portal/ui/badge";
 import { CopyValue } from "@/portal/ui/copy-value";
@@ -56,6 +57,7 @@ function StatusBadge({ status }: { status: ProfileStatus }) {
 /** Общая часть шапки: аватар, название, БИН с копированием, регионы и плашки; `children` — действия и навигация. */
 export function ProfileHeaderFrame({
   name,
+  legalForm,
   bin,
   regions,
   statuses,
@@ -64,6 +66,8 @@ export function ProfileHeaderFrame({
   headerRef,
 }: {
   name: string;
+  /** Delta v1.4: короткая форма собственности; название в `name` — уже без неё. */
+  legalForm?: LegalFormCode | null;
   bin: string;
   regions: string[];
   statuses: ReactNode;
@@ -86,6 +90,7 @@ export function ProfileHeaderFrame({
                 {name}
               </h1>
               <div className="profile-meta">
+                <LegalFormBadge code={legalForm} />
                 <span className="inline-flex items-center gap-1">
                   {t("kv.bin")} <CopyValue value={bin} copyLabel={catalogue("copyBin")} />
                 </span>
@@ -205,6 +210,7 @@ export function ProfileHeader({
   return (
     <ProfileHeaderFrame
       name={view.name}
+      legalForm={view.legalForm}
       bin={view.bin}
       regions={view.regions}
       statuses={<ProfileStatuses statuses={view.statuses} />}

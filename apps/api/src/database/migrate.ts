@@ -12,6 +12,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { applyAppRoleGrants } from './app-role.js';
 import { backfillCatalogProjection } from './catalog-backfill.js';
+import { refreshCatalogDisplayNames } from './catalog-display-names.js';
 import { applyMigrations } from './migrator.js';
 import { loadReferenceDirectory, REFERENCE_DATA_DIR, referenceLoadSummary } from './reference-data.js';
 import * as schema from './schema/index.js';
@@ -59,6 +60,10 @@ async function main(): Promise<void> {
     const catalog = await backfillCatalogProjection(pool);
     if (catalog.migrated || catalog.noLongerVisible)
       console.log(`Каталог: пересобрано ${catalog.migrated}, больше не соответствуют публикации ${catalog.noLongerVisible}`);
+    // Delta v1.4 (MAN-06, OPR-06): короткие названия и форма собственности у уже опубликованных строк, идемпотентно.
+    const names = await refreshCatalogDisplayNames(pool);
+    if (names.updated || names.failed)
+      console.log(`Каталог: названия и форма собственности обновлены у ${names.updated} из ${names.checked}, не обновлено ${names.failed}`);
   } finally {
     await pool.end();
   }

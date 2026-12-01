@@ -1,6 +1,6 @@
 // Каталог OP-02: размер страницы, ячейки по прототипу, сортировка, меню строки, внутренняя выдача, телефон (OPR-05, OPR-06, OPR-08, GEN-08, NFR-14).
 import type { CatalogPage, InternalCatalogPage } from "@imbc/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
@@ -8,6 +8,7 @@ import type { Me } from "@/lib/session";
 import { dismissAllToasts } from "@/portal/ui/toast-store";
 
 import en from "../messages/en.json";
+import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
 import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
@@ -223,7 +224,7 @@ describe("ячейки по прототипу (OPR-06)", () => {
     stub(OPERATOR, publicPage([withoutSummary]));
     renderRoute("/catalog", { locale: "ru" });
     const row = await rowOf("ТОО Сталь");
-    const cell = row.querySelectorAll("td")[2]!;
+    const cell = row.querySelectorAll("td")[3]!;
     expect(within(cell as HTMLElement).getByText("Группа A, B · ТН ВЭД: 7208")).toBeTruthy();
     expect(cell.querySelector(".font-medium")?.textContent).toBe("—");
   });
@@ -239,7 +240,7 @@ describe("ячейки по прототипу (OPR-06)", () => {
   it("без ответа — отдельная плашка, дата — «Обновлено» из verifiedAt", async () => {
     stub(OPERATOR, publicPage([{ ...ITEM, updateStatus: "unresponsive", pendingChanges: true }]));
     renderRoute("/catalog", { locale: "ru" });
-    const cell = (await rowOf("ТОО Сталь")).querySelectorAll("td")[5] as HTMLElement;
+    const cell = (await rowOf("ТОО Сталь")).querySelectorAll("td")[6] as HTMLElement;
     expect(within(cell).getByText(ru.portal.catalogue.freshUnresponsive)).toBeTruthy();
     expect(cell.textContent).toContain("Обновлено 12.11.2026");
     expect(cell.querySelectorAll(".catalogue-update-date")).toHaveLength(2);
@@ -339,18 +340,18 @@ describe("внутренняя выдача эксперта (OPR-06, IMBC-22)",
     stub(EXPERT, internal({ tier: null, updateStatus: null, verifiedAt: null, nameEn: null, siteSurveyed: null, pendingChanges: false }));
     renderRoute("/catalog", { locale: "ru" });
     const row = await rowOf("ТОО Сталь");
-    const verification = row.querySelectorAll("td")[3] as HTMLElement;
+    const verification = row.querySelectorAll("td")[4] as HTMLElement;
     expect(within(verification).queryByText(ru.portal.catalogue.verified)).toBeNull();
     expect(verification.querySelector(".badge")).toBeNull();
     expect(verification.textContent).toBe("—");
-    const fresh = row.querySelectorAll("td")[5] as HTMLElement;
+    const fresh = row.querySelectorAll("td")[6] as HTMLElement;
     expect(fresh.textContent).toBe("—");
   });
 
   it("строка с датой проверки — «Проверен»", async () => {
     stub(EXPERT, internal({ tier: "tier_2" }));
     renderRoute("/catalog", { locale: "ru" });
-    const verification = (await rowOf("ТОО Сталь")).querySelectorAll("td")[3] as HTMLElement;
+    const verification = (await rowOf("ТОО Сталь")).querySelectorAll("td")[4] as HTMLElement;
     expect(within(verification).getByText(ru.portal.catalogue.verified)).toBeTruthy();
     expect(within(verification).getByText(ru.portal.catalogue.tier.tier_2)).toBeTruthy();
   });
@@ -447,7 +448,7 @@ describe("справочники недоступны", () => {
 });
 
 describe("загрузка на компьютере", () => {
-  it("скелет таблицы — 6 строк по 7 ячеек", async () => {
+  it("скелет таблицы — 6 строк по 8 ячеек", async () => {
     stubApi({
       "GET /api/auth/me": { body: OPERATOR },
       "GET /api/v1/catalog/search": () => new Promise<Response>(() => {}) as unknown as Response,
@@ -458,6 +459,50 @@ describe("загрузка на компьютере", () => {
     const skeleton = await screen.findByRole("status", { name: ru.portal.ui.loading });
     const rows = skeleton.querySelectorAll("tbody tr");
     expect(rows).toHaveLength(6);
-    for (const row of rows) expect(row.querySelectorAll("td")).toHaveLength(7);
+    for (const row of rows) expect(row.querySelectorAll("td")).toHaveLength(8);
+  });
+});
+
+describe("форма собственности отдельной колонкой (delta v1.4, MAN-06, OPR-06)", () => {
+  const KAZ = { ...ITEM, nameRu: "КазСтрой", nameEn: "KazStroy", legalForm: "LLP" };
+  const NONE = { ...ITEM, profileId: "00000000-0000-4000-8000-000000000012", bin: "980540000385", nameRu: "Без формы", nameEn: "Без формы", legalForm: null };
+
+  it("колонка «Форма» сразу после названия: короткая запись на языке интерфейса, без формы — «—»", async () => {
+    for (const [locale, messages, form] of [["ru", ru, "ТОО"], ["kk", kk, "ЖШС"], ["en", en, "LLP"]] as const) {
+      stub(OPERATOR, publicPage([KAZ, NONE]));
+      renderRoute("/catalog", { locale });
+      const row = await rowOf("КазСтрой");
+      const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+      expect(headers.indexOf(messages.portal.catalogue.columns.legalForm)).toBe(1);
+      expect(headers.indexOf(messages.portal.catalogue.columns.name)).toBe(0);
+      const cell = row.querySelectorAll("td")[1] as HTMLElement;
+      expect(cell.textContent).toBe(form);
+      expect(cell.querySelector("[data-legal-form='LLP']")?.getAttribute("title")).toContain(form);
+      // Название — без формы: она не повторяется ни в ссылке, ни в ячейке названия.
+      expect(within(row.querySelectorAll("td")[0] as HTMLElement).getByRole("link", { name: "КазСтрой" })).toBeTruthy();
+      expect((await rowOf("Без формы")).querySelectorAll("td")[1]?.textContent).toBe("—");
+      cleanup();
+    }
+  });
+
+  it("у внутренней выдачи эксперта та же колонка", async () => {
+    stub(EXPERT, {
+      contractVersion: 2, view: "internal", total: 1, page: 1, pageSize: 20,
+      items: [{ ...KAZ, view: "internal", profileStatus: "draft", published: false, tier: null, siteSurveyed: null, updateStatus: null, verifiedAt: null }],
+    } as unknown as InternalCatalogPage);
+    renderRoute("/catalog", { locale: "ru" });
+    expect((await rowOf("КазСтрой")).querySelectorAll("td")[1]?.textContent).toBe("ТОО");
+  });
+
+  it("на телефоне — первое поле карточки «Форма»", async () => {
+    mockSmallScreen(true);
+    stub(OPERATOR, publicPage([KAZ, NONE]));
+    renderRoute("/catalog", { locale: "ru" });
+    await screen.findByRole("link", { name: /КазСтрой/ });
+    const [first, second] = [...document.querySelectorAll("#main-content ul.mobile-card-list > li.mobile-row-card")] as HTMLElement[];
+    const labels = (card: HTMLElement) => [...card.querySelectorAll("dt")].map((dt) => dt.textContent);
+    expect(labels(first!)[0]).toBe(ru.portal.catalogue.columns.legalForm);
+    expect(within(first!).getByText("ТОО")).toBeTruthy();
+    expect(labels(second!)[0]).toBe(ru.portal.catalogue.columns.legalForm);
   });
 });

@@ -386,15 +386,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
  it('D01 every region drilldown keeps the same distinct population under other filters',async()=>{const f=filter({group:'A'}),d=await catalog.dashboard(f,actors.director);for(const b of d.byRegion){const p=await catalog.search(filter({...f,region:b.region}),'visible',actors.operator);expect(p.total).toBe(b.count);}expect(d.byRegion.reduce((n,b)=>n+b.count,0)).toBe(2);expect(d.total).toBe(1);});
  it('E01 standard35 product cardinality and supplied English blank preserve source capacity',async()=>{
   const receipt=await delivery.export(actors.operator,filter(),'csv'),csv=(await readStream(receipt.stream)).toString('utf8');await receipt.settled;
-  expect(receipt.rowCount).toBe(2);expect(CATALOG_EXPORT_COLUMNS).toHaveLength(35);expect(csv.charCodeAt(0)).toBe(0xfeff);expect(csv.split('\r\n')).toHaveLength(4);expect(csv).toContain('9007199254740993');expect(csv).toContain("'=formula");
+  expect(receipt.rowCount).toBe(2);expect(CATALOG_EXPORT_COLUMNS).toHaveLength(36);expect(csv.charCodeAt(0)).toBe(0xfeff);expect(csv.split('\r\n')).toHaveLength(4);expect(csv).toContain('9007199254740993');expect(csv).toContain("'=formula");
   const prepared=await delivery.preview(actors.director,filter());expect(prepared.rowCount).toBe(2);expect(prepared.selectionBasis).toBe('internal_matched_profiles_verified_products');
   const facts=await catalogPolicySnapshot(db,tx=>delivery.prepareExport(tx,actors.operator,filter(),'visible','same-product'));
-  expect(facts.rows).toHaveLength(2);expect(facts.rows.map(r=>r[6]).sort()).toEqual(['Factory street','catalog_R1dup'].sort());
-  for(const row of facts.rows){for(const code of ['catalog_kpved_001','catalog_kpved_002','catalog_kpved_003'])expect(row[20]).toContain(code);expect(String(row[25])).toContain('2030-01-01');expect(String(row[25])).toContain('2029-01-01');expect(String(row[25])).not.toContain('2026-01-02');}
+  expect(facts.rows).toHaveLength(2);expect(facts.rows.map(r=>r[CATALOG_EXPORT_COLUMNS.indexOf('production_address')]).sort()).toEqual(['Factory street','catalog_R1dup'].sort());
+  for(const row of facts.rows){for(const code of ['catalog_kpved_001','catalog_kpved_002','catalog_kpved_003'])expect(row[CATALOG_EXPORT_COLUMNS.indexOf('kpved_codes')]).toContain(code);expect(String(row[CATALOG_EXPORT_COLUMNS.indexOf('certificates')])).toContain('2030-01-01');expect(String(row[CATALOG_EXPORT_COLUMNS.indexOf('certificates')])).toContain('2029-01-01');expect(String(row[CATALOG_EXPORT_COLUMNS.indexOf('certificates')])).not.toContain('2026-01-02');}
  });
  it('E02 real XLSX uses TEXT codes, date cells and metadata version2',async()=>{
   const receipt=await delivery.export(actors.operator,filter(),'xlsx'),workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await readStream(receipt.stream) as never);await receipt.settled;
-  const sheet=workbook.getWorksheet('Manufacturers')!;expect(sheet.columnCount).toBe(35);expect(sheet.rowCount).toBe(3);expect(typeof sheet.getCell('A2').value).toBe('string');expect(sheet.getCell('AG2').value).toBeInstanceOf(Date);expect(workbook.getWorksheet('Metadata')!.getCell('B1').value).toBe('2');expect(receipt.contractVersion).toBe(2);
+  const sheet=workbook.getWorksheet('Manufacturers')!;expect(sheet.columnCount).toBe(36);expect(sheet.rowCount).toBe(3);expect(typeof sheet.getCell('A2').value).toBe('string');expect(sheet.getCell('AH2').value).toBeInstanceOf(Date);expect(workbook.getWorksheet('Metadata')!.getCell('B1').value).toBe('2');expect(receipt.contractVersion).toBe(2);
  });
  it.each(['=1','+1','-1','−1','@A','\n=1'])('E02 formula-leading %j becomes literal in both formats',async value=>{expect(literalSpreadsheetText(value)).toBe("'"+value);const csv=catalogCsv([[value]]).toString('utf8');expect(csv).toContain("'"+value);const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await catalogXlsx([[value]],{snapshotTime:new Date().toISOString(),filters:{}}) as never);expect(workbook.getWorksheet('Manufacturers')!.getCell('A2').value).toBe("'"+value);});
  it('E02 observer gets and audits a scoped PDF but export HTTP is denied',async()=>{
@@ -669,7 +669,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const r2=await catalog.search(filter({region:'catalog_R2'}),'visible',actors.operator);expect(ids(r2).sort()).toEqual([g.profile,q.profile].sort());const r1=(await catalogPublicCompanySchema.parseAsync(await catalog.company(g.profile,'operator',actors.operator))).regions.find(r=>r!=='catalog_R2')!;
   expect(ids(await catalog.search(filter({region:r1}),'visible',actors.operator))).toEqual([g.profile]);const dashboard=await catalog.dashboard(filter(),actors.director);expect(dashboard.total).toBe(2);expect(dashboard.byRegion.find(b=>b.region==='catalog_R2')!.count).toBe(2);expect(dashboard.byRegion.find(b=>b.region===r1)!.count).toBe(1);
   const internalPage=catalogSearchReadSchema.parse(await catalog.search(filter({q:'000123'}),'all',actors.expert));expect(internalPage.view).toBe('internal');expect(internalPage.contractVersion).toBe(2);expect(internalPage.items).toHaveLength(1);
-  const names={nameRu:'ТОО Киял Кубыр',nameEn:'ImaginaryPipes'};
+  // Delta v1.4: the register label «ТОО Киял Кубыр» is shown without its form; the short form is its own field.
+  const names={nameRu:'Киял Кубыр',nameEn:'ImaginaryPipes',legalForm:'LLP'};
   expect(internalPage.items[0]).toMatchObject(names);
   expect(await catalog.company(q.profile,'expert',actors.expert)).toMatchObject(names);
   expect(await catalog.company(q.profile,'operator',actors.operator)).toMatchObject(names);
@@ -680,9 +681,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   try{
    const authorization='Bearer '+credential.key;
    expect(await pull.search(authorization,filter({q:'Қиял Құбыр'}))).toMatchObject({items:[names]});
-   expect(await pull.company(authorization,q.profile)).toMatchObject(names);
+   expect(await pull.company(authorization,q.profile)).toMatchObject({...names,legalFormShort:'ТОО'});
   }finally{await pull.revoke(actors.administrator,actors.operator.organizationId,String(credential.id));}
-  for(const search of ['Қиял Құбыр','Киял Кубыр','ImaginaryPipes','000123'])expect(ids(await catalog.search(filter({q:search}),'visible',actors.operator))).toEqual([q.profile]);
+  for(const search of ['Қиял Құбыр','Киял Кубыр','ТОО Киял Кубыр','ImaginaryPipes','000123'])expect(ids(await catalog.search(filter({q:search}),'visible',actors.operator))).toEqual([q.profile]);
   expect(ids(await catalog.search(filter({q:'000123',region:['bad-region','catalog_R2'],group:['E','A'],tnved:'001',kpved:'001',cert:'CERT-type-does-not-exist'}),'visible',actors.operator))).toEqual([]);
   expect(ids(await catalog.search(filter({q:'000123',region:['bad-region','catalog_R2'],group:['E','A'],tnved:'001',headcountMin:0,headcountMax:0,updateStatus:['active','outdated']}),'visible',actors.operator))).toEqual([q.profile]);
   const diligence=new DiligenceService(pool,new AuditService(w.db));for(const result of ['red','amber','green']as const){const current=await diligence.read({actor:w.expert},q.profile);await diligence.override({actor:w.expert},q.profile,{result,comment:'Private transition sentinel',reportFileId:null,expectedUpdatedAt:current.record!.updatedAt});const page=await catalog.search(filter({q:'000123'}),'visible',actors.operator);expect(page.total).toBe(result==='red'?0:1);const internal=catalogInternalCompanySchema.parse(await catalog.company(q.profile,'expert',actors.expert));expect(internal.published!==null).toBe(result!=='red');}

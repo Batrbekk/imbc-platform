@@ -1,6 +1,8 @@
 import { catalogPublicCompanySchema, productCapacitySchema, type CatalogPublicCompany } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
+import { legalFormFields } from './catalog-company-name.js';
+import { catalogLegalFormAvailable } from './catalog-company-projector.js';
 import { productionPhotoDetailsSql } from '../profiles/production-photo-projection.js';
 import { effectiveTierSql } from '../profiles/profile-tier.js';
 import { fileJoins, fileMetadata, itemIsVerified, reportMetadata, verifiedFile } from './catalog-company-batch-sql.js';
@@ -15,9 +17,10 @@ type BatchRow = {
 export async function readCatalogCompanyBatch(tx: Database, ids: readonly string[], access: PublicAccess) {
   if (ids.length === 0) return [];
   const photo = productionPhotoDetailsSql(sql`q`);
+  const legalForm = (await catalogLegalFormAvailable(tx)) ? sql`c.legal_form` : sql`null::text`;
   const result = await tx.execute<BatchRow>(sql`
     WITH selected AS MATERIALIZED (
-      SELECT c.profile_id,c.organization_id,c.bin,c.name_en,c.name_ru,c.region,c.commodity_groups,c.tnved_codes,
+      SELECT c.profile_id,c.organization_id,c.bin,c.name_en,c.name_ru,${legalForm} AS legal_form,c.region,c.commodity_groups,c.tnved_codes,
         c.main_tnved,c.headcount_total,c.unified_register,p.verified_at,p.registered_at,
         coalesce(p.update_status,'active') AS update_status,p.has_pending_changes AS pending_changes,
         d.checked_on,(d.enhanced='done') AS enhanced_done,(current_timestamp AT TIME ZONE 'Asia/Almaty')::date AS today
@@ -54,7 +57,7 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
     )
     SELECT jsonb_build_object(
       'contractVersion',2,'view','public','profileId',p.profile_id,'bin',p.bin,'nameEn',p.name_en,'nameRu',p.name_ru,
-      'region',p.region,'commodityGroups',p.commodity_groups,'tnvedCodes',p.tnved_codes,'mainTnved',p.main_tnved,
+      'legalForm',p.legal_form,'region',p.region,'commodityGroups',p.commodity_groups,'tnvedCodes',p.tnved_codes,'mainTnved',p.main_tnved,
       'headcountTotal',p.headcount_total,'siteSurveyed',survey.report IS NOT NULL,'tier',${effectiveTierSql(sql`p.profile_id`,sql`survey.report IS NOT NULL`)},
       'siteSurvey',survey.report,'unifiedRegister',p.unified_register,'worksWithCount',works_with_major_count(p.profile_id),
       'updateStatus',p.update_status,'pendingChanges',p.pending_changes,
@@ -222,7 +225,8 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
     sections.products.lines = sections.products.lines.map((line) => ({ ...line, capacityQuantity: productCapacitySchema.parse(line.capacityQuantity) }));
     sections.production.areaSqm = productCapacitySchema.parse(sections.production.areaSqm);
     sections.production.utilisationPercent = productCapacitySchema.parse(sections.production.utilisationPercent);
-    return [page.profileId, catalogPublicCompanySchema.parse({ ...page, verifiedSections: sections,
+    // Delta v1.4: the short legal form as a code and in Russian (pull API `legalFormShort`).
+    return [page.profileId, catalogPublicCompanySchema.parse({ ...page, ...legalFormFields(page.legalForm), verifiedSections: sections,
       certificates: sections.certificates.certificates.filter((c) => !c.notHeld).map((c) => ({
         type: c.certificateType?.code ?? c.customTypeName ?? '', validUntil: c.expiresOn,
       })),

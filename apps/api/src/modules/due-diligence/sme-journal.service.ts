@@ -19,6 +19,9 @@ import { type AuthUser } from '../auth/auth.types.js';
 import { AuditService } from '../../common/audit.service.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { journalView, journalDetail } from './sme-journal-store.js';
+import { catalogCompanyNames } from '../catalog/catalog-company-name.js';
+import { companySortNameSql } from '../catalog/catalog-internal-query.js';
+import { profileCandidateRevisionSql } from '../profiles/profile-candidate.js';
 import { enqueueKnownDiligence } from './diligence-run.service.js';
 export const journalConflict = () =>
   new ProblemException(409, 'diligence_conflict', 'Проверка или назначение изменились, обновите журнал.');
@@ -90,15 +93,27 @@ export class SmeJournalService {
   }
   companies(a: AuthUser, input: unknown, ip: string | null) {
     const p = parseOrThrow(smeDiligenceCompaniesQuerySchema, input);
-    return this.work(a, ip, false, '/companies', async (tx) =>
-      smeDiligenceCompaniesSchema.parse({
-        items: (
-          await tx.execute(
-            sql`select p.id "profileId",o.bin,o.name from manufacturer_profile p join organizations o on o.id=p.organization_id where o.type='manufacturer' and o.bin ~ '^[0-9]{12}$' and (strpos(lower(o.name),lower(${p.q}))>0 or strpos(o.bin,${p.q})>0) order by lower(o.name),p.id limit ${p.limit}`,
-          )
-        ).rows,
-      }),
-    );
+    // Delta v1.4: the list shows the current legal name (Adata) without its form, and the short form next to the BIN.
+    return this.work(a, ip, false, '/companies', async (tx) => {
+      const { rows } = await tx.execute<{ profileId: string; bin: string; name: string; legalName: string | null;
+        alternativeName: string | null; legalFormSource: string | null }>(
+        sql`select p.id "profileId",o.bin,o.name,legal.legal_name "legalName",legal.name_en "alternativeName",legal.legal_form_source "legalFormSource"
+          from manufacturer_profile p join organizations o on o.id=p.organization_id
+          left join lateral (select m.legal_name,m.name_en,coalesce(nullif(m.legal_form_source_name,''),e.code) legal_form_source
+            from profile_section s join main_information m on m.section_revision_id=${profileCandidateRevisionSql('s')} and m.organization_id=s.organization_id
+            left join dictionary_entry e on e.id=m.legal_form_id
+            where s.profile_id=p.id and s.organization_id=p.organization_id and s.kind='main_information' limit 1) legal on true
+          where o.type='manufacturer' and o.bin ~ '^[0-9]{12}$'
+            and (strpos(lower(o.name),lower(${p.q}))>0 or strpos(lower(coalesce(legal.legal_name,'')),lower(${p.q}))>0 or strpos(o.bin,${p.q})>0)
+          order by ${companySortNameSql(sql`coalesce(nullif(btrim(legal.legal_name),''),o.name)`)},p.id limit ${p.limit}`,
+      );
+      return smeDiligenceCompaniesSchema.parse({
+        items: rows.map((row) => {
+          const names = catalogCompanyNames(row.bin, row.name, row.legalName, row.alternativeName, row.legalFormSource);
+          return { profileId: row.profileId, bin: row.bin, name: names.nameRu, legalForm: names.legalForm };
+        }),
+      });
+    });
   }
   start(a: AuthUser, input: unknown, k: unknown, ip: string | null) {
     const p = parseOrThrow(smeDiligenceRunInputSchema, input),

@@ -50,6 +50,7 @@
       "test/astra-v9-worker-readiness.integration.test.ts",
       "test/auth.integration.test.ts",
       "test/catalog.integration.test.ts",
+      "test/catalog-legal-form.integration.test.ts",
       "test/dictionaries.integration.test.ts",
       "test/diligence-actions.integration.test.ts",
       "test/diligence-boundaries.integration.test.ts",

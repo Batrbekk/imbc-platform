@@ -102,6 +102,11 @@ export async function readCatalogVerifiedSections(tx: Database, contexts: Record
   parsed.products.lines=parsed.products.lines.map(p=>({...p,certificateIdentityIds:p.certificateIdentityIds.filter(id=>held.has(id))}));
   return parsed;
 }
+/** Migration 0111 (delta v1.4): `catalog_visible.legal_form`. A bounded, partially migrated schema reads no form. */
+export async function catalogLegalFormAvailable(tx: Database): Promise<boolean> {
+  return (await tx.execute<{available:boolean}>(sql`select exists(select from pg_attribute where attrelid='public.catalog_visible'::regclass
+    and attname='legal_form' and not attisdropped) as available`)).rows[0]?.available===true;
+}
 export async function catalogV2Available(tx: Database): Promise<boolean> {
   return (await tx.execute<{available:boolean}>(sql`select to_regclass('public.catalog_projection_section') is not null as available`)).rows[0]?.available===true;
 }

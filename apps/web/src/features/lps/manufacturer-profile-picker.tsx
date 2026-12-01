@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useLpsAuthority, mayLinkProfile } from "./authority";
 import { LpsError } from "./feedback";
+import { useLegalFormLabels } from "@/features/catalogue/legal-form-label";
 
 function useProfiles(key: "profileId" | "q", value: string) {
   const authority = useLpsAuthority(),
@@ -29,12 +30,14 @@ function useProfiles(key: "profileId" | "q", value: string) {
 }
 export function LinkedProfile({ value }: { value: string }) {
   const t = useTranslations("lpsProjects.profileLookup"),
-    r = useProfiles("profileId", value);
+    r = useProfiles("profileId", value),
+    // Delta v1.4: «КазСтрой · ТОО · БИН».
+    formLabel = useLegalFormLabels();
   if (r.isError) return <LpsError error={r.error} retry={() => void r.refetch()} />;
   const item = r.data?.find((x) => x.id === value);
   return (
     <span>
-      {item ? [item.name, item.bin].filter(Boolean).join(" · ") : r.isPending ? t("loading") : t("unavailable")}
+      {item ? [item.name, formLabel(item.legalForm), item.bin].filter(Boolean).join(" · ") : r.isPending ? t("loading") : t("unavailable")}
     </span>
   );
 }
@@ -48,7 +51,8 @@ export function ManufacturerProfilePicker({
   disabled: boolean;
 }) {
   const t = useTranslations("lpsProjects.profileLookup"),
-    id = useId();
+    id = useId(),
+    formLabel = useLegalFormLabels();
   const [input, setInput] = useState(""),
     [term, setTerm] = useState("");
   useEffect(() => {
@@ -100,7 +104,7 @@ export function ManufacturerProfilePicker({
                     setTerm("");
                   }}
                 >
-                  {[item.name, item.bin].filter(Boolean).join(" · ")}
+                  {[item.name, formLabel(item.legalForm), item.bin].filter(Boolean).join(" · ")}
                 </button>
               </li>
             ))}

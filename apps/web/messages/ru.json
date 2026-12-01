@@ -5087,6 +5087,7 @@
       "sortPrefix": "Сортировка: {label}",
       "columns": {
         "name": "Компания",
+        "legalForm": "Форма",
         "region": "Регион",
         "product": "Продукция",
         "verification": "Проверка и Tier",
@@ -5107,6 +5108,7 @@
       "removeChip": "Сбросить: {label}",
       "codesLine": "ТН ВЭД: {code}",
       "copyBin": "Скопировать БИН",
+      "legalFormHint": "Организационно-правовая форма: {form}",
       "nameUnconfirmed": "Название не подтверждено источником: e-Ondiris и Adata не вернули юридическое наименование",
       "nameUnconfirmedShort": "Название не подтверждено источником",
       "exportDialog": {

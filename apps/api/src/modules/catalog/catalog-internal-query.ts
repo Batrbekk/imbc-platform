@@ -1,7 +1,15 @@
 import{siteSurveyedPredicate}from'../site-survey/survey-state.js';
-import { sql } from 'drizzle-orm';
+import { legalFormPrefixPhrases } from '@imbc/contracts';
+import { sql, type SQL } from 'drizzle-orm';
 import { profileCandidateRevisionSql } from '../profiles/profile-candidate.js';
 import { effectiveTierSql } from '../profiles/profile-tier.js';
+const escapeRegex = (value: string) => value.replace(/[.*+?^$()|[\]\\{}]/g, (c) => '\\' + c);
+const FORM_PREFIX = '^\\s*(' + legalFormPrefixPhrases().map(escapeRegex).join('|') + ')(\\s+|(?=["«“„]))';
+/**
+ * Delta v1.4: ordering key of the internal catalogue — the full legal name without a leading legal form and quotes,
+ * so that rows sort by the short name the page shows. Display names themselves come from catalogCompanyNames.
+ */
+export const companySortNameSql = (name: SQL) => sql`lower(btrim(regexp_replace(${name},${FORM_PREFIX},'','i'),${' "«»“”„'}))`;
 /** Bounded relational projection of the current producer graph, including incomplete profiles. No Class C rows. */
 export type CatalogSelectionCapabilities = { manualTier: boolean; registryArchive: boolean };
 export const currentCatalogCapabilities = { manualTier: true, registryArchive: true } satisfies CatalogSelectionCapabilities;
@@ -22,6 +30,8 @@ with chosen as (
  where c.kind='certificates'
 ), catalog_visible as (
  select p.id as profile_id,p.organization_id,o.bin,names.name_ru,coalesce(nullif(nullif(btrim(m.name_en),''),o.bin),names.name_ru) as name_en,
+ o.name as organization_name,m.legal_name,m.name_en as alternative_name,coalesce(nullif(m.legal_form_source_name,''),legal_form.code) as legal_form_source,
+ ${companySortNameSql(sql`names.name_ru`)} as name_sort,
  regexp_replace(translate(lower(normalize(concat_ws(' ',names.name_ru,m.name_en,o.name))),'қғәіңөұүһё','кгаиноуухе'),'[^[:alnum:]]+',' ','g') as name_normalized,
  coalesce(regions.codes[1],'') as region,coalesce(regions.codes,'{}'::text[]) as regions,
  coalesce((select array_agg(distinct parent.code::commodity_group) from products line join dictionary_entry e on e.id=line.commodity_type_id
@@ -42,6 +52,7 @@ with chosen as (
  left join chosen main on main.profile_id=p.id and main.organization_id=p.organization_id and main.kind='main_information'
  left join main_information m on m.section_revision_id=main.revision_id and m.organization_id=main.organization_id
  cross join lateral(select coalesce(nullif(nullif(btrim(m.legal_name),''),o.bin),nullif(btrim(o.name),''),o.bin) as name_ru) names
+ left join dictionary_entry legal_form on legal_form.id=m.legal_form_id
  left join chosen personnel on personnel.profile_id=p.id and personnel.organization_id=p.organization_id and personnel.kind='personnel'
  left join personnel n on n.section_revision_id=personnel.revision_id and n.organization_id=personnel.organization_id
  left join public.catalog_visible published on published.profile_id=p.id and published.organization_id=p.organization_id and catalog_projection_current(p.id)

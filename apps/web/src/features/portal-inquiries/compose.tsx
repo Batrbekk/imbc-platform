@@ -7,6 +7,7 @@ import {
   SECTION_KINDS,
   catalogPublicPageSchema,
   catalogPublicCompanySchema,
+  type LegalFormCode,
   type PortalInquiryAttachment,
   type PortalInquiryDetail,
 } from "@imbc/contracts";
@@ -15,13 +16,14 @@ import { Choice } from "@/portal/ui/choice";
 import { Field, inputClass } from "@/portal/ui/field";
 import { CompanyLogo } from "@/portal/ui/logo";
 import { Panel } from "@/portal/ui/panel";
+import { useLegalFormLabels } from "@/features/catalogue/legal-form-label";
 import { type Transport } from "./client";
 import { Uploads } from "./files";
 import { useSubmit } from "./submit";
 
 // Only the selected published recipient is retained here; the form never stores the profile's contacts.
 const recipientSchema = catalogPublicCompanySchema
-  .pick({ contractVersion: true, view: true, profileId: true, nameRu: true, nameEn: true, bin: true })
+  .pick({ contractVersion: true, view: true, profileId: true, nameRu: true, nameEn: true, bin: true, legalForm: true })
   .strip();
 export function Compose({
   kind,
@@ -55,7 +57,11 @@ export function Compose({
     [errors, setErrors] = useState({ company: "", subject: "", message: "" });
   const [q, setQ] = useState(""),
     [term, setTerm] = useState(""),
-    [chosen, setChosen] = useState<{ id: string; name: string; bin: string } | null>(null);
+    [chosen, setChosen] = useState<{ id: string; name: string; bin: string; legalForm?: LegalFormCode | null } | null>(null);
+  // Delta v1.4: короткая форма собственности рядом с БИН («БИН … · ТОО»).
+  const formLabel = useLegalFormLabels();
+  const binLine = (item: { bin: string; legalForm?: LegalFormCode | null }) =>
+    [t("binValue", { bin: item.bin }), formLabel(item.legalForm)].filter(Boolean).join(" · ");
   useEffect(() => {
     const timer = setTimeout(() => setTerm(q.trim()), 250);
     return () => clearTimeout(timer);
@@ -70,7 +76,7 @@ export function Compose({
         await client.request("/v1/catalog/companies/" + initialProfile, { signal, headers: head }),
       );
       if (p.profileId !== initialProfile) throw Error("Profile mismatch");
-      return { id: p.profileId, name: (locale === "en" ? p.nameEn : p.nameRu) || p.nameRu, bin: p.bin };
+      return { id: p.profileId, name: (locale === "en" ? p.nameEn : p.nameRu) || p.nameRu, bin: p.bin, legalForm: p.legalForm ?? null };
     },
   });
   const search = useQuery({
@@ -136,7 +142,7 @@ export function Compose({
           <CompanyLogo name={company.name} />
           <div className="min-w-0">
             <div className="text-[13px] font-semibold text-slate-900">{company.name}</div>
-            <div className="text-xs text-slate-500 mt-1 tabular-nums">{t("binValue", { bin: company.bin })}</div>
+            <div className="text-xs text-slate-500 mt-1 tabular-nums">{binLine(company)}</div>
           </div>
         </div>
       </div>
@@ -149,10 +155,10 @@ export function Compose({
       id="final-request-company"
     >
       {/* Общий выпадающий список с поиском (shadcn combobox): по ширине поля, не обрезается рамкой шторки. */}
-      <SearchCombobox<{ profileId: string; name: string; bin: string }>
+      <SearchCombobox<{ profileId: string; name: string; bin: string; legalForm?: LegalFormCode | null }>
         id="final-request-company"
-        items={(search.data?.items ?? []).map((p) => ({ profileId: p.profileId, name: nameOf(p), bin: p.bin }))}
-        value={chosen ? { profileId: chosen.id, name: chosen.name, bin: chosen.bin } : null}
+        items={(search.data?.items ?? []).map((p) => ({ profileId: p.profileId, name: nameOf(p), bin: p.bin, legalForm: p.legalForm ?? null }))}
+        value={chosen ? { profileId: chosen.id, name: chosen.name, bin: chosen.bin, legalForm: chosen.legalForm ?? null } : null}
         inputValue={chosen ? chosen.name : q}
         onInputValueChange={(next) => {
           if (chosen && next === chosen.name) return;
@@ -161,13 +167,13 @@ export function Compose({
           clear("company");
         }}
         onValueChange={(item) => {
-          setChosen(item ? { id: item.profileId, name: item.name, bin: item.bin } : null);
+          setChosen(item ? { id: item.profileId, name: item.name, bin: item.bin, legalForm: item.legalForm ?? null } : null);
           setQ("");
           clear("company");
         }}
         itemKey={(item) => item.profileId}
         itemLabel={(item) => item.name}
-        itemDescription={(item) => t("binValue", { bin: item.bin })}
+        itemDescription={binLine}
         placeholder={t("companyPlaceholder")}
         empty={t(search.isPending ? "loading" : search.isError ? "loadError" : "noCompanies")}
         disabled={locked}

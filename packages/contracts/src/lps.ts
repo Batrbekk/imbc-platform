@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { legalFormFieldSchema } from './legal-form.js';
 import { LOCALES } from './enums.js';
 import { lpsPotentialSchema } from './lps-projects.js';
 import {
@@ -25,7 +26,9 @@ export const lpsManufacturerLookupQuerySchema = z.strictObject({
   profileId: lpsUuidSchema.optional(),
   locale: z.enum(LOCALES).default('kk'),
 }).refine(({ q, profileId }) => (q === undefined) !== (profileId === undefined), { message: 'one_lookup_key_required' });
-const lpsManufacturerLookupItemSchema = z.strictObject({ id: lpsUuidSchema, name: z.string(), bin: z.string().nullable() });
+const lpsManufacturerLookupItemSchema = z.strictObject({ id: lpsUuidSchema, name: z.string(), bin: z.string().nullable(),
+  /** Delta v1.4: «КазСтрой · ТОО» в списке выбора. */
+  legalForm: legalFormFieldSchema });
 export type LpsManufacturerLookupItem = z.infer<typeof lpsManufacturerLookupItemSchema>;
 export const lpsManufacturerLookupResponseSchema = z.strictObject({ items: z.array(lpsManufacturerLookupItemSchema).max(20) });
 

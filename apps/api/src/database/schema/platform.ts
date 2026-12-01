@@ -87,6 +87,8 @@ export const catalogVisible = pgTable(
     nameEn: text('name_en').notNull(),
     nameRu: text('name_ru').notNull(),
     nameNormalized: text('name_normalized').notNull(),
+    /** Короткая ОПФ, код LegalFormCode (LLP, JSC, IE…); NULL — форма не узнана (delta v1.4, миграция 0111). */
+    legalForm: text('legal_form'),
     region: text('region').notNull(),
     commodityGroups: commodityGroup('commodity_groups').array().notNull(),
     commodityTypes: text('commodity_types').array().notNull(),

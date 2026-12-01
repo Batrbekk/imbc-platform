@@ -235,8 +235,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect((await staff.get(exact,'administrator')).status).toBe(403);
     expect((await staff.get(exact,'operator')).status).toBe(403);
     for(const role of ['expert','director'] as const){
-      expect(await body(await staff.get(exact,role))).toEqual({items:[{id:profile,name,bin}]});
-      expect(lpsManufacturerLookupResponseSchema.parse(await body(await staff.get(base+'?q='+encodeURIComponent(bin)+'&locale=en',role))).items).toContainEqual({id:profile,name,bin});
+      expect(await body(await staff.get(exact,role))).toEqual({items:[{id:profile,name,bin,legalForm:null}]});
+      expect(lpsManufacturerLookupResponseSchema.parse(await body(await staff.get(base+'?q='+encodeURIComponent(bin)+'&locale=en',role))).items).toContainEqual({id:profile,name,bin,legalForm:null});
     }
     expect(await body(await staff.get(base+'?q=NoSuchManufacturerM6','expert'))).toEqual({items:[]});
     expect((await staff.get(base+'?q=x','expert')).status).toBe(400);
@@ -278,7 +278,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect((await pool.query('select manufacturer_profile_id from lps_entry where id=$1',[first.id])).rows[0].manufacturer_profile_id).toBe(profile);
     } finally { await revoke('allow'); }
     // With the release rule the administrator finds and reads the link like the other staff editors.
-    expect(await body(await staff.get(exact,'administrator'))).toEqual({items:[{id:profile,name,bin}]});
+    expect(await body(await staff.get(exact,'administrator'))).toEqual({items:[{id:profile,name,bin,legalForm:null}]});
     expect(lpsEntryReadSchema.parse(await body(await staff.get('/api/v1/lps/entries/'+first.id,'administrator'))).manufacturerProfileId).toBe(profile);
   });
   it('gives the operator the read-only project attachments and keeps the IMBC decision history and staff routes closed',async()=>{

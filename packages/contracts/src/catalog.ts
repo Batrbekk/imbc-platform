@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES, type OrganizationType, type Role } from './enums.js';
+import { legalFormFieldSchema } from './legal-form.js';
 
 /** OP-01: opt-in response metadata for clients with the new strict catalogue schema. */
 export const CATALOG_AGAR_ROSTER_HEADER = 'x-imbc-agar-roster';
@@ -130,6 +131,8 @@ export const catalogItemSchema = z.object({
   bin: z.string(),
   nameEn: z.string(),
   nameRu: z.string(),
+  /** Delta v1.4: короткая форма собственности (код), отдельной колонкой рядом с названием. */
+  legalForm: legalFormFieldSchema,
   region: z.string(),
   regions: z.array(z.string()).optional(),
   profileStatus: z.string().optional(),

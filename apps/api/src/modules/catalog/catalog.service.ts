@@ -1,4 +1,4 @@
-import { catalogCompanyNames } from './catalog-company-name.js';
+import { catalogCompanyNames, knownLegalForm, legalFormFields } from './catalog-company-name.js';
 import {
   directorSummarySchema, type CatalogFilter, type CatalogProductMatch, type CatalogProfileStatus,
   type CatalogPage,
@@ -35,7 +35,7 @@ import { readCurrentCatalogTier3Products } from '../agar-cdp/agar-cdp-tier3.js';
 import { privateWorkSelection, privateWorkTenant } from './catalog-private-work.js';
 import { catalogSnapshot } from './catalog-reader.js';
 import { catalogInternalCte } from './catalog-internal-query.js';
-import { catalogV2Available, readCatalogSection, readCatalogVerifiedSections } from './catalog-company-projector.js';
+import { catalogLegalFormAvailable, catalogV2Available, readCatalogSection, readCatalogVerifiedSections } from './catalog-company-projector.js';
 import { profileCandidateRevisions } from '../profiles/profile-candidate.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import type { AuthContext } from '../auth/auth.types.js';
@@ -86,11 +86,12 @@ const profileStatusMatch = (values: readonly CatalogProfileStatus[], status: SQL
   verified: sql`(${status}='verified' and not ${pending})`,
   draft: sql`${status}='draft'`,
 })[value]), sql` or `)})`;
-export function catalogOrder(sort: CatalogFilter['sort'],mode:'legacy'|'public'='legacy'): SQL[] {
+export function catalogOrder(sort: CatalogFilter['sort'],mode:'legacy'|'public'='legacy',name:SQL=sql`${t.nameRu}`): SQL[] {
+  // Delta v1.4: the internal selection passes its short-name key (companySortNameSql) instead of the full legal name.
   const keys = {
-    name: [asc(t.nameRu)],
+    name: [asc(name)],
     verified_at: [desc(t.verifiedAt)],
-    region: [asc(t.region), asc(t.nameRu)],
+    region: [asc(t.region), asc(name)],
   }[sort];
   return [sql`(${mode==='public'?currentUpdate():t.updateStatus} = 'unresponsive') asc`, ...keys, asc(t.profileId)];
 }
@@ -230,15 +231,22 @@ export class CatalogService {
         const rows=(await tx.execute<Record<string,unknown>>(sql`${cte} select profile_id as "profileId",bin,name_en as "nameEn",name_ru as "nameRu",region,regions,
           commodity_groups::text[] as "commodityGroups",main_tnved as "mainTnved",certificate_types as "certificateTypes",site_surveyed as "siteSurveyed",tier,
           verified_at as "verifiedAt",update_status as "updateStatus",pending_changes as "pendingChanges",works_with_major_count(profile_id) as "worksWithCount",
-          profile_status as "profileStatus",published from catalog_visible where ${where} order by ${sql.join(catalogOrder(f.sort),sql`, `)}
+          profile_status as "profileStatus",published,organization_name as "organizationName",legal_name as "legalName",
+          alternative_name as "alternativeName",legal_form_source as "legalFormSource" from catalog_visible where ${where}
+          order by ${sql.join(catalogOrder(f.sort,'legacy',sql`name_sort`),sql`, `)}
           limit ${f.pageSize} offset ${(f.page-1)*f.pageSize}`)).rows;
-        return internalCatalogPageSchema.parse({...roster,contractVersion:2,view:'internal',items:rows.map(row=>({...row,view:'internal',verifiedAt:row.verifiedAt?new Date(row.verifiedAt as string).toISOString():null})),total,page:f.page,pageSize:f.pageSize});
+        return internalCatalogPageSchema.parse({...roster,contractVersion:2,view:'internal',items:rows.map(({organizationName,legalName,alternativeName,legalFormSource,...row})=>{
+          // Delta v1.4: the same short names and legal form as the published projection, from the current legal name.
+          const names=catalogCompanyNames(row.bin as string,organizationName as string,legalName as string|null,alternativeName as string|null,legalFormSource as string|null);
+          return {...row,nameRu:names.nameRu,nameEn:names.nameEn,legalForm:names.legalForm,view:'internal',verifiedAt:row.verifiedAt?new Date(row.verifiedAt as string).toISOString():null};
+        }),total,page:f.page,pageSize:f.pageSize});
       }
       const conditions=this.buildConditions(f,v2?'public':'legacy',v2?'same-product':'independent',workOwner);
       if(v2)conditions.push(sql`catalog_projection_current(${t.profileId})`);
       const where=conditions.length?and(...conditions):undefined;
       const totals=await tx.select({total:sql<number>`count(*)`.mapWith(Number)}).from(t).where(where);
       const rows=await tx.select({profileId:t.profileId,bin:t.bin,nameEn:t.nameEn,nameRu:t.nameRu,region:t.region,
+        ...(v2?{legalForm:await catalogLegalFormAvailable(tx)?t.legalForm:sql<null>`null`}:{}),
         ...(v2?{regions:sql<string[]>`array(select f.code from catalog_profile_facet f where f.profile_id=catalog_visible.profile_id and f.facet='region' order by f.code)`}:{}),
         ...(v2?{productSummary:sql<CatalogProductSummary>`(select jsonb_build_object('count',coalesce(jsonb_array_length(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines}')='array' then ${t.card} #> '{verifiedSections,products,lines}' end),0),
           'first',case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines,0}')='object' then jsonb_build_object('nameRu',${t.card} #> '{verifiedSections,products,lines,0,nameRu}','nameEn',${t.card} #> '{verifiedSections,products,lines,0,nameEn}',
@@ -247,7 +255,7 @@ export class CatalogService {
         commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?publicTier():t.tier,
         verifiedAt:t.verifiedAt,updateStatus:v2?sql<'active'|'outdated'|'unresponsive'>`${currentUpdate()}`:t.updateStatus,pendingChanges:v2?sql<boolean>`${currentPending()}`:t.pendingChanges,worksWithCount:sql<number>`works_with_major_count(${t.profileId})`})
         .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy')).limit(f.pageSize).offset((f.page-1)*f.pageSize);
-      const page={...roster,...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,...row})=>({...(v2?this.validSummary(row):row),...(v2?{view:'public' as const}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
+      const page={...roster,...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,legalForm,...row})=>({...(v2?this.validSummary(row):row),...(v2?{view:'public' as const,legalForm:knownLegalForm(legalForm)}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
       return v2?catalogPublicPageSchema.parse(page):page;
     });
   }
@@ -274,14 +282,16 @@ export class CatalogService {
     const coherent=(await tx.execute<{valid:boolean}>(sql`select catalog_projection_current(${profileId}) as valid`)).rows[0]?.valid;
     if(!coherent)throw new ProblemException(404,'not_found','Компания не найдена');
     const base=await this.companyFromSnapshot(tx,profileId,role,'current',actor);
-    const row=(await tx.execute<{card:Record<string,unknown>;regions:string[]}>(sql`select card,array(select code from catalog_profile_facet f
-      where f.profile_id=c.profile_id and f.facet='region' order by code) as regions from catalog_visible c where profile_id=${profileId}`)).rows[0]!;
+    const found=(await tx.execute<{card:Record<string,unknown>;regions:string[];legalForm:string|null}>(sql`select card,array(select code from catalog_profile_facet f
+      where f.profile_id=c.profile_id and f.facet='region' order by code) as regions,${await catalogLegalFormAvailable(tx)?sql`c.legal_form`:sql`null`} as "legalForm"
+      from catalog_visible c where profile_id=${profileId}`)).rows[0]!;
+    const row={...found,legalForm:legalFormFields(found.legalForm)};
     const pointers=(await tx.execute<{kind:SectionKind;sectionId:string;revisionId:string;organizationId:string}>(sql`
       select kind,profile_section_id as "sectionId",section_revision_id as "revisionId",organization_id as "organizationId" from catalog_projection_section where profile_id=${profileId}`)).rows;
     const contexts={} as Record<SectionKind,{profileId:string;organizationId:string;sectionId:string;revisionId:string}>;
     for(const p of pointers)contexts[p.kind]={profileId,organizationId:p.organizationId,sectionId:p.sectionId,revisionId:p.revisionId};
     const sections=await readCatalogVerifiedSections(tx,contexts);
-    const page={...base,contractVersion:2 as const,view:'public' as const,legalName:sections.main_information.legalInformation.legalName,
+    const page={...base,contractVersion:2 as const,view:'public' as const,...row.legalForm,legalName:sections.main_information.legalInformation.legalName,
       suppliedNameEn:sections.main_information.legalInformation.alternativeName,profileRegisteredAt:row.card.profileRegisteredAt,regions:row.regions,verifiedSections:sections,companyPhone:sections.main_information.companyPhone,companyEmail:sections.main_information.contactEmail,
       certificates:sections.certificates.certificates.filter(c=>c.verified&&!c.notHeld).map(c=>({type:c.certificateType?.code??c.customTypeName??'',validUntil:c.expiresOn}))};
     const state=(await tx.execute<{updateStatus:'active'|'outdated'|'unresponsive';pendingChanges:boolean;profileRegisteredAt:string;checkedOn:string|null;enhancedDone:boolean}>(sql`
@@ -310,7 +320,7 @@ export class CatalogService {
       from profile_section s left join section_revision r on r.profile_section_id=s.id and r.organization_id=s.organization_id
       where s.profile_id=${profileId} and s.organization_id=${p.organizationId}`)).rows;
     const selectedSections=[];
-    let legal: {legalName:string|null; alternativeName:string|null}|undefined;
+    let legal: {legalName:string|null; alternativeName:string|null; legalForm:string|null}|undefined;
     for(const kind of SECTION_KINDS){
       const c=current.find(c=>c.kind===kind),r=c?.revisionId?sources.find(r=>r.sectionId===c.sectionId&&r.revisionId===c.revisionId):null;
       if(c?.revisionId&&!r)throw new ProblemException(404,'not_found','Компания не найдена');
@@ -321,7 +331,7 @@ export class CatalogService {
     }
     const visible=(await tx.execute<{visible:boolean}>(sql`select catalog_projection_current(${profileId}) as visible`)).rows[0]?.visible;
     const {organizationName,...fields}=p;
-    const names=catalogCompanyNames(p.bin,organizationName,legal?.legalName,legal?.alternativeName);
+    const {nameNormalized:_search,...names}=catalogCompanyNames(p.bin,organizationName,legal?.legalName,legal?.alternativeName,legal?.legalForm);
     return catalogInternalCompanySchema.parse({contractVersion:2,view:'internal',profileId,...fields,...names,profileRegisteredAt:new Date(p.profileRegisteredAt).toISOString(),
       verifiedAt:p.verifiedAt?new Date(p.verifiedAt).toISOString():null,selectedSections,published:visible?await this.publicCompany(tx,profileId,actor.role,actor):null});
   }

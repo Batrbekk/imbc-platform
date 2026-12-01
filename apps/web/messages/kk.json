@@ -5087,6 +5087,7 @@
       "sortPrefix": "Сұрыптау: {label}",
       "columns": {
         "name": "Компания",
+        "legalForm": "Нысан",
         "region": "Өңір",
         "product": "Өнімдер",
         "verification": "Тексеру және Tier",
@@ -5107,6 +5108,7 @@
       "removeChip": "Тазарту: {label}",
       "codesLine": "СЭҚ ТН: {code}",
       "copyBin": "БСН көшіру",
+      "legalFormHint": "Ұйымдық-құқықтық нысан: {form}",
       "nameUnconfirmed": "Атауы дереккөзбен расталмаған: e-Ondiris пен Adata заңды атауды қайтармады",
       "nameUnconfirmedShort": "Атауы дереккөзбен расталмаған",
       "exportDialog": {

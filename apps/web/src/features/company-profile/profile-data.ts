@@ -7,6 +7,7 @@ import {
   COMMODITY_GROUPS,
   type CompanyPage,
   entryDisplayName,
+  type LegalFormCode,
   type Locale,
   PROFILE_STATUSES,
   type ProfileStatus as ProfileLifecycle,
@@ -39,6 +40,8 @@ export type ProfileStatus =
 export type ProfileView = {
   /** Название на языке интерфейса: en — nameEn, kk и ru — nameRu. */
   name: string;
+  /** Delta v1.4: короткая форма собственности, плашкой в шапке. */
+  legalForm?: LegalFormCode | null;
   bin: string;
   /** Подписи `main_information.regions` на языке интерфейса; без них — коды (`regions`, затем `region`). */
   regions: string[];
@@ -114,6 +117,7 @@ export function unpublishedCard(
       nameEn: internal.nameEn ?? main.legalInformation.alternativeName ?? main.legalInformation.legalName ?? name,
       legalName: main.legalInformation.legalName,
       suppliedNameEn: main.legalInformation.alternativeName,
+      legalForm: internal.legalForm ?? null,
       region: "",
       regions: [],
       commodityGroups: COMMODITY_GROUPS.filter((group) => groups.has(group)),
@@ -324,6 +328,7 @@ export function profileView(
   const codes = "regions" in company && company.regions.length ? company.regions : company.region ? [company.region] : [];
   return {
     name: companyNames(company, locale)[0],
+    legalForm: "legalForm" in company ? (company.legalForm ?? null) : null,
     bin: company.bin,
     regions: labels.length ? labels : codes,
     statuses: statusesOf(company, verified, unpublished),
