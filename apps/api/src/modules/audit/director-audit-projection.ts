@@ -49,8 +49,8 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
     // Owner decision 30.11.2026: the administrator's Adata and e-Ondiris sync of one company.
     external_sync: 'requested run',
     e_ondiris: 'scope.accepted',
-    // MIG-09/10, owner's decision 01.12.2026: one event per run of test-publish-imported.
-    migration: 'access applied imbc_acceptance invite pdf_attached pdf_map_staged resolved sme_seal staged test_publication_applied test_publication_reverted',
+    // MIG-09/10, owner's decision 01.12.2026: one event per run of test-publish-imported and of import-enrich.
+    migration: 'access applied imbc_acceptance import_enriched invite pdf_attached pdf_map_staged resolved sme_seal staged test_publication_applied test_publication_reverted',
     pull_api: 'issued manage revoked use',
   }),
   administration: group({

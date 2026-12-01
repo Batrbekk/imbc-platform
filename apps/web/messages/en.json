@@ -736,6 +736,7 @@
       "migration_applied": "Data migration applied",
       "migration_test_publication_applied": "Import test publication applied",
       "migration_test_publication_reverted": "Import test publication reverted",
+      "migration_import_enriched": "Import enriched with region and commodity group",
       "migration_imbc_acceptance": "Migrated data accepted by IMBC",
       "migration_pdf_attached": "PDF attached to migration",
       "migration_pdf_map_staged": "PDF mapping staged",

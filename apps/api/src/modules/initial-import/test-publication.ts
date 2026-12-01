@@ -297,7 +297,8 @@ export async function planTestPublication(pool: pg.Pool): Promise<TestPublicatio
   return plan;
 }
 
-async function publishOne(
+/** One profile under its lock; the caller owns the transaction (also import-enrichment.ts, revert → enrich → publish). */
+export async function publishOne(
   tx: Database,
   scope: Scope,
   runId: string,
@@ -452,7 +453,7 @@ const withoutMode = <T extends { mode: string; runId: string }>(value: T) => {
   return rest;
 };
 
-type Marker = {
+export type Marker = {
   id: string;
   profileId: string;
   organizationId: string;
@@ -467,7 +468,7 @@ type Marker = {
 async function humanChange(
   tx: Database,
   marker: Marker,
-  sections: { kind: SectionKind; verified: string | null; pending: string | null; authored: boolean }[],
+  sections: Pick<MarkerSection, 'kind' | 'verified' | 'pending' | 'authored'>[],
 ): Promise<KeepReason | null> {
   const p = (
     await tx.execute<{ same: boolean; reviewed: boolean; tier: boolean; confirmed: boolean }>(sql`
@@ -487,44 +488,62 @@ async function humanChange(
   return null;
 }
 
-async function revertOne(
+type MarkerSection = {
+  id: string;
+  kind: SectionKind;
+  working: string | null;
+  verified: string | null;
+  pending: string | null;
+  authored: boolean;
+};
+
+/**
+ * Active test publication of one profile and whether a person changed it since (revert keeps such a profile).
+ * With `lock` the profile, marker and sections are locked in revert's order; without it the read fits a read-only plan.
+ */
+export async function markerState(
+  tx: Database,
+  markerId: string,
+  lock: boolean,
+): Promise<{ scope: Scope; marker: Marker; sections: MarkerSection[]; keep: KeepReason | null } | null> {
+  const head = (
+    await tx.execute<{ profileId: string; organizationId: string }>(sql`
+    select profile_id as "profileId",organization_id as "organizationId" from test_publication where id=${markerId}`)
+  ).rows[0];
+  if (!head) return null;
+  const scope = { profileId: head.profileId, organizationId: head.organizationId };
+  if (lock)
+    await tx.execute(
+      sql`select id from manufacturer_profile where id=${scope.profileId} and organization_id=${scope.organizationId} for no key update`,
+    );
+  const marker = (
+    await tx.execute<Marker>(sql`
+    select id,profile_id as "profileId",organization_id as "organizationId",published_at::text as "publishedAt",
+      verified_at::text as "verifiedAt",revisions,update_status_before::text as "updateStatusBefore",news_cursor_seeded as "newsCursorSeeded"
+    from test_publication where id=${markerId} and reverted_at is null ${lock ? sql`for update` : sql``}`)
+  ).rows[0];
+  if (!marker) return null;
+  const sections = (
+    await tx.execute<MarkerSection>(sql`
+    select s.id,s.kind,s.working_revision_id as working,s.verified_revision_id as verified,s.pending_revision_id as pending,
+      coalesce(w.author_id is not null,false) as authored
+    from profile_section s left join section_revision w on w.id=s.working_revision_id and w.organization_id=s.organization_id
+    where s.profile_id=${scope.profileId} and s.organization_id=${scope.organizationId} order by s.id ${lock ? sql`for update of s` : sql``}`)
+  ).rows;
+  return { scope, marker, sections, keep: await humanChange(tx, marker, sections) };
+}
+
+/** One profile under its lock; the caller owns the transaction (also import-enrichment.ts, revert → enrich → publish). */
+export async function revertOne(
   tx: Database,
   markerId: string,
   runId: string,
   audit: AuditService,
 ): Promise<{ outcome: 'reverted' | 'not_published' | KeepReason }> {
   await tx.execute(sql`set local lock_timeout = '5s'`);
-  const head = (
-    await tx.execute<{ profileId: string; organizationId: string }>(sql`
-    select profile_id as "profileId",organization_id as "organizationId" from test_publication where id=${markerId}`)
-  ).rows[0];
-  if (!head) return { outcome: 'not_published' };
-  const scope = { profileId: head.profileId, organizationId: head.organizationId };
-  await tx.execute(
-    sql`select id from manufacturer_profile where id=${scope.profileId} and organization_id=${scope.organizationId} for no key update`,
-  );
-  const marker = (
-    await tx.execute<Marker>(sql`
-    select id,profile_id as "profileId",organization_id as "organizationId",published_at::text as "publishedAt",
-      verified_at::text as "verifiedAt",revisions,update_status_before::text as "updateStatusBefore",news_cursor_seeded as "newsCursorSeeded"
-    from test_publication where id=${markerId} and reverted_at is null for update`)
-  ).rows[0];
-  if (!marker) return { outcome: 'not_published' };
-  const sections = (
-    await tx.execute<{
-      id: string;
-      kind: SectionKind;
-      working: string | null;
-      verified: string | null;
-      pending: string | null;
-      authored: boolean;
-    }>(sql`
-    select s.id,s.kind,s.working_revision_id as working,s.verified_revision_id as verified,s.pending_revision_id as pending,
-      coalesce(w.author_id is not null,false) as authored
-    from profile_section s left join section_revision w on w.id=s.working_revision_id and w.organization_id=s.organization_id
-    where s.profile_id=${scope.profileId} and s.organization_id=${scope.organizationId} order by s.id for update of s`)
-  ).rows;
-  const keep = await humanChange(tx, marker, sections);
+  const state = await markerState(tx, markerId, true);
+  if (!state) return { outcome: 'not_published' };
+  const { scope, marker, sections, keep } = state;
   if (keep) return { outcome: keep };
   const at = new Date();
   for (const section of sections) {

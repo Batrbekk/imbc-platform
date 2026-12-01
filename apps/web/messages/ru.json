@@ -736,6 +736,7 @@
       "migration_applied": "Применён перенос данных",
       "migration_test_publication_applied": "Проведена тестовая публикация импорта",
       "migration_test_publication_reverted": "Тестовая публикация импорта отменена",
+      "migration_import_enriched": "Импорт дополнен регионом и товарной группой",
       "migration_imbc_acceptance": "IMBC принял перенесённые данные",
       "migration_pdf_attached": "К переносу приложен PDF",
       "migration_pdf_map_staged": "Подготовлено сопоставление PDF",

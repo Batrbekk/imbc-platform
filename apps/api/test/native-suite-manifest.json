@@ -129,6 +129,8 @@
     ],
     "unit_only": [
       "test/test-publish-imported-cli.test.ts",
+      "test/import-enrich-cli.test.ts",
+      "test/region-match.test.ts",
       "test/portal-multipart-inquiry-file-unit.test.ts",
       "test/portal-inquiry-file-unit.test.ts",
       "test/catalog-pdf.test.ts",
@@ -263,7 +265,8 @@
       "test/adata-prototype-snapshot.integration.test.ts"
     ],
     "test_publish": [
-      "test/test-publish-imported.integration.test.ts"
+      "test/test-publish-imported.integration.test.ts",
+      "test/import-enrichment.integration.test.ts"
     ]
   },
   "separateSeed31Process": "Immutable175-member archive, actual old source and original policy76; no-reset phase preserves all hashes and exactly approved policy4",
