@@ -7,16 +7,19 @@ import {
 const date = new Date('2026-11-18T08:07:06.000Z');
 const meta = { snapshotTime: date.toISOString(), filters: { q: 'құбыр | труба', group: ['A'] } };
 const sample: CatalogExportRow = Array(CATALOG_EXPORT_COLUMNS.length).fill(null);
-sample[0] = '000123456789';
-sample[1] = 'Металл & құбыр';
-sample[17] = '\n=2+2';
-sample[19] = '0023456789';
-sample[22] = 17;
-sample[26] = false;
-sample[27] = date;
-sample[32] = date;
-sample[33] = date;
-sample[34] = true;
+const at = (column: (typeof CATALOG_EXPORT_COLUMNS)[number]) => CATALOG_EXPORT_COLUMNS.indexOf(column);
+sample[at('bin')] = '000123456789';
+sample[at('company_name_en')] = 'Металл & құбыр';
+// Delta v1.4: the short legal form sits next to the legal name.
+sample[at('legal_form')] = 'ТОО';
+sample[at('product_name_en')] = '\n=2+2';
+sample[at('tn_ved_code')] = '0023456789';
+sample[at('workshop_count')] = 17;
+sample[at('site_surveyed')] = false;
+sample[at('last_site_visit_on')] = date;
+sample[at('verified_at')] = date;
+sample[at('due_diligence_checked_on')] = date;
+sample[at('pending_changes')] = true;
 
 async function opened(bytes: Buffer): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
@@ -39,13 +42,17 @@ describe('bounded scheduled catalog workbook', () => {
     ]);
     expect(scheduled.worksheets.map(sheet => sheet.name)).toEqual(['Manufacturers', 'Metadata']);
     const current = scheduled.getWorksheet('Manufacturers')!;
-    expect(cells(current, 35)).toEqual(cells(plain.getWorksheet('Manufacturers')!, 35));
+    expect(CATALOG_EXPORT_COLUMNS).toHaveLength(36);
+    expect(cells(current, 36)).toEqual(cells(plain.getWorksheet('Manufacturers')!, 36));
     expect(cells(scheduled.getWorksheet('Metadata')!, 2)).toEqual(cells(plain.getWorksheet('Metadata')!, 2));
     expect(current.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
     expect(current.getCell('A2').value).toBe('000123456789');
-    expect(current.getCell('R2').value).toBe("'\n=2+2");
-    expect(current.getCell('AB2').numFmt).toBe('yyyy-mm-dd');
-    expect(current.getCell('AG2').numFmt).toBe('yyyy-mm-dd hh:mm:ss');
+    expect(current.getCell('D1').value).toBe('legal_form');
+    expect(current.getCell('D2').value).toBe('ТОО');
+    expect(current.getCell('S2').value).toBe("'\n=2+2");
+    expect(current.getCell('AC2').numFmt).toBe('yyyy-mm-dd');
+    expect(current.getCell('AH2').numFmt).toBe('yyyy-mm-dd hh:mm:ss');
+    expect(current.getCell('AI2').numFmt).toBe('yyyy-mm-dd');
   });
 
   it('keeps a valid header-only export and refuses a compressed workbook above its byte limit', async () => {

@@ -1,5 +1,5 @@
 import { catalogCompanyNames } from '../catalog/catalog-company-name.js';
-import { COMMODITY_GROUPS, SECTION_KINDS, normalizeCompanyName, type SectionKind } from '@imbc/contracts';
+import { COMMODITY_GROUPS, SECTION_KINDS, type SectionKind } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import { MainInformationHandler } from '../profiles/main-information.handler.js';
@@ -103,9 +103,9 @@ export async function rebuildVerifiedCatalogProjection(
     ? (await tx.execute<{ worksWithCount: number }>(sql`select works_with_major_count(${scope.profileId}) as "worksWithCount"`)).rows[0]!
     : { worksWithCount: 0 };
   const focal = contacts.contacts.find((c) => c.isFocalPoint);
-  const {nameRu,nameEn} = catalogCompanyNames(profile.bin,profile.organizationName,
-    main.legalInformation.legalName,main.legalInformation.alternativeName);
-  const normalizedNames = [...new Set([nameRu, nameEn].map(normalizeCompanyName))].join(' ');
+  // Delta v1.4: short display names and the short legal form (ТОО, АО…); the search keeps the full names too.
+  const {nameRu,nameEn,legalForm,nameNormalized:normalizedNames} = catalogCompanyNames(profile.bin,profile.organizationName,
+    main.legalInformation.legalName,main.legalInformation.alternativeName,main.legalInformation.legalForm);
   const mainTnved = products.lines.find((line) => line.tnVedCode?.trim())?.tnVedCode ?? null;
   const region = main.selectedRegions[0]?.code ?? '';
   const publicCertificates = certificates.certificates.filter((c) => c.status === 'verified' || c.status === 'expired');
@@ -140,7 +140,7 @@ export async function rebuildVerifiedCatalogProjection(
       diligence:{checkedOn:profile.checkedOn,enhancedDone:profile.enhancedDone},siteSurveySummary:survey.summary,
       profileRegisteredAt:new Date(profile.profileRegisteredAt).toISOString(),legalName:main.legalInformation.legalName,
       suppliedNameEn:main.legalInformation.alternativeName,verifiedRevisionIds:revisions,verifiedSections:sections};
-    const header={bin:profile.bin,name_en:nameEn,name_ru:nameRu,name_normalized:normalizedNames,region:regions[0]??'',
+    const header={bin:profile.bin,name_en:nameEn,name_ru:nameRu,name_normalized:normalizedNames,legal_form:legalForm,region:regions[0]??'',
       commodity_groups:commodityGroups,commodity_types:unique(products.selectedReferences.commodityTypes.map(t=>t.code)),
       tnved_codes:unique(products.lines.map(p=>p.tnVedCode)),kpved_codes:unique(products.lines.flatMap(p=>p.kpved.map(k=>k.code))),
       oked_codes:unique(main.legalInformation.oked.map(o=>o.code)),certificate_types:types,certificates_valid_until:dates,

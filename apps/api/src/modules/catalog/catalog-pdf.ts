@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { catalogPublicCompanySchema, type CatalogPublicCompany } from '@imbc/contracts';
+import { catalogPublicCompanySchema, companyNameWithForm, type CatalogPublicCompany } from '@imbc/contracts';
 import { fileURLToPath } from 'node:url';
 const font = fileURLToPath(new URL('../../../assets/NotoSans-Regular.ttf', import.meta.url));
 export type CatalogPdfLocale = 'kk' | 'ru' | 'en';
@@ -288,7 +288,9 @@ export async function catalogCompanyPdf(input: CatalogPublicCompany, locale: Cat
   const company = catalogPublicCompanySchema.parse(input);
   const index = ({ kk: 0, ru: 1, en: 2 } as const)[locale], l = (key: Key) => labels[key][index];
   const text = (value: Value) => (typeof value === 'boolean' ? l(value ? 'yes' : 'no') : String(value ?? '')).normalize('NFC');
-  const companyName = locale === 'en' ? company.nameEn : company.nameRu;
+  // Delta v1.4: the title is the short name with the short form («КазСтрой · ТОО»); the full legal name and ОПФ stay in
+  // the legal information below.
+  const companyName = companyNameWithForm(locale === 'en' ? company.nameEn : company.nameRu, company.legalForm, locale);
   return new Promise((resolve, reject) => {
     // Разрывы страниц ставит сам макет (как в прототипе), поэтому нижнее поле pdfkit — только запас.
     const pdf = new PDFDocument({ size: 'A4', autoFirstPage: false, margins: { top: 0, bottom: 0, left: MARGIN, right: MARGIN }, bufferPages: true,

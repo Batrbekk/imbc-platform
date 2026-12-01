@@ -2,7 +2,7 @@ import { Writable } from 'node:stream';
 import { setImmediate as letZipDrain } from 'node:timers/promises';
 import ExcelJS from 'exceljs';
 export const CATALOG_EXPORT_COLUMNS = [
- 'bin','company_name_en','company_legal_name','production_region','production_city','legal_address','production_address','website','company_contact_email','company_phone',
+ 'bin','company_name_en','company_legal_name','legal_form','production_region','production_city','legal_address','production_address','website','company_contact_email','company_phone',
  'focal_point_name','focal_point_position','focal_point_email','focal_point_phone','oked_codes','commodity_group','commodity_type','product_name_en','product_name_ru','tn_ved_code',
  'kpved_codes','production_capacity','workshop_count','utilisation_percent','total_headcount','certificates','site_surveyed','last_site_visit_on','profile_tier','product_tier_3',
  'unified_register_registered','works_with_major_count','verified_at','due_diligence_checked_on','pending_changes',
@@ -11,7 +11,10 @@ export type CatalogExportCell=string|number|boolean|Date|null;
 export type CatalogExportRow=CatalogExportCell[];
 /** Excel treats ASCII hyphen as formula syntax too. Preserve source values as literal text. */
 export function literalSpreadsheetText(value:string):string{return /^[\s\u0000-\u001f]*[=+\-−@]/u.test(value)?`'${value}`:value;}
-const iso=(v:Date,column:number)=>column===27||column===33?v.toISOString().slice(0,10):v.toISOString();
+// Delta v1.4 added `legal_form` after the legal name: date columns are found by name, not by a fixed position.
+const DATE_ONLY=new Set<number>([CATALOG_EXPORT_COLUMNS.indexOf('last_site_visit_on'),CATALOG_EXPORT_COLUMNS.indexOf('due_diligence_checked_on')]);
+const DATE_TIME_COLUMN=CATALOG_EXPORT_COLUMNS.indexOf('verified_at')+1;
+const iso=(v:Date,column:number)=>DATE_ONLY.has(column)?v.toISOString().slice(0,10):v.toISOString();
 export function catalogCsv(rows:CatalogExportRow[]):Buffer{
  const cell=(v:CatalogExportCell,column:number)=>`"${(v===null?'':v instanceof Date?iso(v,column):typeof v==='string'?literalSpreadsheetText(v):String(v)).replaceAll('"','""')}"`;
  return Buffer.from('\uFEFF'+[CATALOG_EXPORT_COLUMNS.map(cell).join(';'),...rows.map(r=>r.map(cell).join(';'))].join('\r\n')+'\r\n','utf8');
@@ -19,7 +22,7 @@ export function catalogCsv(rows:CatalogExportRow[]):Buffer{
 type ExportMetadata = {snapshotTime:string;filters:unknown};
 const spreadsheetValues = (row: CatalogExportRow) => row.map(v => typeof v === 'string' ? literalSpreadsheetText(v) : v);
 const styleCatalogRow = (row: ExcelJS.Row) => row.eachCell(cell => {
-  if (cell.value instanceof Date) cell.numFmt=cell.address.replace(/[0-9]+$/,'')==='AG'?'yyyy-mm-dd hh:mm:ss':'yyyy-mm-dd';
+  if (cell.value instanceof Date) cell.numFmt=Number(cell.col)===DATE_TIME_COLUMN?'yyyy-mm-dd hh:mm:ss':'yyyy-mm-dd';
   else if (typeof cell.value === 'string') cell.numFmt='@';
 });
 const metadataRows = (count: number, metadata: ExportMetadata) => [

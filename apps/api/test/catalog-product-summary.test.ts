@@ -10,6 +10,8 @@ vi.mock('../src/modules/catalog/catalog-reader.js', () => ({
 }));
 vi.mock('../src/modules/catalog/catalog-company-projector.js', () => ({
   catalogV2Available: async () => true,
+  // Delta v1.4: the stub page has no projection column; the search reads no form.
+  catalogLegalFormAvailable: async () => false,
   readCatalogSection: vi.fn(),
   readCatalogVerifiedSections: vi.fn(),
 }));

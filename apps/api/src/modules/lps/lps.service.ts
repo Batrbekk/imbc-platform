@@ -30,6 +30,7 @@ import { PG_POOL, type Database } from '../../database/database.module.js';
 import { auditEntries } from '../../database/schema/index.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { catalogInternalCte } from '../catalog/catalog-internal-query.js';
+import { catalogCompanyNames } from '../catalog/catalog-company-name.js';
 import { canReadInternalProfileLink, projectLpsStaffEntry } from './lps-profile-visibility.js';
 import { LPS_AUDIT_ROUTES, type LpsAuditAction, type LpsAuditRoute } from './lps-audit-routes.js';
 import { appendLpsResolution, listLpsEvidence, listLpsResolutions } from './lps-evidence.js';
@@ -112,14 +113,20 @@ export class LpsService {
       const { q, profileId, locale } = lpsManufacturerLookupQuerySchema.parse(raw);
       const like = q === undefined ? null : `%${escapeLpsLike(q)}%`;
       // Use the internal catalogue's current names, including the editable producer drafts visible to these staff.
-      const name = locale === 'en' ? sql`coalesce(nullif(name_en,''),name_ru)` : sql`name_ru`;
+      // Delta v1.4: the short name and the short legal form, as in the catalogue («КазСтрой · ТОО»).
       const matches = profileId ? sql`profile_id=${profileId}::uuid`
         : sql`(name_ru ilike ${like} or name_en ilike ${like} or bin ilike ${like})`;
-      const { rows } = await tx.execute<LpsManufacturerLookupItem>(sql`
-        ${catalogInternalCte()} select v.profile_id as id,${name} as name,bin from catalog_visible v
+      const { rows } = await tx.execute<{ id: string; bin: string | null; organizationName: string; legalName: string | null;
+        alternativeName: string | null; legalFormSource: string | null }>(sql`
+        ${catalogInternalCte()} select v.profile_id as id,bin,organization_name as "organizationName",legal_name as "legalName",
+          alternative_name as "alternativeName",legal_form_source as "legalFormSource" from catalog_visible v
         where ${matches} and exists (select 1 from organizations o where o.id=v.organization_id and o.type='manufacturer')
-        order by name, v.profile_id limit 20`);
-      return lpsManufacturerLookupResponseSchema.parse({ items: rows });
+        order by name_sort, v.profile_id limit 20`);
+      const items: LpsManufacturerLookupItem[] = rows.map((row) => {
+        const names = catalogCompanyNames(row.bin ?? '', row.organizationName, row.legalName, row.alternativeName, row.legalFormSource);
+        return { id: row.id, name: locale === 'en' ? names.nameEn : names.nameRu, bin: row.bin, legalForm: names.legalForm };
+      });
+      return lpsManufacturerLookupResponseSchema.parse({ items });
     });
   }
   private async record(
