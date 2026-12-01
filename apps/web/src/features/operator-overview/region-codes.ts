@@ -7,7 +7,8 @@ export const REGIONS: Record<string, readonly string[]> = {
   atyrau: ["KZ-ATY", "KZ-23"],
   wko: ["KZ-ZAP", "KZ-27"],
   zhambyl: ["KZ-ZHA", "KZ-31"],
-  zhetysu: ["KZ-ZHE", "KZ-33"],
+  // KZ-ZHT is the stand dictionary code (import reference data of 30.11.2026, MIG-09/10).
+  zhetysu: ["KZ-ZHT", "KZ-ZHE", "KZ-33"],
   karaganda: ["KZ-KAR", "KZ-35"],
   kostanay: ["KZ-KUS", "KZ-KOS", "KZ-39"],
   kyzylorda: ["KZ-KZY", "KZ-43"],
