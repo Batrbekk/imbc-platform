@@ -1,4 +1,5 @@
 import {Field,inputClass} from '@/portal/ui/field';
+import {Disclosure} from '@/portal/ui/disclosure';
 import {Icon} from '@/portal/ui/icon';
 import {ForecastAdminHome,ForecastEditionDesk} from '@/features/forecast/edition-admin';
 import {StaffForecastPage} from './manufacturer-forecast';
@@ -81,6 +82,7 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
   const fmt=useFormat();
   const u=useTranslations("portal.ui");
   const [title,setTitle]=useState(""),[notes,setNotes]=useState("");
+  const [publishSlot,setPublishSlot]=useState<HTMLDivElement|null>(null);
   const queryClient = useQueryClient();
   const ids = useId();
   const [workbook, setWorkbook] = useState<File>();
@@ -277,15 +279,18 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
       {step===2&&<PortalButton label={p('back')} disabled={busy} onClick={()=>clearReview()}/>}
       {step===1&&<PortalButton form={ids+'-source'} type="submit" primary label={p('next')} disabled={busy||!ready}/>}
       {step===2&&<PortalButton primary label={p('next')} disabled={!acknowledged||busy||!review?.data.sourceRows} onClick={()=>void submitDraft()}/>}
+      {/* Шаг 3: подтверждение и «Опубликовать версию» — в нижней панели, а не под списком направлений. */}
+      {step===3&&<div ref={setPublishSlot} className="pub-footer-publish"/>}
     </>}>
      <div className="pub-form" data-wizard-step={step}><ol className="pub-steps">{([1,2,3] as const).map(n=><li key={n} className={n===step?'current':n<step?'complete':''} aria-current={n===step?'step':undefined}><span>{n<step?<Icon name="check"/>:n}</span>{p('step'+n)}</li>)}</ol>
      {step===1&&<form className="pub-form" id={ids+'-source'} onSubmit={requestReview}>
        <Field id="pub-file" label={p('file')}><label className="pub-upload" htmlFor="pub-file"><Icon name="file-xls"/><span>{workbook?.name??p('chooseExcel')}</span><small>XLSX</small><input id="pub-file" type="file" accept=".xlsx" disabled={busy} aria-label={p('file')} onChange={e=>{clearReview();setWorkbook(e.target.files?.[0]);}}/></label></Field>
        <Field id="pub-title" label={p('versionTitle')}><input className={inputClass} id="pub-title" required maxLength={120} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)}/></Field>
        <Field id="pub-notes" label={p('notes')}><textarea id="pub-notes" className={inputClass} rows={2} maxLength={2000} disabled={busy} value={notes} onChange={e=>setNotes(e.target.value)}/></Field>
-       <details className="pub-columns" open={!mapping||!horizon?undefined:true}><summary>{p('settings')}</summary><div className="pub-form">
+       {/* Общий Collapsible портала вместо нативного <details> (вёрстка мастера, 01.12.2026). */}
+       <Disclosure title={p('settings')} className="pub-settings"><div className="pub-form">
          <Field id={ids+'-horizon'} label={t('horizon')}><input id={ids+'-horizon'} className={inputClass} inputMode="numeric" maxLength={4} pattern="[1-9][0-9]{3}" value={horizon} disabled={busy} onChange={e=>{clearReview();setHorizon(e.target.value);}}/></Field>
-         <Field id={ids+'-aliases'} label={t('mapping')} hint={p('aliasHelp')}><input id={ids+'-aliases'} type="file" accept="application/json,.json" disabled={busy} onChange={e=>{clearReview();setMapping(e.target.files?.[0]);}}/>{mapping&&<span>{mapping.name}</span>}</Field></div></details>
+         <Field id={ids+'-aliases'} label={t('mapping')} hint={p('aliasHelp')}><input id={ids+'-aliases'} type="file" accept="application/json,.json" disabled={busy} onChange={e=>{clearReview();setMapping(e.target.files?.[0]);}}/>{mapping&&<span>{mapping.name}</span>}</Field></div></Disclosure>
      </form>}
      {step===2&&review&&<><div className={'pub-callout '+(review.data.issueCount?'danger':'success')}><Icon name={review.data.issueCount?'warning-circle':'check-circle'}/><strong>{p('reviewCount',{rows:fmt.number(review.data.sourceRows),issues:fmt.number(review.data.issueCount)})}</strong></div>
        {review.references&&<BookReferences value={review.references}/>}
@@ -293,7 +298,7 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
        {preview&&<><details className="pub-columns"><summary>{p('recognized')} ({fmt.number((preview.hasGroup?9:8)+(preview.book?1:0))})</summary><ul>{(preview.hasGroup?['group' as const,...headerKeys]:headerKeys).map(k=><li key={k}>{column(k)}</li>)}{preview.book&&<li>{p('fpal')}</li>}</ul></details><h3 className="section-title">{p('preview')}</h3><div className="pub-preview"><table className="data-table"><thead><tr>{previewKeys.map(k=><th scope="col" key={k}>{column(k)}</th>)}</tr></thead><tbody>{preview.rows.map((r,i)=><tr key={i}>{previewKeys.map(k=><td key={k}>{r[k]??'—'}</td>)}</tr>)}</tbody></table></div></>}
        <details className="pub-columns"><summary>{t('approvedLabels')}</summary><IntakeSummary data={review.data}/></details>
        <label className="flex items-start gap-2"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged}/>{t('attestation')}</label></>}
-     {staged&&<><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose}/><Link to={'/imbc/forecast/publication/'+staged.versionId}>{p('review')}</Link></>}
+     {staged&&<><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose} actionsTarget={publishSlot}/><Link to={'/imbc/forecast/publication/'+staged.versionId}>{p('review')}</Link></>}
      {busy&&<p role="status">{t('loading')}</p>}{problem&&<p className="pub-error" role="alert">{problem}</p>}
      </div></Panel>;
   }

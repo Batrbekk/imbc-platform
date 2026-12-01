@@ -195,6 +195,12 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
   expect(within(dlg).getByText("PDF not attached")).toBeTruthy();
   expect(within(dlg).getByText(/Without a PDF: 1 commodity\. This does not block publication\./)).toBeTruthy();
   expect(within(dlg).getByDisplayValue("QA edition 2044")).toBeTruthy();
+  // Step 3 layout: labelled portal fields; attestation and publish sit in the window footer next to Cancel.
+  expect((within(dlg).getByRole("textbox", { name: "Version name / date *" }) as HTMLInputElement).value).toBe("QA edition 2044");
+  const footer = dlg.querySelector("footer")!;
+  expect(within(footer).getByRole("button", { name: "Publish version" })).toBeTruthy();
+  expect(within(footer).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(within(footer).getByRole("checkbox")).toBeTruthy();
   expect(calls.mock.calls.some(([u]) => String(u).endsWith("/publish"))).toBe(false);
 });
 

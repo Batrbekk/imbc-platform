@@ -1,5 +1,6 @@
 import { DataTable } from "@/portal/ui/data-table";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -19,6 +20,7 @@ import { Panel } from "@/portal/ui/panel";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { Button } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
+import { Field, inputClass } from "@/portal/ui/field";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Pagination } from "@/portal/ui/pagination";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -250,13 +252,17 @@ export function ForecastEditionDesk({
   readOnly = false,
   initial,
   afterPublish,
+  actionsTarget,
 }: {
   scope: ForecastScope;
   version: string;
   initial?: { title: string; notes: string };
   readOnly?: boolean;
   afterPublish?: () => void;
+  /** Нижняя панель окна: туда выносятся подтверждение и «Опубликовать версию». */
+  actionsTarget?: HTMLElement | null;
 }) {
+  const fieldId = useId();
   const t = useTranslations("portalForecastEditions"),
     small = useSmallScreen(),
     fmt = usePortalFormat(),
@@ -352,78 +358,8 @@ export function ForecastEditionDesk({
       working(false);
     }
   }
-  return (
-    <section className="pub-section">
-      {editable && (
-        <>
-          <h3>{t("step3")}</h3>
-          <div className="pub-form">
-            <label>
-              {t("versionTitle")}
-              <input
-                className="portal-input"
-                value={form.title}
-                maxLength={120}
-                onChange={(e) => write({ ...form, title: e.target.value })}
-              />
-            </label>
-            <label>
-              {t("notes")}
-              <textarea
-                className="portal-input"
-                value={form.notes}
-                maxLength={2000}
-                rows={2}
-                onChange={(e) => write({ ...form, notes: e.target.value })}
-              />
-            </label>
-            <Button
-              label={t("save")}
-              disabled={(!dirty && !initialForm) || !form.title.trim() || busy || small}
-              onClick={() =>
-                void mutate(ep + "/" + version, {
-                  method: "PUT",
-                  headers: fh(scope),
-                  json: { title: form.title.trim(), notes: form.notes, revision: form.base },
-                })
-              }
-            />
-          </div>
-          <p className="section-subtitle">{t("pdfHelp")}</p>
-        </>
-      )}
-      {(editable || attachable) && missingPdf > 0 && (
-        <p className="pub-callout" role="status" data-forecast-missing-pdf={missingPdf}>
-          <Icon name="info" />
-          {t("pdfMissingCount", { count: missingPdf, total: fmt.number(missingPdf) })}
-          {attachable && " " + t("pdfLater")}
-        </p>
-      )}
-      <PdfRows
-        items={d.items}
-        open={(i) => setView(i.commodityId)}
-        busy={busy || !!dirty || !d.revision}
-        uploadable={(row) => editable || (attachable && !row.document)}
-        upload={
-          editable || attachable
-            ? (cid, file) => {
-                if (!file.size || file.size > MAX_FILE_BYTES || !file.name.toLowerCase().endsWith(".pdf")) {
-                  tell(t("badPdf"));
-                  return;
-                }
-                const fd = new FormData();
-                fd.set("file", file);
-                void mutate(ep + "/" + version + "/commodities/" + cid + "/pdf", {
-                  method: "POST",
-                  headers: { ...fh(scope), "x-imbc-forecast-revision": String(d.revision) },
-                  body: fd,
-                });
-              }
-            : undefined
-        }
-      />
-      {editable && (
-        <div className="pub-form">
+  const publishControls = (
+        <div className={actionsTarget ? "pub-publish-actions" : "pub-form"}>
           <label>
             <input
               type="checkbox"
@@ -470,7 +406,78 @@ export function ForecastEditionDesk({
             }}
           />
         </div>
+  );
+  return (
+    <section className="pub-section">
+      {editable && (
+        <>
+          <h3>{t("step3")}</h3>
+          <div className="pub-form">
+            <Field id={fieldId + "-title"} label={t("versionTitle")}>
+              <input
+                id={fieldId + "-title"}
+                className={inputClass}
+                value={form.title}
+                maxLength={120}
+                onChange={(e) => write({ ...form, title: e.target.value })}
+              />
+            </Field>
+            <Field id={fieldId + "-notes"} label={t("notes")}>
+              <textarea
+                id={fieldId + "-notes"}
+                className={inputClass + " h-auto py-2"}
+                value={form.notes}
+                maxLength={2000}
+                rows={2}
+                onChange={(e) => write({ ...form, notes: e.target.value })}
+              />
+            </Field>
+            <Button
+              label={t("save")}
+              disabled={(!dirty && !initialForm) || !form.title.trim() || busy || small}
+              onClick={() =>
+                void mutate(ep + "/" + version, {
+                  method: "PUT",
+                  headers: fh(scope),
+                  json: { title: form.title.trim(), notes: form.notes, revision: form.base },
+                })
+              }
+            />
+          </div>
+          <p className="section-subtitle">{t("pdfHelp")}</p>
+        </>
       )}
+      {(editable || attachable) && missingPdf > 0 && (
+        <p className="pub-callout" role="status" data-forecast-missing-pdf={missingPdf}>
+          <Icon name="info" />
+          {t("pdfMissingCount", { count: missingPdf, total: fmt.number(missingPdf) })}
+          {attachable && " " + t("pdfLater")}
+        </p>
+      )}
+      <PdfRows
+        items={d.items}
+        open={(i) => setView(i.commodityId)}
+        busy={busy || !!dirty || !d.revision}
+        uploadable={(row) => editable || (attachable && !row.document)}
+        upload={
+          editable || attachable
+            ? (cid, file) => {
+                if (!file.size || file.size > MAX_FILE_BYTES || !file.name.toLowerCase().endsWith(".pdf")) {
+                  tell(t("badPdf"));
+                  return;
+                }
+                const fd = new FormData();
+                fd.set("file", file);
+                void mutate(ep + "/" + version + "/commodities/" + cid + "/pdf", {
+                  method: "POST",
+                  headers: { ...fh(scope), "x-imbc-forecast-revision": String(d.revision) },
+                  body: fd,
+                });
+              }
+            : undefined
+        }
+      />
+      {editable && (actionsTarget ? createPortal(publishControls, actionsTarget) : publishControls)}
       {message && <p role="status">{message}</p>}
       {item && <PdfPanel scope={scope} target={version} item={item} admin close={() => setView(null)} />}
     </section>

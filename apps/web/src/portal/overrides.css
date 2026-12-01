@@ -446,3 +446,10 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 .pub-callout.warning { color: var(--warning-strong); background: var(--warning-soft); border: 1px solid var(--warning-border); }
 .pub-callout[data-forecast-sensitive] p, .pub-callout[data-forecast-references] p { margin: 4px 0 0; }
 .pub-callout[data-forecast-sensitive] ul { max-height: 180px; overflow: auto; margin: 6px 0 0; padding-left: 18px; }
+
+/* Мастер импорта прогноза, шаг 3: подтверждение и «Опубликовать версию» в нижней панели окна рядом с «Отмена»,
+   а не под списком из сотен направлений (01.12.2026). */
+.pub-footer-publish { display: contents; }
+.pub-publish-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-inline-start: auto; }
+.pub-publish-actions > label { display: inline-flex; align-items: center; gap: 8px; max-width: 420px; font-size: 13px; color: var(--foreground); }
+.pub-settings { margin-top: 4px; }
