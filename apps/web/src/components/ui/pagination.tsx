@@ -75,7 +75,7 @@ function PaginationPrevious({
       {...props}
     >
       <ChevronLeftIcon data-icon="inline-start" />
-      <span className="hidden sm:block">{text}</span>
+      <span className="max-sm:hidden">{text}</span>
     </PaginationLink>
   )
 }
@@ -92,7 +92,7 @@ function PaginationNext({
       className={cn("pr-1.5!", className)}
       {...props}
     >
-      <span className="hidden sm:block">{text}</span>
+      <span className="max-sm:hidden">{text}</span>
       <ChevronRightIcon data-icon="inline-end" />
     </PaginationLink>
   )

@@ -16,6 +16,7 @@ export type ChoicePanelProps = {
   onClose: () => void;
   searchLabel?: string;
   ariaLabel?: string;
+  /** Список шириной с поле. Теперь так у всех списков; признак оставлен для вызовов из прототипа. */
   fieldPopover?: boolean;
   filterTitle?: string;
   filterLabels?: string[];
@@ -32,7 +33,6 @@ export function ChoicePanel(props: ChoicePanelProps) {
     onClose,
     searchLabel,
     ariaLabel,
-    fieldPopover,
     filterTitle,
     filterLabels,
     markers,
@@ -43,7 +43,9 @@ export function ChoicePanel(props: ChoicePanelProps) {
   const panel = useRef<HTMLDivElement>(null);
   const items = sortedOptions(options, locale, query);
   const anchorWidth = anchor?.offsetWidth ?? 0;
-  const width = fieldPopover ? Math.max(240, anchorWidth) : Math.max(240, Math.min(360, anchorWidth));
+  // Список не уже своей кнопки (01.12.2026: «выпадающие списки совпадают по ширине с полем»). Прототип ограничивал
+  // список без `fieldPopover` 360 px, и у растянутого поля формы (роль в «Пригласить пользователя») он был уже поля.
+  const width = Math.max(240, anchorWidth);
 
   useEffect(() => {
     const root = panel.current;

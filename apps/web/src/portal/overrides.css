@@ -387,3 +387,54 @@ a:where([data-slot], .group\/button) {
 @media (max-width: 768px) {
   .project-kpi[data-op04-metric="investmentUsd"] .kpi-number { font-size: 22px; white-space: nowrap; }
 }
+/* 01.12.2026: выбор в форме статьи и объявления (`Choice` вместо нативного select) — во всю ширину поля, как
+ * `.admin-form .filter-btn` прототипа; список под ним той же ширины (ChoicePanel). */
+.editorial-form .form-field > .filter-btn,
+.editorial-form .form-field > .toolbar-search {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
+
+/* 01.12.2026: подложка диалога справочника (shadcn Dialog в AdminDialog) — как у шторки портала, без размытия. */
+body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
+  background: var(--modal-backdrop);
+  backdrop-filter: none;
+}
+
+/* 01.12.2026: «Показатели реестра» на обзоре — Collapsible вместо нативного <details>; сетка своими классами,
+ * потому что `grid-cols-2` прототипа вне слоя перебивает `md:grid-cols-3` Tailwind. */
+.registry-summary { padding: 0; }
+.registry-summary-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.registry-summary-trigger:hover { background: var(--surface-muted); }
+.registry-summary-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.registry-summary-caret { color: var(--muted-foreground); transition: transform 150ms ease; }
+.registry-summary-trigger[data-panel-open] .registry-summary-caret { transform: rotate(180deg); }
+.registry-summary-body { padding: 0 18px 16px; }
+.registry-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+@media (min-width: 769px) { .registry-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.registry-summary-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.registry-summary-metric:hover { border-color: var(--primary); }
+.registry-summary-metric > span { font-size: 12px; color: var(--muted-foreground); }
+.registry-summary-metric > strong { font-size: 18px; color: var(--foreground); }

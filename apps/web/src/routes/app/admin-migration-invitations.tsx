@@ -7,19 +7,16 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { AdminUserTabs } from "@/features/admin-users/tabs";
+import { Badge } from "@/portal/ui/badge";
+import { Button } from "@/portal/ui/button";
+import { DataTable } from "@/portal/ui/data-table";
+import { Icon } from "@/portal/ui/icon";
 import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { PortalPageTitle } from "@/portal/ui/page-title";
+import { Pagination } from "@/portal/ui/pagination";
+import { Panel } from "@/portal/ui/panel";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { PageTitle } from "@/components/app/page-title";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { type Me, meKey, useMe } from "@/lib/session";
@@ -36,18 +33,27 @@ const denied = (error: unknown): error is ApiError => error instanceof ApiError 
 
 export function Component() {
   const t = useTranslations("migrationInvitations");
+  const users = useTranslations("adminUsers");
   const me = useMe({ revalidateSensitiveView: true });
   const checking = me.fetchStatus !== "idle" || me.isPending;
   const account = me.isSuccess && !checking ? me.data.user : undefined;
   return (
     <section className="admin-page space-y-5" data-screen="ADM-02">
       <PageTitle title={t("title")} />
-      <PortalPageTitle title={t("title")} subtitle={t("intro")} />
+      {/* 01.12.2026: вкладка «Пользователи → Приглашения» в каркасе соседних вкладок (заголовок раздела, вкладки,
+          подзаголовок блока, KPI, таблица портала), а не отдельной страницей на карточках shadcn. */}
+      <PortalPageTitle title={users("title")} />
       {account && allowed(account) && <AdminUserTabs current="invitations"/>}
+      <header className="access-subhead">
+        <div>
+          <h2 className="section-title">{t("title")}</h2>
+          <p className="section-subtitle">{t("intro")}</p>
+        </div>
+      </header>
       {checking ? <p role="status">{t("loading")}</p> :
         account && allowed(account) ? (
           <InvitationReport key={account.id + ":" + account.organizationId} account={account} />
-        ) : <Alert variant="destructive"><AlertDescription>{t("notAllowed")}</AlertDescription></Alert>}
+        ) : <p className="admin-error" role="alert">{t("notAllowed")}</p>}
     </section>
   );
 }
@@ -144,99 +150,121 @@ function InvitationReport({ account }: { account: Me["user"] }) {
 
   if (screen.kind === "loading") return <p role="status">{t("loading")}</p>;
   if (screen.kind !== "report") return (
-    <Alert data-cabinet-result={screen.kind === "empty" ? "admin-migration-invitations" : undefined} variant={screen.kind === "failed" || screen.kind === "denied" ? "destructive" : "default"}>
-      <AlertDescription>
-        <p>{t(screen.kind === "denied" ? "notAllowed" : screen.kind)}</p>
-        {screen.kind !== "denied" && <Button variant="outline" onClick={refresh}>{t("refresh")}</Button>}
-      </AlertDescription>
-    </Alert>
+    <div className="imbc-card admin-section space-y-3" data-cabinet-result={screen.kind === "empty" ? "admin-migration-invitations" : undefined}>
+      <p className={screen.kind === "failed" || screen.kind === "denied" ? "admin-error" : undefined} role={screen.kind === "failed" || screen.kind === "denied" ? "alert" : undefined}>
+        {t(screen.kind === "denied" ? "notAllowed" : screen.kind)}
+      </p>
+      {screen.kind !== "denied" && <Button small icon="arrows-clockwise" label={t("refresh")} onClick={refresh} />}
+    </div>
   );
 
   const { report, message } = screen;
   const ready = report.companies.filter(c => c.status === "ready").length;
   const requested = report.companies.filter(c => c.status === "requested").length;
+  const kpis = [
+    ["total", report.companies.length, "buildings"], ["ready", ready, "envelope-simple"],
+    ["requested", requested, "paper-plane-tilt"], ["excluded", report.companies.length - ready - requested, "prohibit"],
+  ] as const;
+  const tone = (status: MigrationInvitationReport["companies"][number]["status"]) =>
+    status === "ready" ? "info" : status === "requested" ? "success" : "neutral";
+  const issue = (company: MigrationInvitationReport["companies"][number]) =>
+    company.status === "excluded" ? t(`reasons.${company.reason}`) : "—";
   return (
-    <>
-      <Card data-cabinet-result="admin-migration-invitations">
-        <CardHeader>
-          <CardTitle>{t("summary")}</CardTitle>
-          <p className="break-all text-sm text-muted-foreground">{t("batch", { batch: report.batchId })}</p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {([
-              ["total", report.companies.length], ["ready", ready],
-              ["requested", requested], ["excluded", report.companies.length - ready - requested],
-            ] as const).map(([label, count]) => (
-              <div key={label}>
-                <dt className="text-sm text-muted-foreground">{t(label)}</dt>
-                <dd className="text-xl font-semibold tabular-nums">{format.number(count)}</dd>
-              </div>
-            ))}
-          </dl>
-          {message && <Alert variant={message === "unknownOutcome" ? "destructive" : "default"}>
-            <AlertDescription role="status">{t(message)}</AlertDescription>
-          </Alert>}
-          {submitting && <p role="status">{t("submitting")}</p>}
-          <div className="flex flex-wrap gap-2">
-            {!mobile && <Button disabled={submitting || ready === 0} onClick={() => setProposal(report)}>
-              {t(message === "unknownOutcome" ? "retryPlan" : "reviewAction")}
-            </Button>}
-            <Button variant="outline" disabled={submitting} onClick={refresh}>{t("refresh")}</Button>
+    <div className="space-y-5" data-cabinet-result="admin-migration-invitations">
+      <div className="imbc-card admin-section flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="section-title">{t("summary")}</h3>
+          <p className="admin-secondary wrap-anywhere">{t("batch", { batch: report.batchId })}</p>
+        </div>
+        <div className="admin-toolbar">
+          {!mobile && <Button primary icon="envelope-simple" disabled={submitting || ready === 0} onClick={() => setProposal(report)}
+            label={t(message === "unknownOutcome" ? "retryPlan" : "reviewAction")} />}
+          <Button icon="arrows-clockwise" disabled={submitting} onClick={refresh} label={t("refresh")} />
+        </div>
+      </div>
+      {message && <p className={message === "unknownOutcome" ? "admin-error" : "admin-secondary"} role="status">{t(message)}</p>}
+      {submitting && <p role="status">{t("submitting")}</p>}
+      <div className="admin-kpis">
+        {kpis.map(([label, count, icon]) => (
+          <article key={label} className="admin-kpi kpi-card" data-invitations-kpi={label}>
+            <div className="admin-kpi-label">
+              <h2>{t(label)}</h2>
+              <span><Icon name={icon} /></span>
+            </div>
+            <strong className="kpi-value tabular-nums">{format.number(count)}</strong>
+          </article>
+        ))}
+      </div>
+      <ProfileTable report={report} mobile={mobile} tone={tone} issue={issue} />
+      {!mobile && proposal !== undefined && (
+        <Panel
+          open
+          alert
+          icon="envelope-simple"
+          title={t("confirmTitle")}
+          dirty={false}
+          onClose={() => setProposal(undefined)}
+          footer={<>
+            <Button label={t("cancel")} onClick={() => setProposal(undefined)} />
+            <Button primary disabled={submitting} label={t("confirm")} onClick={() => void start()} />
+          </>}
+        >
+          <div className="space-y-2">
+            <p>{t("confirmText", { count: format.number(ready) })}</p>
+            <p className="admin-secondary wrap-anywhere">{t("batch", { batch: report.batchId })}</p>
           </div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>{t("profiles")}</CardTitle></CardHeader>
-        <CardContent>
-          {report.companies.length === 0 ? <p className="text-sm text-muted-foreground">{t("noProfiles")}</p> : mobile ? (
-            <MobileCardList label={t("profiles")}>{report.companies.map(company => (
-              <MobileRowCard key={company.profileId} title={company.companyName ?? t("unnamed")}
-                fields={[{ label: t("bin"), value: company.bin }, { label: t("status"), value: t(company.status) },
-                  ...(company.status === "excluded" ? [{ label: t("issue"), value: t(`reasons.${company.reason}`) }] : [])]} />
-            ))}</MobileCardList>
-          ) :
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col">{t("company")}</TableHead>
-                  <TableHead scope="col">{t("bin")}</TableHead>
-                  <TableHead scope="col">{t("status")}</TableHead>
-                  <TableHead scope="col">{t("issue")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {report.companies.map(company => (
-                  <TableRow key={company.profileId}>
-                    <TableCell className="whitespace-normal">{company.companyName ?? t("unnamed")}</TableCell>
-                    <TableCell className="tabular-nums">{company.bin}</TableCell>
-                    <TableCell><Badge variant={company.status === "excluded" ? "secondary" : "outline"}>
-                      {t(company.status)}
-                    </Badge></TableCell>
-                    <TableCell className="whitespace-normal">
-                      {company.status === "excluded" ? t(`reasons.${company.reason}`) : "—"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>}
-        </CardContent>
-      </Card>
-      <AlertDialog open={!mobile && proposal !== undefined} onOpenChange={open => { if (!open) setProposal(undefined); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("confirmTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("confirmText", { count: format.number(ready) })}
-            </AlertDialogDescription>
-            <p className="max-w-full break-all text-sm text-muted-foreground">{t("batch", { batch: report.batchId })}</p>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
-            <Button disabled={submitting} onClick={() => void start()}>{t("confirm")}</Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+type Company = MigrationInvitationReport["companies"][number];
+const PAGE_SIZE = 20;
+
+/** Готовность профилей: таблица портала с постраничным выводом, на телефоне — карточки (принятая партия — сотни строк). */
+function ProfileTable({ report, mobile, tone, issue }: {
+  report: MigrationInvitationReport;
+  mobile: boolean;
+  tone: (status: Company["status"]) => "info" | "success" | "neutral";
+  issue: (company: Company) => string;
+}) {
+  const t = useTranslations("migrationInvitations");
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(PAGE_SIZE);
+  const total = report.companies.length;
+  const current = Math.min(page, Math.max(1, Math.ceil(total / size)));
+  const rows = report.companies.slice((current - 1) * size, current * size);
+  const pager = <Pagination scope="migrationInvitations" page={current} pageSize={size} total={total} onPage={setPage}
+    onPageSize={(n) => { setSize(n); setPage(1); }} />;
+  return (
+    <section className="space-y-3">
+      <h3 className="section-title">{t("profiles")}</h3>
+      {total === 0 ? <div className="imbc-card admin-section"><p className="admin-secondary">{t("noProfiles")}</p></div> : mobile ? (
+        <>
+          <MobileCardList label={t("profiles")}>{rows.map(company => (
+            <MobileRowCard key={company.profileId} title={company.companyName ?? t("unnamed")}
+              badges={[<Badge key="status" tone={tone(company.status)} label={t(company.status)} />]}
+              fields={[{ label: t("bin"), value: company.bin },
+                ...(company.status === "excluded" ? [{ label: t("issue"), value: issue(company) }] : [])]} />
+          ))}</MobileCardList>
+          {pager}
+        </>
+      ) : (
+        <DataTable
+          rows={rows}
+          rowKey={(company) => company.profileId}
+          empty={null}
+          columnWidths={[38, 18, 16, 28]}
+          footer={pager}
+          columns={[
+            { id: "company", header: t("company"), cell: (c) => <span className="font-medium wrap-anywhere" translate="no">{c.companyName ?? t("unnamed")}</span> },
+            { id: "bin", header: t("bin"), cell: (c) => <span className="tabular-nums">{c.bin}</span> },
+            { id: "status", header: t("status"), cell: (c) => <Badge tone={tone(c.status)} label={t(c.status)} /> },
+            { id: "issue", header: t("issue"), cell: issue },
+          ]}
+        />
+      )}
+    </section>
   );
 }

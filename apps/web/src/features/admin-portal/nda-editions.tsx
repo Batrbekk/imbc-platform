@@ -533,7 +533,7 @@ function Editor({
       open
       kind="nda-editor"
       icon="file-text"
-      eyebrow={view ? undefined : doc.label}
+      eyebrow={view ? undefined : versionLabel(doc.label)}
       title={view ? t("nda") + " / " + doc.label : t("editDraft")}
       dirty={!view && dirty}
       onClose={() => {

@@ -57,7 +57,7 @@ function ImbcMailbox({small}:{small:boolean}){
   onSuccess:r=>{setValue(null);setNotice(t(r.imbcMailbox?'mailboxSaved':'mailboxCleared'));void cache.invalidateQueries({queryKey:ADMIN_ACCOUNTS_KEY});}});
  const submit=()=>{if(small||save.isPending)return;const email=shown.trim();const parsed=imbcMailboxSchema.safeParse({email:email===''?null:email});
   if(!parsed.success){setInvalid(true);document.getElementById('admin-imbc-mailbox')?.focus();return;}setNotice('');save.mutate(parsed.data.email);};
- return <section className="imbc-card admin-section admin-mailbox" data-admin-mailbox=""><header className="admin-card-title"><div><h2 className="section-title">{t('imbcMailbox')}</h2><p className="admin-secondary">{t('imbcMailboxHint')}</p></div></header>
+ return <section className="imbc-card admin-section admin-mailbox" data-admin-mailbox=""><header className="admin-card-title"><div><h2 className="section-title">{t('imbcMailbox')}</h2><p className="section-subtitle">{t('imbcMailboxHint')}</p></div></header>
  {list.isError?<ErrorState onRetry={()=>void list.refetch()}/>:!list.isSuccess?<p role="status">{s('loadingMailbox')}</p>:
  <form className="admin-form max-w-xl" noValidate onSubmit={e=>{e.preventDefault();submit();}}>
   <Field id="admin-imbc-mailbox" label={t('email')} hint={t('imbcMailboxClearHint')}><input id="admin-imbc-mailbox" type="email" autoComplete="off" maxLength={254} className={inputClass} value={shown} readOnly={small}

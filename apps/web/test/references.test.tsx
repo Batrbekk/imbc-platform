@@ -731,8 +731,8 @@ describe("справочники: добавление значения (ADM-08,
     expect(code.getAttribute("aria-invalid")).toBe("true");
     expect(code.getAttribute("aria-describedby")).toContain(error.id);
     await waitFor(() => expect(document.activeElement).toBe(code));
-    // Общего Alert нет: ошибка только у поля.
-    expect(document.querySelector('[data-slot="alert"]')).toBeNull();
+    // Общей ошибки диалога нет: ошибка только у поля (01.12.2026: блок ошибки диалога — `data-dialog-error` портала вместо Alert).
+    expect(document.querySelector("[data-dialog-error]")).toBeNull();
 
     reply = problemResponse(400, "code_format");
     await user.type(code, "2");
@@ -745,7 +745,7 @@ describe("справочники: добавление значения (ADM-08,
     reply = problemResponse(503, "busy");
     await user.click(dialog.getByRole("button", { name: t.add }));
     const busy = await dialog.findByText(t.errors.busy);
-    expect(busy.closest('[data-slot="alert"]')).toBeTruthy();
+    expect(busy.closest("[data-dialog-error]")).toBeTruthy();
     expect(dialog.getByLabelText(t.code).getAttribute("aria-invalid")).not.toBe("true");
     expect(requests(api, "POST", /\/region\/entries$/)).toHaveLength(3);
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -1100,7 +1100,7 @@ describe("образец оргструктуры (ADM-11)", () => {
   const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!;
   const sampleCard = () =>
     within(
-      screen.getByRole("heading", { name: ru.references.sample.title }).closest<HTMLElement>('[data-slot="card"]')!,
+      screen.getByRole("heading", { name: ru.references.sample.title }).closest<HTMLElement>("[data-org-chart-sample]")!,
     );
 
   it("образец не загружен: «Образец не загружен» и «Загрузить образец»; ссылки нет", async () => {
@@ -1650,7 +1650,7 @@ describe("справочники: отказ сервера и конец сеа
     await user.click(dialog.getByRole("button", { name: t.save }));
 
     const alert = await dialog.findByText(t.errors.busy);
-    expect(alert.closest('[data-slot="alert"]')).toBeTruthy();
+    expect(alert.closest("[data-dialog-error]")).toBeTruthy();
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect((dialog.getByLabelText(t.nameRu) as HTMLInputElement).value).toBe("ISO 9001 новый");
     expect(screen.queryByText(fill(t.updated, { code: ISO }))).toBeNull();

@@ -1,6 +1,5 @@
 import type { DictionaryCode, DictionaryEntry, DictionaryEntryResult, DictionaryEntryStatus } from "@imbc/contracts";
 import { cn } from "cn";
-import { MoreHorizontalIcon } from "lucide-react";
 import { type RefObject, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
@@ -16,7 +15,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +29,8 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { hasMandatoryMark, isClosedDictionary, parentDictionaryOf } from "@/lib/references-params";
+
+import { Icon } from "@/portal/ui/icon";
 
 import { useAnnounce } from "./admin-actions";
 import { EditEntryDialog } from "./references-dialogs";
@@ -180,16 +180,18 @@ export function EntryActions({ entry, ...row }: { entry: DictionaryEntry } & Row
       <DropdownMenu>
         <DropdownMenuTrigger
           ref={trigger}
+          // 01.12.2026: кнопка «⋯» как у остальных строк портала (`F.rowMenuButton`), а не ghost-кнопка shadcn.
           render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
+            <button
+              type="button"
+              className="button button--ghost row-menu-trigger"
               aria-label={t("actions", { code: entry.code })}
+              title={t("actions", { code: entry.code })}
               aria-busy={pending || undefined}
             />
           }
         >
-          {pending ? <Spinner aria-hidden="true" /> : <MoreHorizontalIcon aria-hidden="true" />}
+          {pending ? <Spinner aria-hidden="true" /> : <Icon name="dots-three" />}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-56 max-w-[calc(100vw-2rem)]">
           <DropdownMenuGroup>
