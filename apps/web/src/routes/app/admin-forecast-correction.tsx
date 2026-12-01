@@ -23,6 +23,8 @@ export type ForecastCorrectionDraft = {
   commodity: ForecastCorrectionOption | null; subcommodity: ForecastCorrectionOption | null;
   unit: ForecastCorrectionOption | null; kpved: ForecastCorrectionOption | null;
   confirmedClearKpved: boolean; lostKpved?: boolean;
+  /** Book rows (решение IMBC 01.12.2026): the subcategory is text, FPAL is kept for IMBC staff. */
+  subcommodityName?: string; fpalCode?: string;
 };
 type Props = {
   endpoint: string; scope: ForecastAdminScope; versionId: string; row: number; busy: boolean;
@@ -78,12 +80,15 @@ function CorrectionInputs({ evidence, selection, endpoint, scope, versionId, bus
   const t = useTranslations("forecastAdmin");
   const ids = useId();
   const source = evidence.defaults;
+  // A row of the 2026-12-01 book carries its subcategory as text and has no subcategory entry.
+  const book = source !== null && (source.subcommodityName !== undefined || source.subcommodityId === null);
   const initial = (kind: ForecastCorrectionOptionKind) => evidence.selected.find(item => item.dictionary === kind) ?? null;
   const start: ForecastCorrectionDraft = draft ?? {
     sourceId: source?.sourceId ?? "", kpvedName: source?.kpvedName ?? "", tnVed: source?.tnVedCode ?? "",
     quantity: source?.totalQuantity ?? "", description: source?.description ?? "", reason: "",
     commodity: initial("forecast_commodity"), subcommodity: initial("forecast_subcommodity"),
     unit: initial("unit"), kpved: initial("kpved"), confirmedClearKpved: false,
+    ...(book ? { subcommodityName: source?.subcommodityName ?? "", fpalCode: source?.fpalCode ?? "" } : {}),
   };
   const expired = (value: ForecastCorrectionOption | null) => value !== null && !evidence.retained.includes(value.dictionary)
     && selection.some(item => item.dictionary === value.dictionary && item.id === value.id && item.parent === value.parent
@@ -116,7 +121,10 @@ function CorrectionInputs({ evidence, selection, endpoint, scope, versionId, bus
       const parsed = forecastCanonicalResolutionLineSchema.safeParse({
         sourceId: sourceId.trim() || null, kpvedCode: kpved?.approvedSource ?? null, kpvedName: kpvedName.trim() || null,
         kpvedEntryId: kpved?.id ?? null, tnVedCode: tnVed, description, totalQuantity: quantity,
-        commodityId: commodity?.id, subcommodityId: usedChild?.id, unitId: unit?.id,
+        commodityId: commodity?.id, unitId: unit?.id,
+        ...(book
+          ? { subcommodityId: null, subcommodityName: (values.subcommodityName ?? "").trim(), fpalCode: (values.fpalCode ?? "").trim() || null }
+          : { subcommodityId: usedChild?.id }),
       });
       if (!parsed.success || !reason.trim() || (/^-/.test(parsed.data.totalQuantity) && /[1-9]/.test(parsed.data.totalQuantity.split(/[eE]/, 1)[0]!))) {
         setInvalid(true);
@@ -132,8 +140,13 @@ function CorrectionInputs({ evidence, selection, endpoint, scope, versionId, bus
         <TextInput id={`${ids}-tnved`} label={t("fields.tn_ved_code")} value={tnVed} update={value => update({ tnVed: value })} disabled={busy} max={10} required />
         <MappingChoice {...optionsScope} kind="forecast_commodity" value={commodity}
           select={value => update({ commodity: value, subcommodity: commodity?.id === value?.id ? usedChild : null })} />
-        <MappingChoice key={commodity?.id ?? "no-parent"} {...optionsScope} kind="forecast_subcommodity" parent={commodity?.id}
-          value={usedChild} select={value => update({ subcommodity: value })} />
+        {book
+          ? <TextInput id={`${ids}-subcommodity`} label={t("fields.subcommodity")} value={values.subcommodityName ?? ""}
+              update={value => update({ subcommodityName: value })} disabled={busy} max={32767} required />
+          : <MappingChoice key={commodity?.id ?? "no-parent"} {...optionsScope} kind="forecast_subcommodity" parent={commodity?.id}
+              value={usedChild} select={value => update({ subcommodity: value })} />}
+        {book && <TextInput id={`${ids}-fpal`} label={t("fields.fpal_code")} value={values.fpalCode ?? ""}
+          update={value => update({ fpalCode: value })} disabled={busy} max={200} />}
         <MappingChoice {...optionsScope} kind="unit" value={unit} select={value => update({ unit: value })} />
         <TextInput id={`${ids}-quantity`} label={t("fields.total_quantity")} value={quantity} update={value => update({ quantity: value })} disabled={busy} max={1000} required />
         <div className="min-w-0 space-y-2">

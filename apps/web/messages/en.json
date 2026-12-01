@@ -180,7 +180,9 @@
     "published": "Published {date}",
     "quantity": "Forecast quantity",
     "more": "All filters",
-    "clear": "Reset"
+    "clear": "Reset",
+    "FPAL_code": "FPAL code",
+    "TNVED_name": "TN VED name"
   },
   "smeReview": {
     "viewOnly": "View only",
@@ -1164,12 +1166,22 @@
     "unit": "Unit",
     "through": "Total through {year}",
     "settings": "Workbook settings",
-    "aliasHelp": "Enter the year from the column header and attach the IMBC-approved dictionary mapping as JSON.",
+    "aliasHelp": "State the horizon from the column heading. The approved book fills its references itself; a JSON mapping is needed only for a book in the earlier format.",
     "reviewCount": "Items: {rows}. Validation issues: {issues}.",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "fit": "Fit to width",
-    "readOnly": "View only"
+    "readOnly": "View only",
+    "bookReferences": "Book references: {commodities} new categories, {units} units, {kpved} KPVED codes and {tnVed} TN VED codes added.",
+    "retiredReferences": "{count, plural, one {{total} book value is} other {{total} book values are}} retired by IMBC. Their rows wait for a decision.",
+    "sensitiveTitle": "Possible operator, project or brand names: {count, plural, one {{total} row} other {{total} rows}}",
+    "sensitiveHelp": "This does not block publication. Check these rows in the book and remove the names if they are there.",
+    "sensitiveTerm": "{term}: {rows}",
+    "sensitiveRows": "Rows in the book",
+    "sensitiveRow": "Row {row}, {field}: {term}",
+    "sensitiveMore": "And {total} more rows.",
+    "sensitiveNone": "No likely operator, project or brand names found.",
+    "fpal": "FPAL code (IMBC only)"
   },
   "portalNda": {
     "nda": "NDA Versions",
@@ -1392,9 +1404,9 @@
       "superseded": "Previous publication"
     },
     "sourceTitle": "Forecast workbook",
-    "sourceHelp": "Choose the XLSX workbook and the approved mapping file that accompanies it.",
+    "sourceHelp": "Choose the XLSX book. A mapping file is needed only for a book in the earlier format.",
     "book": "Forecast workbook (.xlsx)",
-    "mapping": "Approved mappings (.json)",
+    "mapping": "Mappings for an earlier-format book (.json, optional)",
     "horizon": "Forecast through year",
     "reviewBook": "Check workbook",
     "summary": "Workbook check",
@@ -1485,7 +1497,8 @@
       "subcommodity": "Forecast subcategory",
       "description": "Description",
       "unit": "Unit",
-      "total_quantity": "Total quantity"
+      "total_quantity": "Total quantity",
+      "fpal_code": "FPAL code (IMBC only)"
     },
     "problems": {
       "required": "Required value missing",
@@ -5138,7 +5151,7 @@
         "docs": "Documents",
         "contacts": "Contacts",
         "work": "Company activity",
-      "interactions": "Interactions"
+        "interactions": "Interactions"
       },
       "tabCount": "{label} ({count})",
       "requestData": "Request Information",

@@ -266,13 +266,13 @@ function EligiblePage({ data, edition }: { data: Extract<ForecastAdminReviewRows
   const t = useTranslations("forecastAdmin");
   const format = useFormat();
   const locale = useLocale(),small=useSmallScreen();
-  function label(id: string) {
-    const item = edition.classificationLabels[id];
+  function label(id: string | null) {
+    const item = id ? edition.classificationLabels[id] : undefined;
     const translation = locale === "en" || locale === "ru" || locale === "kk" ? item?.names[locale] : undefined;
     return item ? translation || item.names.kk || item.names.ru || item.names.en || item.code : "—";
   }
   if (!data.rows.length) return <p role="status">{t("noRows")}</p>;
-  if(small)return <MobileCardList label={t('eligible')}>{data.rows.map(r=><MobileRowCard key={r.rowNumber} title={r.description} fields={[{label:t('row'),value:format.number(r.rowNumber)},{label:t('tnVed'),value:r.tnVedCode},{label:t('forecast_commodity'),value:label(r.commodityId)},{label:t('forecast_subcommodity'),value:label(r.subcommodityId)},{label:t('unit'),value:label(r.unitId)},{label:t('quantity'),value:format.decimal(r.totalQuantity)}]}/>)}</MobileCardList>;
+  if(small)return <MobileCardList label={t('eligible')}>{data.rows.map(r=><MobileRowCard key={r.rowNumber} title={r.description} fields={[{label:t('row'),value:format.number(r.rowNumber)},{label:t('tnVed'),value:r.tnVedCode},{label:t('forecast_commodity'),value:label(r.commodityId)},{label:t('forecast_subcommodity'),value:r.subcommodityName??label(r.subcommodityId)},{label:t('unit'),value:label(r.unitId)},{label:t('quantity'),value:format.decimal(r.totalQuantity)}]}/>)}</MobileCardList>;
   const cols = ["row", "itemDescription", "tnVed", "forecast_commodity", "forecast_subcommodity", "unit", "quantity"] as const;
   return (
     <Table aria-label={t("eligible")}>
@@ -282,7 +282,8 @@ function EligiblePage({ data, edition }: { data: Extract<ForecastAdminReviewRows
           <TableCell>{format.number(row.rowNumber)}</TableCell>
           <TableCell className="max-w-72 whitespace-normal break-words">{row.description}</TableCell>
           <TableCell>{row.tnVedCode}</TableCell><TableCell>{label(row.commodityId)}</TableCell>
-          <TableCell>{label(row.subcommodityId)}</TableCell><TableCell>{label(row.unitId)}</TableCell>
+          {/* Решение IMBC 01.12.2026: подкатегория книги — текст строки. */}
+          <TableCell>{row.subcommodityName ?? label(row.subcommodityId)}</TableCell><TableCell>{label(row.unitId)}</TableCell>
           <TableCell>{format.decimal(row.totalQuantity)}</TableCell>
         </TableRow>
       ))}</TableBody>

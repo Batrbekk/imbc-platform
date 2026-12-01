@@ -111,7 +111,13 @@ export function ForecastGrid({
     const dimensions = detail
       ? (["commodity", "subcommodity", "description", "kpved", "kpvedName", "tnVed", "quantity", "unit"] as const)
       : (["description", "kpved", "kpvedName", "tnVed", "quantity", "unit"] as const);
-    for (const key of dimensions) parts.push([names[key], shown(v, key)]);
+    for (const key of dimensions) {
+      parts.push([names[key], shown(v, key)]);
+      // Russian TN VED name from the transition keys (решение IMBC 01.12.2026), Russian interface only.
+      if (detail && key === "tnVed" && v.tnVedName) parts.push(["TNVED_name", v.tnVedName]);
+    }
+    // FPAL: the server sends it to IMBC staff only; a manufacturer item has no such key.
+    if (v.fpalCode !== undefined) parts.push(["FPAL_code", v.fpalCode ?? "—"]);
     return parts.map(([key, value]) => (
       <div className="mobile-card-field" key={key}>
         <dt className="mobile-card-label">{fieldLabel(key)}</dt>
@@ -208,7 +214,10 @@ export function ForecastGrid({
                   <td>{v.description}</td>
                   <td>
                     <abbr title={v.kpvedName ?? undefined}>{v.kpvedCode ?? "—"}</abbr>
-                    <small>{v.tnVedCode}</small>
+                    <small title={v.tnVedName ?? undefined}>{v.tnVedCode}</small>
+                    {v.fpalCode !== undefined && v.fpalCode !== null && (
+                      <small data-column="FPAL_code" title={t("FPAL_code")}>FPAL {v.fpalCode}</small>
+                    )}
                   </td>
                   <td data-column="Total_Estimated_until_2031">
                     <span>{f.decimal(v.totalQuantity)}</span> {v.unit.name}
