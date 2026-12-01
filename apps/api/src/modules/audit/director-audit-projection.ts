@@ -13,7 +13,7 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
   }),
   profiles: group({
     profile:
-      'created edit file.uploaded freshness.accepted_change freshness.certificate freshness.confirmed freshness.grace_elapsed freshness.notice_sent read section.save source.e_ondiris.ambiguous source.e_ondiris.materialized source.initial source.main.materialized submit unlock update.confirmation verify',
+      'created edit file.uploaded freshness.accepted_change freshness.certificate freshness.confirmed freshness.grace_elapsed freshness.notice_sent read section.save source.e_ondiris.ambiguous source.e_ondiris.materialized source.initial source.main.materialized submit test_published test_unpublished unlock update.confirmation verify',
     review: 'assign decide open submit_result take',
     tier: 'edit read read_products request',
     imbc_records: 'read edit',
@@ -49,7 +49,8 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
     // Owner decision 30.11.2026: the administrator's Adata and e-Ondiris sync of one company.
     external_sync: 'requested run',
     e_ondiris: 'scope.accepted',
-    migration: 'access applied imbc_acceptance invite pdf_attached pdf_map_staged resolved sme_seal staged',
+    // MIG-09/10, owner's decision 01.12.2026: one event per run of test-publish-imported.
+    migration: 'access applied imbc_acceptance invite pdf_attached pdf_map_staged resolved sme_seal staged test_publication_applied test_publication_reverted',
     pull_api: 'issued manage revoked use',
   }),
   administration: group({
@@ -95,7 +96,7 @@ function group(def: Record<string, string>) {
   return Object.entries(def).flatMap(([p, codes]) => codes.split(' ').map((c) => p + '.' + c));
 }
 const objects = [ADATA_ATTEMPT_AUDIT_OBJECT,
-  ...'account account_nda_acceptance activity_snapshot adata_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file works_with'.split(
+  ...'account account_nda_acceptance activity_snapshot adata_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file test_publication works_with'.split(
     ' ',
   )];
 const map = Object.fromEntries(

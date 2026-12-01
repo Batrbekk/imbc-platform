@@ -64,3 +64,4 @@ export * from './portal-notices.js';
 
 export * from './admin-portal-registry.js';
 export * from './portal-runtime-settings.js';
+export * from './test-publication.js';

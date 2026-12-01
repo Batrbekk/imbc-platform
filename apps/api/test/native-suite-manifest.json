@@ -128,6 +128,7 @@
       "test/sme-task-workspace.integration.test.ts"
     ],
     "unit_only": [
+      "test/test-publish-imported-cli.test.ts",
       "test/portal-multipart-inquiry-file-unit.test.ts",
       "test/portal-inquiry-file-unit.test.ts",
       "test/catalog-pdf.test.ts",
@@ -260,6 +261,9 @@
     ],
     "adata_snapshot": [
       "test/adata-prototype-snapshot.integration.test.ts"
+    ],
+    "test_publish": [
+      "test/test-publish-imported.integration.test.ts"
     ]
   },
   "separateSeed31Process": "Immutable175-member archive, actual old source and original policy76; no-reset phase preserves all hashes and exactly approved policy4",

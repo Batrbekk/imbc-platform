@@ -212,6 +212,11 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON portal_news_item FROM ${name}`);
       await client.query(`GRANT INSERT(category,profile_id,target_section,title_i18n,body_i18n,state,published_by,published_at),UPDATE(category,profile_id,target_section,title_i18n,body_i18n,state,published_by,published_at,version,updated_at,archived_at) ON portal_news_item TO ${name}`);
     }
+    // MIG-09/10: test-publish-imported (0115). The marker is history: rows are kept, revert only stamps them.
+    if ((await client.query("SELECT to_regclass('public.test_publication') IS NOT NULL present")).rows[0]?.present) {
+      await client.query(`REVOKE DELETE,TRUNCATE ON test_publication FROM ${name}`);
+      await client.query(`GRANT EXECUTE ON FUNCTION test_publication_seed_news_cursor(uuid),test_publication_drop_news_cursor(uuid) TO ${name}`);
+    }
     await client.query('COMMIT');
   } catch (error) {
     // Соединение, на котором не прошёл и ROLLBACK, в пул не возвращается.
