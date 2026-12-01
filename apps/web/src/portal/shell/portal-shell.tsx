@@ -3,6 +3,7 @@ import { type FocusEvent, type ReactNode, type RefObject, useCallback, useEffect
 import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 
+import { useActivityKeepAlive } from "@/lib/activity";
 import type { Me, useLogout } from "@/lib/session";
 import brandMark from "@/portal/assets/brand.svg";
 import { Icon } from "@/portal/ui/icon";
@@ -143,6 +144,7 @@ export function PortalShell({
   const role = me.user.role;
   const roleLabel = t(`portal.roles.${role}`);
   const menus = useShellMenus();
+  useActivityKeepAlive();
   const header = useRef<HTMLElement>(null);
   const sheet = useRef<HTMLDialogElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
