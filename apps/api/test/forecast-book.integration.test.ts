@@ -158,23 +158,46 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('FC-10: the approved single-sheet book
     expect(eligible.rows).toHaveLength(4);
     expect(eligible.rows.map((row) => 'subcommodityName' in row ? row.subcommodityName : null)).toEqual(['Ball valve DN50', 'Gate valve', 'Platform grating', 'Stair tread']);
 
-    // Publication with one verified PDF per actual commodity (unchanged portal rule).
+    // Решение владельца 01.12.2026: PDF по категории необязателен. One category gets a PDF before publication,
+    // the other is published without one and gets it afterwards; nothing published is replaced.
     const q = async (text: string, values: unknown[]) => (await runtime!.query(text, values)).rows[0]?.v;
     await q('select portal_forecast_save($1,$2,$3,0,$4,$5,null) v', [expert.id, imbc, version, 'Synthetic book', '']);
-    let revision = 1;
-    for (const commodity of new Set(references.approvedAliases.commodities.map((c) => c.dictionaryEntryId))) {
+    const pdf = async (by: AuthUser, verified = true) => {
       const object = (await owner.query<{ id: string }>(
         "insert into file_object(organization_id,purpose,data_class) values($1,'forecast_commodity_pdf','f_forecast') returning id", [imbc])).rows[0]!.id;
-      const file = (await owner.query<{ id: string }>(
+      return (await owner.query<{ id: string }>(
         `insert into file_version(file_object_id,version_number,original_name,byte_size,declared_media_type,detected_media_type,checksum,storage_key,storage_verified_at,uploaded_by)
-         values($1,1,'synthetic.pdf',150,'application/pdf','application/pdf',$2,$3,now(),$4) returning id`,
-        [object, 'b'.repeat(64), 'staged/' + randomUUID(), expert.id])).rows[0]!.id;
-      await q('select portal_forecast_bind($1,$2,$3,$4,$5,$6,null) v', [expert.id, imbc, version, commodity, file, revision++]);
-    }
+         values($1,1,'synthetic.pdf',150,'application/pdf','application/pdf',$2,$3,case when $5 then now() end,$4) returning id`,
+        [object, 'b'.repeat(64), 'staged/' + randomUUID(), by.id, verified])).rows[0]!.id;
+    };
+    const [valves, steel] = [...new Set(references.approvedAliases.commodities.map((c) => c.dictionaryEntryId))];
+    await q('select portal_forecast_bind($1,$2,$3,$4,$5,1,null) v', [expert.id, imbc, version, valves, await pdf(expert)]);
     const preview = await editions.preview(expert, version, ip);
     expect(preview).toMatchObject({ sourceRows: 4, eligibleRows: 4, correctedRows: 2, excludedRows: 0 });
+    // A draft can't be "attached after publication"; the draft path keeps its revision check.
+    await expect(q('select portal_forecast_attach_published($1,$2,$3,$4,$5,null) v', [expert.id, imbc, version, steel, await pdf(expert)]))
+      .rejects.toMatchObject({ code: 'PFD02' });
     await q('select portal_forecast_publish($1,$2,$3,$4,$5,$6,$7,$8,$9,null) v', [
-      expert.id, imbc, version, randomUUID(), preview.expectedCurrentVersionId, preview.scopeSha256, forecastPublicationStatement, revision, null]);
+      expert.id, imbc, version, randomUUID(), preview.expectedCurrentVersionId, preview.scopeSha256, forecastPublicationStatement, 2, null]);
+    const scopeBefore = (await owner.query('select scope_sha256 from forecast_publication where version_id=$1', [version])).rows[0].scope_sha256;
+    const items = async (reader: AuthUser) => (await q("select portal_forecast_documents($1,$2,$3,'en',null,null) v",
+      [reader.role, reader.id, reader.organizationId])).items as { commodityId: string; available: boolean }[];
+    expect((await items(maker.actor)).map((i) => [i.commodityId, i.available]).sort()).toEqual([[valves, true], [steel, false]].sort());
+    // Later attachment: only the SME publisher, only a verified own PDF, only where none exists.
+    await expect(q('select portal_forecast_attach_published($1,$2,$3,$4,$5,null) v', [director.id, imbc, version, steel, await pdf(director)]))
+      .rejects.toMatchObject({ code: '42501' });
+    await expect(q('select portal_forecast_attach_published($1,$2,$3,$4,$5,null) v', [expert.id, imbc, version, steel, await pdf(expert, false)]))
+      .rejects.toMatchObject({ code: 'PFD01' });
+    await expect(q('select portal_forecast_attach_published($1,$2,$3,$4,$5,null) v', [expert.id, imbc, version, valves, await pdf(expert)]))
+      .rejects.toMatchObject({ code: 'PFD02' });
+    await expect(q('select portal_forecast_bind($1,$2,$3,$4,$5,2,null) v', [expert.id, imbc, version, steel, await pdf(expert)]))
+      .rejects.toMatchObject({ code: 'PFP01' });
+    await q('select portal_forecast_attach_published($1,$2,$3,$4,$5,null) v', [expert.id, imbc, version, steel, await pdf(expert)]);
+    expect((await items(maker.actor)).every((i) => i.available)).toBe(true);
+    expect((await owner.query('select scope_sha256 from forecast_publication where version_id=$1', [version])).rows[0].scope_sha256).toBe(scopeBefore);
+    expect((await owner.query("select count(*)::int n from audit_entries where action='forecast.document_attached' and diff->>'published'='true'")).rows[0].n).toBe(1);
+    // The runtime role still has no direct write on the document table.
+    await expect(runtime.query('delete from portal_forecast_document')).rejects.toMatchObject({ code: '42501' });
 
     const scope = (actor: AuthUser) => ({ expectedAccountId: actor.id, expectedOrganizationId: actor.organizationId, layout: 'workspace' as const, size: 10 });
     for (const reader of [expert, director, admin]) {

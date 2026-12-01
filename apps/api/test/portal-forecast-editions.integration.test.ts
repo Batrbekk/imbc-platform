@@ -370,6 +370,23 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('ADM-12–14/FC-06: upgrade preserves 
     await bind(expertEdition,await file(sme.id,true),1,sme);
     await pub(expertEdition,2,r3.id,sme);
     expect((await q('select public.portal_forecast_history($1,$2,0) v',[sme.id,org])).current.versionId).toBe(expertEdition);
+    // Решение владельца 01.12.2026 (0112): no PDF is required to publish; the publisher adds the missing PDF
+    // of a published category later over the same private upload, and it is still read page by page only.
+    const bare = await stage('no-pdf', sme);
+    await save(bare, 0, sme);
+    await pub(bare, 1, (await q('select public.portal_forecast_history($1,$2,0) v',[sme.id,org])).current.id, sme);
+    const bareRelease = (await q('select public.portal_forecast_history($1,$2,0) v',[sme.id,org])).current;
+    expect(bareRelease).toMatchObject({ versionId: bare, documents: 0 });
+    const later = base + desk + '/' + bare + '/commodities/' + c + '/pdf';
+    const attached = await fetch(later, { method: 'POST', headers: { ...hb(sme), 'x-imbc-forecast-revision': '1' }, body: form });
+    expect(attached.status, await attached.clone().text()).toBe(200);
+    expect(await attached.json()).toMatchObject({ versionId: bare, state: 'current', revision: 1, items: [{ available: true }] });
+    expect((await fetch(later, { method: 'POST', headers: { ...hb(sme), 'x-imbc-forecast-revision': '1' }, body: form })).status).toBe(409);
+    expect((await fetch(later, { method: 'POST', headers: { ...hb(admin), 'x-imbc-forecast-revision': '1' }, body: form })).status).toBe(403);
+    const laterPng = await page(sme, 'forecast/commodity-documents/' + bareRelease.id + '/' + c + '/page');
+    expect(laterPng.status, await laterPng.clone().text()).toBe(200);
+    expect(laterPng.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await laterPng.arrayBuffer()).includes(pdf)).toBe(false);
     // NDA is a separate administrator function with its own policy; the new role never inherits it.
     await expect(owner.query('select public.portal_nda_check_editor($1,$2)',[sme.id,org])).rejects.toMatchObject({code:'42501'});
     await owner.query('select public.portal_nda_check_editor($1,$2)',[admin.id,org]);

@@ -48,11 +48,13 @@ export class ForecastPdfUploadGuard implements CanActivate {
     scope(r.auth, r);
     const d = await this.service.desk(r.auth.user, uuid(r.params.version));
     const rev = r.get('x-imbc-forecast-revision');
+    const item = d.items.find((i) => i.commodityId === r.params.commodity);
+    // Решение владельца 01.12.2026: a published category without a PDF may get one later; nothing is replaced.
     if (
       String(d.revision) !== rev ||
-      d.state !== 'draft' ||
       d.revision < 1 ||
-      !d.items.some((i) => i.commodityId === r.params.commodity)
+      !item ||
+      (d.state !== 'draft' && item.document !== null)
     )
       throw new ProblemException(409, 'forecast_draft_changed', 'Черновик изменился.');
     return true;
