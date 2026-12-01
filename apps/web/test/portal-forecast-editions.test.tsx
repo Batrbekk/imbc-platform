@@ -65,6 +65,38 @@ it("ADM-14: current edition and history are real and a restoration requires reas
   );
   expect(orig.mock.calls.some(([url]) => String(url).includes("/imbc/forecast/editions"))).toBe(true);
 });
+// Решение владельца 01.12.2026: a published commodity without a PDF gets one later; an attached one is not replaced.
+it("ADM-14: the current release shows which commodities have no PDF and attaches only the missing one", async () => {
+  const desk = (both: boolean) => ({
+    versionId: id(14), state: "current", revision: 1, title: "Current QA edition", notes: "",
+    items: [
+      { commodityId: id(31), label: "With PDF", available: true, document: { fileVersionId: id(41), name: "with.pdf", sizeBytes: 150 } },
+      { commodityId: id(32), label: "Without PDF", available: both, document: both ? { fileVersionId: id(42), name: "later.pdf", sizeBytes: 150 } : null },
+    ],
+  });
+  const posted: { url: string; revision: string | null }[] = [];
+  stubApi({
+    "GET /api/auth/me": { body: me },
+    ["GET " + ep]: { body: { current: { ...row(4), documents: 1 }, items: [row(4)], total: 1, offset: 0 } },
+    "GET /api/v1/imbc/forecast/versions": { body: { reviewer: { expectedAccountId: id(1), expectedOrganizationId: id(2) }, rows: [], nextBefore: null } },
+    ["GET " + ep + "/" + id(14)]: { body: desk(false) },
+    ["POST " + ep + "/" + id(14) + "/commodities/" + id(32) + "/pdf"]: (u, init) => {
+      posted.push({ url: u.pathname, revision: new Headers(init?.headers).get("x-imbc-forecast-revision") });
+      return Response.json(desk(true));
+    },
+  });
+  const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: "PDFs by commodity" }));
+  const panel = await screen.findByRole("dialog");
+  await within(panel).findByText("Without PDF");
+  expect(within(panel).getByText("PDF not attached")).toBeTruthy();
+  expect(within(panel).getByText(/Without a PDF: 1 commodity/)).toBeTruthy();
+  expect(within(panel).queryByLabelText("Replace PDF With PDF")).toBeNull();
+  await user.upload(within(panel).getByLabelText("Add PDF Without PDF"), new File(["%PDF-1.4"], "later.pdf", { type: "application/pdf" }));
+  await within(panel).findByText("later.pdf");
+  expect(posted).toEqual([{ url: ep + "/" + id(14) + "/commodities/" + id(32) + "/pdf", revision: "1" }]);
+  expect(within(panel).queryByText("PDF not attached")).toBeNull();
+});
 it("NFR-14: on a phone the two real releases can be read but no restoration or workbook import action exists", async () => {
   mockSmallScreen(true);
   setup();
@@ -159,8 +191,69 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
   await within(dlg).findByText("Actual commodity");
   expect(dlg.querySelector('[aria-current="step"]')?.textContent).toContain("Attach PDFs and publish");
   expect((within(dlg).getByRole("button", { name: "Publish version" }) as HTMLButtonElement).disabled).toBe(true);
+  // Решение владельца 01.12.2026: a missing PDF is counted, not required.
+  expect(within(dlg).getByText("PDF not attached")).toBeTruthy();
+  expect(within(dlg).getByText(/Without a PDF: 1 commodity\. This does not block publication\./)).toBeTruthy();
   expect(within(dlg).getByDisplayValue("QA edition 2044")).toBeTruthy();
   expect(calls.mock.calls.some(([u]) => String(u).endsWith("/publish"))).toBe(false);
+});
+
+// FC-05, FC-10 / решение IMBC 01.12.2026: справочники утверждённой книги заводятся из неё самой, без JSON.
+it("FC-10: a book without a mapping file fills its references first and shows the non-blocking FC-05 hints", async () => {
+  const scope = { expectedAccountId: id(1), expectedOrganizationId: id(2) },
+    approvedAliases = {
+      commodities: [{ source: "Synthetic Valves", dictionaryEntryId: id(31) }],
+      subcommodities: [],
+      units: [{ source: "PCS", dictionaryEntryId: id(32) }],
+      kpved: [{ source: "28.14.13", dictionaryEntryId: id(33) }],
+    };
+  const inputs: Record<string, unknown>[] = [];
+  const input = (init?: RequestInit) => JSON.parse(String((init?.body as FormData).get("input"))) as Record<string, unknown>;
+  stubApi({
+    "GET /api/auth/me": { body: me },
+    ["GET " + ep]: { body: { current: null, items: [], total: 0, offset: 0 } },
+    "GET /api/v1/imbc/forecast/versions": { body: { reviewer: scope, rows: [], nextBefore: null } },
+    "POST /api/v1/imbc/forecast/intake/references": (_u, init) => {
+      inputs.push({ step: "references", ...input(init) });
+      return Response.json({
+        reviewer: scope, sourceSha256: "a".repeat(64), horizonEndYear: 2031, approvedAliases,
+        created: { commodities: 1, units: 1, kpved: 1, tnVed: 2 }, retired: 0,
+      });
+    },
+    "POST /api/v1/imbc/forecast/intake/review": (_u, init) => {
+      inputs.push({ step: "review", ...input(init) });
+      return Response.json({
+        reviewer: scope, sourceSha256: "a".repeat(64), horizonEndYear: 2031, referenceSha256: "b".repeat(64),
+        sourceRows: 3, draftRows: 2, withheldRows: 1, issueCount: 1, classificationLabels: [],
+        preview: { hasGroup: true, book: true, rows: [{ group: "A", code: "28.14.13", commodity: "Synthetic Valves", subcategory: "Ball valve", unit: "PCS", total: "10" }] },
+        sensitiveTerms: { rows: 1, terms: [{ term: "Tengiz", rows: 1 }], sample: [{ rowNumber: 2, field: "description", term: "Tengiz" }] },
+      });
+    },
+  });
+  const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: "Import a new version" }));
+  const dlg = await screen.findByRole("dialog");
+  await user.upload(dlg.querySelector<HTMLInputElement>("#pub-file")!, new File(["workbook"], "approved-book.xlsx"));
+  await user.type(within(dlg).getByLabelText("Version name / date *"), "Approved book");
+  await user.click(within(dlg).getByText("Workbook settings"));
+  const horizon = dlg.querySelector<HTMLInputElement>('[inputmode="numeric"]')!;
+  await user.clear(horizon);
+  await user.type(horizon, "2031");
+  expect((within(dlg).getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.submit(dlg.querySelector("form")!);
+  await within(dlg).findByText("Synthetic Valves");
+  expect(inputs).toEqual([
+    { step: "references", ...scope, horizonEndYear: 2031 },
+    { step: "review", ...scope, horizonEndYear: 2031, approvedAliases },
+  ]);
+  expect(within(dlg).getByText(/1 new categories, 1 units, 1 KPVED codes and 2 TN VED codes added/)).toBeTruthy();
+  expect(within(dlg).getByText("Possible operator, project or brand names: 1 row")).toBeTruthy();
+  expect(within(dlg).getByText("Row 2, Full description: Tengiz")).toBeTruthy();
+  expect(within(dlg).getByText("Recognized columns (10)")).toBeTruthy();
+  expect(within(dlg).getByText("FPAL code (IMBC only)")).toBeTruthy();
+  // The hint never blocks: the attestation still enables the next step.
+  await user.click(within(dlg).getByRole("checkbox"));
+  expect((within(dlg).getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("SME-06: expert selects real XLSX and direction PDF workflows; standards show the publisher's verified filename", async () => {

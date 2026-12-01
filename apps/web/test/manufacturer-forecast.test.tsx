@@ -417,6 +417,60 @@ describe("manufacturer forecast workspace", () => {
   });
 });
 
+// Решение IMBC 01.12.2026: FPAL приходит только сотрудникам IMBC (сервер, GEN-08); подкатегория книги — текст.
+describe("approved 2026-12-01 forecast book", () => {
+  const bookItem = {
+    ...item,
+    subcommodity: { id: null, name: "Synthetic ball valve" },
+    sourceGroup: "A",
+    groups: [],
+    tnVedName: "Synthetic TN VED name",
+  };
+  it("shows the IMBC staff FPAL code and the reference TN VED name; filters the subcategory by its text", async () => {
+    const calls: URL[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: director },
+      [`GET ${directorForecast}`]: (u) => {
+        calls.push(u);
+        return Response.json({ ...published, items: [{ ...bookItem, fpalCode: "FP-SYN-1" }] });
+      },
+      [`GET ${directorForecast}/workspace-values`]: (u) => {
+        calls.push(u);
+        return Response.json({ items: ["Synthetic ball valve"], total: 1, offset: 0, limit: 30 });
+      },
+    });
+    const { user } = renderRoute(directorRoute, { locale: "en" });
+    await screen.findByText(item.description);
+    expect(screen.getByText("FPAL FP-SYN-1")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Synthetic ball valve" }));
+    const panel = await screen.findByRole("dialog");
+    expect(panel.textContent).toContain("FP-SYN-1");
+    expect(panel.textContent).toContain("Synthetic TN VED name");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: en.forecastGrid.more }));
+    await user.click(screen.getByRole("button", { name: label.subcommodity }));
+    await user.click(await screen.findByRole("checkbox", { name: "Synthetic ball valve" }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() =>
+      expect(calls.some((u) => u.searchParams.getAll("subcommodityNames").join() === "Synthetic ball valve")).toBe(true),
+    );
+    expect(calls.find((u) => u.pathname.endsWith("/workspace-values"))?.searchParams.get("dimension")).toBe("subcommodity");
+    expect(calls.some((u) => u.pathname.endsWith("/options"))).toBe(false);
+  });
+  it("shows no FPAL to a manufacturer: the server sends no such key", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${forecast}`]: () => Response.json({ ...published, items: [bookItem] }),
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await screen.findByText(item.description);
+    expect(screen.queryByText(/FPAL/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Synthetic ball valve" }));
+    const panel = await screen.findByRole("dialog");
+    expect(panel.textContent).not.toContain(en.forecastGrid.FPAL_code);
+  });
+});
+
 it('FC-06: a published commodity row opens its own scoped page reader; denied pixels are never replaced with a download',async()=>{
  const release=uuid(87), commodity=item.commodity.id;
  const calls=stubApi({'GET /api/auth/me':{body:{...session,portalForecastDocuments:true}},['GET '+forecast]:{body:published},['GET '+forecast+'/commodity-documents']:{body:{versionId:edition.id,releaseId:release,items:[{commodityId:commodity,label:item.commodity.name,available:true}]}},['POST '+forecast+'/commodity-documents/'+release+'/'+commodity+'/page']:(_url,init)=>{expect(new Headers(init?.headers).get('x-imbc-forecast-account')).toBe(scope.expectedAccountId);expect(JSON.parse(String(init?.body))).toMatchObject({...scope,page:1,zoom:'fit'});return Response.json({code:'nda_required'},{status:403});}});

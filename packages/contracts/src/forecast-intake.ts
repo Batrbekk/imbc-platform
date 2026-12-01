@@ -33,6 +33,23 @@ export const forecastIntakeStageSchema = forecastIntakeSubmissionSchema.extend({
 });
 
 export const forecastIntakeReviewCommandSchema = forecastIntakeSubmissionSchema.extend(reviewer.shape);
+/**
+ * FC-10, решение IMBC 01.12.2026: справочники книги — из неё самой. Категории (Commodity_name, только
+ * английский), единицы «как в книге», коды КПВЭД и ТНВЭД заводятся автоматически; ответ — согласованные
+ * соответствия для проверки, подтверждения и загрузки той же книги.
+ */
+export const forecastBookReferencesCommandSchema = z.strictObject({ horizonEndYear: horizon, ...reviewer.shape });
+export const forecastBookReferencesSchema = z.strictObject({
+  reviewer,
+  sourceSha256: digest,
+  horizonEndYear: horizon,
+  approvedAliases: forecastIntakeAliasesSchema,
+  /** New dictionary values this step created; existing ones are reused. */
+  created: z.strictObject({ commodities: count, units: count, kpved: count, tnVed: count }),
+  /** Book values whose dictionary entry IMBC retired: their rows stay withheld for a decision. */
+  retired: count,
+});
+export type ForecastBookReferences = z.infer<typeof forecastBookReferencesSchema>;
 export const forecastIntakeApprovalCommandSchema = forecastIntakeApprovalSchema.extend(reviewer.shape);
 export const forecastIntakeStageCommandSchema = forecastIntakeStageSchema.extend(reviewer.shape);
 
@@ -50,10 +67,23 @@ const base = {
 const previewCell = z.string().max(32767).nullable();
 export const forecastIntakePreviewSchema = z.strictObject({
   hasGroup: z.boolean(),
+  /** The 2026-12-01 single-sheet book (with FPAL_code), not the legacy consolidated A:J sheet. */
+  book: z.boolean().optional(),
   rows: z.array(z.strictObject({group: previewCell, code: previewCell, commodity: previewCell, subcategory: previewCell, unit: previewCell, total: previewCell})).max(4),
+});
+/** FC-05: possible operator, project or brand names; a hint for the specialist, never a blocker. */
+export const forecastSensitiveTermsSchema = z.strictObject({
+  rows: count,
+  terms: z.array(z.strictObject({ term: z.string().min(1).max(500), rows: count })).max(200),
+  sample: z.array(z.strictObject({
+    rowNumber: z.number().int().min(2).max(1048576),
+    field: z.enum(['description', 'subcommodity']),
+    term: z.string().min(1).max(500),
+  })).max(200),
 });
 export const forecastIntakeReviewSchema = z.strictObject({
   preview: forecastIntakePreviewSchema.optional(),
+  sensitiveTerms: forecastSensitiveTermsSchema.optional(),
   ...base,
   ...totals,
   referenceSha256: digest,

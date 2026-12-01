@@ -18,6 +18,7 @@ import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { Panel } from "@/portal/ui/panel";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { Button } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Pagination } from "@/portal/ui/pagination";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -104,8 +105,8 @@ export function ForecastAdminHome({
                   id: "pub-restore",
                   label: t("restore"),
                   icon: "clock-counter-clockwise",
+                  // Решение владельца 01.12.2026: PDF по направлениям необязателен, выпуск без них восстанавливается.
                   onSelect: () => start(r, true),
-                  ...(r.documents === 0 ? { disabledReason: t("reasonNone") } : {}),
                 },
               ]
             : []),
@@ -258,6 +259,7 @@ export function ForecastEditionDesk({
 }) {
   const t = useTranslations("portalForecastEditions"),
     small = useSmallScreen(),
+    fmt = usePortalFormat(),
     qc = useQueryClient(),
     qs = ["portal-forecast-desk", scope, version],
     q = useQuery({
@@ -281,7 +283,9 @@ export function ForecastEditionDesk({
       key: string;
     }>(null);
   const d = q.isError ? undefined : q.data,
-    editable = !!d && d.state === "draft" && !readOnly && !small;
+    editable = !!d && d.state === "draft" && !readOnly && !small,
+    // A published commodity without a PDF can get one later; nothing attached is replaced.
+    attachable = !!d && d.state === "current" && d.revision > 0 && !small;
   const review = useQuery({
     queryKey: ["portal-forecast-preview", scope, version],
     queryFn: ({ signal }) =>
@@ -293,6 +297,7 @@ export function ForecastEditionDesk({
     enabled: editable,
   });
   if (!d) return <p role={q.isError ? "alert" : "status"}>{t(q.isError ? "error" : "load")}</p>;
+  const missingPdf = d.items.filter((i) => !i.available).length;
   const item = d.items.find((i) => i.commodityId === view && i.available),
     initialForm = !d.title && d.revision === 0 && initial ? { base: 0, ...initial } : null,
     form = dirty ?? initialForm ?? { base: d.revision, title: d.title ?? "", notes: d.notes };
@@ -303,7 +308,6 @@ export function ForecastEditionDesk({
     !dirty &&
     !!d.title &&
     d.items.length > 0 &&
-    d.items.every((i) => i.available) &&
     !!rev &&
     rev.state === "draft" &&
     rev.eligibleRows > 0 &&
@@ -316,7 +320,7 @@ export function ForecastEditionDesk({
     approval.release === (current?.id ?? null) &&
     approval.prior === rev?.expectedCurrentVersionId;
   async function mutate(path: string, options: RequestInit & { json?: unknown }, isPublish = false) {
-    if (!editable || busy) return;
+    if (!(editable || attachable) || busy) return;
     working(true);
     tell("");
     try {
@@ -333,6 +337,7 @@ export function ForecastEditionDesk({
         const saved = portalForecastDeskSchema.parse(data);
         if (saved.versionId !== version) throw Error();
         qc.setQueryData(qs, saved);
+        if (attachable) void qc.invalidateQueries({ queryKey: ["portal-forecast-history", scope] });
         write(null);
         tell(t("reviewed"));
       }
@@ -387,12 +392,20 @@ export function ForecastEditionDesk({
           <p className="section-subtitle">{t("pdfHelp")}</p>
         </>
       )}
+      {(editable || attachable) && missingPdf > 0 && (
+        <p className="pub-callout" role="status" data-forecast-missing-pdf={missingPdf}>
+          <Icon name="info" />
+          {t("pdfMissingCount", { count: missingPdf, total: fmt.number(missingPdf) })}
+          {attachable && " " + t("pdfLater")}
+        </p>
+      )}
       <PdfRows
         items={d.items}
         open={(i) => setView(i.commodityId)}
         busy={busy || !!dirty || !d.revision}
+        uploadable={(row) => editable || (attachable && !row.document)}
         upload={
-          editable
+          editable || attachable
             ? (cid, file) => {
                 if (!file.size || file.size > MAX_FILE_BYTES || !file.name.toLowerCase().endsWith(".pdf")) {
                   tell(t("badPdf"));

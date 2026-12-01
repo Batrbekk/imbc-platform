@@ -105,14 +105,17 @@ export const forecastLine = pgTable(
     commodityId: uuid('commodity_id')
       .notNull()
       .references(() => dictionaryEntry.id),
-    subcommodityId: uuid('subcommodity_id')
-      .notNull()
-      .references(() => dictionaryEntry.id),
+    /** Legacy consolidated rows. A 2026-12-01 book row has subcommodityName instead (0112). */
+    subcommodityId: uuid('subcommodity_id').references(() => dictionaryEntry.id),
     description: text('description').notNull(),
     unitId: uuid('unit_id')
       .notNull()
       .references(() => dictionaryEntry.id),
     totalQuantity: numeric('total_quantity').notNull(),
+    /** Решение IMBC 01.12.2026: подкатегория книги — английский текст строки без справочника. */
+    subcommodityName: text('subcommodity_name'),
+    /** Решение IMBC 01.12.2026: FPAL хранится и показывается только сотрудникам IMBC. */
+    fpalCode: text('fpal_code'),
   },
   (t) => [
     uniqueIndex('forecast_line_version_row_uq').on(
@@ -141,6 +144,14 @@ export const forecastLine = pgTable(
     check('forecast_line_row_ck', sql`${t.rowNumber} between 2 and 1048576`),
     check('forecast_line_tn_ved_ck', sql`${t.tnVedCode} ~ '^[0-9]{1,10}$'`),
     check('forecast_line_description_ck', sql`btrim(${t.description}) <> ''`),
+    check(
+      'forecast_line_subcommodity_source_ck',
+      sql`(${t.subcommodityId} IS NOT NULL AND ${t.subcommodityName} IS NULL AND ${t.fpalCode} IS NULL)
+  OR (${t.subcommodityId} IS NULL AND ${t.subcommodityName} IS NOT NULL AND ${t.subcommodityName} ~ '[^[:space:]]'
+    AND ${t.subcommodityName}=btrim(${t.subcommodityName}) AND char_length(${t.subcommodityName})<=32767
+    AND (${t.fpalCode} IS NULL OR (${t.fpalCode}=btrim(${t.fpalCode}) AND char_length(${t.fpalCode}) BETWEEN 1 AND 200
+      AND ${t.fpalCode} !~ '[[:cntrl:]]')))`,
+    ),
     // Negative values also require the explicit original-issue decision enforced by the insert seal.
     check(
       'forecast_line_finite_quantity_ck',

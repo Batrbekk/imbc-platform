@@ -123,7 +123,10 @@ export class PortalForecastService {
   async upload(a: AuthUser, v: string, c: string, revision: number, up: AcceptedUpload, ip: string | null) {
     if (up.mediaType !== 'application/pdf') throw new ProblemException(415, 'forecast_pdf_required', 'Загрузите PDF.');
     const desk = await this.desk(a, v);
-    if (desk.state !== 'draft' || desk.revision !== revision || !desk.items.some((i) => i.commodityId === c))
+    const item = desk.items.find((i) => i.commodityId === c);
+    // ADM-12–14, решение владельца 01.12.2026: PDF optional; a published category gets its missing PDF later.
+    const published = desk.state !== 'draft';
+    if (desk.revision !== revision || !item || (published && item.document !== null))
       throw new ProblemException(409, 'forecast_draft_changed', 'Черновик изменился.');
     try {
       return await this.files.withStagedObject(up, (key) =>
@@ -139,7 +142,9 @@ export class PortalForecastService {
           });
           await call(
             t,
-            sql`select portal_forecast_bind(${a.id}::uuid,${a.organizationId}::uuid,${v}::uuid,${c}::uuid,${version.versionId}::uuid,${revision}::int,${ip}::inet) value`,
+            published
+              ? sql`select portal_forecast_attach_published(${a.id}::uuid,${a.organizationId}::uuid,${v}::uuid,${c}::uuid,${version.versionId}::uuid,${ip}::inet) value`
+              : sql`select portal_forecast_bind(${a.id}::uuid,${a.organizationId}::uuid,${v}::uuid,${c}::uuid,${version.versionId}::uuid,${revision}::int,${ip}::inet) value`,
           );
           return this.getDesk(t, a, v);
         }),

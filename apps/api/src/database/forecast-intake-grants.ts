@@ -78,12 +78,19 @@ export async function applyForecastIntakeGrants(
       const grid = await client.query<{enabled:boolean}>("select to_regprocedure('public.forecast_workspace_read(text,uuid,uuid,text,jsonb)') is not null as enabled");
       if(grid.rows[0]?.enabled) await client.query(`revoke all privileges on public.forecast_source_row_group from ${name}; grant execute on function public.forecast_workspace_read(text,uuid,uuid,text,jsonb),
         public.forecast_workspace_values(text,uuid,uuid,text,jsonb),public.forecast_intake_stage_with_groups(uuid,uuid,uuid,text,int,int,jsonb,jsonb,jsonb,jsonb,inet,jsonb) to ${name}`);
+      // FC-10, решение IMBC 01.12.2026 (0112): справочники книги и её загрузка.
+      const book = await client.query<{enabled:boolean}>("select to_regprocedure('public.forecast_intake_stage_book(uuid,uuid,uuid,text,integer,integer,jsonb,jsonb,jsonb,jsonb,inet,jsonb,text)') is not null as enabled");
+      if(book.rows[0]?.enabled) await client.query(`grant execute on function public.forecast_book_references(uuid,uuid,jsonb,inet),
+        public.forecast_intake_stage_book(uuid,uuid,uuid,text,integer,integer,jsonb,jsonb,jsonb,jsonb,inet,jsonb,text) to ${name}`);
       const portal = await client.query<{ present: boolean }>("select to_regclass('public.portal_forecast_release') is not null present");
       if (portal.rows[0]?.present) {
         await client.query(`revoke all on public.portal_forecast_document, public.portal_forecast_edition, public.portal_forecast_release, public.portal_forecast_release_number_seq from ${name};
           revoke all on function public.forecast_publish_edition(uuid,uuid,uuid,uuid,uuid,text,text,inet),public.portal_forecast_items(uuid,text,boolean),public.portal_forecast_require_files(uuid),public.portal_forecast_release_row(public.portal_forecast_release,uuid) from ${name};
           grant execute on function public.portal_forecast_save(uuid,uuid,uuid,int,text,text,inet),public.portal_forecast_bind(uuid,uuid,uuid,uuid,uuid,int,inet),public.portal_forecast_publish(uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,inet),public.portal_forecast_restore(uuid,uuid,uuid,uuid,uuid,text,inet),public.portal_forecast_admin_desk(uuid,uuid,uuid,text),public.portal_forecast_history(uuid,uuid,int),public.portal_forecast_documents(text,uuid,uuid,text,uuid,uuid) to ${name}`);
       }
+      // ADM-12–14, решение владельца 01.12.2026 (0113): PDF к категории опубликованного выпуска — позже.
+      if ((await client.query("select to_regprocedure('public.portal_forecast_attach_published(uuid,uuid,uuid,uuid,uuid,inet)') is not null present")).rows[0]?.present)
+        await client.query(`grant execute on function public.portal_forecast_attach_published(uuid,uuid,uuid,uuid,uuid,inet) to ${name}`);
       if ((await client.query("select to_regprocedure('public.forecast_document_references_file(uuid)') is not null present")).rows[0]?.present)
         await client.query(`grant execute on function public.forecast_document_references_file(uuid) to ${name}`);
       const adminWorkspace = await client.query<{ enabled: boolean }>(

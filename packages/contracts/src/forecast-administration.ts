@@ -23,7 +23,8 @@ export const forecastCanonicalResolutionLineSchema = z.strictObject({
     .trim()
     .regex(/^[0-9]{1,10}$/),
   commodityId: z.uuid(),
-  subcommodityId: z.uuid(),
+  /** Legacy consolidated rows. A row of the 2026-12-01 book has none (решение IMBC 01.12.2026). */
+  subcommodityId: z.uuid().nullable(),
   description: content,
   unitId: z.uuid(),
   totalQuantity: z
@@ -31,7 +32,14 @@ export const forecastCanonicalResolutionLineSchema = z.strictObject({
     .trim()
     .max(1000)
     .regex(/^[+-]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?$/),
+  /** Book rows only: the subcategory is the row's English text, without a dictionary. */
+  subcommodityName: content.optional(),
+  /** Book rows only: FPAL is stored for IMBC staff and never shown to a manufacturer. */
+  fpalCode: z.string().trim().min(1).max(200).nullable().optional(),
 });
+/** Exactly one source of the subcategory: the legacy dictionary entry or the book's own text. */
+export const forecastCanonicalLineShapeIsValid = (line: { subcommodityId: string | null; subcommodityName?: string }) =>
+  (line.subcommodityId === null) === (line.subcommodityName !== undefined);
 export const forecastCorrectionDefaultsSchema = forecastCanonicalResolutionLineSchema.partial();
 export type ForecastCorrectionDefaults = z.infer<typeof forecastCorrectionDefaultsSchema>;
 
@@ -45,7 +53,10 @@ const withhold = z.strictObject({ ...decisionScope, kind: z.literal('withhold') 
 const correct = z.strictObject({
   ...decisionScope,
   kind: z.literal('correct'),
-  line: forecastCanonicalResolutionLineSchema,
+  line: forecastCanonicalResolutionLineSchema.refine(forecastCanonicalLineShapeIsValid, {
+    path: ['subcommodityName'],
+    message: 'forecast_subcommodity_source',
+  }),
 });
 const acceptNegative = correct.extend({ kind: z.literal('accept_negative') });
 

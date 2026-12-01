@@ -438,3 +438,11 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 .registry-summary-metric:hover { border-color: var(--primary); }
 .registry-summary-metric > span { font-size: 12px; color: var(--muted-foreground); }
 .registry-summary-metric > strong { font-size: 18px; color: var(--foreground); }
+
+/* Импорт прогноза, шаг 2 (FC-05, FC-10, решение IMBC 01.12.2026): в прототипе нет предупреждения о названиях
+   операторов и сводки справочников книги. Тон — как у предупреждений портала (manufacturer-development.css);
+   многострочный текст выравнивается по верху значка. */
+.pub-callout[data-forecast-references], .pub-callout[data-forecast-sensitive] { align-items: flex-start; }
+.pub-callout.warning { color: var(--warning-strong); background: var(--warning-soft); border: 1px solid var(--warning-border); }
+.pub-callout[data-forecast-sensitive] p, .pub-callout[data-forecast-references] p { margin: 4px 0 0; }
+.pub-callout[data-forecast-sensitive] ul { max-height: 180px; overflow: auto; margin: 6px 0 0; padding-left: 18px; }

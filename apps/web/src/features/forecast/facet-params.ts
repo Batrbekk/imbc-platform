@@ -14,11 +14,13 @@ export type Choices = Partial<Record<Dimension, ForecastChoice[]>>;
 export const wireField: Record<Dimension, string> = {
   source: "sourceGroups",
   commodity: "commodityIds",
-  subcommodity: "subcommodityIds",
+  // Решение IMBC 01.12.2026: подкатегория книги — текст строки, поэтому фильтр — по тексту.
+  subcommodity: "subcommodityNames",
   kpvedCode: "kpvedCodes",
   tnVedCode: "tnVedCodes",
   unit: "unitIds",
   group: "groupIds",
   type: "typeIds",
 };
-export const literal = (key: Dimension) => key === "source" || key === "kpvedCode" || key === "tnVedCode";
+export const literal = (key: Dimension) =>
+  key === "source" || key === "kpvedCode" || key === "tnVedCode" || key === "subcommodity";

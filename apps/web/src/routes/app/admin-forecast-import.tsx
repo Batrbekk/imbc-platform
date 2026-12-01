@@ -9,6 +9,7 @@ import {Panel} from '@/portal/ui/panel';
 import {Button as PortalButton} from '@/portal/ui/button';
 import {SMALL_SCREEN_QUERY,useSmallScreen} from '@/portal/ui/use-small-screen';
 import {
+  forecastBookReferencesSchema, type ForecastBookReferences,
   forecastIntakeAliasBytes, forecastIntakeAliasesSchema, forecastIntakeApprovalReceiptSchema,
   forecastAdminVersionsSchema, forecastIntakeReviewSchema, forecastIntakeStageReceiptSchema, forecastPreparationStatement,
   MAX_FILE_BYTES, type ForecastIntakeAliases, type ForecastIntakeReview, type ForecastIntakeStageReceipt,
@@ -34,7 +35,7 @@ import { useMe } from "@/lib/session";
 const endpoint = "/v1/imbc/forecast/intake";
 export type ForecastAdminScope = { expectedAccountId: string; expectedOrganizationId: string };
 type Source = { workbook: File; aliases: ForecastIntakeAliases; horizonEndYear: number };
-type Review = { source: Source; data: ForecastIntakeReview };
+type Review = { source: Source; data: ForecastIntakeReview; references?: ForecastBookReferences };
 const matchingScope = (expected: ForecastAdminScope, actual: ForecastAdminScope) =>
   expected.expectedAccountId === actual.expectedAccountId && expected.expectedOrganizationId === actual.expectedOrganizationId;
 const versionsKey = (scope: ForecastAdminScope) => ["forecast-admin-versions", scope.expectedAccountId, scope.expectedOrganizationId] as const;
@@ -99,6 +100,19 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
       pending.current?.abort();
     };
   }, []);
+  // FC-10, решение IMBC 01.12.2026: справочники утверждённой книги заводятся из неё самой.
+  const referencesMutation = useMutation({
+    gcTime: 0,
+    mutationFn: async ({ workbook, horizonEndYear, signal }: { workbook: File; horizonEndYear: number; signal: AbortSignal }) => {
+      if (signal.aborted || window.matchMedia(SMALL_SCREEN_QUERY).matches) throw new Error("review unavailable");
+      const form = new FormData();
+      form.set("file", workbook);
+      form.set("input", JSON.stringify({ ...scope, horizonEndYear }));
+      const data = forecastBookReferencesSchema.parse(await api<unknown>(`${endpoint}/references`, { method: "POST", body: form, signal }));
+      if (!matchingScope(scope, data.reviewer) || data.horizonEndYear !== horizonEndYear) throw new Error("scope");
+      return data;
+    },
+  });
   const reviewMutation = useMutation({
     gcTime: 0,
     mutationFn: async ({ source, signal }: { source: Source; signal: AbortSignal }) => {
@@ -140,7 +154,7 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
     },
   });
   const [readingMapping, setReadingMapping] = useState(false);
-  const busy = readingMapping || reviewMutation.isPending || stageMutation.isPending;
+  const busy = readingMapping || referencesMutation.isPending || reviewMutation.isPending || stageMutation.isPending;
 
   function clearReview() {
     setReview(undefined);
@@ -181,7 +195,8 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
       setProblem(t("invalidWorkbook"));
       return;
     }
-    if (!mapping || mapping.size === 0 || mapping.size > forecastIntakeAliasBytes) {
+    // A mapping file is needed only for a book of the earlier consolidated format.
+    if (mapping && (mapping.size === 0 || mapping.size > forecastIntakeAliasBytes)) {
       setProblem(t("invalidMapping"));
       return;
     }
@@ -189,28 +204,38 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
     pending.current = operation;
     setReadingMapping(true);
     try {
-      let raw: unknown;
-      try {
-        raw = JSON.parse(await mapping.text());
-      } catch {
-        if (mounted.current && !operation.signal.aborted) setProblem(t("invalidMapping"));
-        return;
+      let aliases: ForecastIntakeAliases;
+      let references: ForecastBookReferences | undefined;
+      if (mapping) {
+        let raw: unknown;
+        try {
+          raw = JSON.parse(await mapping.text());
+        } catch {
+          if (mounted.current && !operation.signal.aborted) setProblem(t("invalidMapping"));
+          return;
+        }
+        if (operation.signal.aborted) return;
+        const parsed = forecastIntakeAliasesSchema.safeParse(raw);
+        if (!parsed.success) {
+          setProblem(t("invalidMapping"));
+          return;
+        }
+        aliases = parsed.data;
+      } else {
+        references = await referencesMutation.mutateAsync({ workbook, horizonEndYear, signal: operation.signal });
+        aliases = references.approvedAliases;
       }
       if (operation.signal.aborted) return;
-      const aliases = forecastIntakeAliasesSchema.safeParse(raw);
-      if (!aliases.success) {
-        setProblem(t("invalidMapping"));
-        return;
-      }
-      const source = { workbook, aliases: aliases.data, horizonEndYear };
+      const source = { workbook, aliases, horizonEndYear };
       const data = await reviewMutation.mutateAsync({ source, signal: operation.signal });
-      if (mounted.current && !operation.signal.aborted) setReview({ source, data });
+      if (mounted.current && !operation.signal.aborted) setReview({ source, data, references });
     } catch (error) {
       if (!operation.signal.aborted) explain(error);
     } finally {
       pending.current = null;
       if (mounted.current && !operation.signal.aborted) {
         setReadingMapping(false);
+        referencesMutation.reset();
         reviewMutation.reset();
       }
     }
@@ -244,7 +269,7 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
     const step=staged?3:review?2:1; const headerKeys=(['code','className','tariff','commodity','subcategory','description','unit','total'] as const);
     const column=(k:'group'|typeof headerKeys[number])=>k==='total'?p('through',{year:horizon}):p(k);
     const rowKeys=['group','code','commodity','subcategory','unit','total'] as const;
-    const ready=!!workbook&&!!mapping&&title.trim().length>0&&/^[1-9][0-9]{3}$/.test(horizon);
+    const ready=!!workbook&&title.trim().length>0&&/^[1-9][0-9]{3}$/.test(horizon);
     const preview=review?.data.preview;
     const previewKeys=preview?.hasGroup?rowKeys:rowKeys.filter(k=>k!=='group');
     return <Panel open title={p('import')} icon="file-xls" kind="forecast-import" onClose={()=>{if(!busy)portalClose();}} footer={<>
@@ -263,7 +288,9 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
          <Field id={ids+'-aliases'} label={t('mapping')} hint={p('aliasHelp')}><input id={ids+'-aliases'} type="file" accept="application/json,.json" disabled={busy} onChange={e=>{clearReview();setMapping(e.target.files?.[0]);}}/>{mapping&&<span>{mapping.name}</span>}</Field></div></details>
      </form>}
      {step===2&&review&&<><div className={'pub-callout '+(review.data.issueCount?'danger':'success')}><Icon name={review.data.issueCount?'warning-circle':'check-circle'}/><strong>{p('reviewCount',{rows:fmt.number(review.data.sourceRows),issues:fmt.number(review.data.issueCount)})}</strong></div>
-       {preview&&<><details className="pub-columns"><summary>{p('recognized')} ({fmt.number(preview.hasGroup?9:8)})</summary><ul>{(preview.hasGroup?['group' as const,...headerKeys]:headerKeys).map(k=><li key={k}>{column(k)}</li>)}</ul></details><h3 className="section-title">{p('preview')}</h3><div className="pub-preview"><table className="data-table"><thead><tr>{previewKeys.map(k=><th scope="col" key={k}>{column(k)}</th>)}</tr></thead><tbody>{preview.rows.map((r,i)=><tr key={i}>{previewKeys.map(k=><td key={k}>{r[k]??'—'}</td>)}</tr>)}</tbody></table></div></>}
+       {review.references&&<BookReferences value={review.references}/>}
+       {review.data.sensitiveTerms&&<SensitiveTerms value={review.data.sensitiveTerms}/>}
+       {preview&&<><details className="pub-columns"><summary>{p('recognized')} ({fmt.number((preview.hasGroup?9:8)+(preview.book?1:0))})</summary><ul>{(preview.hasGroup?['group' as const,...headerKeys]:headerKeys).map(k=><li key={k}>{column(k)}</li>)}{preview.book&&<li>{p('fpal')}</li>}</ul></details><h3 className="section-title">{p('preview')}</h3><div className="pub-preview"><table className="data-table"><thead><tr>{previewKeys.map(k=><th scope="col" key={k}>{column(k)}</th>)}</tr></thead><tbody>{preview.rows.map((r,i)=><tr key={i}>{previewKeys.map(k=><td key={k}>{r[k]??'—'}</td>)}</tr>)}</tbody></table></div></>}
        <details className="pub-columns"><summary>{t('approvedLabels')}</summary><IntakeSummary data={review.data}/></details>
        <label className="flex items-start gap-2"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged}/>{t('attestation')}</label></>}
      {staged&&<><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose}/><Link to={'/imbc/forecast/publication/'+staged.versionId}>{p('review')}</Link></>}
@@ -295,7 +322,7 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
               </div>
               <div className="min-w-0 space-y-2">
                 <Label htmlFor={`${ids}-mappings`}>{t("mapping")}</Label>
-                <Input id={`${ids}-mappings`} type="file" accept="application/json,.json" required={!mapping} disabled={busy}
+                <Input id={`${ids}-mappings`} type="file" accept="application/json,.json" disabled={busy}
                   className={mapping ? "text-transparent" : undefined} onChange={event => {
                   clearReview(); setMapping(event.target.files?.[0]);
                 }} />
@@ -317,6 +344,8 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
         <Card>
           <CardHeader><CardTitle>{t("summary")}</CardTitle></CardHeader>
           <CardContent className="space-y-4">
+            {review.references && <BookReferences value={review.references} />}
+            {review.data.sensitiveTerms && <SensitiveTerms value={review.data.sensitiveTerms} />}
             <IntakeSummary data={review.data} />
             <div className="flex items-start gap-2">
               <Checkbox id={`${ids}-attest`} checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged} />
@@ -422,6 +451,38 @@ function IntakeSummary({ data }: { data: ForecastIntakeReview }) {
       )}
     </>
   );
+}
+
+/** FC-10, решение IMBC 01.12.2026: what the reference step added to the dictionaries. */
+function BookReferences({ value }: { value: ForecastBookReferences }) {
+  const p = useTranslations("portalForecastEditions"), fmt = useFormat();
+  return <div className="pub-callout" data-forecast-references="">
+    <Icon name="info"/>
+    <div><strong>{p("bookReferences", {
+      commodities: fmt.number(value.created.commodities), units: fmt.number(value.created.units),
+      kpved: fmt.number(value.created.kpved), tnVed: fmt.number(value.created.tnVed),
+    })}</strong>{value.retired>0&&<p>{p("retiredReferences", { count: value.retired, total: fmt.number(value.retired) })}</p>}</div>
+  </div>;
+}
+
+/** FC-05: possible operator, project or brand names. A hint for the specialist; publication is not blocked. */
+function SensitiveTerms({ value }: { value: NonNullable<ForecastIntakeReview["sensitiveTerms"]> }) {
+  const p = useTranslations("portalForecastEditions"), fmt = useFormat();
+  if (!value.rows) return <div className="pub-callout success" data-forecast-sensitive="none"><Icon name="check-circle"/><strong>{p("sensitiveNone")}</strong></div>;
+  return <div className="pub-callout warning" role="status" data-forecast-sensitive={value.rows}>
+    <Icon name="warning-circle"/>
+    <div>
+      <strong>{p("sensitiveTitle", { count: value.rows, total: fmt.number(value.rows) })}</strong>
+      <p>{p("sensitiveHelp")}</p>
+      <p>{value.terms.map(term => p("sensitiveTerm", { term: term.term, rows: fmt.number(term.rows) })).join(" · ")}</p>
+      <details className="pub-columns"><summary>{p("sensitiveRows")}</summary>
+        <ul>{value.sample.map(row => <li key={row.rowNumber + row.field}>{p("sensitiveRow", {
+          row: fmt.number(row.rowNumber), field: p(row.field === "description" ? "description" : "subcategory"), term: row.term,
+        })}</li>)}</ul>
+        {value.rows > value.sample.length && <p>{p("sensitiveMore", { total: fmt.number(value.rows - value.sample.length) })}</p>}
+      </details>
+    </div>
+  </div>;
 }
 
 function Status({ children }: { children: React.ReactNode }) {

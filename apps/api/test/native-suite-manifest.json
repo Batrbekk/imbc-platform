@@ -200,13 +200,15 @@
       "test/freshness-calendar.test.ts",
       "test/confirmed-deadlock-retry.test.ts",
       "test/identity-create-problem.test.ts",
-      "test/adata-prototype-snapshot.test.ts"
+      "test/adata-prototype-snapshot.test.ts",
+      "test/forecast-keys.test.ts"
     ],
     "release2_forecast": [
       "test/forecast-foundation.integration.test.ts"
     ],
     "release2_forecast_intake": [
-      "test/forecast-intake.integration.test.ts"
+      "test/forecast-intake.integration.test.ts",
+      "test/forecast-book.integration.test.ts"
     ],
     "release2_forecast_publication": [
       "test/forecast-publication.integration.test.ts"

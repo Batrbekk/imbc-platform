@@ -48,8 +48,6 @@ export function ForecastFacet({
   else {
     const cursor = pages[index];
     if (cursor) params.set("cursor", cursor);
-    if (dimension === "subcommodity" && choices.commodity?.length === 1)
-      params.set("commodityId", choices.commodity[0]!.id);
     if (dimension === "type" && choices.group?.length === 1) params.set("groupId", choices.group[0]!.id);
   }
   const url = forecastPath + (isLiteral ? "/workspace-values?" : "/options?") + params;

@@ -1,5 +1,7 @@
 import {
   LOCALES,
+  forecastBookReferencesCommandSchema,
+  forecastBookReferencesSchema,
   forecastIntakeAliasBytes,
   forecastIntakeApprovalCommandSchema,
   forecastIntakeApprovalReceiptSchema,
@@ -70,16 +72,28 @@ function response<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
 export class ForecastIntakeController {
   constructor(private readonly intake: ForecastIntakeService) {}
 
+  /** FC-10, решение IMBC 01.12.2026: справочники утверждённой книги заводятся из неё самой. */
+  @Post('references')
+  @HttpCode(200)
+  async references(@Auth() auth: AuthContext, @Body() body: unknown, @UploadedFile() file: Express.Multer.File | undefined, @Req() request: Request) {
+    const { expectedAccountId, expectedOrganizationId, ...input } = command(forecastBookReferencesCommandSchema, body);
+    bindReview(auth.user, expectedAccountId, expectedOrganizationId);
+    const prepared = await this.intake.prepareBookReferences(auth.user, await workbook(file), input, auditIp(request));
+    return response(forecastBookReferencesSchema, { ...prepared, reviewer: reviewer(auth.user) });
+  }
+
   @Post('review')
   @HttpCode(200)
   async review(@Auth() auth: AuthContext, @Body() body: unknown, @UploadedFile() file: Express.Multer.File | undefined, @Req() request: Request) {
     const { expectedAccountId, expectedOrganizationId, ...input } = command(forecastIntakeReviewCommandSchema, body);
     bindReview(auth.user, expectedAccountId, expectedOrganizationId);
     const {
-      preview, classificationLabels, sourceSha256, horizonEndYear, referenceSha256, sourceRows, draftRows, withheldRows, issueCount,
+      preview, sensitiveTerms, classificationLabels, sourceSha256, horizonEndYear, referenceSha256, sourceRows, draftRows, withheldRows, issueCount,
     } = await this.intake.reviewPreparation(auth.user, await workbook(file), input, auditIp(request));
     return response(forecastIntakeReviewSchema, {
       reviewer: reviewer(auth.user), sourceSha256, horizonEndYear, referenceSha256, sourceRows, draftRows, withheldRows, issueCount,
+      // FC-05: row numbers and found words only, for the IMBC specialist in either import form.
+      sensitiveTerms,
       ...(request.get('x-imbc-forecast-preview') === '1' ? {preview} : {}),
       classificationLabels: classificationLabels.map(({ names, ...label }) => ({
         ...label,
