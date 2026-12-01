@@ -198,9 +198,9 @@ describe("оболочка портала", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const options = Array.from(menu.querySelectorAll<HTMLButtonElement>("button.shell-menu-option.lang-opt"));
     expect(options.map((o) => [o.dataset.lang, o.lang, o.textContent, o.getAttribute("aria-pressed")])).toEqual([
-      ["kk", "kk", "ҚазақшаҚАЗ", "false"],
-      ["ru", "ru", "РусскийРУС", "true"],
-      ["en", "en", "EnglishENG", "false"],
+      ["kk", "kk", "Қазақша", "false"],
+      ["ru", "ru", "Русский", "true"],
+      ["en", "en", "English", "false"],
     ]);
     // Фокус переходит в меню — на первый вариант, как `changeMenu` прототипа.
     expect(document.activeElement).toBe(options[0]);

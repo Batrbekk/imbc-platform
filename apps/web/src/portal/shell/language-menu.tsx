@@ -12,7 +12,7 @@ export function CurrentLanguageCode() {
 }
 
 /**
- * Варианты языка — `languageOptions` прототипа; одни и те же в меню шапки и в мобильном листе.
+ * Варианты языка — `languageOptions` прототипа без кода языка; одни и те же в меню шапки и в мобильном листе.
  * Язык меняется на месте: адрес и состояние страницы сохраняются (LANG-01); `onSelect` закрывает меню.
  */
 export function LanguageOptions({ onSelect }: { onSelect: () => void }) {
@@ -32,8 +32,9 @@ export function LanguageOptions({ onSelect }: { onSelect: () => void }) {
           onSelect();
         }}
       >
+        {/* Только название языка: сокращение (ҚАЗ, РУС, ENG) остаётся в кнопке шапки; в списке оно сдвигало
+            галочку и ломало строку на телефоне (решение владельца 01.12.2026). */}
         <span>{LANGUAGES[id].label}</span>
-        <span className="shell-language-code">{LANGUAGES[id].code}</span>
         {active && <Icon name="check" />}
       </button>
     );
