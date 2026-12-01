@@ -1121,7 +1121,7 @@
     "back": "Back",
     "recognized": "Recognized columns",
     "preview": "First rows",
-    "pdfHelp": "Attach a PDF to each commodity for users to view",
+    "pdfHelp": "A PDF for a commodity is optional. Users open an attached PDF in view mode; a missing one can be added after publication",
     "addPdf": "Add PDF",
     "replacePdf": "Replace PDF",
     "needPdf": "Attach a PDF for {name}",
@@ -1139,7 +1139,7 @@
     "confirm": "Publish restored edition",
     "empty": "No published editions yet",
     "save": "Save edition details",
-    "missing": "No document attached",
+    "missing": "PDF not attached",
     "retry": "Try again",
     "load": "Loading…",
     "error": "Data unavailable. Refresh this view.",
@@ -1181,7 +1181,9 @@
     "sensitiveRow": "Row {row}, {field}: {term}",
     "sensitiveMore": "And {total} more rows.",
     "sensitiveNone": "No likely operator, project or brand names found.",
-    "fpal": "FPAL code (IMBC only)"
+    "fpal": "FPAL code (IMBC only)",
+    "pdfMissingCount": "Without a PDF: {count, plural, one {{total} commodity} other {{total} commodities}}. This does not block publication.",
+    "pdfLater": "You can attach a PDF to a commodity that has none. An attached PDF is not replaced."
   },
   "portalNda": {
     "nda": "NDA Versions",

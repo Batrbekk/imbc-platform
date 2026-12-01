@@ -65,6 +65,38 @@ it("ADM-14: current edition and history are real and a restoration requires reas
   );
   expect(orig.mock.calls.some(([url]) => String(url).includes("/imbc/forecast/editions"))).toBe(true);
 });
+// Решение владельца 01.12.2026: a published commodity without a PDF gets one later; an attached one is not replaced.
+it("ADM-14: the current release shows which commodities have no PDF and attaches only the missing one", async () => {
+  const desk = (both: boolean) => ({
+    versionId: id(14), state: "current", revision: 1, title: "Current QA edition", notes: "",
+    items: [
+      { commodityId: id(31), label: "With PDF", available: true, document: { fileVersionId: id(41), name: "with.pdf", sizeBytes: 150 } },
+      { commodityId: id(32), label: "Without PDF", available: both, document: both ? { fileVersionId: id(42), name: "later.pdf", sizeBytes: 150 } : null },
+    ],
+  });
+  const posted: { url: string; revision: string | null }[] = [];
+  stubApi({
+    "GET /api/auth/me": { body: me },
+    ["GET " + ep]: { body: { current: { ...row(4), documents: 1 }, items: [row(4)], total: 1, offset: 0 } },
+    "GET /api/v1/imbc/forecast/versions": { body: { reviewer: { expectedAccountId: id(1), expectedOrganizationId: id(2) }, rows: [], nextBefore: null } },
+    ["GET " + ep + "/" + id(14)]: { body: desk(false) },
+    ["POST " + ep + "/" + id(14) + "/commodities/" + id(32) + "/pdf"]: (u, init) => {
+      posted.push({ url: u.pathname, revision: new Headers(init?.headers).get("x-imbc-forecast-revision") });
+      return Response.json(desk(true));
+    },
+  });
+  const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: "PDFs by commodity" }));
+  const panel = await screen.findByRole("dialog");
+  await within(panel).findByText("Without PDF");
+  expect(within(panel).getByText("PDF not attached")).toBeTruthy();
+  expect(within(panel).getByText(/Without a PDF: 1 commodity/)).toBeTruthy();
+  expect(within(panel).queryByLabelText("Replace PDF With PDF")).toBeNull();
+  await user.upload(within(panel).getByLabelText("Add PDF Without PDF"), new File(["%PDF-1.4"], "later.pdf", { type: "application/pdf" }));
+  await within(panel).findByText("later.pdf");
+  expect(posted).toEqual([{ url: ep + "/" + id(14) + "/commodities/" + id(32) + "/pdf", revision: "1" }]);
+  expect(within(panel).queryByText("PDF not attached")).toBeNull();
+});
 it("NFR-14: on a phone the two real releases can be read but no restoration or workbook import action exists", async () => {
   mockSmallScreen(true);
   setup();
@@ -159,6 +191,9 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
   await within(dlg).findByText("Actual commodity");
   expect(dlg.querySelector('[aria-current="step"]')?.textContent).toContain("Attach PDFs and publish");
   expect((within(dlg).getByRole("button", { name: "Publish version" }) as HTMLButtonElement).disabled).toBe(true);
+  // Решение владельца 01.12.2026: a missing PDF is counted, not required.
+  expect(within(dlg).getByText("PDF not attached")).toBeTruthy();
+  expect(within(dlg).getByText(/Without a PDF: 1 commodity\. This does not block publication\./)).toBeTruthy();
   expect(within(dlg).getByDisplayValue("QA edition 2044")).toBeTruthy();
   expect(calls.mock.calls.some(([u]) => String(u).endsWith("/publish"))).toBe(false);
 });

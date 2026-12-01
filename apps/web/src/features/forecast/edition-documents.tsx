@@ -192,11 +192,14 @@ export function PdfRows({
   items,
   open,
   upload,
+  uploadable = () => true,
   busy,
 }: {
   items: PortalForecastDesk["items"];
   open: (x: PortalForecastDesk["items"][number]) => void;
   upload?: (id: string, f: File) => void;
+  /** A published commodity only gets a missing PDF (решение владельца 01.12.2026). */
+  uploadable?: (row: PortalForecastDesk["items"][number]) => boolean;
   busy?: boolean;
 }) {
   const t = useTranslations("portalForecastEditions");
@@ -218,7 +221,7 @@ export function PdfRows({
                 <small>{t("missing")}</small>
               )}
             </div>
-            {upload && (
+            {upload && uploadable(row) && (
               <label className="button button--secondary pub-file-label">
                 <Icon name="upload-simple" />
                 {t(row.available ? "replacePdf" : "addPdf")}
