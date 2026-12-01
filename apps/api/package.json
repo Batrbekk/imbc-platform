@@ -15,6 +15,7 @@
     "dev:worker": "PROCESS_ROLE=worker nest start --watch --entryFile worker",
     "start:worker": "node dist/worker.js",
     "db:seed": "node dist/database/seed.js",
+    "db:forecast-keys": "node dist/database/forecast-keys.js",
     "test:native": "node ../../scripts/run-api-native.mjs"
   },
   "dependencies": {
