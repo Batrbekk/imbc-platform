@@ -105,7 +105,7 @@ export const forecastLine = pgTable(
     commodityId: uuid('commodity_id')
       .notNull()
       .references(() => dictionaryEntry.id),
-    /** Legacy consolidated rows. A 2026-12-01 book row has subcommodityName instead (0111). */
+    /** Legacy consolidated rows. A 2026-12-01 book row has subcommodityName instead (0112). */
     subcommodityId: uuid('subcommodity_id').references(() => dictionaryEntry.id),
     description: text('description').notNull(),
     unitId: uuid('unit_id')

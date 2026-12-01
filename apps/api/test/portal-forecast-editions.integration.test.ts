@@ -370,7 +370,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('ADM-12–14/FC-06: upgrade preserves 
     await bind(expertEdition,await file(sme.id,true),1,sme);
     await pub(expertEdition,2,r3.id,sme);
     expect((await q('select public.portal_forecast_history($1,$2,0) v',[sme.id,org])).current.versionId).toBe(expertEdition);
-    // Решение владельца 01.12.2026 (0112): no PDF is required to publish; the publisher adds the missing PDF
+    // Решение владельца 01.12.2026 (0113): no PDF is required to publish; the publisher adds the missing PDF
     // of a published category later over the same private upload, and it is still read page by page only.
     const bare = await stage('no-pdf', sme);
     await save(bare, 0, sme);
