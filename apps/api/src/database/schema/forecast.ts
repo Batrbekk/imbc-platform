@@ -178,3 +178,60 @@ export const forecastClassification = pgTable(
   },
   (t) => [primaryKey({ columns: [t.subcommodityId, t.commodityTypeId] })],
 );
+
+/**
+ * NFR (стенд 01.12.2026, 0114): неизменяемая проекция опубликованного выпуска для чтения — подписи значений
+ * справочников и строки с готовыми названиями на трёх языках. Заполняется при публикации; FPAL — только
+ * через функции чтения (GEN-08), у роли приложения прав на таблицы нет.
+ */
+export const forecastEditionLabel = pgTable(
+  'forecast_edition_label',
+  {
+    versionId: uuid('version_id').notNull().references(() => forecastVersion.id),
+    entryId: uuid('entry_id').notNull(),
+    label: jsonb('label').notNull(),
+    nameKk: text('name_kk'),
+    nameRu: text('name_ru'),
+    nameEn: text('name_en'),
+  },
+  (t) => [primaryKey({ name: 'forecast_edition_label_pk', columns: [t.versionId, t.entryId] })],
+);
+
+export const forecastEditionRow = pgTable(
+  'forecast_edition_row',
+  {
+    versionId: uuid('version_id').notNull().references(() => forecastVersion.id),
+    lineId: uuid('line_id').notNull(),
+    rowNumber: integer('row_number').notNull(),
+    sourceGroup: text('source_group'),
+    kpvedCode: text('kpved_code'),
+    kpvedName: text('kpved_name'),
+    kpvedEntryId: uuid('kpved_entry_id'),
+    tnVedCode: text('tn_ved_code').notNull(),
+    commodityId: uuid('commodity_id').notNull(),
+    subcommodityId: uuid('subcommodity_id'),
+    unitId: uuid('unit_id').notNull(),
+    description: text('description').notNull(),
+    totalQuantity: numeric('total_quantity').notNull(),
+    fpalCode: text('fpal_code'),
+    commodityKk: text('commodity_kk'),
+    commodityRu: text('commodity_ru'),
+    commodityEn: text('commodity_en'),
+    subcommodityKk: text('subcommodity_kk'),
+    subcommodityRu: text('subcommodity_ru'),
+    subcommodityEn: text('subcommodity_en'),
+    unitKk: text('unit_kk'),
+    unitRu: text('unit_ru'),
+    unitEn: text('unit_en'),
+    searchText: text('search_text').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'forecast_edition_row_pk', columns: [t.versionId, t.lineId] }),
+    uniqueIndex('forecast_edition_row_order_uq').on(t.versionId, t.rowNumber),
+  ],
+);
+
+export const forecastEditionSummary = pgTable('forecast_edition_summary', {
+  versionId: uuid('version_id').primaryKey().references(() => forecastVersion.id),
+  rowCount: integer('row_count').notNull(),
+});

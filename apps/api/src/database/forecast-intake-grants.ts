@@ -88,6 +88,9 @@ export async function applyForecastIntakeGrants(
           revoke all on function public.forecast_publish_edition(uuid,uuid,uuid,uuid,uuid,text,text,inet),public.portal_forecast_items(uuid,text,boolean),public.portal_forecast_require_files(uuid),public.portal_forecast_release_row(public.portal_forecast_release,uuid) from ${name};
           grant execute on function public.portal_forecast_save(uuid,uuid,uuid,int,text,text,inet),public.portal_forecast_bind(uuid,uuid,uuid,uuid,uuid,int,inet),public.portal_forecast_publish(uuid,uuid,uuid,uuid,uuid,text,text,int,uuid,inet),public.portal_forecast_restore(uuid,uuid,uuid,uuid,uuid,text,inet),public.portal_forecast_admin_desk(uuid,uuid,uuid,text),public.portal_forecast_history(uuid,uuid,int),public.portal_forecast_documents(text,uuid,uuid,text,uuid,uuid) to ${name}`);
       }
+      // NFR, стенд 01.12.2026 (0114): проекция выпуска читается только функциями чтения (FPAL — GEN-08).
+      if ((await client.query("select to_regclass('public.forecast_edition_row') is not null present")).rows[0]?.present)
+        await client.query(`revoke all on public.forecast_edition_label, public.forecast_edition_row, public.forecast_edition_summary from ${name}`);
       // ADM-12–14, решение владельца 01.12.2026 (0113): PDF к категории опубликованного выпуска — позже.
       if ((await client.query("select to_regprocedure('public.portal_forecast_attach_published(uuid,uuid,uuid,uuid,uuid,inet)') is not null present")).rows[0]?.present)
         await client.query(`grant execute on function public.portal_forecast_attach_published(uuid,uuid,uuid,uuid,uuid,inet) to ${name}`);
