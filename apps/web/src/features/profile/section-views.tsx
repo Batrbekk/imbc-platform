@@ -148,11 +148,15 @@ function Rows<Row>({
         rows={rows}
         rowKey={rowKey}
         columnWidths={widths}
+        // P2-22: DataTable gives `className` to the header cell too; the emphasis of the first column stays in the
+        // body cell, so every <th> keeps one style and alignment.
         columns={columns.map((column, index) => ({
           id: column.id,
           header: column.header,
-          cell: column.cell,
-          className: index === 0 || column.strong ? "font-medium text-slate-900 break-words" : "break-words",
+          cell: index === 0 || column.strong
+            ? (row: Row) => <span className="font-medium text-slate-900">{column.cell(row)}</span>
+            : column.cell,
+          className: "break-words",
         }))}
         rowActions={
           menu

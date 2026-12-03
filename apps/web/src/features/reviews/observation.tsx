@@ -69,6 +69,8 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
   const title = exact?.organizationName ? t("reviewTitle", { name: exact.organizationName }) : t("workbenchTitle");
   const bin = graph.main_information?.kind === "main_information" ? graph.main_information.data.bin : null;
   const owner = exact?.assignment.expertName ?? (exact?.assignment.expertId ? r("ownerUnnamed") : r("ownerNone"));
+  // P2-22: the header names the assigned employee together with the role, not a bare account name.
+  const ownerLabel = exact?.assignment.expertName ? r("ownerWithRole", { name: exact.assignment.expertName }) : owner;
   return (
     <section className="review-page" data-screen="SME-REVIEW-VIEW" data-review-readonly="">
       <PageTitle title={title} />
@@ -97,7 +99,7 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                   tone={exact.assignment.closedAt ? "neutral" : "info"}
                   label={exact.assignment.closedAt ? r("viewClosed") : profile(`statusValue.${exact.profileStatus}`)}
                 />
-                <Badge label={owner} />
+                <Badge label={ownerLabel} />
                 <Badge label={r("viewOnly")} tone="warning" />
               </div>
             )}

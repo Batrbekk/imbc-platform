@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { catalogDownloadContext, type ManufacturerPortal } from "@imbc/contracts";
 import en from "../messages/en.json";
@@ -82,14 +82,16 @@ describe("MFR-01 · own lifecycle and protected development", () => {
     expect(await screen.findByText("Preview mode: your profile is awaiting publication")).toBeTruthy();
     expect(document.querySelector('[data-screen="MFR-PREVIEW"]')?.textContent).toContain("Synthetic Works");
   });
-  it("keeps the published status on overview while rejected edits still need correction", async () => {
+  it("P2-12: a returned profile shows «Needs revision» as its state and the earlier publication as a separate note", async () => {
     stub({ ...portal, published: true, visibleToOperators: true, lifecycle: "needs_revision",
       remarks: [{ kind: "contacts", comment: "Synthetic correction" }] });
     renderRoute("/manufacturer/overview", { locale: "en" });
     const status = await statusCard();
-    expect(within(status).getByText(en.manufacturerPortal.published)).toBeTruthy();
+    expect(within(status).getByText(en.manufacturerPortal.state.needs_revision)).toBeTruthy();
+    expect(within(status).queryByText(en.manufacturerPortal.published)).toBeNull();
+    expect(within(status).getByText(en.manufacturerPortal.publishedEarlierNotice)).toBeTruthy();
+    expect(within(status).getByRole("link", { name: en.manufacturerPortal.fixRemarks })).toBeTruthy();
     expect(screen.getByText(/Synthetic correction/)).toBeTruthy();
-    expect(screen.queryByText(en.manufacturerPortal.state.needs_revision)).toBeNull();
   });
   it("keeps the last publication separate from a returned review and hides unrelated development data on a direct link", async () => {
     mockSmallScreen(true);
@@ -229,7 +231,7 @@ it("submits a site request only on confirmation and refreshes the scoped list", 
     "GET /api/v1/profiles/own/freshness": { body: view },
     "GET /api/v1/profiles/own/freshness/history": { body: { items: [], total: 0 } },
     ["GET /api/v1/profiles/" + profileId + "/site-survey-requests"]: () =>
-      Response.json({ total: submitted ? 1 : 0, offset: 0, limit: 3, items: submitted ? [renewed] : [] }),
+      Response.json({ total: submitted ? 1 : 0, offset: 0, limit: 1, items: submitted ? [{ ...renewed, outcome: null }] : [] }),
     ["GET /api/v1/profiles/" + profileId + "/site-survey-requests/sites"]: {
       body: {
         profileId,
@@ -312,4 +314,91 @@ it("IMBC-25: without verified products the AGAR card explains what to do instead
   expect(within(card).queryByRole("alert")).toBeNull();
   expect(within(card).queryByText(kk.portal.shell.loadError)).toBeNull();
   expect(choices).toHaveBeenCalled();
+});
+
+it("P1-11: after a reload «Развитие» shows how the SME closed the latest request, its visit date, and offers a new request", async () => {
+  const v: ManufacturerPortal = {
+    ...portal,
+    published: true,
+    visibleToOperators: true,
+    expanded: true,
+    lifecycle: "verified",
+    currentNdaAccepted: true,
+    tier: "tier_1",
+  };
+  let outcome: { result: "yes" | "no"; visitStartedOn: string; visitEndedOn: null; completedAt: string } | null = null;
+  const fresh = {
+    accountId, profileId, organizationId, state: "active", anchorOn: "2026-12-02", currentQuarterOn: "2026-12-02",
+    responseDueOn: null, outdatedByCertificate: false, missedQuarters: 0, generation: "2", version: 2,
+    confirmedSections: [], updatedAt: "2026-12-02T08:00:00.000000Z", canConfirm: false,
+  };
+  const stateOf = (view: typeof fresh) => {
+    const state: Partial<typeof fresh> = { ...view };
+    delete state.accountId;
+    delete state.canConfirm;
+    return state;
+  };
+  const urls: string[] = [];
+  stubApi({
+    "GET /api/auth/me": {
+      body: {
+        user: { id: accountId, organizationId, role: "manufacturer", organizationType: "manufacturer", locale: "en", email: "synthetic@qa.local" },
+        gates: { mfa: true, responsibility: true },
+        manufacturerExtendedAccess: true,
+        manufacturerProfilePublished: true,
+      },
+    },
+    "GET /api/v1/profiles/own/portal": { body: v },
+    "GET /api/v1/inquiries/badge": { body: { unreadRepliedCount: 0 } },
+    "GET /api/v1/profiles/own/sections/products/verified/agar-choices": problem(409, "section_unavailable"),
+    "GET /api/v1/profiles/own/agar-cdp-statuses": { body: { profileId, items: [], total: 0, offset: 0, limit: 25 } },
+    "GET /api/v1/profiles/own/freshness": { body: fresh },
+    // P2-14: one confirmation writes the act and the restarted quarter in one transaction — one line is shown.
+    "GET /api/v1/profiles/own/freshness/history": {
+      body: {
+        total: 2,
+        items: [
+          { id: "00000000-0000-4000-8000-000000000031", actorId: accountId, at: "2026-12-02T08:00:00.000000Z", action: "profile.freshness.confirmed", before: stateOf(fresh), after: stateOf(fresh) },
+          { id: "00000000-0000-4000-8000-000000000032", actorId: accountId, at: "2026-12-02T08:00:00.000000Z", action: "profile.update.confirmation", before: stateOf(fresh), after: stateOf(fresh) },
+        ],
+      },
+    },
+    ["GET /api/v1/profiles/" + profileId + "/site-survey-requests"]: (url) => {
+      urls.push(url.search);
+      return Response.json({
+        total: 1,
+        offset: 0,
+        limit: 1,
+        items: [
+          {
+            id: "00000000-0000-4000-8000-000000000019",
+            profileId,
+            organizationId,
+            organizationName: v.organizationName,
+            requestedBy: accountId,
+            requestedAt: "2026-11-20T10:00:00.000000Z",
+            outcome,
+          },
+        ],
+      });
+    },
+  });
+  mockSmallScreen(false);
+  renderRoute("/manufacturer/development", { locale: "en" });
+  const d = en.manufacturerPortal.development;
+  const card = (await screen.findByRole("heading", { name: d.survey })).closest("section.imbc-card") as HTMLElement;
+  expect(await within(card).findByText(d.sent, { selector: ".badge" })).toBeTruthy();
+  expect(within(card).queryByRole("button", { name: d.surveyRequest })).toBeNull();
+  expect(urls[0]).toContain("order=desc");
+  cleanup();
+  outcome = { result: "no", visitStartedOn: "2026-11-25", visitEndedOn: null, completedAt: "2026-11-26T09:00:00.000000Z" };
+  renderRoute("/manufacturer/development", { locale: "en" });
+  const after = (await screen.findByRole("heading", { name: d.survey })).closest("section.imbc-card") as HTMLElement;
+  expect(await within(after).findByText(d.surveyUnconfirmed)).toBeTruthy();
+  expect(within(after).queryByText(d.sent, { selector: ".badge" })).toBeNull();
+  expect(within(after).getByText(d.surveyPrevious)).toBeTruthy();
+  expect(after.querySelector('time[datetime="2026-11-25"]')).toBeTruthy();
+  expect(within(after).getByRole("button", { name: d.surveyRequest })).toBeTruthy();
+  const history = (await screen.findByRole("heading", { name: d.freshHistory })).closest("section.imbc-card") as HTMLElement;
+  await waitFor(() => expect(history.querySelectorAll(".mfr-dev-record")).toHaveLength(1));
 });

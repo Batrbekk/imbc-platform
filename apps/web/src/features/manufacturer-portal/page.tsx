@@ -96,6 +96,9 @@ function Overview({ view }: { view: ManufacturerPortal }) {
   // IMBC-11, REV-07: "Published" only when operators see the company; a verified profile without a
   // green or amber due-diligence result is "Verified" with a neutral note (no check details, GEN-08).
   const live = view.published && view.visibleToOperators;
+  // P2-12: after a return the working state is «Требует доработки»; that operators still see the previously
+  // accepted version is a separate line under it, not the main badge.
+  const revising = lifecycle === "needs_revision";
   const first = view.remarks[0];
   return (
     <section className="space-y-5" data-screen="MFR-01" data-lifecycle={lifecycle}>
@@ -103,7 +106,8 @@ function Overview({ view }: { view: ManufacturerPortal }) {
       {lifecycle === "needs_revision" && (
         <section className="rounded-[8px] border border-amber-200 bg-amber-50 p-4 space-y-3" data-manufacturer-remarks>
           <div className="flex items-center gap-2">
-            {!view.published && <Badge tone="warning" label={t("state.needs_revision")} />}
+            {/* Prototype `renderOverview`: the remarks heading always carries «Требует доработки» (P2-12). */}
+            <Badge tone="warning" label={t("state.needs_revision")} />
             <h2 className="section-title">{t(view.remarks.length ? "remarksTitle" : "allRemarksFixed")}</h2>
           </div>
           <ul className="space-y-2">
@@ -150,16 +154,16 @@ function Overview({ view }: { view: ManufacturerPortal }) {
               </h2>
               <div className="flex flex-wrap gap-2">
                 <Badge
-                  label={t(live ? "published" : view.published ? "verifiedHidden" : "state." + lifecycle)}
+                  label={t(revising ? "state.needs_revision" : live ? "published" : view.published ? "verifiedHidden" : "state." + lifecycle)}
                   tone={
-                    live
-                      ? "success"
-                      : view.published
-                        ? "info"
-                        : lifecycle === "under_review"
+                    revising
+                      ? "warning"
+                      : live
+                        ? "success"
+                        : view.published
                           ? "info"
-                          : lifecycle === "needs_revision"
-                            ? "warning"
+                          : lifecycle === "under_review"
+                            ? "info"
                             : "neutral"
                   }
                 />
@@ -171,6 +175,7 @@ function Overview({ view }: { view: ManufacturerPortal }) {
                   {t("verifiedHiddenNotice")}
                 </p>
               )}
+
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -205,6 +210,11 @@ function Overview({ view }: { view: ManufacturerPortal }) {
             )}
           </div>
         </div>
+        {revising && live && (
+          <p className="text-sm text-slate-600" data-manufacturer-visibility>
+            <Icon name="info" /> {t("publishedEarlierNotice")}
+          </p>
+        )}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
             <strong>
