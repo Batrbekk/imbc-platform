@@ -438,7 +438,7 @@ function Workbench({scope,operators,portal,small,initialOrg}:{scope:Scope;operat
       </CardContent></Card>}
       {/* Портал (прототип `admin-key-issue`, `api-secret`, `alert`): те же шаги в шторках `Panel`. */}
       {portal&&!small&&confirmation && operator && !retired && (confirmation.kind === "issue" ?
-        <Panel open icon="key" title={sys("issue")} onClose={() => setConfirmation(null)} footer={<>
+        <Panel open kind="admin-key-issue" icon="key" title={sys("issue")} onClose={() => setConfirmation(null)} footer={<>
           <PortalButton label={t("cancel")} onClick={() => setConfirmation(null)}/>
           <PortalButton primary label={sys("issue")} disabled={!purpose.trim()} onClick={() => void perform(confirmation)}/></>}>
           <form className="admin-form" noValidate onSubmit={e => { e.preventDefault(); if (purpose.trim()) void perform(confirmation); }}>

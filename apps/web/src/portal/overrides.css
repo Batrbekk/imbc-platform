@@ -453,3 +453,13 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 .pub-publish-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-inline-start: auto; }
 .pub-publish-actions > label { display: inline-flex; align-items: center; gap: 8px; max-width: 420px; font-size: 13px; color: var(--foreground); }
 .pub-settings { margin-top: 4px; }
+
+/* P2-15 (QA 02.12.2026): короткие формы администратора «Добавить организацию» и «Выдать ключ» — 520 px из 480–560
+   (правило коротких форм прототипа), а не общие 640 px окна просмотра. */
+.final-dialog:is([data-panel-kind="admin-organization-form"], [data-panel-kind="admin-key-issue"]) { max-width: 520px; }
+
+/* P2-17 (QA 02.12.2026): подсказка поиска журнала аудита (администратор и директор) видна целиком на трёх языках
+   (самая длинная — kk, 364 px при 13 px Inter). На телефоне поле во всю ширину шторки. */
+@media (min-width: 641px) {
+  .admin-audit-search.toolbar-search { width: 380px; }
+}

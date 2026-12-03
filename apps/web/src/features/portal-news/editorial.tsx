@@ -309,7 +309,8 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
       dirty={dirty}
       footer={
         <>
-          <Button label={t("close")} data-fa="close-panel" disabled={busy} />
+          {/* P2-11 (ux-patterns «Модальное окно»): у формы и подтверждения — «Отмена», «Закрыть» — только у просмотра. */}
+          <Button label={t(initial.kind === "preview" ? "close" : "cancel")} data-fa="close-panel" disabled={busy} />
           {initial.kind !== "preview" && (
             <Button
               primary={initial.kind !== "delete"}

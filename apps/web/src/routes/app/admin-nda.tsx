@@ -268,7 +268,7 @@ function Workspace({
 
   return (
     <div className="space-y-6">
-      {modern&&<NdaEditions scope={scope} legacyCurrent={current?{version:current.versionNumber,date:current.publishedAt,open:()=>select(current.versionNumber)}:undefined} legacy={head.data?.items.map(v=>({version:v.versionNumber,publishedAt:v.publishedAt,current:v.isCurrent}))} openLegacy={select} verify={async()=>{
+      {modern&&<NdaEditions scope={scope} legacyCurrent={current?{version:current.versionNumber,date:current.publishedAt,open:()=>select(current.versionNumber)}:undefined} legacy={head.data?.items.map(v=>({version:v.versionNumber,publishedAt:v.publishedAt,current:v.isCurrent,author:v.publishedByName??null,publisher:v.publishedBy}))} openLegacy={select} verify={async()=>{
         const f=await api<Me>('/auth/me');
         return f.user.id===scope.accountId&&f.user.organizationId===scope.organizationId&&f.user.role==='administrator'&&f.user.organizationType==='imbc'&&f.gates.mfa&&f.gates.responsibility&&!f.gates.initialNdaRequired&&f.ndaPortalEditor===true;
       }}/>}

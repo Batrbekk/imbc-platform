@@ -1,4 +1,5 @@
 import {
+  AUDIT_EXPORT_MAX_ROWS,
   CATALOG_DOWNLOAD_CONTEXT_HEADER,
   can,
   catalogDownloadContext,
@@ -102,6 +103,7 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
   const t = useTranslations("directorAudit"),
     a = useTranslations("audit"),
     common = useTranslations("common"),
+    format = useFormat(),
     mobile = useSmallScreen(),
     client = useQueryClient(),
     [params, set] = useSearchParams();
@@ -156,8 +158,10 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
     />
   );
   const data = list.isError ? undefined : list.data;
+  // P1-09: the list's total tells before the request whether one CSV can hold the selection.
+  const overLimit = !!data && data.total > AUDIT_EXPORT_MAX_ROWS;
   const exportFile = async () => {
-    if (!query || !data || current.current) return;
+    if (!query || !data || overLimit || current.current) return;
     const proof = catalogSessionProof(client, authority.identity, authority.proof);
     if (!proof) return;
     const req = new AbortController();
@@ -218,7 +222,8 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
     <Button
       label={t(download === "pending" ? "exporting" : "export")}
       icon="download-simple"
-      disabled={download === "pending"}
+      disabled={download === "pending" || overLimit}
+      aria-describedby={overLimit ? "director-audit-export-limit" : undefined}
       onClick={() => void exportFile()}
     />
   ) : null;
@@ -232,6 +237,11 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
         </div>
         {!mobile && exportButton}
       </div>
+      {overLimit && (
+        <p id="director-audit-export-limit" role="status" className="section-subtitle">
+          {t("exportLimit", { total: format.number(data.total), limit: format.number(AUDIT_EXPORT_MAX_ROWS) })}
+        </p>
+      )}
       {(download === "failed" || download === "tooLarge") && (
         <p role="alert">{t(download === "tooLarge" ? "exportTooLarge" : "exportError")}</p>
       )}

@@ -1,5 +1,6 @@
 import {
   ndaAdminScopeHeaders,
+  ndaVersionDetailSchema,
   portalNdaDraftInput,
   portalNdaEdition,
   portalNdaEditionTexts,
@@ -35,7 +36,9 @@ const path = "/v1/admin/nda/documents",
 type Lang = (typeof langs)[number];
 type Row = z.infer<typeof portalNdaList>["items"][number];
 type Mode = "new" | "view" | "edit" | "copy" | "remove";
-type Target = { id: string; mode: Mode; key: string };
+/** `legacy`: a copy based on a version published before the editions (P2-19, ADM-10) — its text, not an edition. */
+type Target = { id: string; mode: Mode; key: string; legacy?: number };
+type Seed = Pick<PortalNdaDraft, "texts" | "notes" | "requireReacceptance">;
 const headers = (s: NdaAdminScope) => ({
   [ndaAdminScopeHeaders.account]: s.accountId,
   [ndaAdminScopeHeaders.organization]: s.organizationId,
@@ -60,7 +63,14 @@ const fields = (v: PortalNdaEdition): PortalNdaDraft => ({
 });
 /** Метка версии как в прототипе: номер «2.1» показывается «v2.1»; метка-текст не меняется. */
 const versionLabel = (label: string) => (/^\d/.test(label) ? "v" + label : label);
-type Legacy = { version: number; publishedAt: string; current: boolean };
+type Legacy = {
+  version: number;
+  publishedAt: string;
+  current: boolean;
+  /** P2-19: who published it — the account's name, or `null` with `publisher: null` for the platform's seed version. */
+  author?: string | null;
+  publisher?: string | null;
+};
 type Line = { kind: "edition"; row: Row } | { kind: "legacy"; row: Legacy; until: string | null };
 
 export function NdaEditions({
@@ -111,7 +121,16 @@ export function NdaEditions({
       label={t(r.state)}
     />
   );
-  const period = (r: Row) => [r.validFrom, r.validUntil].map((v) => (v ? fmt.date(v) : "—")).join(" – ");
+  // P2-19: an open interval reads «с 13.11.2026», not «13.11.2026 —».
+  const span = (from: string | null, until: string | null) =>
+    from && until
+      ? fmt.date(from) + " – " + fmt.date(until)
+      : from
+        ? t("since", { date: fmt.date(from) })
+        : until
+          ? t("until", { date: fmt.date(until) })
+          : "—";
+  const period = (r: Row) => span(r.validFrom, r.validUntil);
   if (q.isError) return <ErrorState onRetry={() => void q.refetch()} />;
   if (!q.data) return <p role="status">{common("loading")}</p>;
   const data = q.data,
@@ -156,11 +175,19 @@ export function NdaEditions({
   const lineLabel = (l: Line) => (l.kind === "edition" ? versionLabel(l.row.label) : versionLabel(String(l.row.version)));
   const lineBadge = (l: Line) =>
     l.kind === "edition" ? badge(l.row) : <Badge key="state" tone={legacyActive(l.row) ? "success" : "neutral"} label={t(legacyActive(l.row) ? "active" : "archived")} />;
-  const linePeriod = (l: Line) =>
-    l.kind === "edition" ? period(l.row) : fmt.date(l.row.publishedAt) + (l.until ? " – " + fmt.date(l.until) : " —");
+  const linePeriod = (l: Line) => (l.kind === "edition" ? period(l.row) : span(l.row.publishedAt, l.until));
   const lineSigned = (l: Line) =>
     l.kind === "edition" ? fmt.number(l.row.signed) : legacyActive(l.row) ? fmt.number(data.activeCounts.signed) : "—";
-  const lineAuthor = (l: Line) => (l.kind === "edition" ? l.row.author || "—" : "—");
+  // P2-19: the author's name; the platform's own first version is «Платформа IMBC»; an account without a name — «Не указан».
+  const lineAuthor = (l: Line) => {
+    const name = l.row.author;
+    if (name?.trim()) return <span translate="no">{name}</span>;
+    return t(l.kind === "legacy" && l.row.publisher === null ? "authorPlatform" : "authorUnrecorded");
+  };
+  const copyLegacy = (version: number) => {
+    note("");
+    go({ mode: "copy", id: crypto.randomUUID(), key: crypto.randomUUID(), legacy: version });
+  };
   const openLine = (l: Line) => (l.kind === "edition" ? open("view", l.row.id) : openLegacy?.(l.row.version));
   const lineMenu = (l: Line) =>
     l.kind === "edition" ? (
@@ -170,7 +197,10 @@ export function NdaEditions({
         name={lineLabel(l)}
         fa="pub-nda-menu"
         fv={"legacy-" + l.row.version}
-        items={[{ id: "pub-nda-view", label: t("view"), icon: "eye", onSelect: () => openLine(l) }]}
+        items={[
+          { id: "pub-nda-view", label: t("view"), icon: "eye", onSelect: () => openLine(l) },
+          ...(small ? [] : [{ id: "pub-nda-copy", label: t("copy"), icon: "copy", onSelect: () => copyLegacy(l.row.version) }]),
+        ]}
       />
     );
   return (
@@ -226,11 +256,12 @@ export function NdaEditions({
               icon="eye"
               onClick={() => (active ? open("view", active.id) : legacyCurrent?.open())}
             />
-            {!small && active && (
+            {/* P2-19: also for a current version published before the editions — the copy is a new draft. */}
+            {!small && (active || legacyCurrent) && (
               <Button
                 label={t("basedOn", { version: activeLabel })}
                 icon="copy"
-                onClick={() => open("copy", active.id)}
+                onClick={() => (active ? open("copy", active.id) : copyLegacy(legacyCurrent!.version))}
               />
             )}
           </div>
@@ -336,9 +367,23 @@ function DocumentWindow({
 }) {
   const t = useTranslations("portalNda"),
     common = useTranslations("common");
+  const legacy = useQuery({
+    queryKey: ["portal-nda", scope.accountId, scope.organizationId, "legacy", target.legacy],
+    enabled: target.legacy !== undefined,
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }): Promise<Seed> => {
+      const value = ndaVersionDetailSchema.parse(
+        await api("/v1/admin/nda/versions/" + target.legacy, { signal, headers: headers(scope) }),
+      );
+      if (value.versionNumber !== target.legacy) throw Error("NDA version mismatch");
+      // The single text of an earlier version is the Russian one (0088 publishes `texts->>'ru'` into it).
+      return { texts: { ru: value.body, kk: "", en: "" }, notes: "", requireReacceptance: false };
+    },
+  });
   const q = useQuery({
     queryKey: ["portal-nda", scope.accountId, scope.organizationId, "document", target.id],
-    enabled: target.mode !== "new",
+    enabled: target.mode !== "new" && target.legacy === undefined,
     retry: false,
     gcTime: 0,
     queryFn: async ({ signal }) => {
@@ -347,19 +392,30 @@ function DocumentWindow({
       return value;
     },
   });
-  if (target.mode !== "new" && (!q.data || q.isError))
+  const source = target.legacy !== undefined ? legacy : q;
+  if (target.mode !== "new" && (!source.data || source.isError))
     return (
       <Panel open title={t("nda")} onClose={close} icon="file-text">
-        {q.isError ? <ErrorState onRetry={() => void q.refetch()} /> : <p role="status">{common("loading")}</p>}
+        {source.isError ? <ErrorState onRetry={() => void source.refetch()} /> : <p role="status">{common("loading")}</p>}
       </Panel>
     );
   return (
-    <Editor target={target} initial={q.data} basis={basis} scope={scope} verify={verify} close={close} done={done} />
+    <Editor
+      target={target}
+      initial={q.data}
+      seed={legacy.data}
+      basis={basis}
+      scope={scope}
+      verify={verify}
+      close={close}
+      done={done}
+    />
   );
 }
 function Editor({
   target,
   initial,
+  seed,
   basis,
   scope,
   verify,
@@ -368,6 +424,8 @@ function Editor({
 }: {
   target: Target;
   initial?: PortalNdaEdition;
+  /** A copy of a version published before the editions (P2-19). */
+  seed?: Seed;
   basis: number | null;
   scope: NdaAdminScope;
   verify: () => Promise<boolean>;
@@ -379,6 +437,7 @@ function Editor({
     ids = useId(),
     [lang, L] = useState<Lang>(langs.find((l) => l === locale) ?? "ru");
   const [doc, D] = useState<PortalNdaDraft>(() => {
+    if (seed && target.mode === "copy") return { ...blank(basis), ...seed, texts: { ...seed.texts } };
     if (!initial) return blank(basis);
     return target.mode === "copy"
       ? {

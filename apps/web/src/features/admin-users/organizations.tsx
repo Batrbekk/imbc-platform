@@ -98,7 +98,8 @@ export function OrganizationsTab() {
   const page = Math.min(filters.page, Math.max(1, Math.ceil(list.length / size)));
   const rows = list.slice((page - 1) * size, page * size);
   const operators = all.filter((org) => org.type === "operator");
-  const activeAccounts = all.reduce((n, org) => n + org.accounts.filter((a) => a.state === "active").length, 0);
+  const activeAccounts = all.reduce((n, org) => n + org.accounts.filter((a) => a.state === "active").length, 0),
+    allAccounts = all.reduce((n, org) => n + org.accounts.length, 0);
   const accessBadge = (org: AdminOrganization) => {
     if (org.type !== "operator") return "—";
     const n = keys.get(org.id);
@@ -164,7 +165,9 @@ export function OrganizationsTab() {
             {kpi("total", all.length, "buildings")}
             {kpi("operators", operators.length, "factory", t("mainCount", { n: fmt.number(operators.filter((o) => o.isMajorOperator).length) }))}
             {kpi("observers", all.length - operators.length, "eye")}
-            {kpi("activeAccounts", activeAccounts, "users")}
+            {/* P2-18: KPI — активные учётные записи, колонка таблицы — все (приглашённые и заблокированные тоже), как в
+                прототипе (`activeMembers` / `members`); подпись под числом сводит их на одной выборке. */}
+            {kpi("activeAccounts", activeAccounts, "users", t("accountsTotal", { n: fmt.number(allAccounts) }))}
           </div>
           <MobileFilterDrawer
             scope="adminOrganizations"

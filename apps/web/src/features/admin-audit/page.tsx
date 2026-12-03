@@ -2,6 +2,7 @@
 // AUD-03 (delta v1.4): полный журнал с типом события, IP и «До/После»; CSV без IP до решения владельца.
 import {
   ADMIN_AUDIT_KINDS,
+  AUDIT_EXPORT_MAX_ROWS,
   CATALOG_DOWNLOAD_CONTEXT_HEADER,
   directorAuditDetailSchema,
   directorAuditPageSchema,
@@ -32,7 +33,7 @@ import { DataTable } from "@/portal/ui/data-table";
 import { EmptyFiltered } from "@/portal/ui/empty-state";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Filter } from "@/portal/ui/filter";
-import { FilterChips, InlineReset } from "@/portal/ui/filter-chips";
+import { InlineReset } from "@/portal/ui/filter-chips";
 import { MobileCardEmpty, MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { PortalPageTitle } from "@/portal/ui/page-title";
@@ -152,8 +153,10 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
   const resetAll = () => set({});
   const data = list.isError ? undefined : list.data;
 
+  // P1-09: the list's total tells before the request whether one CSV can hold the selection.
+  const overLimit = !!data && data.total > AUDIT_EXPORT_MAX_ROWS;
   const exportFile = async () => {
-    if (!query || !data || current.current || mobile) return;
+    if (!query || !data || overLimit || current.current || mobile) return;
     const proof = catalogSessionProof(client, authority.identity, authority.proof);
     if (!proof) return;
     const req = new AbortController();
@@ -216,7 +219,8 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
       <Button
         label={t(download === "pending" ? "exporting" : "export")}
         icon="download-simple"
-        disabled={download === "pending"}
+        disabled={download === "pending" || overLimit}
+        aria-describedby={overLimit ? "admin-audit-export-limit" : undefined}
         onClick={() => void exportFile()}
       />
     ) : undefined;
@@ -231,6 +235,11 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
     <section data-screen="ADM-06" className="admin-page space-y-5">
       <PageTitle title={t("title")} />
       <PortalPageTitle title={t("title")} subtitle={t("subtitle")} actions={exportButton} />
+      {!mobile && overLimit && (
+        <p id="admin-audit-export-limit" role="status" className="admin-secondary">
+          {t("exportLimit", { total: fmt.number(data.total), limit: fmt.number(AUDIT_EXPORT_MAX_ROWS) })}
+        </p>
+      )}
       {(download === "failed" || download === "tooLarge") && (
         <p role="alert" className="admin-error">
           {t(download === "tooLarge" ? "exportTooLarge" : "exportError")}
@@ -272,7 +281,11 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
 
 type Query = NonNullable<ReturnType<typeof readAuditParams>["data"]>;
 
-/** `filter-panel` прототипа: поиск, «Роль», «Тип события», «Период», сброс; на телефоне — шторка «Фильтры». */
+/**
+ * `filter-panel` прототипа: поиск, «Роль», «Тип события», «Период», сброс; на телефоне — шторка «Фильтры».
+ * P2-17: как в `auditView` (чипы — только у черновиков выгрузок, `F.isDraftScope`), активное условие видно в самом
+ * фильтре, а общий сброс — один, `InlineReset`; отдельной строки чипов с повторным «Сбросить» нет.
+ */
 function Toolbar({ query, change, reset }: { query: Query; change: (patch: Change) => void; reset: () => void }) {
   const t = useTranslations("adminAudit"),
     labels = useAdminLabels(),
@@ -301,7 +314,7 @@ function Toolbar({ query, change, reset }: { query: Query; change: (patch: Chang
       <MobileFilterDrawer
         scope={scope}
         count={count}
-        search={<SearchInput value={term} onChange={setTerm} placeholder={t("search")} />}
+        search={<SearchInput value={term} onChange={setTerm} placeholder={t("search")} className="admin-audit-search" />}
         onOpen={() => setDraft({})}
         onApply={() => {
           if (draft) change(draft);
@@ -343,17 +356,6 @@ function Toolbar({ query, change, reset }: { query: Query; change: (patch: Chang
           </div>
         )}
       </MobileFilterDrawer>
-      <FilterChips
-        scope={scope}
-        state={{ q: query.q, filters: { roles: query.roles, kinds: query.kinds }, from: query.from, to: query.to }}
-        facets={{ roles: roleOptions, kinds: kindOptions }}
-        onRemove={(k, v) => change({ [k]: query[k as "roles" | "kinds"].filter((x) => x !== v) })}
-        onClearPeriod={() => change({ from: null, to: null })}
-        onReset={() => {
-          setTerm("");
-          reset();
-        }}
-      />
     </>
   );
 }

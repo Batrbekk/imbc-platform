@@ -321,7 +321,8 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
       }}
       footer={
         <>
-          <Button data-fa="close-panel" label={t("close")} disabled={busy} />
+          {/* P2-11 (ux-patterns «Модальное окно»): у формы и подтверждения — «Отмена», «Закрыть» — только у просмотра. */}
+          <Button data-fa="close-panel" label={t(kind === "view" ? "close" : "cancel")} disabled={busy} />
           {kind !== "view" && (
             <Button
               primary={kind !== "delete"}

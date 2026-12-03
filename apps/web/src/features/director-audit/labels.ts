@@ -8,6 +8,8 @@ const actions: Record<string, string> = {
   "auth.sign_in": "signIn",
   "auth.sign_out": "signOut",
   "auth.gate_denied": "accessDenied",
+  // P1-08: a refused page or API call, whatever it tried (the API projects it as one access event).
+  "access.denied": "accessDenied",
   company_page_opened: "profileViewed",
   "account.invited": "accountInvited",
   "catalog.export": "catalogueExported",

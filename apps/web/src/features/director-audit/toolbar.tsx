@@ -65,7 +65,7 @@ export function AuditToolbar({
     <MobileFilterDrawer
       scope="director-audit"
       count={count}
-      search={<SearchInput value={term} onChange={setTerm} placeholder={t("filter.search")} />}
+      search={<SearchInput value={term} onChange={setTerm} placeholder={t("filter.search")} className="admin-audit-search" />}
       onOpen={() => setDraft({})}
       onApply={() => {
         if (draft) change(draft);
