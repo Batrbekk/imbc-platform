@@ -67,6 +67,8 @@ describe("P1-07 — a subscription keeps the whole catalogue search", () => {
     const row = (await screen.findAllByText("Qualified suppliers"))[0]!.closest("tr, [data-mobile-card], article") as HTMLElement;
     expect(row.textContent).toContain("Tier 3");
     expect(row.textContent).not.toContain("tier_3");
+    // Tier 3 products are part of «Tier 3», not a separate bare «Yes».
+    expect(Array.from(row.querySelectorAll(".op06-filter-chip"), (n) => n.textContent)).not.toContain(portal.yes);
   });
   it("Tier 3 on and off sets and clears both catalogue keys; AGAR and Adata are offered in the subscription form", async () => {
     const previews: Record<string, unknown>[] = [];

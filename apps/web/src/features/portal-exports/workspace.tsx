@@ -225,10 +225,15 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
   const search = (
     <SearchInput value={q.q} onChange={(q) => update({ q })} placeholder={t(history ? "historySearch" : "search")} />
   );
-  const selectionTokens = (r: Row) =>
-    Object.entries(r.filters)
-      .filter(([k, v]) => k !== "sort" && v !== null && v !== "" && !(Array.isArray(v) && !v.length))
+  const selectionTokens = (r: Row) => {
+    const f = r.filters as Record<string, unknown>;
+    const tokens = Object.entries(f)
+      // P1-07: Tier 3 продукции входит в «Tier 3», как в каталоге и форме; отдельно — только явное «нет».
+      .filter(([k, v]) => k !== "sort" && !(k === "productTier3" && v === true) && v !== null && v !== "" && !(Array.isArray(v) && !v.length))
       .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => [k, String(x)]));
+    if (f.productTier3 === true && !(Array.isArray(f.tier) && f.tier.includes("tier_3"))) tokens.unshift(["tier", "tier_3"]);
+    return tokens;
+  };
   // P1-07: значения без подписи с сервера (Tier, группа, Adata, сотрудничество, своя работа, даты) — подписью интерфейса,
   // не ключом (`tier_3`); у справочных значений подпись по-прежнему присылает сервер.
   const known = (k: string, v: string): string | undefined => {
