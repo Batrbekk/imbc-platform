@@ -1,7 +1,7 @@
 import {CATALOG_DOWNLOAD_CONTEXT_HEADER} from "@imbc/contracts";
 import {
   siteSurveyHistorySchema, siteSurveyListReadSchema, siteSurveyRecordViewSchema,
-  siteSurveyRequestListSchema, siteSurveyRequestReadSchema, type SiteSurveyCreate, type SiteSurveyUpdate,
+  siteSurveyRequestListSchema, siteSurveyOwnRequestListSchema, siteSurveyRequestReadSchema, type SiteSurveyCreate, type SiteSurveyUpdate,
 } from "@imbc/contracts";
 import { api } from "@/lib/api";
 import { sameSurveyScope } from './scope';
@@ -38,8 +38,13 @@ export const readSurveyHistory = async (profileId: string, recordId: string, bef
   return result;
 };
 export const readSurveyRequests = async (query: string, profileId?: string, signal?: AbortSignal, passive = false) => {
-  const result = siteSurveyRequestListSchema.parse(await api(`${surveyRequestPath(profileId)}?${query}`, { signal, passive }));
-  if (profileId && result.items.some(row => row.profileId !== profileId)) throw new Error('survey_request_scope'); return result;
+  if (profileId) return readOwnSurveyRequests(query, profileId, signal, passive);
+  return siteSurveyRequestListSchema.parse(await api(`${surveyRequestPath(profileId)}?${query}`, { signal, passive }));
+};
+/** P1-11: the manufacturer's own requests with the outcome the SME closed each one with. */
+export const readOwnSurveyRequests = async (query: string, profileId: string, signal?: AbortSignal, passive = false) => {
+  const result = siteSurveyOwnRequestListSchema.parse(await api(`${surveyRequestPath(profileId)}?${query}`, { signal, passive }));
+  if (result.items.some(row => row.profileId !== profileId)) throw new Error('survey_request_scope'); return result;
 };
 export const requestSurvey = async (profileId: string, intentId: string,site: {siteId:string;revisionId:string},context:string) => {
   const result = siteSurveyRequestReadSchema.parse(await api(surveyRequestPath(profileId), {

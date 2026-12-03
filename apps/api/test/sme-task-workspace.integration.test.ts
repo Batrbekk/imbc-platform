@@ -165,6 +165,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       });
       expect(ov.upcoming.map((t) => t.id)).toEqual([assignment]);
     });
+    it('P1-12: reads share the actor row, so a concurrent read of the same SME does not turn the overview into 503', async () => {
+      const held = await pool.connect();
+      try {
+        await held.query('begin');
+        // Another read of this SME (overview, nav count) already holds its account row the way reads now do.
+        await held.query('select id from user_accounts where id=$1 for share', [actors.expert!.id]);
+        const started = Date.now();
+        const [tasks, overview, one] = await Promise.all([
+          call('expert', 'sme/tasks?tab=all&limit=1'),
+          call('expert', 'sme/overview'),
+          call('expert', 'sme/tasks/initial_profile/' + assignment),
+        ]);
+        expect([tasks.status, overview.status, one.status]).toEqual([200, 200, 200]);
+        expect(Date.now() - started).toBeLessThan(2000);
+        // A write still waits for the reader and reports the bounded wait as 503 busy, as before.
+        expect((await call('expert', 'sme/tasks/initial_profile/' + assignment + '/claim', { expectedRevision: '0' })).status).toBe(503);
+      } finally {
+        await held.query('rollback');
+        held.release();
+      }
+    });
     it('serializes two claims, rejects stale changes, synchronizes release/manual reassignment with the actual workbench', async () => {
       const path = 'sme/tasks/initial_profile/' + assignment,
         body = { expectedRevision: '0' };
@@ -348,6 +369,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         [a, b] = await Promise.all([submit(body, idem), submit(body, idem)]);
       expect([a.status, b.status]).toEqual([201, 201]);
       const r = siteSurveyRecordViewSchema.parse(await a.json());
+      // N5: each active SME got one notice per request (the replayed save did not add any); it opens the task.
+      const asked = (
+        await pool.query<{ user_id: string; n: number }>(
+          "select user_id,count(*)::int n from portal_notice where dedup_key=$1 and event='assignment' group by user_id",
+          ['sme-survey:' + req.id],
+        )
+      ).rows;
+      expect(Object.fromEntries(asked.map((x) => [x.user_id, x.n]))).toMatchObject({
+        [actors.expert!.id]: 1,
+        [actors.peer!.id]: 1,
+      });
+      expect(asked.every((x) => x.n === 1)).toBe(true);
+      // N6 / P1-11: the manufacturer gets one notice of the negative result and reads it in its own request list.
+      const told = (
+        await pool.query<{ user_id: string; event: string; category: string }>(
+          'select user_id,event,category from portal_notice where dedup_key=$1',
+          ['survey-result:' + r.id],
+        )
+      ).rows;
+      expect(told).toEqual([{ user_id: g.actor.id, event: 'surveyed', category: 'programme' }]);
+      const own = await rs.ownList(g.actor, g.profile, { offset: '0', limit: '1', order: 'desc' }, null);
+      expect(own.items.map((x) => x.id)).toEqual([req.id]);
+      expect(own.items[0]!.outcome).toMatchObject({ result: 'no', visitStartedOn: today, visitEndedOn: null });
+      const oldest = await rs.ownList(g.actor, g.profile, { offset: '0', limit: '10' }, null);
+      expect(oldest.items.map((x) => x.id)).toEqual([prior.id, req.id]);
+      expect(oldest.items[0]!.outcome).toBeNull();
       expect(siteSurveyRecordViewSchema.parse(await b.json()).id).toBe(r.id);
       expect(r.report).toBeNull();
       const edit = (result: 'yes' | 'no', version: string) =>

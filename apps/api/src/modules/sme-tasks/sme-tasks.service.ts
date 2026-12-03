@@ -34,25 +34,28 @@ export class SmeTasksService {
     ip: string | null,
     run: (tx: Database) => Promise<T>,
     targetId?: string,
+    read = false,
   ) {
     return runReviewAction(
       this.pool,
       this.audit,
       a,
-      { role, action: role === 'expert' ? 'review.take' : 'review.assign', route, ip, targetId },
+      { role, action: role === 'expert' ? 'review.take' : 'review.assign', route, ip, targetId, read },
       run,
     );
   }
+  // P1-12: the SME overview reads `overview` and the nav count `tasks` at once; both held the actor row
+  // FOR NO KEY UPDATE, so the heavier one made the other exceed lock_timeout (2 s) — 503 `busy`. Reads share it.
   list(a: AuthUser, role: Role, params: unknown, ip: string | null) {
     const q = parseOrThrow(smeTaskListQuerySchema, params);
-    return this.work(a, role, 'v1/sme/tasks', ip, (tx) => taskList(tx, a, q));
+    return this.work(a, role, 'v1/sme/tasks', ip, (tx) => taskList(tx, a, q), undefined, true);
   }
   overview(a: AuthUser, ip: string | null) {
-    return this.work(a, 'expert', 'v1/sme/overview', ip, (tx) => taskOverview(tx, a));
+    return this.work(a, 'expert', 'v1/sme/overview', ip, (tx) => taskOverview(tx, a), undefined, true);
   }
   detail(a: AuthUser, role: Role, raw: string, id: string, ip: string | null) {
     const kind = source(raw, id);
-    return this.work(a, role, 'v1/sme/tasks/:kind/:id', ip, (tx) => taskDetail(tx, a, kind, id));
+    return this.work(a, role, 'v1/sme/tasks/:kind/:id', ip, (tx) => taskDetail(tx, a, kind, id), undefined, true);
   }
   change(
     a: AuthUser,

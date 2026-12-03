@@ -280,7 +280,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
       }),
     ).rejects.toMatchObject({ status: 404 });
     await expect(post(op, id, 'Rebind', randomUUID(), [fid])).rejects.toMatchObject({ status: 404 });
-    await expect(post(expert, id, 'SME comment')).rejects.toMatchObject({ status: 409 });
+    // P1-04 / roles-matrix 28.11: the SME may comment in the dialogue; the manufacturer keeps its single reply.
+    const sme = await post(expert, id, 'SME comment');
+    expect(sme.thread.status).toBe('open');
+    expect(sme.messages.at(-1)).toMatchObject({ senderRole: 'expert', body: 'SME comment' });
     const replyKey = randomUUID();
     const reply = await post(manufacturer, id, 'Recipient reply', replyKey);
     expect(reply.thread.status).toBe('received_reply');

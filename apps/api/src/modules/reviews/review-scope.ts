@@ -39,6 +39,8 @@ export async function runReviewAction<T>(
     route: string;
     ip: string | null;
     targetId?: string;
+    /** Read-only work: the actor row is held FOR SHARE, so parallel reads of one SME do not queue (P1-12). */
+    read?: boolean;
   },
   work: (tx: Database, queueDb: QueueDb) => Promise<T>,
 ): Promise<T> {
@@ -53,7 +55,7 @@ export async function runReviewAction<T>(
           return await withQueueTransaction(pool, async (tx, queueDb) => {
             await boundLockWaits(tx);
             // Lock actor and optional target together in UUID order, before any profile lock.
-            await lockActor(tx, actor.id, options.targetId, options.action);
+            await lockActor(tx, actor.id, options.targetId, options.action, undefined, options.read ? 'share' : 'no key update');
             await assertReviewActor(tx, actor, options.role);
             return work(tx, queueDb);
           });

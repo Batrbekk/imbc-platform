@@ -219,6 +219,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect((await request('administrator', 'portal-diligence/tasks')).status).toBe(403);
       const tasks = portalDiligenceTasksSchema.parse(await (await request('expert', 'portal-diligence/tasks')).json());
       expect(tasks.items.map((i) => i.id)).toEqual([task!.id]);
+      // P1-12 N10: one DD request is one visible notice for each SME — «Новый запрос Due Diligence» to the thread,
+      // not also «Новый запрос в IMBC»; the unread count follows the same destination filter.
+      const shown = (
+        await pool.query<{ event: string; dest: string }>(
+          'select n.event,public.portal_notice_destination(n) dest from portal_notice n where n.user_id=$1 and n.target_id=$2 and public.portal_notice_destination(n) is not null',
+          [actors.expert!.id, task!.threadId],
+        )
+      ).rows;
+      expect(shown).toEqual([{ event: 'diligence', dest: '/imbc/requests?inquiry=' + task!.threadId }]);
       // SME-04: the incoming request shows BIN, author, operator organisation and subject from the expert's own thread projection.
       expect(tasks.items[0]).toMatchObject({ subject: body.subject, bin: expect.stringMatching(/^\d{12}$/) });
       expect(tasks.items[0]!.organizationName).toBeTruthy();

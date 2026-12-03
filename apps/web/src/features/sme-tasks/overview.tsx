@@ -13,7 +13,7 @@ import { Icon } from "@/portal/ui/icon";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { OverviewWorkspace } from "@/features/operator-overview/operator-overview";
-import { useSmeClient } from "./client";
+import { busyRetryDelay, retryBusyRead, useSmeClient } from "./client";
 import { Primary, StateMark, TypeMark } from "./presentation";
 export function SmeOverview({ me }: { me: Me }) {
   const client = useSmeClient(me),
@@ -30,7 +30,8 @@ export function SmeOverview({ me }: { me: Me }) {
       queryFn: ({ signal }) => client.overview(signal),
       gcTime: 0,
       refetchInterval: WORKFLOW_REFRESH_MS,
-      retry: false,
+      retry: retryBusyRead,
+      retryDelay: busyRetryDelay,
     }),
     d = q.isError ? undefined : q.data;
   async function claim(r: SmeTaskItem) {

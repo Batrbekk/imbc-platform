@@ -31,7 +31,7 @@ import { Pagination } from "@/portal/ui/pagination";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
 import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
-import { type SmeClient, useSmeClient } from "./client";
+import { busyRetryDelay, retryBusyRead, type SmeClient, useSmeClient } from "./client";
 import { entry } from "./entry";
 import { Primary, StateMark, TypeMark } from "./presentation";
 export function TaskDrawer({
@@ -72,7 +72,8 @@ export function TaskDrawer({
     queryFn: ({ signal }) => client.detail(kind, id, signal),
     gcTime: 0,
     refetchInterval: WORKFLOW_REFRESH_MS,
-    retry: false,
+    retry: retryBusyRead,
+    retryDelay: busyRetryDelay,
   });
   const data = q.isError ? undefined : q.data,
     r = data?.task;
@@ -311,7 +312,8 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
       queryKey: [...client.key, "list", paramString],
       queryFn: ({ signal }) => client.list(paramString, signal),
       gcTime: 0,
-      retry: false,
+      retry: retryBusyRead,
+      retryDelay: busyRetryDelay,
       refetchInterval: WORKFLOW_REFRESH_MS,
     });
   const page = q.isError ? undefined : q.data;

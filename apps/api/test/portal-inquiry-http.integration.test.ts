@@ -256,14 +256,50 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
     const append = (actor: string, body: string, key = randomUUID()) =>
       req(actor, '/' + id + '/messages', 'POST', { body }, { 'idempotency-key': key });
     expect((await append('operator', 'A follow-up')).status).toBe(409);
+    // P1-04 / roles-matrix 28.11: the SME may step into the dialogue before the reply; the director stays read-only.
+    const smeBefore = portalInquiryDetailSchema.parse(await (await req('expert', '/' + id)).json());
+    expect(smeBefore.canReply).toBe(true);
+    expect(portalInquiryDetailSchema.parse(await (await req('director', '/' + id)).json()).canReply).toBe(false);
+    expect((await append('director', 'Director note')).status).toBe(403);
+    expect((await append('expert', 'IMBC note before the reply')).status).toBe(200);
+    expect(portalInquiryDetailSchema.parse(await (await req('producer', '/' + id)).json()).canReply).toBe(true);
     const response = await append('producer', 'Confirmed', replyKey);
     expect(response.status).toBe(200);
     expect(portalInquiryDetailSchema.parse(await response.json()).canReply).toBe(false);
     expect((await append('producer', 'Confirmed', replyKey)).status).toBe(200);
     expect((await append('producer', 'Second reply')).status).toBe(409);
     expect((await append('operator', 'A follow-up after a reply')).status).toBe(409);
+    // P1-04: after the single reply the SME still comments; the thread stays answered and nobody else may write.
+    expect(portalInquiryDetailSchema.parse(await (await req('expert', '/' + id)).json()).canReply).toBe(true);
+    const comment = await append('expert', 'IMBC comment after the reply');
+    expect(comment.status).toBe(200);
+    const smeAfter = portalInquiryDetailSchema.parse(await comment.json());
+    expect(smeAfter.thread.status).toBe('received_reply');
+    expect(smeAfter.canReply).toBe(true);
+    expect((await append('producer', 'Reply after the SME comment')).status).toBe(409);
     const got = portalInquiryDetailSchema.parse(await (await req('operator', '/' + id)).json());
-    expect(got.messages.map((m) => m.body)).toEqual(['Confirm dimensions', 'Confirmed']);
+    expect(got.messages.map((m) => m.body)).toEqual([
+      'Confirm dimensions',
+      'IMBC note before the reply',
+      'Confirmed',
+      'IMBC comment after the reply',
+    ]);
+    expect(got.messages.map((m) => m.senderRole)).toEqual(['operator', 'expert', 'manufacturer', 'expert']);
+    // The maker sees the SME comments with their author; the anonymous operator stays hidden (OPR-28).
+    const maker = portalInquiryDetailSchema.parse(await (await req('producer', '/' + id)).json());
+    expect(maker.messages.map((m) => m.authorName)).toEqual([null, 'QA expert', producer.fullName, 'QA expert']);
+    expect(maker.thread).toMatchObject({ anonymous: true, authorName: null, counterpartyName: null });
+    // In-app copies of the SME comments: the operator author and the maker, one each; no email beyond NOT-13/NOT-14.
+    const notices = (
+      await pool.query<{ user_id: string; n: number }>(
+        "select n.user_id,count(*)::int n from portal_notice n join portal_inquiry_message m on 'inquiry:'||m.id=n.dedup_key where m.inquiry_id=$1 and m.sender_role='expert' group by n.user_id",
+        [id],
+      )
+    ).rows;
+    expect(Object.fromEntries(notices.map((r) => [r.user_id, r.n]))).toEqual({
+      [users.operator!.id]: 2,
+      [producer.id]: 2,
+    });
     const jobs = (
       await pool.query<{ data: NotifyJob }>(
         "select data from pgboss_auth_test.job where name='notify' and data->>'profileId'=$1 and data->'related'->>'type'='portal_inquiry_message'",

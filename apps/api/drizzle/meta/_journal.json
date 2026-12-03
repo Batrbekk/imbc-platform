@@ -818,21 +818,28 @@
       "idx": 116,
       "version": "7",
       "when": 1796011054317,
-      "tag": "0116_subscription_edit_audit",
-      "breakpoints": true
-    },
-    {
-      "idx": 116,
-      "version": "7",
-      "when": 1796011054317,
       "tag": "0116_inquiry_attachment_discard",
       "breakpoints": true
     },
     {
       "idx": 117,
       "version": "7",
-      "when": 1796011654317,
+      "when": 1796011055317,
       "tag": "0117_subscription_full_selection",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1796011056317,
+      "tag": "0118_sme_comments_and_survey_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1796011057317,
+      "tag": "0119_subscription_edit_audit",
       "breakpoints": true
     }
   ]

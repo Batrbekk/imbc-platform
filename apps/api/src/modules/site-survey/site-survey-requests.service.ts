@@ -7,8 +7,10 @@ import {
   siteSurveyRequestListQuerySchema,
   siteSurveyRequestReadSchema,
   siteSurveyRequestListSchema,
+  siteSurveyOwnRequestListSchema,
   type SiteSurveyRequestRead,
   type SiteSurveyRequestList,
+  type SiteSurveyOwnRequestList,
 } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -45,14 +47,14 @@ export class SiteSurveyRequestsService {
     profileId: string,
     query: unknown,
     ip: string | null = null,
-  ): Promise<SiteSurveyRequestList> {
+  ): Promise<SiteSurveyOwnRequestList> {
     const filter = parseSurveyInput(siteSurveyRequestListQuerySchema, query);
     return runSurveyAction(
       this.pool,
       this.audit,
       actor,
       { mode: 'own_requests', profileId, route: OWN_ROUTE, ip },
-      async (tx, _queueDb, scope) => this.page(tx, filter, scope!),
+      async (tx, _queueDb, scope) => this.page(tx, filter, scope!) as Promise<SiteSurveyOwnRequestList>,
     );
   }
   queue(actor: AuthUser, query: unknown, ip: string | null = null): Promise<SiteSurveyRequestList> {
@@ -170,9 +172,19 @@ export class SiteSurveyRequestsService {
       limit: number;
       name?: string;
       profileId?: string;
+      order?: 'asc' | 'desc';
     },
     own: SurveyScope | null,
-  ): Promise<SiteSurveyRequestList> {
+  ): Promise<SiteSurveyRequestList | SiteSurveyOwnRequestList> {
+    const order = filter.order === 'desc' ? sql`desc` : sql`asc`;
+    // P1-11: the own view adds how the SME closed the request (sme_task_event 'complete' → its survey record),
+    // the same fact the SME queue shows as «Завершена». Only result and visit dates leave IMBC.
+    const outcome = own
+      ? sql`,'outcome',(select jsonb_build_object('result',s.result,'visitStartedOn',s.visit_started_on::text,'visitEndedOn',s.visit_ended_on::text,
+          'completedAt',to_char(e.occurred_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
+          from sme_task_event e join site_survey_record s on s.id=e.survey_result_id and s.profile_id=r.profile_id and s.organization_id=r.organization_id
+          where e.survey_request_id=r.id and e.action='complete' order by e.revision desc limit 1)`
+      : sql``;
     const payload = (
       await tx.execute<{ payload: unknown }>(sql`
       with filtered as(select r.*,o.name as organization_name from site_survey_request r
@@ -181,12 +193,14 @@ export class SiteSurveyRequestsService {
         where true ${own ? sql`and r.profile_id=${own.profileId} and r.organization_id=${own.organizationId}` : sql``}
           ${filter.profileId ? sql`and r.profile_id=${filter.profileId}` : sql``}
           ${filter.name ? sql`and o.name ilike ${literalLike(filter.name)} escape '!'` : sql``}),
-      page as(select * from filtered order by requested_at,id limit ${filter.limit} offset ${filter.offset})
+      page as(select * from filtered order by requested_at ${order},id ${order} limit ${filter.limit} offset ${filter.offset})
       select jsonb_build_object('items',coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'profileId',r.profile_id,
         'organizationId',r.organization_id,'organizationName',r.organization_name,'requestedBy',r.requested_by,
-        'requestedAt',to_char(r.requested_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) order by r.requested_at,r.id) from page r),'[]'::jsonb),
+        'requestedAt',to_char(r.requested_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')${outcome}) order by r.requested_at ${order},r.id ${order}) from page r),'[]'::jsonb),
         'total',(select count(*) from filtered),'offset',${filter.offset}::integer,'limit',${filter.limit}::integer) as payload`)
     ).rows[0]!.payload;
-    return parseResponse(siteSurveyRequestListSchema, payload, 'запросы обследования');
+    return own
+      ? parseResponse(siteSurveyOwnRequestListSchema, payload, 'запросы обследования')
+      : parseResponse(siteSurveyRequestListSchema, payload, 'запросы обследования');
   }
 }

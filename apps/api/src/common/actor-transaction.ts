@@ -36,8 +36,10 @@ export class ActorDenied extends ProblemException {
  * как у SessionGuard (GEN-08). Взаимные действия двух исполнителей идут по очереди: второй ждёт первого
  * и перечитывает свою строку, повышения блокировки (и взаимной блокировки 40P01) нет. Внешние ключи
  * `sessions`, `otp_codes` берут KEY SHARE и с этим режимом не конфликтуют. Возвращает строку цели.
+ * Чтение (`mode: 'share'`) держит FOR SHARE: параллельные чтения одного исполнителя не ждут друг друга,
+ * а блокировка и смена роли по-прежнему ждут конца чтения (P1-12: 503 `busy` на обзоре SME).
  */
-export async function lockActor(tx: Database, actorId: string, targetId?: string, action: Action = 'accounts.manage', dataClass?: PolicyDataClass) {
+export async function lockActor(tx: Database, actorId: string, targetId?: string, action: Action = 'accounts.manage', dataClass?: PolicyDataClass, mode: 'no key update' | 'share' = 'no key update') {
   const ids = targetId && targetId !== actorId ? [actorId, targetId] : [actorId];
   const rows = await tx
     .select({
@@ -49,7 +51,7 @@ export async function lockActor(tx: Database, actorId: string, targetId?: string
     .from(userAccounts)
     .where(inArray(userAccounts.id, ids))
     .orderBy(asc(userAccounts.id))
-    .for('no key update');
+    .for(mode);
   const actor = rows.find((r) => r.id === actorId);
   if (!actor || actor.state !== 'active') throw new ActorDenied();
   const policy = await policyForTransaction(tx);

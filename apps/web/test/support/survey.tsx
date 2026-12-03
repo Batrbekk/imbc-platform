@@ -85,6 +85,11 @@ export const request = (n = 1) => ({
   requestedBy: ACTOR,
   requestedAt: NEW_TIME,
 });
+/** P1-11: the own list adds how the SME closed each request; an open request has no outcome. */
+export const ownRequest = (n = 1, outcome: { result: "yes" | "no"; visitStartedOn: string; visitEndedOn: string | null; completedAt: string } | null = null) => ({
+  ...request(n),
+  outcome,
+});
 export function me(role: Role): Me {
   return {
     user: {

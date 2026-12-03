@@ -1,5 +1,6 @@
 -- P1-08 (AUD-01, AUD-03, OPR-14): правка подписки Оператора пишет в журнал IP запроса и применимые значения до и после
 -- (формат, период; изменились ли название и отбор — без самих значений), как создание, пауза, возобновление и удаление.
+-- Допустимые ключи отбора — как в 0117 (P1-07: Tier 3, AGAR, Adata).
 -- Expand only (NFR-06): новая перегрузка с p_ip; прежняя сигнатура остаётся для предыдущей версии приложения и вызывает её.
 CREATE FUNCTION public.portal_export_edit(p_actor uuid,p_org uuid,e_actor uuid,e_org uuid,p_id uuid,p_key uuid,p_version integer,p_name text,p_filters jsonb,p_format export_format,p_period subscription_period,p_ip inet)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
@@ -16,7 +17,7 @@ BEGIN
  IF p_name IS NULL OR length(p_name) NOT BETWEEN 1 AND 100 OR btrim(p_name)<>p_name OR p_name ~ '[[:cntrl:]]'
   OR jsonb_typeof(p_filters) IS DISTINCT FROM 'object' OR octet_length(p_filters::text)>32768
     OR NOT public.portal_export_work_valid(p_filters)
-  OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_filters) k WHERE k NOT IN ('q','region','group','type','cert','surveyed','tier','tnved','kpved','oked','work','worksWith','headcountMin','headcountMax','certValidUntil','certAnyStatus','unifiedRegister','verifiedFrom','verifiedTo','updateStatus','sort'))
+  OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_filters) k WHERE k NOT IN ('q','region','group','type','cert','surveyed','tier','tnved','kpved','oked','work','worksWith','headcountMin','headcountMax','certValidUntil','certAnyStatus','unifiedRegister','verifiedFrom','verifiedTo','updateStatus','productTier3','agarYear','agarStatus','adata','sort'))
   THEN RAISE EXCEPTION 'Invalid settings' USING ERRCODE='22023'; END IF;
  was=s;
  -- Publication and editing take the same subscription lock. Old leases cannot publish changed selection/format.

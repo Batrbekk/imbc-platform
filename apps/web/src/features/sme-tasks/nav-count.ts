@@ -4,6 +4,7 @@ import type { Me } from "@/lib/session";
 import { meKey } from "@/lib/session";
 import { readCatalog, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
 import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
+import { busyRetryDelay, retryBusyRead } from "./busy-retry";
 /** Matches SmeTasks.updateBadge: every open task regardless of assignee. */
 export function useSmeNavCount(me: Me | undefined, allowed: boolean) {
   const cache = useQueryClient(),
@@ -29,7 +30,8 @@ export function useSmeNavCount(me: Me | undefined, allowed: boolean) {
       return v.tabs.all - v.tabs.done;
     },
     gcTime: 0,
-    retry: false,
+    retry: retryBusyRead,
+    retryDelay: busyRetryDelay,
     refetchInterval: enabled ? WORKFLOW_REFRESH_MS : false,
   });
   return enabled && q.isSuccess && !q.isError ? q.data : undefined;

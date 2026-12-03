@@ -272,7 +272,8 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                         : profile(`statusValue.${exact.profileStatus}`)
                   }
                 />
-                {actor?.fullName && <Badge label={actor.fullName} />}
+                {/* P2-22: the assigned employee (the workbench opens only for them) with the role. */}
+                {actor?.fullName && <Badge label={r("ownerWithRole", { name: actor.fullName })} />}
               </div>
             )}
           </div>
