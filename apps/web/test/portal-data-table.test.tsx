@@ -389,6 +389,16 @@ describe("состояния: пусто, ничего не найдено, за
     expect(root.querySelector("p")!.textContent).toBe("Пока пусто");
     expect(root.querySelector("div.mt-4.flex.justify-center")!.textContent).toBe("go");
   });
+  // P2-16 (QA 02.12.2026): пустое состояние внутри карточки — без значка, текстом строки карточки.
+  it("EmptyState variant=inline: без значка, тот же текст у соседних пустых карточек", () => {
+    const { container } = render(intl(<EmptyState variant="inline" title="Нет записей" subtitle="Пока пусто" action={<b>go</b>} />));
+    const root = container.firstElementChild!;
+    expect(root.className).toBe("empty-state empty-state--inline px-5 py-3.5 text-left");
+    expect(root.querySelector("i")).toBeNull();
+    expect(root.querySelector("h3")).toBeNull();
+    expect([...root.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Нет записей", "Пока пусто"]);
+    expect(root.querySelector("div.mt-3.flex")!.textContent).toBe("go");
+  });
   it("EmptyState без действия не рисует контейнер действия", () => {
     const { container } = render(intl(<EmptyState title="x" />));
     expect(container.querySelector(".mt-4")).toBeNull();

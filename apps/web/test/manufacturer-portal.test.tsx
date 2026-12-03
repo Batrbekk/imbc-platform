@@ -258,12 +258,21 @@ it("submits a site request only on confirmation and refreshes the scoped list", 
   const { user } = renderRoute("/manufacturer/development", { locale: "en" });
   await user.click(await screen.findByRole("button", { name: "Request a site inspection" }));
   expect(submitted).toBe(false);
-  const dialog = within(await screen.findByRole("dialog"));
+  let dialog = within(await screen.findByRole("dialog"));
   expect((dialog.getByRole("button", { name: "Send inquiry" }) as HTMLButtonElement).disabled).toBe(true);
-  await user.selectOptions(
-    await dialog.findByRole("combobox", { name: "Production site" }),
-    dialog.getByRole("option", { name: "South workshop" }),
-  );
+  // P2-07: an explicit «Cancel» closes the dialog without a request.
+  await dialog.findByRole("combobox", { name: "Production site" });
+  await user.click(dialog.getByRole("button", { name: en.portal.ui.cancel }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(submitted).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Request a site inspection" }));
+  dialog = within(await screen.findByRole("dialog"));
+  // P2-07: the site is chosen with the UI Kit select (not a native <select>), by mouse or keyboard.
+  const site = await dialog.findByRole("combobox", { name: "Production site" });
+  expect(site.tagName).not.toBe("SELECT");
+  await user.click(site);
+  await user.click(await screen.findByRole("option", { name: "South workshop" }));
+  expect(site.textContent).toContain("South workshop");
   await user.click(dialog.getByRole("button", { name: "Send inquiry" }));
   await waitFor(() => expect(submitted).toBe(true));
   await waitFor(() =>

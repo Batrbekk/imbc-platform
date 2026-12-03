@@ -51,3 +51,20 @@
 [data-panel-kind="mfr-standard-document"] .mfr-doc-meta {
   justify-content: center;
 }
+
+/* P2-21 (QA 02.12.2026): в «Оценке продукции AGAR» причина, по которой «Запросить AGAR» недоступна, стоит под
+   названием и кодом позиции (левый столбец), кнопка — справа. Прежде текст висел под кнопкой в правой части
+   строки шириной 46 % и терял связь с позицией. На телефоне строка переносится, кнопка уходит под текст. */
+.mfr-dev-product-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.mfr-dev-agar-reason {
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+.mfr-dev-product > .button {
+  flex: none;
+}

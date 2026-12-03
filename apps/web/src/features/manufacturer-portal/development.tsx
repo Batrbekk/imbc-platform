@@ -34,6 +34,7 @@ import { Property } from "@/portal/ui/property";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import "./manufacturer-portal.css";
 
 const scope = (v: ManufacturerPortal) => ({ expectedAccountId: v.accountId, expectedOrganizationId: v.organizationId });
 const key = (v: ManufacturerPortal) =>
@@ -92,6 +93,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
     tierLabel = useTranslations("portal.catalogue.tier"),
     f = usePortalFormat(),
     common = useTranslations("common"),
+    ui = useTranslations("portal.ui"),
     states = useTranslations("agarCdp.statuses"),
     locale = useLocale(),
     small = useSmallScreen();
@@ -259,6 +261,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
             <div className="mfr-dev-products">
               {noVerifiedProducts ? (
                 <EmptyState
+                  variant="inline"
                   title={t("development.noVerifiedProducts")}
                   subtitle={t("development.noVerifiedProductsHint")}
                   action={
@@ -275,7 +278,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
                   <p role="status">{t("load")}</p>
                 )
               ) : !lines.items.length ? (
-                <EmptyState title={t("development.noProducts")} />
+                <EmptyState variant="inline" title={t("development.noProducts")} />
               ) : (
                 lines.items.map((line) => (
                   <Product
@@ -306,7 +309,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
             <p role="status">{t("load")}</p>
           )
         ) : !data.items.length ? (
-          <EmptyState title={t("development.noRecords")} />
+          <EmptyState variant="inline" title={t("development.noRecords")} />
         ) : small ? (
           <ul className="mobile-card-list mfr-dev-cards">
             {data.items.map((r) => (
@@ -368,7 +371,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
             ]}
             rowActions={actions}
             columnWidths={[37, 15, 22, 15, 11]}
-            empty={<EmptyState title={t("development.noRecords")} />}
+            empty={<EmptyState variant="inline" title={t("development.noRecords")} />}
           />
         )}
         {data && data.total > 25 && (
@@ -386,17 +389,23 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
           if (!busy) setSurveyKey(null);
         }}
         footer={
-          <Button
-            primary
-            disabled={busy || !site.selected}
-            label={t("development.send")}
-            onClick={() => void sendSurvey()}
-          />
+          <>
+            {/* P2-07: явная «Отмена» рядом с отправкой; × и Escape закрывают окно так же. */}
+            <Button data-fa="panel-close" disabled={busy} label={ui("cancel")} />
+            <Button
+              primary
+              disabled={busy || !site.selected}
+              label={t("development.send")}
+              onClick={() => void sendSurvey()}
+            />
+          </>
         }
       >
-        <p>{t("development.surveyConfirm")}</p>
-        <InspectionSitePicker state={site} locked={busy || error} />
-        {error && <p role="alert">{common("error")}</p>}
+        <div className="grid gap-4">
+          <p>{t("development.surveyConfirm")}</p>
+          <InspectionSitePicker state={site} locked={busy || error} />
+          {error && <p role="alert">{common("error")}</p>}
+        </div>
       </Panel>
       <Panel open={!!showRecord} title={t("details")} onClose={() => setRecord(null)}>
         {showRecord && (
@@ -474,11 +483,24 @@ function Product({
   }
   return (
     <div className="mfr-dev-product">
-      <div>
+      {/* P2-21 (QA 02.12): пояснение, почему «Запросить AGAR» недоступна, — под позицией, слева, а не в правой части
+          строки под кнопкой; кнопка ссылается на него через aria-describedby. */}
+      <div className="mfr-dev-product-main">
         <span className="mfr-dev-item-name">{productName(line, locale) ?? agar("unnamedProduct")}</span>
         <span className="mfr-dev-item-code tabular-nums">
           {t("development.code")} {line.tnVedCode ?? "—"}
         </span>
+        {!record && !cap && (
+          <p id={"agar-" + line.productLineIdentityId} className="mfr-dev-agar-reason">
+            {d
+              ? d.status === "no_current_str"
+                ? t("development.agarNoStr")
+                : agar("eligibility." + d.status)
+              : eligibility.isError
+                ? agar("eligibilityUnavailable")
+                : agar("checking")}
+          </p>
+        )}
       </div>
       {record ? (
         <AgarBadge
@@ -486,37 +508,24 @@ function Product({
           label={record.assessmentStatus ? roster(record.assessmentStatus) : states(record.status)}
         />
       ) : (
-        <div className="mfr-dev-agar-unavailable">
-          <Button
-            small
-            disabled={!cap || eligibility.isFetching}
-            label={t("development.agarRequest")}
-            aria-describedby={!cap ? "agar-" + line.productLineIdentityId : undefined}
-            onClick={() => {
-              if (cap) {
-                setAttempt({
-                  scope: owner,
-                  profileId: v.profileId,
-                  productLineIdentityId: line.productLineIdentityId,
-                  eligibilityToken: cap,
-                  key: crypto.randomUUID(),
-                });
-                setError(false);
-              }
-            }}
-          />
-          {!cap && (
-            <p id={"agar-" + line.productLineIdentityId} className="text-slate-500">
-              {d
-                ? d.status === "no_current_str"
-                  ? t("development.agarNoStr")
-                  : agar("eligibility." + d.status)
-                : eligibility.isError
-                  ? agar("eligibilityUnavailable")
-                  : agar("checking")}
-            </p>
-          )}
-        </div>
+        <Button
+          small
+          disabled={!cap || eligibility.isFetching}
+          label={t("development.agarRequest")}
+          aria-describedby={!cap ? "agar-" + line.productLineIdentityId : undefined}
+          onClick={() => {
+            if (cap) {
+              setAttempt({
+                scope: owner,
+                profileId: v.profileId,
+                productLineIdentityId: line.productLineIdentityId,
+                eligibilityToken: cap,
+                key: crypto.randomUUID(),
+              });
+              setError(false);
+            }
+          }}
+        />
       )}
       <Panel
         open={!!show}
@@ -655,7 +664,7 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
                 </li>
               ))}
             </ul>
-            {!histNames.length && !last && <p className="mfr-dev-record">{t("noHistory")}</p>}
+            {!histNames.length && !last && <EmptyState variant="inline" title={t("noHistory")} />}
             {hist.data.total > 25 && (
               <footer className="mfr-dev-footer">
                 <Button

@@ -1,13 +1,21 @@
 import { useTranslations } from "use-intl";
-import { Field, inputClass } from "@/portal/ui/field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Field } from "@/portal/ui/field";
 import type { useInspectionSites } from "./site-choice";
-export function InspectionSitePicker({
-  state,
-  locked = false,
-}: {
-  state: ReturnType<typeof useInspectionSites>;
-  locked?: boolean;
-}) {
+
+type Sites = ReturnType<typeof useInspectionSites>;
+
+/** «Город, адрес» площадки — тот же порядок, что в профиле (P2-08, MAN-11). */
+function siteName(site: Sites["list"][number]): string {
+  return [site.city, site.address].filter(Boolean).join(", ");
+}
+
+/**
+ * P2-07 (QA 02.12.2026): площадка обследования выбирается компонентом UI Kit (shadcn `select` на Base UI), а не
+ * нативным `<select>`: тот же вид в окне на компьютере и в нижней панели на телефоне, выбор мышью и клавиатурой
+ * (стрелки, Enter, Escape закрывает только список). Единственная площадка выбрана сразу (`useInspectionSites`).
+ */
+export function InspectionSitePicker({ state, locked = false }: { state: Sites; locked?: boolean }) {
   const t = useTranslations("smeField"),
     c = useTranslations("common");
   if (state.failed) return <p role="alert">{c("error")}</p>;
@@ -16,27 +24,32 @@ export function InspectionSitePicker({
   if (locked && state.selected)
     return (
       <p>
-        {t("site")}: {[state.selected.address, state.selected.city].filter(Boolean).join(", ") || t("unknown")}
+        {t("site")}: {siteName(state.selected) || t("unknown")}
       </p>
     );
+  const items = state.list.map((site) => ({ value: state.key(site), label: siteName(site) || t("unknown") }));
+  const value = state.selected ? state.key(state.selected) : null;
   return (
     <Field id="inspection-request-site" label={t("site")}>
-      <select
-        id="inspection-request-site"
-        className={inputClass}
-        value={state.selected ? state.key(state.selected) : ""}
-        onChange={(e) => state.set(e.currentTarget.value)}
+      <Select
+        items={[{ value: null, label: t("choose") }, ...items]}
+        value={value}
         disabled={locked}
+        onValueChange={(next) => {
+          if (typeof next === "string") state.set(next);
+        }}
       >
-        <option value="" disabled>
-          {t("choose")}
-        </option>
-        {state.list.map((s) => (
-          <option value={state.key(s)} key={state.key(s)}>
-            {[s.address, s.city].filter(Boolean).join(", ") || t("unknown")}
-          </option>
-        ))}
-      </select>
+        <SelectTrigger id="inspection-request-site" className="w-full">
+          <SelectValue>{items.find((item) => item.value === value)?.label ?? t("choose")}</SelectValue>
+        </SelectTrigger>
+        <SelectContent alignItemWithTrigger={false}>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </Field>
   );
 }
