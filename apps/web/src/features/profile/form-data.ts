@@ -73,3 +73,16 @@ export function moveRow<T>(rows: readonly T[], from: number, to: number): T[] {
   if (item !== undefined) copy.splice(to, 0, item);
   return copy;
 }
+
+/**
+ * P2-08, MAN-11: «Город и адрес площадки» — одно поле, как в спецификации прототипа и DBML аналитика
+ * (`company_sites.address`). База хранит город и адрес раздельно (`production_site.city`, `.address`), поэтому:
+ * - площадка без правки показывает оба столбца одной строкой «город, адрес» и сохраняется как есть;
+ * - после правки поля вся введённая строка пишется в `address`, `city` очищается: город теперь внутри строки,
+ *   ни одна часть введённого не теряется и не угадывается разбором;
+ * - площадка из импорта только с регионом открывается с пустым полем.
+ */
+export function siteLocation(site: { city: string | null; address: string | null }): string {
+  return [site.city, site.address].filter(Boolean).join(", ");
+}
+

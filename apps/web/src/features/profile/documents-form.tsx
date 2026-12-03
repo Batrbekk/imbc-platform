@@ -12,6 +12,7 @@ import { hasFileContent } from "./file-capabilities";
 import { DocumentArchive } from "./document-archive";
 import { ProfileAttachments } from "./attachments";
 import { useProfileFieldId, moveRow, useProfileChoices } from "./form-data";
+import { formGridClass } from "@/portal/ui/form-grid-class";
 import { ProfileChoiceField, ProfileGroupError, ProfileRowActions, ProfileTextField } from "./form-fields";
 import { useProfileChange } from "./use-profile-change";
 import type { SectionFieldErrors } from "./section-draft";
@@ -104,6 +105,8 @@ export function DocumentsForm({
         <CardContent className="space-y-4">
           <ProfileReviewNote kind="document" id={row.identityId} />
           <ProfileGroupError path={`documents.${index}.identityId`} errors={errors} />
+          {/* Компоновка форм (QA 02.12): вид документа и его название — парой, файл — на всю ширину. */}
+          <div className={formGridClass(2)}>
           <ProfileChoiceField
             path={`documents.${index}.documentTypeId`}
             label={t("type")}
@@ -123,6 +126,7 @@ export function DocumentsForm({
               onChange={(customName) => change(index, { customName })}
             />
           )}
+          </div>
           <ProfileAttachments
             target={{ kind: "documents", purpose: "document_file" }}
             path={`documents.${index}.fileId`}

@@ -21,6 +21,7 @@ import { RequirementsLoading } from "./current-requirements";
 import { useCurrentRequirements } from "./current-requirements-data";
 import { ProfileAttachments } from "./attachments";
 import { useProfileFieldId, moveRow, useProfileChoices } from "./form-data";
+import { formGridClass } from "@/portal/ui/form-grid-class";
 import { ProfileChoiceField, ProfileGroupError, ProfileRowActions, ProfileTextField } from "./form-fields";
 import { useProfileChange } from "./use-profile-change";
 import type { SectionFieldErrors } from "./section-draft";
@@ -176,7 +177,7 @@ export function CertificatesForm({
             </div>
           )}
           <ProfileGroupError path={`certificates.${index}.identityId`} errors={errors} />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className={formGridClass(2)}>
             <ProfileChoiceField
               path={`certificates.${index}.group`}
               label={t("groupLabel")}
@@ -241,7 +242,7 @@ export function CertificatesForm({
           <ProfileGroupError path={`certificates.${index}.notHeld`} errors={errors} />
           {!row.notHeld && (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className={formGridClass(2)}>
                 <ProfileTextField
                   path={`certificates.${index}.number`}
                   label={t("number")}

@@ -278,6 +278,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
     expect((await mainRead()).data.editable.sites).toEqual([original]);
   });
 
+  // P2-08 (QA 02.12.2026), MAN-11: the form edits one field «city and address»: an edited site is written with the
+  // whole text in address and city cleared. A site is complete with a region and that field; an imported row
+  // with only a region stays incomplete; the edited copy of an existing site is still a duplicate.
+  it('a site with region and one «city and address» field is complete; a region-only site misses only the address', async () => {
+    const single = { ...main(0), sites: [{ identityId: null, address: 'Алматы, ул. Синтетическая, 1', city: null, regionId: region }] };
+    const saved = ownMainInformationSchema.parse(await (await mainSave(single)).json());
+    expect(saved.completeness).toEqual({ percent: 100, missing: [] });
+    const regionOnly = { ...main(0), sites: [{ identityId: null, address: null, city: null, regionId: region }] };
+    const partial = ownMainInformationSchema.parse(await (await mainSave(regionOnly, saved.editVersion)).json());
+    expect(partial.completeness.missing).toEqual([{ path: 'sites.0.address', code: 'required' }]);
+    expect(partial.data.editable.sites).toMatchObject([{ address: null, city: null, regionId: region }]);
+  });
+
+  it('rejects a second site whose single «city, address» text repeats a stored city and address', async () => {
+    const first = ownMainInformationSchema.parse(await (await mainSave(main(1))).json());
+    const original = first.data.editable.sites[0]!;
+    const response = await mainSave({ ...first.data.editable, sites: [
+      original, { identityId: null, address: ' production CITY 0,  Production address 0 ', city: null, regionId: region },
+    ] }, first.editVersion);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ errors: [{ path: 'sites.1.address', code: 'duplicate_site' }] });
+    expect((await mainRead()).data.editable.sites).toEqual([original]);
+  });
+
   it('partial drafts save; source fields, BIN/login, OKED and founders are refused rather than overwritten', async () => {
     const partial: MainInformationWrite = {
       website: null,

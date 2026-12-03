@@ -63,7 +63,7 @@ const labels = {
   staffManagers: ['Басшылар саны', 'Численность руководителей', 'Managers'],
   staffEngineering: ['Инженерлік қызметкерлер', 'Инженерный персонал', 'Engineering staff'],
   staffProduction: ['Өндіріс қызметкерлері', 'Производственный персонал', 'Production staff'],
-  nonresidentCount: ['Бейрезиденттер саны', 'Численность нерезидентов', 'Nonresidents'],
+  nonresidentCount: ['ҚР азаматы емес қызметкерлер саны', 'Количество не-граждан РК', 'Number of non-Kazakhstani citizens'],
   citizenCount: ['ҚР азаматтарының саны', 'Число граждан РК', 'Kazakhstani citizens'],
   citizenSharePct: ['ҚР азаматтарының үлесі, %', 'Доля граждан РК, %', 'Share of Kazakhstani citizens, %'],
   photo: ['Профильдегі фотосурет', 'Фото в профиле', 'Profile photograph'],

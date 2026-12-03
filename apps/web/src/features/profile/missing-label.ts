@@ -21,7 +21,7 @@ export function useMissingLabelFor() {
   return (kind: SectionKind, path: string) => {
     const [list, index, field] = path.split(".");
     if (list === "sites" && field)
-      return `${t("siteNumber", { number: format.number(Number(index) + 1) })} — ${t(field === "address" ? "productionAddress" : field === "regionId" ? "region" : "city")}`;
+      return `${t("siteNumber", { number: format.number(Number(index) + 1) })} — ${t(field === "address" ? "siteLocation" : field === "regionId" ? "region" : "city")}`;
     if (list === "contacts" && field)
       return `${t("contactNumber", { number: format.number(Number(index) + 1) })} — ${t(field === "roleId" ? "role" : (field as "fullName" | "position" | "email" | "phone"))}`;
     if (kind === "personnel")

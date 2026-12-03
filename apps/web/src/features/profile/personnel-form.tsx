@@ -4,6 +4,7 @@ import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useTranslations } from "use-intl";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { FormGrid, NumberInput } from "@/portal/ui/form-grid";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { ProfileAttachments } from "./attachments";
@@ -57,8 +58,12 @@ export function PersonnelForm({
           <h3>{w("headcount")}</h3>
         </header>
         <div className="profile-card-body">
-          <div className="mfr-staff-grid">
+          {/* Компоновка форм (QA 02.12): три категории штата — в один ряд; ниже итог и число не-граждан РК
+              (MAN-18, P2-10). На телефоне ряды складываются в одну колонку. */}
+          <FormGrid cols={3} className="form-grid--bottom">
             {(["productionWorkersCount", "engineersCount", "managersCount"] as const).map(countField)}
+          </FormGrid>
+          <FormGrid cols={3} className="form-grid--bottom">
             <div className="mfr-staff-metric">
               <label htmlFor={fieldId("totalHeadcount")}>{t("totalHeadcount")}</label>
               {mobile ? (
@@ -72,14 +77,11 @@ export function PersonnelForm({
               )}
               <p className="text-xs text-muted-foreground">{t("totalHint")}</p>
             </div>
-          </div>
-          <section className="mfr-staff-citizenship">
-            <h4>{w("residency")}</h4>
-            <div className="mfr-staff-grid">{countField("nonresidentCount")}</div>
-          </section>
+            {countField("nonresidentCount")}
+          </FormGrid>
           <section className="mfr-staff-citizenship">
             <h4>{t("citizenship")}</h4>
-            <div className="mfr-staff-grid">
+            <FormGrid cols={3} className="form-grid--bottom">
               {countField("citizenCount")}
               <div className="mfr-staff-metric">
                 <label htmlFor={fieldId("citizenSharePct")}>{t("citizenSharePct")}</label>
@@ -93,7 +95,7 @@ export function PersonnelForm({
                       })}
                 </output>
               </div>
-            </div>
+            </FormGrid>
           </section>
         </div>
       </section>
@@ -169,7 +171,7 @@ function CountField({
       {disabled ? (
         <Textarea id={fieldId(path)} rows={1} readOnly value={value === null ? "—" : format.number(value)} />
       ) : (
-        <Input
+        <NumberInput
           id={fieldId(path)}
           type="number"
           min={0}
