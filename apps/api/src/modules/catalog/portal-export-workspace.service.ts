@@ -28,6 +28,7 @@ import { UploadSlots } from '../files/upload-slots.js';
 import { CatalogDeliveryService } from './catalog-delivery.service.js';
 import { catalogCsv, catalogXlsxBounded } from './catalog-export.js';
 import { catalogSnapshot } from './catalog-reader.js';
+import { assertSavedSelectionAllowed } from './catalog-overview.js';
 import { SUBSCRIPTION_RENDER_BUDGET } from './export-subscription-execution.service.js';
 
 @Injectable()
@@ -150,15 +151,16 @@ export class PortalExportWorkspaceService {
   edit(a: AuthUser, id: string, input: unknown, ip: string | null) {
     const s = portalSubscriptionEditSchema.parse(input);
     z.uuid().parse(id);
-    return this.run(a, ip, async (tx) =>
-      portalSubscriptionViewSchema.parse(
+    return this.run(a, ip, async (tx) => {
+      await assertSavedSelectionAllowed(tx, a.role, s.filters);
+      return portalSubscriptionViewSchema.parse(
         (
           await tx.execute(
             sql`select portal_export_edit(${a.id}::uuid,${a.organizationId}::uuid,${s.expectedAccountId}::uuid,${s.expectedOrganizationId}::uuid,${id}::uuid,${s.operationId}::uuid,${s.expectedVersion},${s.name},${JSON.stringify(s.filters)}::jsonb,${s.format}::export_format,${s.period}::subscription_period) v`,
           )
         ).rows[0]?.v,
-      ),
-    );
+      );
+    });
   }
   async generate(a: AuthUser, input: unknown, ip: string | null) {
     const s = portalOnDemandExportSchema.parse(input);

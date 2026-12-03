@@ -5,8 +5,10 @@ const format = z.enum(['csv', 'xlsx']);
 const period = z.enum(['daily', 'weekly', 'monthly']);
 const pauseReason = z.enum(['user', 'inactive_account']);
 const name = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u);
-// Keep the scheduled-filter contract aligned with the durable PostgreSQL execution allowlist.
-const { register: _register, profileStatus: _profileStatus, productTier3: _productTier3, agarYear: _agarYear, agarStatus: _agarStatus, adata: _adata, ...scheduledFilterFields } = catalogFilterFields;
+// P1-07 (аудит 02.12.2026), OPR-15: подписка сохраняет текущий поиск каталога — тот же набор фильтров, что у поиска и
+// разовой выгрузки, включая Tier 3 продукции, AGAR и «Проверку Adata». Не входят только фильтры сотрудников IMBC
+// (register, profileStatus): подписки — у Оператора. Список совпадает с допустимыми ключами PostgreSQL (миграция 0117).
+const { register: _register, profileStatus: _profileStatus, ...scheduledFilterFields } = catalogFilterFields;
 const { page: _page, pageSize: _pageSize, ...savedFilterFields } = scheduledFilterFields;
 
 const strictCatalogFilters = z.strictObject(scheduledFilterFields).superRefine(validateCatalogRanges);
@@ -95,8 +97,8 @@ export const portalSubscriptionEditSchema = z.strictObject({...settingsFields,ex
     return {...canonical,expectedVersion};
   });
 
-// «Проверка Adata» (delta v1.4, 30.11.2026) — только в каталоге и его разовой выгрузке, не в рабочем месте выгрузок.
-const { page:_opPage,pageSize:_opSize,adata:_opAdata,...facetFields }=catalogFilterFields;
+// P1-07: разовая выгрузка рабочего места принимает ту же выборку, что каталог, в том числе «Проверку Adata».
+const { page:_opPage,pageSize:_opSize,...facetFields }=catalogFilterFields;
 const fullSelection = z.strictObject(facetFields).superRefine((filter,ctx)=>validateCatalogRanges({...filter,page:1,pageSize:25},ctx));
 export const portalOnDemandExportSchema = z.strictObject({...identityFields,operationId:z.uuid(),name:portalName,format,filters:fullSelection});
 const queryBase={...identityFields,lang:z.enum(['kk','ru','en']).default('kk'),q:z.string().trim().max(200).default(''),order:z.enum(['asc','desc']).default('desc'),

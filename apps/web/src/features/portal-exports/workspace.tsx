@@ -77,6 +77,9 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
   const t = useTranslations("portalExports"),
     locale = useLocale(),
     old = useTranslations("exportSubscriptions"),
+    cat = useTranslations("portal.catalogue"),
+    fresh = useTranslations("catalog.status"),
+    activity = useTranslations("privateWork"),
     fmt = usePortalFormat(),
     long = useFormat(),
     client = useQueryClient(),
@@ -226,8 +229,23 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     Object.entries(r.filters)
       .filter(([k, v]) => k !== "sort" && v !== null && v !== "" && !(Array.isArray(v) && !v.length))
       .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => [k, String(x)]));
+  // P1-07: значения без подписи с сервера (Tier, группа, Adata, сотрудничество, своя работа, даты) — подписью интерфейса,
+  // не ключом (`tier_3`); у справочных значений подпись по-прежнему присылает сервер.
+  const known = (k: string, v: string): string | undefined => {
+    if (k === "tier" && ["tier_1", "tier_2", "tier_3"].includes(v)) return cat("tier." + v);
+    if (k === "group") return cat("groupValue", { group: v });
+    if (k === "adata" && (v === "yes" || v === "no")) return cat(v === "yes" ? "adataYes" : "adataNo");
+    if (k === "agarStatus" && ["under_assessment", "recommendations_issued", "in_implementation", "ceased"].includes(v)) return t(v);
+    if (k === "updateStatus" && ["active", "outdated", "unresponsive"].includes(v)) return fresh(v);
+    if (k === "work" && ["cooperation", "visits", "notes"].includes(v))
+      return activity("title." + (v === "notes" ? "note" : v === "visits" ? "visit" : v));
+    if (k === "worksWith" || k === "headcountMin" || k === "headcountMax")
+      return /^\d+$/.test(v) ? fmt.number(Number(v)) : undefined;
+    if (k === "certValidUntil" || k === "verifiedFrom" || k === "verifiedTo") return /^\d{4}-\d\d-\d\d$/.test(v) ? fmt.date(v) : undefined;
+    return undefined;
+  };
   const valueLabel = (r: Row, k: string, v: string) =>
-    r.filterLabels?.[k]?.[v] ?? (v === "true" ? t("yes") : v === "false" ? t("no") : v);
+    r.filterLabels?.[k]?.[v] ?? known(k, v) ?? (v === "true" ? t("yes") : v === "false" ? t("no") : v);
   const summary = (r: Row) => {
     const tokens = selectionTokens(r);
     return (

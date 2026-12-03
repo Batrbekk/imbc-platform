@@ -16,6 +16,7 @@ import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { DB, type Database } from '../../database/database.module.js';
 import { boundLockWaits, lockWaitExceeded, sqlState } from '../../database/lock-waits.js';
 import type { AuthUser } from '../auth/auth.types.js';
+import { assertSavedSelectionAllowed } from './catalog-overview.js';
 
 const mutationResult = z.strictObject({ item: exportSubscriptionSchema.nullable(), changed: z.boolean() });
 const objectType = 'export_subscription';
@@ -79,6 +80,7 @@ export class ExportSubscriptionsService {
   create(actor: AuthUser, input: unknown, ip: string | null) {
     const data = parseOrThrow(createExportSubscriptionSchema, input);
     return this.inScope(actor, ip, null, async tx => {
+      await assertSavedSelectionAllowed(tx, actor.role, data.filters);
       const { rows } = await tx.execute<{ result: unknown }>(sql`
         SELECT export_subscription_create(${actor.id}::uuid,${actor.organizationId}::uuid,
           ${data.operationId}::uuid,${data.name},${JSON.stringify(data.filters)}::jsonb,

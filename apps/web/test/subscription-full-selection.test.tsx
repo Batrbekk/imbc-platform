@@ -1,0 +1,103 @@
+// P1-07: одна выборка для поиска каталога, разовой выгрузки и подписки — Tier 3, AGAR и «Проверка Adata» сохраняются
+// и читаются подписью, а не ключом (OPR-15, OPR-17, delta v1.4 30.11.2026).
+import { createExportSubscriptionSchema, type ExportSubscription } from "@imbc/contracts";
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { Me } from "@/lib/session";
+import en from "../messages/en.json";
+import { stubApi } from "./support/api";
+import { renderRoute } from "./support/render";
+
+const fixtureId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const me: Me = {
+  user: { id: fixtureId(1), organizationId: fixtureId(2), role: "operator", organizationType: "operator",
+    fullName: null, email: "operator@subscription-test.local", locale: "en" },
+  gates: { mfa: true, responsibility: true }, homePath: "/dashboard",
+};
+const expected = { expectedAccountId: me.user.id, expectedOrganizationId: me.user.organizationId };
+const root = "/api/v1/catalog/subscriptions";
+const now = "2026-11-18T09:00:00.000Z", later = "2026-12-01T09:00:00.000Z";
+const portal = en.portalExports, cat = en.portal.catalogue;
+const chip = (label: string, value: string) => cat.removeChip.replace("{label}", cat.selectionChip.replace("{label}", label).replace("{value}", value));
+const full = { tier: ["tier_3"], productTier3: true, agarYear: 2026, agarStatus: "in_implementation", adata: "yes", sort: "name" };
+const item: ExportSubscription = {
+  id: fixtureId(10), name: "Qualified suppliers", filters: full as ExportSubscription["filters"], format: "xlsx",
+  period: "weekly", state: "active", pauseReason: null, createdAt: now, nextRunAt: later,
+};
+const pageOf = (items: unknown[]) => ({ items, total: items.length, unfilteredTotal: items.length, asOf: now });
+
+describe("P1-07 — a subscription keeps the whole catalogue search", () => {
+  it("opens from a catalogue search with Tier 3, AGAR and Adata, previews and saves the same selection", async () => {
+    const previews: Record<string, unknown>[] = [], writes: ReturnType<typeof createExportSubscriptionSchema.parse>[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      "POST /api/v1/catalog/exports/preview": (_url, init) => {
+        previews.push(JSON.parse(String(init?.body)));
+        return Response.json({ contractVersion: 2, profileCount: 2, rowCount: 3, snapshotTime: now, selectionBasis: "visible_verified_products" });
+      },
+      [`POST ${root}`]: (_url, init) => {
+        writes.push(createExportSubscriptionSchema.parse(JSON.parse(String(init?.body))));
+        return Response.json(item);
+      },
+      [`GET ${root}/workspace`]: { body: pageOf([{ ...item, groupAndType: "same-product", version: 1 }]) },
+    });
+    const { user } = renderRoute("/catalog?tier=tier_3&productTier3=true&agarYear=2026&agarStatus=in_implementation&adata=yes", { locale: "en" });
+    const action = await screen.findByRole("button", { name: cat.subscribe }, { timeout: 5000 });
+    expect(action.hasAttribute("disabled")).toBe(false);
+    await user.click(action);
+    const dialog = await screen.findByRole("dialog", { name: portal.create }),
+      panel = within(dialog);
+    // Tier 3 is one choice, as in the catalogue: company Tier 3 or a current Tier 3 product.
+    expect(panel.getAllByRole("button", { name: chip(portal.tier, "Tier 3") })).toHaveLength(1);
+    expect(panel.queryByRole("button", { name: new RegExp(portal.productTier3) })).toBeNull();
+    expect(panel.getByRole("button", { name: chip(portal.adata, cat.adataYes) })).toBeTruthy();
+    expect(panel.getByRole("button", { name: chip(portal.agarYear, "2026") })).toBeTruthy();
+    expect(panel.getByRole("button", { name: chip(portal.agarStatus, cat.agarStatuses.in_implementation) })).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/do not support|unavailable for exports/i);
+    expect(dialog.textContent).not.toContain("tier_3");
+    await waitFor(() => expect(previews).toContainEqual(full));
+    await panel.findByText(portal.preview.replace("{companies}", "2").replace("{rows}", "3"));
+    await user.type(panel.getByLabelText(portal.subName + " *"), "Qualified suppliers");
+    await user.click(panel.getByRole("button", { name: portal.save }));
+    await screen.findByRole("heading", { name: portal.title });
+    expect(writes).toEqual([{ ...expected, operationId: expect.any(String), groupAndType: "same-product", name: "Qualified suppliers",
+      format: "xlsx", period: "weekly", filters: full }]);
+    // The saved row reads with interface labels, never the stored key.
+    const row = (await screen.findAllByText("Qualified suppliers"))[0]!.closest("tr, [data-mobile-card], article") as HTMLElement;
+    expect(row.textContent).toContain("Tier 3");
+    expect(row.textContent).not.toContain("tier_3");
+  });
+  it("Tier 3 on and off sets and clears both catalogue keys; AGAR and Adata are offered in the subscription form", async () => {
+    const previews: Record<string, unknown>[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      "POST /api/v1/catalog/exports/preview": (_url, init) => {
+        previews.push(JSON.parse(String(init?.body)));
+        return Response.json({ contractVersion: 2, profileCount: 0, rowCount: 0, snapshotTime: now, selectionBasis: "visible_verified_products" });
+      },
+    });
+    const { user } = renderRoute("/catalog?tier=tier_3&productTier3=true", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: cat.subscribe }, { timeout: 5000 }));
+    const panel = within(await screen.findByRole("dialog", { name: portal.create }));
+    await waitFor(() => expect(previews).toContainEqual({ tier: ["tier_3"], productTier3: true, sort: "name" }));
+    await user.click(panel.getByRole("button", { name: chip(portal.tier, "Tier 3") }));
+    await waitFor(() => expect(previews.at(-1)).toEqual({ sort: "name" }));
+    await user.click(panel.getByRole("button", { name: portal.tier }));
+    await user.click(await screen.findByRole("checkbox", { name: "Tier 3" }));
+    await waitFor(() => expect(previews.at(-1)).toEqual({ tier: ["tier_3"], productTier3: true, sort: "name" }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Tier 3" })).toBeNull());
+    // AGAR and Adata sit with the other additional criteria, in create and edit alike.
+    await user.click(panel.getByRole("button", { name: portal.advanced }));
+    expect(panel.getByLabelText(portal.agarYear)).toBeTruthy();
+    const adata = document.getElementById("subscription-adata")!;
+    expect(adata.getAttribute("aria-label")).toBe(portal.adata);
+    expect(adata.textContent).toBe(cat.adataAny);
+    // The AGAR status needs a year; the year is shown as entered, without digit grouping.
+    await user.type(panel.getByLabelText(portal.agarYear), "2025");
+    await waitFor(() => expect(previews.at(-1)).toEqual({ tier: ["tier_3"], productTier3: true, agarYear: 2025, sort: "name" }));
+    expect(panel.getByRole("button", { name: chip(portal.agarYear, "2025") })).toBeTruthy();
+  });
+});

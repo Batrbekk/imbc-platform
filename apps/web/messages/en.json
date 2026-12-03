@@ -988,8 +988,7 @@
     "desktopDelivery": "Create subscriptions and export files on desktop",
     "nextShort": "Next",
     "defaultReport": "Manufacturer selection",
-    "onceLimits": "Adata and e-Ondiris filters are unavailable for exports. You can filter by your own interactions; the file excludes private notes and visit details.",
-    "scheduledLimits": "Scheduled exports do not support AGAR, Tier 3, Adata or e-Ondiris filters. You can filter by your own interactions; the file excludes private notes and visit details.",
+    "selectionLimits": "You can filter by your own interactions; the file excludes private notes and visit details.",
     "oneRow": "Each file row represents one product.",
     "under_assessment": "Under assessment",
     "recommendations_issued": "Recommendations issued",
@@ -1082,6 +1081,7 @@
     "agarYear": "AGAR year",
     "agarStatus": "AGAR status",
     "productTier3": "Tier 3 products",
+    "adata": "Adata check",
     "register": "Register",
     "all": "All",
     "yes": "Yes",
@@ -5041,7 +5041,6 @@
         "draft": "Draft"
       },
       "profileStatus": "Profile status",
-      "subscriptionFilterUnavailable": "Scheduled exports do not support Tier 3, AGAR or Adata check filters. Use a one-off export.",
       "view": {
         "label": "Catalogue view",
         "table": "Table",

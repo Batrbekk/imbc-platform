@@ -723,7 +723,7 @@ describe('фильтры каталога (OPR-02…05)', () => {
     expect(catalogFilterSchema.parse({}).tier).toBeUndefined();
   });
 
-  it('accepts annual AGAR and exact product Tier 3 filters for one-off reads only', () => {
+  it('P1-07: accepts annual AGAR, exact product Tier 3 and Adata filters for search, one-off and scheduled reads', () => {
     const filters = { agarYear: '2026', agarStatus: 'under_assessment', productTier3: 'true' };
     const schedule = {
       expectedAccountId: '00000000-0000-4000-8000-000000000001',
@@ -733,7 +733,10 @@ describe('фильтры каталога (OPR-02…05)', () => {
     };
     expect(catalogFilterSchema.parse(filters)).toMatchObject({ ...filters, agarYear: 2026, productTier3: true });
     expect(catalogFilterSchema.safeParse({ agarStatus: filters.agarStatus }).success).toBe(false);
-    expect(createExportSubscriptionSchema.safeParse({ ...schedule, filters }).success).toBe(false);
+    expect(createExportSubscriptionSchema.parse({ ...schedule, filters: { ...filters, adata: 'yes' } }).filters)
+      .toEqual({ agarYear: 2026, agarStatus: 'under_assessment', productTier3: true, adata: 'yes', sort: 'name' });
+    expect(createExportSubscriptionSchema.safeParse({ ...schedule, filters: { agarStatus: 'ceased' } }).success).toBe(false);
+    expect(createExportSubscriptionSchema.safeParse({ ...schedule, filters: { register: 'unpublished' } }).success).toBe(false);
     expect(createExportSubscriptionSchema.safeParse({ ...schedule, filters: { tier: 'tier_2' } }).success).toBe(true);
   });
 });

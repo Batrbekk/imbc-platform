@@ -11,7 +11,13 @@ describe('OP-06 ownership, concurrency and immutable export receipts', () => {
     expect(portalSubscriptionEditSchema.parse(settings).filters.tnved).toBe('0012');
     expect(portalSubscriptionEditSchema.safeParse({ ...settings, expectedVersion: undefined }).success).toBe(false);
     expect(portalSubscriptionEditSchema.safeParse({ ...settings, groupAndType: 'same-product' }).success).toBe(false);
-    expect(portalSubscriptionEditSchema.safeParse({ ...settings, filters: { productTier3:true } }).success).toBe(false);
+    // P1-07: the saved selection is the catalogue search; only IMBC staff filters stay out of a subscription.
+    expect(portalSubscriptionEditSchema.parse({ ...settings, filters: { productTier3:true, tier:['tier_3'], adata:'yes', agarYear:2026, agarStatus:'ceased' } }).filters)
+      .toEqual({ productTier3:true, tier:['tier_3'], adata:'yes', agarYear:2026, agarStatus:'ceased', sort:'name' });
+    expect(portalSubscriptionEditSchema.safeParse({ ...settings, filters: { agarStatus:'ceased' } }).success).toBe(false);
+    expect(portalSubscriptionEditSchema.safeParse({ ...settings, filters: { adata:'maybe' } }).success).toBe(false);
+    for (const staff of [{ register:'unpublished' }, { profileStatus:['draft'] }])
+      expect(portalSubscriptionEditSchema.safeParse({ ...settings, filters: staff }).success).toBe(false);
   });
   it('preserves strict legacy rows and adds the immutable rule only to the new view', () => {
     const row = { id:uuid, name:'Selection', format:'xlsx',period:'weekly',state:'active',filters:{sort:'name'},pauseReason:null,createdAt:'2026-11-27T12:00:00.000Z',nextRunAt:null };
@@ -21,6 +27,7 @@ describe('OP-06 ownership, concurrency and immutable export receipts', () => {
   });
   it('preserves additional allowed one-off selection and rejects a file id on a failed job', () => {
     expect(portalOnDemandExportSchema.parse({...scope,operationId:uuid,name:'Selection',format:'csv',filters:{productTier3:true}}).filters.productTier3).toBe(true);
+    expect(portalOnDemandExportSchema.parse({...scope,operationId:uuid,name:'Selection',format:'csv',filters:{adata:'no'}}).filters.adata).toBe('no');
     const job = {id:uuid,name:'Selection',source:'once',format:'csv',state:'failed',createdAt:'2026-11-27T12:00:00.000Z',filters:{sort:'name'},rowCount:null,fileId:null,expiresAt:null};
     expect(portalExportJobSchema.safeParse(job).success).toBe(true);
     expect(portalExportJobSchema.safeParse({...job,fileId:uuid}).success).toBe(false);

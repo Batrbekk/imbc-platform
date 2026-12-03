@@ -1,4 +1,4 @@
-import type { CatalogFilter, Locale } from '@imbc/contracts';
+import type { CatalogFilter, Locale, Role } from '@imbc/contracts';
 import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { ProblemException } from '../../common/problem.js';
 import type { Database } from '../../database/database.module.js';
@@ -12,6 +12,17 @@ export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean
     // REV-04: статус анкеты фильтруют только роли IMBC, читающие все профили (GEN-08).
     (!profileStatus && f.profileStatus?.length))
     throw new ProblemException(403, 'forbidden', 'Нет прав на это действие');
+}
+
+/**
+ * P1-07: a saved selection (subscription create/edit) is checked by the same rule as the catalogue search and its export:
+ * Tier 3 and the AGAR roster need `tier.read_products`, «Проверка Adata» is open to catalogue readers (delta v1.4,
+ * 30.11.2026); staff-only filters never reach a subscription. Every delivery re-checks it in `prepareExport`.
+ */
+export async function assertSavedSelectionAllowed(tx: Database, role: Role, filters: Omit<CatalogFilter, 'page' | 'pageSize'>) {
+  const { policyForTransaction } = await import('../../common/policy.js');
+  const products = !!(await policyForTransaction(tx)).can(role, 'tier.read_products', 'a_register');
+  assertOverviewFiltersAllowed({ ...filters, page: 1, pageSize: 25 }, products, products, false, false, true);
 }
 
 /** A company with multiple published regions contributes zero to the unknown group. */
