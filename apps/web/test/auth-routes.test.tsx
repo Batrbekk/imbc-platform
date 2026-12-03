@@ -112,6 +112,17 @@ const tooManyRequests = (seconds: number) => () =>
   );
 
 describe("вход (ADR-04, AUTH-01)", () => {
+  it.each([
+    ["/reset-password", "/api/auth/password-reset?returnTo=%2F&locale=kk"],
+    ["/reset-password?returnTo=%2Fcatalog", "/api/auth/password-reset?returnTo=%2Fcatalog&locale=kk"],
+    ["/reset-password?returnTo=https%3A%2F%2Fevil.example", "/api/auth/password-reset?returnTo=%2F&locale=kk"],
+  ])("P2-04: прямой адрес %s ведёт в штатное восстановление пароля, а не на «Страница не найдена»", async (entry, url) => {
+    renderRoute(entry);
+    await waitFor(() => expect(leaveApp).toHaveBeenCalledWith(url, { replace: true }));
+    expect(leaveApp).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(kk.auth.checkingSession)).toBeTruthy();
+    expect(screen.queryByText(kk.notFound.title)).toBeNull();
+  });
   it("/login без ошибки уводит в BFF с returnTo и языком (ADR-04)", async () => {
     renderRoute("/login?returnTo=%2Fcatalog");
 
