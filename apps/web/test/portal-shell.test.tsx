@@ -117,7 +117,10 @@ describe("оболочка портала", () => {
     expect(header.querySelector(".shell-topbar")).toBeTruthy();
     expect(header.querySelector(".shell-brand .brand-wordmark")?.textContent).toBe("IMBC");
     // Знак рядом с названием декоративный: название читается один раз.
-    expect(header.querySelector(".shell-brand-mark")?.getAttribute("alt")).toBe("");
+    // Знак IMBC (NFR-15) — встроенный svg с fill="currentColor", скрыт от программ чтения.
+    const mark = header.querySelector("svg.shell-brand-mark")!;
+    expect(mark.getAttribute("aria-hidden")).toBe("true");
+    expect(mark.querySelector("path")?.getAttribute("fill")).toBe("currentColor");
     expect(byId("current-role-badge").textContent).toBe(ru.portal.roles.operator);
     // Контейнер тостов — последний блок оболочки, как в index.html прототипа.
     const toasts = byId("sonner-toast");

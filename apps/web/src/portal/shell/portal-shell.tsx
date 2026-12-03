@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { useActivityKeepAlive } from "@/lib/activity";
 import type { Me, useLogout } from "@/lib/session";
-import brandMark from "@/portal/assets/brand.svg";
+import { BrandMark } from "@/portal/ui/brand";
 import { Icon } from "@/portal/ui/icon";
 import { ToastStack } from "@/portal/ui/toast";
 
@@ -196,7 +196,7 @@ export function PortalShell({
           </button>
           <div className="shell-brand">
             <Link id="brand-home-btn" to={roleHome(role)} className="shell-brand-button" aria-label={t("portal.shell.home")}>
-              <img className="shell-brand-mark" src={brandMark} width="28" height="28" alt="" />
+              <BrandMark className="shell-brand-mark" />
               <span className="brand-wordmark">IMBC</span>
             </Link>
             <span className="shell-brand-separator" aria-hidden="true">

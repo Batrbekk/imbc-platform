@@ -495,3 +495,12 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 @media (min-width: 641px) {
   .admin-audit-search.toolbar-search { width: 380px; }
 }
+
+/* Знак IMBC в шапке портала (NFR-15): вместо заглушки прототипа assets/brand.svg («||» на синей плашке) —
+   плоский векторный знак заказчика (src/portal/ui/brand.tsx), встроенный <svg> с fill="currentColor".
+   Цвет — как у надписи «IMBC» рядом; плашки и скругления у знака нет. */
+.shell-brand-mark {
+  width: 28px;
+  color: var(--foreground);
+  border-radius: 0;
+}

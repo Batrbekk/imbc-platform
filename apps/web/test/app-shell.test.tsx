@@ -578,7 +578,9 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     // Название читается один раз — из подписи ссылки бренда; знак рядом без alt.
     const brand = screen.getByRole("link", { name: ru.portal.shell.home });
     expect(brand.getAttribute("href")).toBe("/dashboard");
-    expect(brand.querySelector("img")?.getAttribute("alt")).toBe("");
+    // Знак IMBC — встроенный svg (NFR-15), скрытый от программ чтения: имя ссылки — «На главную».
+    expect(brand.querySelector("svg.shell-brand-mark")?.getAttribute("aria-hidden")).toBe("true");
+    expect(brand.querySelector("img")).toBeNull();
     expect(screen.queryByRole("img", { name: ru.common.logoAlt })).toBeNull();
   });
 
