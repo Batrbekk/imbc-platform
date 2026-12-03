@@ -204,3 +204,121 @@ $C exec -T api node dist/import-enrich-cli.js apply </dev/null
 `revert` тестовой публикации оставляет исправление в черновике. Перед настоящим запуском IMBC решает судьбу временных типов: заменить их перечнем IMBC или оставить.
 
 Тест — нативная фаза `test_publish`, файл `test/import-enrichment.integration.test.ts`. Он проходит настоящий импорт синтетической книги, тестовую публикацию, `plan` и `apply` и проверяет: оператора и наблюдателя на обзоре и в каталоге, отсутствие писем, повтор без изменений и `revert`. Юнит-тесты сопоставления — `test/region-match.test.ts`.
+
+## Товарные виды книги (`import-enrich retype`, 03.12.2026)
+
+Аудит дизайнера 02.12.2026 («Товарные виды и названия компаний»): вместо «Прочее (группа A–E), временно» — товарные виды из книги аналитика. Код: `apps/api/src/modules/initial-import/commodity-retype.ts`, перечень видов — `workbook-commodity-types.ts`.
+
+**Перечень.** Столбец Commodity type (E) под группой из столбца Commodity group (F). В книге 37 написаний: 28 с группой A–E и 9 без группы («OUT OF», «N/A», пусто). После склейки регистра, пробелов и «/ » остаётся 23 вида:
+
+- A — Electrical, Instrumentation, Valves, Generators, power sources;
+- B — Linepipe & pipe materials, Pumps & Seals, HVAC, Process Filters, ATMs;
+- C — Chemical / Oils / Paints, Safety & firefighting equipment, Heat Exchangers & Air coolers, Insulation materials, Materials & Product Handling Equipment;
+- D — Steel / Metal materials, Compressors / Expanders / Blowers and Accessories, Workshop equipment and Handtools, Drivers and Accessories, Rubber products, Non-metal Bearings & Seals;
+- E — Drilling & Wellhead Equipment, Tanks / Vessels / Columns, Heaters / Furnaces / Boilers.
+
+Склеены «Electrical equipment» (1 строка) с «Electrical» (114 строк) той же группы A и «Material and product handling equipment» с «Materials & Product Handling Equipment». Valves уже есть в справочнике (`valves`, «Трубопроводная арматура»): используется он. Остальные 22 вида команда добавляет в `commodity_type` штатным загрузчиком справочников как provisional — «из книги аналитика, до утверждения перечня IMBC». Английское название — нормализованное написание книги, kk и ru — перевод проекта, ждёт вычитки IMBC. Существующие значения не меняются. Тип прототипа `pumps` («Насосы», группа A) с «Pumps & Seals» (группа B) не склеивается: другая группа и другое название.
+
+**Как применяется.** Так же, как `import-enrich`: для тестово опубликованного профиля, которого не меняли люди, в одной транзакции revert → позиция с `other_group_X` получает вид по столбцам E и F своей строки → снова тестовая публикация. Вид не угадывается: если у позиции нет строки книги, строки расходятся по группе, группа строки не совпадает с группой временного типа или написания нет в перечне, позиция остаётся на временном типе и считается. Писем, уведомлений, заданий и новостей нет. В журнал пишется одно событие на запуск `migration.import_retyped`, только числа. На профиль, как при тестовой публикации, пишутся события `profile.test_unpublished` и `profile.test_published`.
+
+**Временные типы.** После переноса тип «Прочее (группа X)», на который не ссылаются ни текущие редакции профилей (рабочая, проверенная, на проверке), ни проекты LPS, выводится из оборота штатно (`retired_at`, DATA-04, событие `dictionary.entry_retired` без автора). Выведенный тип остаётся в истории, для новых записей не предлагается. Тип, который ещё использует профиль, изменённый человеком, остаётся действующим и считается в `stayInUse`.
+
+**`plan`** только читает и печатает:
+
+- `testPublished`, `kept`, `toRetype`, `unchanged`;
+- `productLines` — `retype`, `no_source_row`, `group_conflict`, `unmapped_type`, `type_unavailable`;
+- `byType` — по кодам видов;
+- `workbookTypes` — `present` и `toAdd` из 22;
+- `provisionalTypes` — `active`, `toRetire`, `stayInUse`, `retired`.
+
+`apply` печатает то же, а также `retyped`, `workbookTypesAdded`, `catalogVisible`, `provisionalTypes` (`retired`, `stayInUse`, `alreadyRetired`), `refused` и `failed` (только SQLSTATE).
+
+Разбор книги локально, без базы, по 982 позициям: вид получат 970 позиций. Из них 21 — существующий Valves, 949 — новые виды:
+
+| Группа | Вид | Позиций |
+|---|---|---|
+| A | Electrical | 115 |
+| A | Instrumentation | 37 |
+| A | Generators, power sources | 1 |
+| A | Valves (существующий) | 21 |
+| B | Linepipe & pipe materials | 70 |
+| B | Pumps & Seals | 28 |
+| B | HVAC | 22 |
+| B | Process Filters | 14 |
+| B | ATMs | 1 |
+| C | Chemical / Oils / Paints | 197 |
+| C | Safety & firefighting equipment | 97 |
+| C | Heat Exchangers & Air coolers | 32 |
+| C | Insulation materials | 24 |
+| C | Materials & Product Handling Equipment | 24 |
+| D | Steel / Metal materials | 162 |
+| D | Compressors / Expanders / Blowers and Accessories | 16 |
+| D | Workshop equipment and Handtools | 15 |
+| D | Drivers and Accessories | 13 |
+| D | Rubber products | 8 |
+| D | Non-metal Bearings & Seals | 2 |
+| E | Drilling & Wellhead Equipment | 26 |
+| E | Tanks / Vessels / Columns | 24 |
+| E | Heaters / Furnaces / Boilers | 21 |
+
+Без группы — 12 позиций. Неопознанных написаний нет. На стенде числа будут по профилям, которые сейчас тестово опубликованы и не изменены людьми.
+
+**Названия компаний** команда не трогает. Дизайнер просил очистить «сырой КАПС», но по строке дельты v1.4 (MAN-06, OPR-06, решение аналитика 01.12.2026) название берётся из Adata и регистр не меняется.
+
+## Регион проектов LPS (`import-enrich lps-regions`, 03.12.2026)
+
+Код: `apps/api/src/modules/initial-import/lps-region-fill.ts`. Источник — столбец Region (N) строки книги LPS, из которой создан проект (`import_target` 'lps_entry' → `import_source_link` → `import_row.raw`). При импорте 30.11 специалист оставил N без решения («Регион без записи справочника или пара не подтверждена»): справочника регионов тогда не было. Город (M) перенесён у 42 проектов, регион у всех 57 пуст. Сопоставление — `region-match.ts`.
+
+- **`filled`.** Одна локация с городом, N называет один регион, и город ему не противоречит. Регион ставится на эту локацию.
+- **`added`.** У проекта нет локаций, N называет регионы через «;», и каждый узнаётся однозначно. Создаётся по локации на регион, только с регионом. Город специалист не подтвердил.
+- **Остальные исходы:**
+  - `no_region` — N пуст;
+  - `ambiguous` — регион не узнаётся;
+  - `conflict` — город другого региона;
+  - `not_in_dictionary` — кода нет в справочнике;
+  - `has_region` — регион уже есть;
+  - `edited_by_person` — проект после импорта менял человек: `updated_at` или `updated_by` не равны созданию;
+  - `no_source_row` — нет строки книги.
+
+  Удалённые проекты не берутся.
+- **Без следов в проекте.** Транзакция на проект, под его блокировкой. `lps_entry` не меняется: дата и автор изменения остаются импортными. Писем и уведомлений нет: на `lps_location` триггеров нет, новость LPS создаётся только на вставку проекта, уведомление — только на смену стадии. В журнал пишется одно событие на запуск `migration.lps_regions_filled`, только числа.
+- **Правка постоянная.** `revert` тестовой публикации её не откатывает, как и правку специалиста.
+
+**Потенциал не заполняется.** В книге LPS 19 столбцов, потенциала среди них нет, в планах специалиста его тоже нет. Команда только считает «не оценён».
+
+`plan` и `apply` печатают:
+
+- `checked`, `outcomes`, `byRegion`;
+- сверку реестра: `entries` — `imported`, `createdInPortal`, `deleted`;
+- `potential` — `high`, `medium`, `low`, `notAssessed`;
+- `importedNotAssessed`.
+
+`apply` печатает также `locations` (`updated`, `inserted`) и `failed`.
+
+Разбор локально по книге и планам, загруженным на стенд, — 57 проектов:
+
+- `filled` — 42: Атырауская 23, Западно-Казахстанская 6, Мангистауская 5, Алматы 5, Шымкент 2, Актюбинская 1;
+- `added` — 2: по две локации «Алматы» и «Атырауская», всего 4 локации;
+- `no_region` — 13.
+
+По стадиям регион получат: Localized 14 из 14, In process 18 из 21, Planning 11 из 16, On hold 1 из 6. Потенциал «не оценён» у всех 57 импортных проектов.
+
+**62 проекта на стенде против 57 в источнике.** Ни одна миграция и ни один шаг `seed` не создают проекты LPS. Импорт 30.11 создал 57 проектов: по одному на строку книги, все с `migration_key` и без потенциала. Значит, остальные 5 созданы в портале: у них `migration_key` пуст. «Не оценён» у 58 из 62 — это 57 импортных и 1 созданный в портале. Подтвердить на стенде можно числами `entries` и `potential` из `plan`.
+
+```bash
+$C exec -T api node dist/import-enrich-cli.js retype plan </dev/null
+$C exec -T api node dist/import-enrich-cli.js retype apply </dev/null
+$C exec -T api node dist/import-enrich-cli.js retype apply </dev/null        # повтор: retyped 0
+$C exec -T api node dist/import-enrich-cli.js lps-regions plan </dev/null
+$C exec -T api node dist/import-enrich-cli.js lps-regions apply </dev/null
+$C exec -T api node dist/import-enrich-cli.js lps-regions apply </dev/null   # повтор: filled 0, added 0
+```
+
+Сначала — на копии базы, как в разделе 1: в путь подставляется `DATABASE_URL` копии.
+
+Ожидается:
+
+- первый `retype apply`: `workbookTypesAdded` — 22, `retyped` = `toRetype` из `plan`, пустые `refused` и `failed`, `provisionalTypes.retired` — 5, если `stayInUse` равен 0;
+- первый `lps-regions apply`: `outcomes` как в `plan`, `failed` пуст.
+
+Тест — нативная фаза `test_publish`, файл `test/import-retype.integration.test.ts`: синтетические книги производителей и LPS, тестовая публикация, `import-enrich`, затем `retype` и `lps-regions`. Юнит-тесты перечня — `test/workbook-commodity-types.test.ts`.
