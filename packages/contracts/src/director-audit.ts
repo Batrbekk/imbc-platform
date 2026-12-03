@@ -29,6 +29,8 @@ export const ADMIN_AUDIT_KINDS = [
 ] as const;
 export type AdminAuditKind = (typeof ADMIN_AUDIT_KINDS)[number];
 export const DIRECTOR_AUDIT_RESULTS = ['success', 'denied', 'failed', 'other'] as const;
+/** P1-09 (AUD-03): one CSV of the journal holds at most this many events; the list's `total` tells the reader before the export. */
+export const AUDIT_EXPORT_MAX_ROWS = 10_000;
 const id = z.uuid(),
   role = z.enum(ROLES),
   cat = z.enum(DIRECTOR_AUDIT_CATEGORIES),

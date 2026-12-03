@@ -316,6 +316,71 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     }
     expect((await get('administrator', '?kinds=nothing')).status).toBe(400);
   });
+  it('P1-08: five distinct subscription operations with their before/after; a refused call is an access event, not a subscription', async () => {
+    const subscription = randomUUID(),
+      op = actors.operator,
+      ids = Object.fromEntries(['created', 'edited', 'paused', 'active', 'deleted', 'inactive', 'run', 'denied'].map((k) => [k, randomUUID()]));
+    const write = (id: string, diff: object, extra: { objectType?: string; objectId?: string; outcome?: string; userId?: string } = {}) =>
+      app.query(
+        "insert into audit_entries(id,user_id,organization_id,action,object_type,object_id,outcome,ip,diff) values($1,$2,$3,'subscriptions.manage',$4,$5,$6,'192.0.2.80',$7)",
+        [id, extra.userId ?? op.id, op.organizationId, extra.objectType ?? 'export_subscription', extra.objectId ?? subscription,
+          extra.outcome ?? 'ok', JSON.stringify(diff)],
+      );
+    await write(ids.created!, { change: 'created', format: 'csv', period: 'weekly' });
+    await write(ids.edited!, { change: 'edited', version: 2, before: { format: 'csv', period: 'weekly' }, after: { format: 'xlsx', period: 'weekly' },
+      nameChanged: true, filtersChanged: false, name: 'fixture-private' });
+    await write(ids.paused!, { change: 'paused' });
+    await write(ids.active!, { change: 'active' });
+    await write(ids.inactive!, { state: 'paused', reason: 'inactive_account' });
+    await write(ids.deleted!, { change: 'deleted' });
+    await write(ids.run!, { reason: 'render_failed' }, { objectType: 'subscription_run', objectId: randomUUID(), outcome: 'failed' });
+    await write(ids.denied!, {}, { objectType: 'route', objectId: '/v1/catalog/subscriptions', outcome: 'denied', userId: actors.observer.id });
+    const admin = directorAuditPageSchema.parse(await (await get('administrator', '?kinds=subscriptions&objectId=' + subscription + '&sort=oldest')).json());
+    expect(admin.items.map((x) => [x.action, x.kind, x.ip])).toEqual([
+      ['export_subscription.created', 'subscriptions', '192.0.2.80'],
+      ['export_subscription.updated', 'subscriptions', '192.0.2.80'],
+      ['export_subscription.paused', 'subscriptions', '192.0.2.80'],
+      ['export_subscription.resumed', 'subscriptions', '192.0.2.80'],
+      ['export_subscription.paused', 'subscriptions', '192.0.2.80'],
+      ['export_subscription.deleted', 'subscriptions', '192.0.2.80'],
+    ]);
+    const sides = async (id: string) => {
+      const d = directorAuditDetailSchema.parse(await (await get('administrator', '/' + id)).json());
+      return [d.before, d.after];
+    };
+    expect(await sides(ids.created!)).toEqual([null, { state: 'active', format: 'csv', period: 'weekly' }]);
+    expect(await sides(ids.edited!)).toEqual([
+      { format: 'csv', period: 'weekly' },
+      { format: 'xlsx', period: 'weekly', version: 2, nameChanged: true, filtersChanged: false },
+    ]);
+    expect(await sides(ids.paused!)).toEqual([{ state: 'active' }, { state: 'paused' }]);
+    expect(await sides(ids.active!)).toEqual([{ state: 'paused' }, { state: 'active' }]);
+    expect(await sides(ids.inactive!)).toEqual([{ state: 'active' }, { state: 'paused', reason: 'inactive_account' }]);
+    expect(await sides(ids.deleted!)).toEqual([null, { state: 'deleted' }]);
+    expect(await sides(ids.run!)).toEqual([null, { reason: 'render_failed' }]);
+    // The director reads the permitted changes only: no IP and no raw before/after (delta v1.4, AUD-03).
+    const director = directorAuditDetailSchema.parse(await (await get('director', '/' + ids.edited)).json());
+    expect(director.action).toBe('export_subscription.updated');
+    for (const key of ['ip', 'before', 'after']) expect(director).not.toHaveProperty(key);
+    expect(director.changes).toEqual([{ field: 'format', before: 'csv', after: 'xlsx' }]);
+    expect(directorAuditDetailSchema.parse(await (await get('director', '/' + ids.paused)).json()).changes)
+      .toEqual([{ field: 'state', before: 'active', after: 'paused' }]);
+    // A refused page or API call is one access event of the session kind, with what it tried for the administrator.
+    const kinds = directorAuditPageSchema.parse(await (await get('administrator', '?kinds=subscriptions')).json());
+    expect(kinds.items.map((x) => x.id)).not.toContain(ids.denied);
+    expect(kinds.items.find((x) => x.id === ids.run)).toMatchObject({ action: 'export_subscription.run', result: 'failed' });
+    const denied = directorAuditDetailSchema.parse(await (await get('administrator', '/' + ids.denied)).json());
+    expect(denied).toMatchObject({
+      action: 'access.denied', category: 'access', kind: 'session', result: 'denied', object: { type: 'route', id: null },
+      before: null, after: { requestedAction: 'subscriptions.manage' },
+    });
+    expect(directorAuditDetailSchema.parse(await (await get('director', '/' + ids.denied)).json())).toMatchObject({ action: 'access.denied', category: 'access' });
+    const byAction = directorAuditPageSchema.parse(await (await get('director', '?actions=access.denied&userId=' + actors.observer.id)).json());
+    expect(byAction.items.map((x) => x.id)).toEqual([ids.denied]);
+    const csv = await (await get('administrator', '/export?objectId=' + subscription)).text();
+    expect(csv).toContain('"export_subscription.resumed"');
+    expect(csv).not.toMatch(/fixture-private|192\.0\.2\.80/);
+  });
   it('projects the original from/to format used by account management and ignores unrecognised metadata', async () => {
     const event = randomUUID();
     await app.query("insert into audit_entries(id,action,object_type,object_id,diff) values($1,'account.role_changed','account',$2,$3)", [

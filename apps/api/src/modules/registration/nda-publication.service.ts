@@ -17,7 +17,7 @@ import { ProblemException } from '../../common/problem.js';
 import { parseResponse } from '../../common/response.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { sqlState } from '../../database/lock-waits.js';
-import { ndaPublicationOperation, ndaVersion } from '../../database/schema/index.js';
+import { ndaPublicationOperation, ndaVersion, userAccounts } from '../../database/schema/index.js';
 import type { AuthUser } from '../auth/auth.types.js';
 
 type NdaRole = 'administrator' | 'director';
@@ -28,6 +28,8 @@ const summary = {
   previousVersionNumber: ndaPublicationOperation.previousVersionNumber,
   publishedAt: ndaVersion.publishedAt,
   publishedBy: ndaVersion.publishedBy,
+  // P2-19 (ADM-10): the publisher's name for the «Автор» of a version published before the portal editions.
+  publishedByName: sql<string | null>`nullif(btrim(${userAccounts.fullName}),'')`,
   isCurrent: ndaVersion.isCurrent,
 };
 
@@ -66,6 +68,7 @@ export class NdaPublicationService {
     return this.run(actor, ip, async (tx) => {
       const rows = await tx.select(summary).from(ndaVersion)
         .leftJoin(ndaPublicationOperation, eq(ndaPublicationOperation.ndaVersionId, ndaVersion.id))
+        .leftJoin(userAccounts, eq(userAccounts.id, ndaVersion.publishedBy))
         .where(beforeVersion === undefined ? undefined : lt(ndaVersion.versionNumber, beforeVersion))
         .orderBy(desc(ndaVersion.versionNumber)).limit(pageSize + 1);
       const items = rows.slice(0, pageSize).map((row) => ({ ...row, publishedAt: row.publishedAt.toISOString() }));
@@ -79,6 +82,7 @@ export class NdaPublicationService {
     return this.run(actor, ip, async (tx) => {
       const [row] = await tx.select({ ...summary, body: ndaVersion.body }).from(ndaVersion)
         .leftJoin(ndaPublicationOperation, eq(ndaPublicationOperation.ndaVersionId, ndaVersion.id))
+        .leftJoin(userAccounts, eq(userAccounts.id, ndaVersion.publishedBy))
         .where(eq(ndaVersion.versionNumber, version));
       if (!row) throw new ProblemException(404, 'not_found', 'Версия NDA не найдена.');
       return parseResponse(ndaVersionDetailSchema, { ...row, body: await localizedNdaText(tx,row.id,actor.locale,row.body), publishedAt: row.publishedAt.toISOString() }, 'версия NDA');

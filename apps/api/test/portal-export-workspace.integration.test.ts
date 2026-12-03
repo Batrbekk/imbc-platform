@@ -58,6 +58,66 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions an
     expect((await edit(actor, key, 1)).rows[0].result.version).toBe(2);
     await expect(edit(actor, randomUUID(), 1)).rejects.toMatchObject({ code: 'PES01' });
     await expect(edit(colleague, randomUUID(), 2)).rejects.toMatchObject({ code: 'PES02' });
+    // P1-08 (0116): the previous signature records the same operation without an address and with its settings.
+    const legacy = (
+      await pool.query("select ip,diff from audit_entries where object_id=$1 and diff->>'change'='edited'", [id])
+    ).rows;
+    expect(legacy).toEqual([
+      {
+        ip: null,
+        diff: {
+          change: 'edited',
+          version: 2,
+          before: { format: 'csv', period: 'weekly' },
+          after: { format: 'xlsx', period: 'monthly' },
+          nameChanged: true,
+          filtersChanged: true,
+        },
+      },
+    ]);
+  });
+  it('P1-08: the edit through the service records the request address and the applicable before/after (AUD-01)', async () => {
+    const created = (
+      await pool.query(
+        "select export_subscription_create($1,$2,$3,'Address check', '{\"sort\":\"name\"}'::jsonb,'csv','weekly',$1,$2) result",
+        [actor, org, randomUUID()],
+      )
+    ).rows[0].result.item;
+    const db = drizzle(pool, { schema }) as never;
+    const service = new PortalExportWorkspaceService(db, new AuditService(db), {} as never, {} as never, {} as never);
+    const user = { id: actor, organizationId: org, role: 'operator', organizationType: 'operator' } as AuthUser;
+    await service.edit(
+      user,
+      created.id,
+      {
+        expectedAccountId: actor,
+        expectedOrganizationId: org,
+        operationId: randomUUID(),
+        expectedVersion: 1,
+        name: 'Address check',
+        filters: { sort: 'name' },
+        format: 'csv',
+        period: 'monthly',
+      },
+      '203.0.113.7',
+    );
+    expect(
+      (await pool.query("select host(ip) ip,diff from audit_entries where object_id=$1 and diff->>'change'='edited'", [created.id]))
+        .rows,
+    ).toEqual([
+      {
+        ip: '203.0.113.7',
+        diff: {
+          change: 'edited',
+          version: 2,
+          before: { format: 'csv', period: 'weekly' },
+          after: { format: 'csv', period: 'monthly' },
+          nameChanged: false,
+          // The canonical schema may add default selection keys; the value itself never enters the journal.
+          filtersChanged: expect.any(Boolean),
+        },
+      },
+    ]);
   });
   it('renders and searches translated selection labels without changing the stored codes',async()=>{
     const code='QA-'+randomUUID().slice(0,8),region=(await pool.query("insert into dictionary_entry(dictionary_id,code) select id,$1 from dictionary where code='region' returning id",[code])).rows[0].id;

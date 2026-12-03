@@ -1,5 +1,8 @@
 import { ADATA_ATTEMPT_AUDIT_OBJECT } from '../adata/attempt-status.js';
 import { ACCOUNT_STATES, ORGANIZATION_TYPES, PROFILE_TIERS, ROLES } from '@imbc/contracts';
+const SUBSCRIPTION_STATES = ['active', 'paused', 'deleted'] as const,
+  SUBSCRIPTION_FORMATS = ['csv', 'xlsx'] as const,
+  SUBSCRIPTION_PERIODS = ['daily', 'weekly', 'monthly'] as const;
 import type { AdminAuditKind, DirectorAuditEvent, DirectorAuditDetail } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -7,6 +10,8 @@ import { z } from 'zod';
 /** Public event dictionary. The ledger may also contain technical/imported records: preserve the row but never display arbitrary strings as labels or identifiers. */
 const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
   access: group({
+    // P1-08 (AUD-03): a policy refusal of a page or API call is one access event, not an operation of its action.
+    access: 'denied',
     auth: 'credentials_changed gate_denied locked_out otp_verified responsibility_accepted sign_in sign_out',
     nda: 'accepted linked published',
     registration: 'created',
@@ -38,7 +43,8 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
   exports: group({
     catalog: 'export',
     subscriptions: 'manage',
-    export_subscription: 'created updated deleted paused resumed',
+    // P1-08 (AUD-03): `subscriptions.manage` rows are shown as the operation they record (see `subscriptionCode`).
+    export_subscription: 'created updated deleted paused resumed run',
     subscription: 'created updated deleted',
     audit: 'export',
   }),
@@ -96,7 +102,7 @@ function group(def: Record<string, string>) {
   return Object.entries(def).flatMap(([p, codes]) => codes.split(' ').map((c) => p + '.' + c));
 }
 const objects = [ADATA_ATTEMPT_AUDIT_OBJECT,
-  ...'account account_nda_acceptance activity_snapshot adata_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file test_publication works_with'.split(
+  ...'subscription_run account account_nda_acceptance activity_snapshot adata_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file test_publication works_with'.split(
     ' ',
   )];
 const map = Object.fromEntries(
@@ -139,14 +145,29 @@ export function adminKind(action: string): AdminAuditKind {
   return kindByCategory[category ?? 'other'];
 }
 const kinds = Object.fromEntries(Object.keys(map).map((code) => [code, adminKind(code)]));
+/**
+ * P1-08 (AUD-03): the public code of a stored event. One stored action `subscriptions.manage` covers every operation
+ * on an Operator's subscription (its `diff.change`, or `diff.state` of the automatic pause) and the scheduled runs;
+ * a policy refusal of a page or API call (`object_type = 'route'`) is an access event whatever it tried to do.
+ */
+const subscriptionCode = sql`case
+  when a.outcome='denied' and a.object_type='route' and a.action<>'auth.gate_denied' then 'access.denied'
+  when a.action='subscriptions.manage' and a.object_type='subscription_run' then 'export_subscription.run'
+  when a.action='subscriptions.manage' and a.object_type='export_subscription' and a.outcome in ('ok','success') then
+    case coalesce(a.diff->>'change',a.diff->>'state') when 'created' then 'export_subscription.created'
+      when 'edited' then 'export_subscription.updated' when 'paused' then 'export_subscription.paused'
+      when 'active' then 'export_subscription.resumed' when 'deleted' then 'export_subscription.deleted' else a.action end
+  else a.action end`;
 export const publicRow = (admin: boolean) => sql`select a.id,a.at,a.user_id,a.organization_id,c.actor_name,
 coalesce(c.organization_name,case when a.action='pull_api.use' then (select left(o.name,512) from organizations o where o.id=a.organization_id) end) as organization_name,c.actor_role::text as actor_role,
-case when dict.value is not null then a.action else 'unclassified' end as action,coalesce(dict.value,'other') as category,
-coalesce(${JSON.stringify(kinds)}::jsonb->>a.action,'moderation') as kind,${admin ? sql`host(a.ip)` : sql`null::text`} as ip,
+case when dict.value is not null then code.value else 'unclassified' end as action,coalesce(dict.value,'other') as category,
+coalesce(${JSON.stringify(kinds)}::jsonb->>code.value,'moderation') as kind,${admin ? sql`host(a.ip)` : sql`null::text`} as ip,
+a.action as stored_action,
 case a.outcome when 'ok' then 'success' when 'success' then 'success' when 'denied' then 'denied' when 'failed' then 'failed' else 'other' end as result,
 case when a.object_type=any(${sql.param(objects)}::text[]) then a.object_type else 'unknown' end as object_type,
 case when a.object_type=any(${sql.param(objects)}::text[]) and length(a.object_id)=36 and a.object_id~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then lower(a.object_id) end as object_id
-from audit_entries a left join audit_event_actor_context c on c.event_id=a.id left join jsonb_each_text(${JSON.stringify(map)}::jsonb) dict on dict.key=a.action`;
+from audit_entries a cross join lateral (select ${subscriptionCode} as value) code
+left join audit_event_actor_context c on c.event_id=a.id left join jsonb_each_text(${JSON.stringify(map)}::jsonb) dict on dict.key=code.value`;
 export interface PublicRow {
   id: string;
   at: Date;
@@ -162,6 +183,8 @@ export interface PublicRow {
   object_id: string | null;
   kind: AdminAuditKind;
   ip: string | null;
+  /** The ledger's own action code, before the public projection (P1-08). Never returned as such. */
+  stored_action?: string;
   object_name?: string | null;
   [key: string]: unknown;
 }
@@ -219,6 +242,8 @@ const allowed: Partial<Record<DirectorAuditEvent['category'], Readonly<Record<st
   inquiries: { status: states, state: states },
   localization: { status: states, potential: levels, localization_potential: levels },
   diligence: { status: states, state: states },
+  // P1-08: the state, file format and period of an Operator's subscription (no name, filters or files).
+  exports: { state: new Set(SUBSCRIPTION_STATES), format: new Set(SUBSCRIPTION_FORMATS), period: new Set(SUBSCRIPTION_PERIODS) },
 };
 
 type Values = Record<string, string | number | boolean | null>;
@@ -230,6 +255,10 @@ const emailSchema = z.email().max(254), uuidSchema = z.uuid();
 const email: Check = (v) => emailSchema.safeParse(v).success;
 const uuid: Check = (v) => uuidSchema.safeParse(v).success;
 const state = oneOf(ACCOUNT_STATES), role = oneOf(ROLES), tier = oneOf(PROFILE_TIERS);
+const subscription: Record<string, Check> = {
+  state: oneOf(SUBSCRIPTION_STATES), format: oneOf(SUBSCRIPTION_FORMATS), period: oneOf(SUBSCRIPTION_PERIODS),
+  reason: oneOf(['inactive_account']), version: integer, nameChanged: flag, filtersChanged: flag,
+};
 const specific: Record<string, Record<string, Check>> = {
   'account.blocked': { state }, 'account.unblocked': { state },
   'account.role_changed': { role }, 'account.email_changed': { email },
@@ -241,6 +270,10 @@ const specific: Record<string, Record<string, Check>> = {
   'portal.settings_changed': { version: integer, maxFileMb: integer, idleMinutes: integer },
   'review.submit_result': { tier }, 'review.decide': { outcome: oneOf(['verified', 'rejected']) },
   'tier.edit': { tier, selected: tier, source: oneOf(['initial_review', 'manual']), surveyFloor: flag },
+  'export_subscription.created': subscription, 'export_subscription.updated': subscription,
+  'export_subscription.paused': subscription, 'export_subscription.resumed': subscription,
+  'export_subscription.deleted': subscription,
+  'export_subscription.run': { rowCount: integer, reason: oneOf(['catalog_unavailable', 'render_failed', 'storage_unavailable']) },
 };
 const transition: Record<string, string> = {
   'account.blocked': 'state', 'account.unblocked': 'state', 'account.role_changed': 'role',
@@ -270,6 +303,8 @@ export function auditDiff(action: string, raw: unknown, includeLpsProfileLink = 
     }
     return Object.keys(out).length ? out : null;
   };
+  const operation = subscriptionSides(action, raw);
+  if (operation) return { before: project(operation.before), after: project(operation.after) };
   if ('before' in raw || 'after' in raw) return { before: project(raw.before), after: project(raw.after) };
   const field = transition[action];
   if (field && ('from' in raw || 'to' in raw))
@@ -279,6 +314,34 @@ export function auditDiff(action: string, raw: unknown, includeLpsProfileLink = 
     after: project({ selected: raw.selectedAfter, tier: raw.tierAfter, source: raw.source, surveyFloor: raw.surveyFloor }),
   };
   return { before: null, after: project(raw) };
+}
+/** P1-08, administrator only: what a refused page or API call tried to do, as a public action code. */
+export function deniedRequest(stored: unknown): { before: null; after: Values | null } {
+  const attempted = typeof stored === 'string' && Object.hasOwn(map, stored) ? stored : null;
+  return { before: null, after: attempted ? { requestedAction: attempted } : null };
+}
+/** P1-08: the before/after of one subscription operation. The ledger keeps only the new state (`change`), so the
+ * previous state is the one the operation leaves: a pause starts from an active subscription, a resumption from a
+ * paused one. A deletion may start from either and records no previous state. */
+function subscriptionSides(action: string, raw: Record<string, unknown>) {
+  const settings = { format: raw.format, period: raw.period };
+  switch (action) {
+    case 'export_subscription.created':
+      return { before: null, after: { state: 'active', ...settings } };
+    case 'export_subscription.updated':
+      return {
+        before: record(raw.before) ? raw.before : null,
+        after: { ...(record(raw.after) ? raw.after : {}), version: raw.version, nameChanged: raw.nameChanged, filtersChanged: raw.filtersChanged },
+      };
+    case 'export_subscription.paused':
+      return { before: { state: 'active' }, after: { state: 'paused', reason: raw.reason } };
+    case 'export_subscription.resumed':
+      return { before: { state: 'paused' }, after: { state: 'active' } };
+    case 'export_subscription.deleted':
+      return { before: null, after: { state: 'deleted' } };
+    default:
+      return null;
+  }
 }
 const safePart = (o: unknown, k: string, values: ReadonlySet<string>): string | null | undefined => {
   if (o == null) return null;

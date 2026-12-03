@@ -1,4 +1,5 @@
 import {
+  AUDIT_EXPORT_MAX_ROWS,
   type DirectorAuditFilters,
   type DirectorAuditPage,
   type DirectorAuditEvent,
@@ -15,7 +16,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { catalogSnapshot } from '../catalog/catalog-reader.js';
 import { catalogAuthorityStream } from '../catalog/catalog-authority-stream.js';
 import { canReadInternalProfileLink } from '../lps/lps-profile-visibility.js';
-import { toEvent, publicRow, changes, objectName, auditDiff, type PublicRow } from './director-audit-projection.js';
+import { toEvent, publicRow, changes, objectName, auditDiff, deniedRequest, type PublicRow } from './director-audit-projection.js';
 const route = '/api/v1/audit/director/events';
 /** AUD-03: the director and, by delta v1.4, the administrator read the full journal. Returns whether it is the administrator. */
 function guard(actor: AuthUser, policy?: PolicyEngine): boolean {
@@ -131,11 +132,17 @@ export class DirectorAuditService {
         )
       ).rows[0];
       if (!r) throw new ProblemException(404, 'not_found', 'Событие не найдено.');
+      // P1-08: an operation recorded as its new state only (LPS edit, subscription operations) gets the derived sides.
+      const derived = r.action === 'lps.edit' || r.action.startsWith('export_subscription.');
       return directorAuditDetailSchema.parse({
         ...toEvent(r, admin),
-        changes: changes(r.category, r.action === 'lps.edit' ? auditDiff(r.action, r.diff) : r.diff),
-        ...(admin ? auditDiff(r.action, r.diff,
-          r.object_type === 'lps_entry' && !!a && canReadInternalProfileLink(a.policy, actor.role)) : {}),
+        changes: changes(r.category, derived ? auditDiff(r.action, r.diff) : r.diff),
+        ...(admin
+          ? r.action === 'access.denied'
+            ? deniedRequest(r.stored_action)
+            : auditDiff(r.action, r.diff,
+                r.object_type === 'lps_entry' && !!a && canReadInternalProfileLink(a.policy, actor.role))
+          : {}),
       });
     });
   }
@@ -150,7 +157,7 @@ export class DirectorAuditService {
         const admin = guard(actor, a.policy);
         const w = where(f, admin);
         const count = (await tx.execute<{ n: number }>(sql`${w} select count(*)::int n from scoped`)).rows[0]!.n;
-        if (count > 10000) throw tooLarge();
+        if (count > AUDIT_EXPORT_MAX_ROWS) throw tooLarge();
         const chunks = [Buffer.from('\uFEFF' + (admin ? adminHeader : directorHeader).map(cell).join(',') + '\r\n')];
         let size = chunks[0]!.length;
         for (let offset = 0; offset < count; offset += 500) {
