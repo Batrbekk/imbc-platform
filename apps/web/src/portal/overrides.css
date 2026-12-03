@@ -254,6 +254,44 @@
 .forecast-table th[data-column="Total_Estimated_until_2031"] .sort-header-button > span { text-align: end; }
 .forecast-table [data-column="Total_Estimated_until_2031"] { font-variant-numeric: tabular-nums; }
 .forecast-table .row-actions-cell { padding-inline-end: var(--space-4); }
+/* P2-03 (QA 02.12.2026), ux-patterns «Языки и мобильный режим»: on a phone every target is at least 44 × 44 px.
+ * Controls grow to the size; text links inside a line (map attribution, e-mail and phone) get a 44 px tall hit area
+ * from padding that the negative margin takes back, so the line and its neighbours do not move. */
+@media (max-width: 768px) {
+  #op01-kpi-grid .kpi-number > a,
+  .kpi-tier3-link,
+  .standard-open,
+  .admin-line a[href^="/admin/audit"] {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--control-mobile-height);
+    min-height: var(--control-mobile-height);
+  }
+  .mobile-card-heading > :is(button, a) {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--control-mobile-height);
+    min-height: var(--control-mobile-height);
+    text-align: start;
+  }
+  [data-fa="news-profile"],
+  .filter-reset,
+  input[type="search"],
+  .profile-privacy > label {
+    min-width: var(--control-mobile-height);
+    min-height: var(--control-mobile-height);
+  }
+  .profile-privacy > label { align-items: center; }
+  .map-source-link,
+  a[href^="mailto:"],
+  a[href^="tel:"] {
+    display: inline-block;
+    max-width: 100%;
+    padding-block: 16px;
+    margin-block: -16px;
+    overflow-wrap: anywhere;
+  }
+}
 /* The prototype's preflight in utilities.css is unlayered: `button, a, input { color: inherit }` beats every layered
  * Tailwind colour utility, so shadcn buttons (`Button`, `buttonVariants` on links) showed dark text on blue and an
  * uncoloured destructive action. The button variants' own text colours are restored here; state variants that only

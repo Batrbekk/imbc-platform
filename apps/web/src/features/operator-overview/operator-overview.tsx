@@ -319,8 +319,9 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
     { id: "listings", label: t("products"), value: fmt.number(data.production.products), caption: t("verified"), icon: "stack" },
     { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(COMMODITY_GROUPS.length) }), icon: "squares-four" },
     { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{fmt.number(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap gap-1">
-      {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums"
-        to={addFilter("productTier3", "true", { tier: "tier_3" })}>{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</Link>}
+      {/* P2-03: the link is the 44 px touch area on a phone, the pill inside keeps the design's size. */}
+      {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="kpi-tier3-link inline-flex items-center"
+        to={addFilter("productTier3", "true", { tier: "tier_3" })}><span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums">{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</span></Link>}
     </span>, icon: "shield-check" },
     { id: "catalogue-share", label: t("share"), value: pct, caption: t("shareOf", { total: fmt.number(all) }), icon: "chart-pie" },
   ];

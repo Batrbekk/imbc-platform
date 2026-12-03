@@ -112,7 +112,7 @@ export function MapLegend({ mobile }: { mobile: boolean }) {
       </div>
       {/* Подсказка прототипа справа от легенды; источники карты — обязательная атрибуция лицензий (ODbL, CC BY-IGO), строкой ниже. */}
       <span className="text-slate-400">{t("mapCompareHint")}</span>
-      <small className="basis-full text-[10px] text-slate-400">{t("mapSourceLabel")}: <a className="underline" href="https://data.humdata.org/dataset/cod-ab-kaz">UNHCR / HDX (CC BY-IGO)</a> · <a className="underline" href="https://www.openstreetmap.org/copyright">© {t("mapOsm")} (ODbL)</a> · <a className="underline" href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth ({t("publicDomain")})</a></small>
+      <small className="basis-full text-[10px] text-slate-400">{t("mapSourceLabel")}: <a className="underline map-source-link" href="https://data.humdata.org/dataset/cod-ab-kaz">UNHCR / HDX (CC BY-IGO)</a> · <a className="underline map-source-link" href="https://www.openstreetmap.org/copyright">© {t("mapOsm")} (ODbL)</a> · <a className="underline map-source-link" href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth ({t("publicDomain")})</a></small>
     </div>
   );
 }

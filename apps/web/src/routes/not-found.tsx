@@ -20,7 +20,7 @@ export function NotFoundPage() {
           <CardDescription>{t("description")}</CardDescription>
         </CardHeader>
         <CardFooter>
-          <Link className={cn(buttonVariants())} to="/">
+          <Link className={cn(buttonVariants(), "max-md:min-h-11")} to="/">
             {t("home")}
           </Link>
         </CardFooter>
