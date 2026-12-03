@@ -117,7 +117,7 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
             .toSorted((a,b)=>LPS_POTENTIALS.indexOf(a.potential)-LPS_POTENTIALS.indexOf(b.potential));
           return <div className="lps-dashboard-stack" data-lps-portfolio-group={code} key={code}>
             <button type="button" className="project-stage-trigger" aria-pressed={active(status?.id)} disabled={!status||!count} onClick={()=>status&&choose(status.id)}>{label}</button>
-            <div className="project-bar-track" onClick={mobile&&status?()=>choose(status.id):undefined}><div className="project-bar-fill" style={{width:`${100*count/max}%`,"--segment-count":segments.length} as CSSProperties}>
+            <div className="project-bar-track" onClick={mobile&&status?()=>choose(status.id):undefined}><div className="project-bar-fill" data-unrated={segments.reduce((sum,segment)=>sum+segment.count,0)<count||undefined} style={{width:`${100*count/max}%`,"--segment-count":segments.length} as CSSProperties}>
               {segments.map(({potential,count:amount})=><span key={potential} className={`project-bar-portion project-potential-${potential}`} style={{width:`${100*amount/count}%`}} title={`${t(`levels.${potential}`)}: ${format.number(amount)}`}>
                 <span aria-hidden="true">{format.number(amount)}</span>
                 {!mobile&&status&&<button type="button" className="lps-stack-seg project-segment" aria-pressed={active(status.id,potential)} aria-label={t("segment",{stage:label,potential:t(`levels.${potential}`),count:format.number(amount)})} onClick={()=>choose(status.id,potential)}/>}

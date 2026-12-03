@@ -244,6 +244,9 @@
 .portal-combobox-item { padding: 7px 32px 7px 10px; border-radius: 5px; font-size: 13px; line-height: 1.4; cursor: pointer; }
 .portal-combobox-item[data-highlighted] { background: var(--muted); }
 .portal-combobox-content [data-slot="combobox-empty"] { padding: 8px 12px; font-size: 12px; color: var(--muted-foreground); }
+/* P2-01/P2-02: projects without a potential are not a fourth level; their part of the stage bar is the bar's empty
+ * state — the same track as no projects — so only the three levels of the design are drawn, on one scale. */
+.project-bar-fill[data-unrated] { background: transparent; }
 /* LPS portfolio tiles on a phone: a long sum ("$147,8 млн") wrapped to two lines and pushed the neighbour tile's number
  * down; the sum stays on one line and shrinks with the screen instead. */
 @media (max-width: 768px) {
