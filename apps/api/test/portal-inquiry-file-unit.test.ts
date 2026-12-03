@@ -258,6 +258,19 @@ it('serves the concrete HTTP routes as a private attachment download through the
     expect(download.headers.get('content-length')).toBe(String(pdf.length));
     expect(download.headers.get('content-type')).toBe('application/pdf');
     expect(Buffer.from(await download.arrayBuffer())).toEqual(pdf);
+    // P1-03: DELETE of an own unsent upload is 204 without a body; an unknown or sent file is 404.
+    doubles.discard.mockImplementation(async (_tx, _actor, id) => {
+      if (!staged || staged.id !== id) throw new ProblemException(404, 'not_found', 'Not found');
+      const key = staged.storageKey;
+      staged = undefined;
+      return key;
+    });
+    const removed = await fetch(base + '/attachments/' + meta.id, { method: 'DELETE' });
+    expect(removed.status).toBe(204);
+    expect(removed.headers.get('cache-control')).toBe('private, no-store');
+    expect(await removed.text()).toBe('');
+    expect((await fetch(base + '/attachments/' + meta.id, { method: 'DELETE' })).status).toBe(404);
+    expect((await fetch(base + '/attachments/not-a-file', { method: 'DELETE' })).status).toBe(404);
   } finally {
     await app.close();
   }
