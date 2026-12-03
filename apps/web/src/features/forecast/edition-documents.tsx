@@ -9,6 +9,7 @@ import { Icon } from "@/portal/ui/icon";
 import { api } from "@/lib/api";
 import { readProtectedPage } from "@/features/technical-requirements/page-image";
 import {fh,polling,type ForecastScope} from "./publication-session";
+import { useForecastDocuments } from "./forecast-documents";
 export type { ForecastScope } from "./publication-session";
 function Bitmap({ src, label, scale, page }: { src: string; label: string; scale: number; page: number }) {
   const t = useTranslations("portalForecastEditions"),
@@ -260,14 +261,7 @@ export function RowForecastDocument({
   close: () => void;
 }) {
   const t = useTranslations("portalForecastEditions");
-  const q = useQuery({
-    queryKey: ["forecast-documents", scope, editionId],
-    queryFn: ({ signal }) =>
-      api<unknown>("/v1/forecast/commodity-documents", { headers: fh(scope), signal, passive: true }).then((r) =>
-        portalForecastReadSchema.parse(r),
-      ),
-    ...polling,
-  });
+  const q = useForecastDocuments(scope, editionId);
   const current = !q.isError && q.data?.versionId === editionId ? q.data : undefined,
     item = current?.items.find((x) => x.commodityId === commodityId && x.available);
   if (current?.releaseId && item)

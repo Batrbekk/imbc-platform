@@ -249,6 +249,11 @@
 @media (max-width: 768px) {
   .project-kpi[data-op04-metric] .kpi-number { white-space: nowrap; font-size: clamp(18px, 5.6vw, 28px); }
 }
+/* P2-20 (QA 02.12.2026), ux-patterns «Список»: in the demand forecast table «Итого до 2031» sits on the right above its
+ * numbers (tabular figures), and «Действия» is visible on the right with the 16 px inner padding of the lists. */
+.forecast-table th[data-column="Total_Estimated_until_2031"] .sort-header-button > span { text-align: end; }
+.forecast-table [data-column="Total_Estimated_until_2031"] { font-variant-numeric: tabular-nums; }
+.forecast-table .row-actions-cell { padding-inline-end: var(--space-4); }
 /* The prototype's preflight in utilities.css is unlayered: `button, a, input { color: inherit }` beats every layered
  * Tailwind colour utility, so shadcn buttons (`Button`, `buttonVariants` on links) showed dark text on blue and an
  * uncoloured destructive action. The button variants' own text colours are restored here; state variants that only

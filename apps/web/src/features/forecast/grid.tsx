@@ -1,4 +1,5 @@
 import {RowForecastDocument,type ForecastScope} from './edition-documents';
+import {forecastPdfAvailable,useForecastDocuments} from './forecast-documents';
 import { forecastWorkspaceSorts, type ForecastWorkspacePage, type ForecastWorkspaceQuery } from "@imbc/contracts";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
@@ -81,7 +82,11 @@ export function ForecastGrid({
     small = useSmallScreen();
   const [pdf,source]=useState<string|null>(null);
   const doc=page.items.find(v=>v.id===pdf);
-  const primary=(v:Row)=>documentScope?source(v.id):setOpened(v.id);
+  const documents=useForecastDocuments(documentScope,page.edition?.id);
+  // P2-20: a commodity without a PDF is known before the click — the menu item is unavailable with the reason and the
+  // name opens the item's details instead of an empty viewer.
+  const hasPdf=(v:Row)=>forecastPdfAvailable(documents.data,page.edition?.id,v.commodity.id);
+  const primary=(v:Row)=>documentScope&&hasPdf(v)!==false?source(v.id):setOpened(v.id);
   const pdfT=useTranslations("portalForecastEditions");
   const [opened, setOpened] = useState<string | null>(null),
     row = page.items.find((v) => v.id === opened);
@@ -137,7 +142,7 @@ export function ForecastGrid({
       name={v.subcommodity.name}
       fa="forecast-menu"
       fv={v.id}
-      items={[...(documentScope?[{id:"forecast-pdf",label:pdfT("viewPdf"),icon:"file-pdf",onSelect:()=>source(v.id)}]:[]),{ id: "forecast-details", label: t("details"), icon: "eye", onSelect: () => setOpened(v.id) }]}
+      items={[...(documentScope?[{id:"forecast-pdf",label:pdfT("viewPdf"),icon:"file-pdf",onSelect:()=>source(v.id),...(hasPdf(v)===false?{disabledReason:pdfT("missing")}:{})}]:[]),{ id: "forecast-details", label: t("details"), icon: "eye", onSelect: () => setOpened(v.id) }]}
     />
   );
   return (
@@ -179,6 +184,7 @@ export function ForecastGrid({
                   <th
                     scope="col"
                     key={k}
+                    data-column={k === "quantity" ? "Total_Estimated_until_2031" : undefined}
                     aria-sort={k === sort ? (direction === "asc" ? "ascending" : "descending") : undefined}
                   >
                     <button
@@ -193,8 +199,9 @@ export function ForecastGrid({
                     </button>
                   </th>
                 ))}
+                {/* P2-20, ux-patterns «Список»: visible «Действия» on the right with the 16 px inner padding. */}
                 <th scope="col" className="row-actions-cell">
-                  <span className="sr-only">{ui("rowActions.heading")}</span>
+                  {ui("rowActions.heading")}
                 </th>
               </tr>
             </thead>
