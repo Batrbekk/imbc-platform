@@ -1,5 +1,3 @@
-// Первым: разбор схем zod без eval под CSP `script-src 'self'` (P2-05).
-import "./lib/zod-config";
 // Шрифт Inter подключает index.css рядом с темой (--font-sans).
 import "./index.css";
 import "./portal/portal.css";
