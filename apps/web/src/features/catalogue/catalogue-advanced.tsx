@@ -17,6 +17,7 @@ import { advancedCount, cooperationOf, EMPTY_ADVANCED, worksWithFor } from "./ca
 import type { CatalogueSearch } from "./use-catalogue-search";
 import type { Writer } from "./catalogue-toolbar";
 import { useDictionaryFilter } from "./use-dictionary-filter";
+import { blurOnWheel } from "@/portal/ui/form-grid-class";
 
 const WORKS_WITH = ["0", "1", "2", "3"] as const;
 
@@ -57,6 +58,7 @@ function HeadcountField({
         id={id}
         name={id}
         type="number"
+        onWheel={blurOnWheel}
         min={0}
         step={1}
         className={inputClass}

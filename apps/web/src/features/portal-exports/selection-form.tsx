@@ -28,6 +28,7 @@ import { FilterChoice } from "@/portal/ui/filter-choice";
 import { Panel } from "@/portal/ui/panel";
 import { inactiveShown, toggleInactive } from "@/features/catalogue/catalogue-filters";
 import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
+import { blurOnWheel } from "@/portal/ui/form-grid-class";
 import { Filter } from "@/portal/ui/filter";
 import { Icon } from "@/portal/ui/icon";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
@@ -502,6 +503,7 @@ export function ExportSelectionForm({
                     <input
                       className={css}
                       type="number"
+                      onWheel={blurOnWheel}
                       min={2000}
                       max={9999}
                       value={selection.agarYear ?? ""}
