@@ -154,6 +154,23 @@ describe("оболочка портала", () => {
     expect(byId("shell-account-btn").getAttribute("aria-label")).toBe(`${ru.portal.shell.account} — Олег Ахметов`);
   });
 
+  it("P2-10: аватар — инициалы ФИО без смешения письменностей; производитель без ФИО — инициалы компании, а не MFR", async () => {
+    const cases: Array<[Me, string]> = [
+      [me("administrator", "Администратор IMBC"), "А"],
+      [me("operator", "Олег Ахметов"), "ОА"],
+      [{ ...me("manufacturer"), organizationName: "ТОО «Тест Производитель Два»" }, "ТП"],
+      [me("manufacturer"), "MFR"],
+    ];
+    for (const [user, expected] of cases) {
+      renderRoute("/start", {
+        locale: "ru",
+        routes: [{ path: "*", element: <ShellWith user={user}><h1>start</h1></ShellWith> }],
+      });
+      expect(byId("avatar-initials").textContent).toBe(expected);
+      cleanup();
+    }
+  });
+
   it("активный пункт — класс active и aria-current; на /companies/… активны производители", async () => {
     stub(me("operator"));
     const { router, user } = renderRoute("/dashboard", { locale: "ru" });
