@@ -35,10 +35,24 @@ const localeName = (lang: string) =>
 const current = sql`n.archived_at is null and n.state='published' and(n.profile_id is null or(c.profile_id is not null and catalog_projection_current(c.profile_id)))
  and(n.trigger_type<>'project' or exists(select 1 from lps_entry lp join lps_company lc on lc.id=lp.lps_company_id and lc.deleted_at is null where 'project:'||lp.id::text=n.event_key and lp.deleted_at is null and lp.manufacturer_profile_id is not distinct from n.profile_id))
  and(n.trigger_type<>'site' or c.site_surveyed)`;
+/**
+ * P2-10 (QA 02.12.2026): every automatic «project» item had the same heading of 0068 («Опубликован проект локализации»),
+ * so several events could not be told apart in the feed. While the heading is still that automatic one (not edited
+ * in the editorial), the reader gets «Новый проект по локализации: <компания> — <объект>» of the project of the event.
+ * Company and object are the fields every news reader (operator, observer, director) already reads in the projects
+ * (lps_observer_open_project, LPS-09). Read time only: stored items and the editorial copy are not changed.
+ */
+const PROJECT_AUTO_HEADING = { kk: 'Оқшаулау жобасы жарияланды', ru: 'Опубликован проект локализации', en: 'Localization project published' };
+const PROJECT_HEADING = { kk: 'Жаңа жергіліктендіру жобасы', ru: 'Новый проект по локализации', en: 'New localization project' };
+const projectTitle = (l: string) => sql`(select ${JSON.stringify(PROJECT_HEADING)}::jsonb->>${l}||': '||lc.name||' — '||
+ left(regexp_replace(btrim(lp.scope_description),'[[:space:]]+',' ','g'),120)
+ from lps_entry lp join lps_company lc on lc.id=lp.lps_company_id where 'project:'||lp.id::text=n.event_key)`;
+const publicTitle = (l: string) => sql`case when n.source='auto' and n.trigger_type='project'
+ and n.title_i18n=${JSON.stringify(PROJECT_AUTO_HEADING)}::jsonb then coalesce(${projectTitle(l)},n.title_i18n->>${l}) else n.title_i18n->>${l} end`;
 const publicItem = (
   l: string,
 ) => sql`jsonb_build_object('id',n.id,'category',n.category,'trigger',n.trigger_type,'source',n.source,'company',
- case when n.profile_id is not null then jsonb_build_object('id',n.profile_id,'name',${localeName(l)}) end,'target',n.target_section,'title',n.title_i18n->>${l},'body',n.body_i18n->>${l},'publishedAt',n.published_at)`;
+ case when n.profile_id is not null then jsonb_build_object('id',n.profile_id,'name',${localeName(l)}) end,'target',n.target_section,'title',${publicTitle(l)},'body',n.body_i18n->>${l},'publishedAt',n.published_at)`;
 const editorial = sql`jsonb_build_object('id',n.id,'category',n.category,'trigger',n.trigger_type,'source',n.source,'state',n.state,'profileId',n.profile_id,
  'companyName',c.name_ru,'target',n.target_section,'title',n.title_i18n,'body',n.body_i18n,'publishedAt',n.published_at,'updatedAt',n.updated_at,'version',n.version)`;
 const join = sql`from portal_news_item n left join catalog_visible c on c.profile_id=n.profile_id`;
