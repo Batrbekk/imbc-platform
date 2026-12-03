@@ -39,7 +39,7 @@ const deferred = <T,>() => {
 function sectionApi<Data extends MainInformationRead | ContactsRead>(
   kind: "main_information" | "contacts",
   initial: SectionRead<Data>,
-  options: { get?: ApiReply; put?: ApiReply; choices?: ApiReply } = {},
+  options: { get?: ApiReply; put?: ApiReply; choices?: ApiReply; regions?: ApiReply } = {},
 ) {
   let current = initial;
   const path = `/api/v1/profiles/own/sections/${kind}`;
@@ -55,7 +55,7 @@ function sectionApi<Data extends MainInformationRead | ContactsRead>(
       hasUnsubmittedChanges: current.hasWorkingChanges,
     }),
     [`GET ${path}`]: options.get ?? (() => Response.json(current)),
-    "GET /api/v1/dictionaries/region/choices": { body: regionChoices },
+    "GET /api/v1/dictionaries/region/choices": options.regions ?? { body: regionChoices },
     "GET /api/v1/dictionaries/contact_role/choices": options.choices ?? { body: roleChoices },
     [`PUT ${path}`]: (url, init) => {
       const write = JSON.parse(String(init?.body)) as { editVersion: number; data: unknown };
@@ -154,6 +154,17 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(valueOf(screen.getByRole("textbox", { name: t.companyPhone }))).toBe("+442079460958");
   });
 
+  // P2-08 (QA 02.12.2026), MAN-11: a site is added and edited in a dialog — first the region, then one field
+  // «Site city and address». Stored city and address stay intact until that field is edited.
+  const sitesTable = () => screen.getByRole("table", { name: en.profileView.sites });
+  const siteDialog = () => within(screen.getByRole("dialog"));
+  const applySite = (user: ReturnType<typeof renderRoute>["user"]) =>
+    user.click(siteDialog().getByRole("button", { name: en.manufacturerProfileWorkspace.rowApply }));
+  const siteAction = async (user: ReturnType<typeof renderRoute>["user"], row: number, label: string) => {
+    await user.click(within(within(sitesTable()).getAllByRole("row")[row + 1]!).getByRole("button"));
+    await user.click(await screen.findByRole("menuitem", { name: label }));
+  };
+
   it("creates a second site and preserves both server-owned identities and values after leaving and reopening", async () => {
     const initial = mainSection();
     initial.data.editable = {
@@ -164,36 +175,80 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     };
     const api = sectionApi("main_information", initial);
     const { user, router } = renderRoute("/profile/main-information", { locale: "en" });
-    await screen.findByRole("textbox", { name: t.productionAddress });
+    await screen.findByRole("textbox", { name: t.companyPhone });
+    // The saved city and address read as one value; there is no inline site form.
+    expect(within(sitesTable()).getByText("Алматы, Existing address")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: t.siteLocation })).toBeNull();
     await user.click(screen.getByRole("button", { name: t.addSite }));
-    const addresses = screen.getAllByRole("textbox", { name: t.productionAddress });
-    await user.type(addresses[1], "Second address");
-    await user.type(screen.getAllByRole("textbox", { name: t.city })[1], "Алматы");
-    await waitFor(() => expect(disabled(screen.getAllByRole("combobox", { name: t.region })[1])).toBe(false));
-    await user.click(screen.getAllByRole("combobox", { name: t.region })[1]);
+    const dialog = siteDialog();
+    const region = dialog.getByRole("combobox", { name: t.region });
+    const location = dialog.getByRole("textbox", { name: t.siteLocation });
+    // The region comes first, then the single city-and-address field.
+    expect(region.compareDocumentPosition(location) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dialog.queryByRole("textbox", { name: t.city })).toBeNull();
+    await waitFor(() => expect(disabled(region)).toBe(false));
+    await user.click(region);
     await user.click(await screen.findByRole("option", { name: "Алматы" }));
+    await user.type(location, "Алматы, Second address");
+    await applySite(user);
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);
     const firstWrite = api.writes[0].data as MainInformationRead["editable"];
-    expect(firstWrite.sites.map((site) => site.identityId)).toEqual([SITE_ID, null]);
+    expect(firstWrite.sites).toEqual([
+      { identityId: SITE_ID, address: "Existing address", city: "Алматы", regionId: REGION_ID },
+      { identityId: null, address: "Алматы, Second address", city: null, regionId: REGION_ID },
+    ]);
     await act(async () => {
       await router.navigate("/profile");
     });
     await screen.findByRole("navigation", { name: en.manufacturerProfileWorkspace.sections });
     await user.click(screen.getByRole("link", { name: new RegExp("^"+t.sections.main_information+",") }));
     await screen.findByRole("textbox", { name: t.companyPhone });
-    expect(screen.getAllByRole("textbox", { name: t.productionAddress }).map(valueOf)).toEqual([
-      "Existing address",
-      "Second address",
-    ]);
-    const secondAddress = screen.getAllByRole("textbox", { name: t.productionAddress })[1];
+    expect(within(sitesTable()).getByText("Алматы, Existing address")).toBeTruthy();
+    expect(within(sitesTable()).getByText("Алматы, Second address")).toBeTruthy();
+    await siteAction(user, 1, en.manufacturerProfileWorkspace.rowEdit);
+    const secondAddress = siteDialog().getByRole("textbox", { name: t.siteLocation });
+    expect(valueOf(secondAddress)).toBe("Алматы, Second address");
     await user.clear(secondAddress);
-    await user.type(secondAddress, "Corrected second address");
+    await user.type(secondAddress, "Алматы, Corrected second address");
+    await applySite(user);
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);
     const lastWrite = api.writes.at(-1)!.data as MainInformationRead["editable"];
     expect(lastWrite.sites.map((site) => site.identityId)).toEqual([SITE_ID, SECOND_SITE_ID]);
-    expect(lastWrite.sites.map((site) => site.address)).toEqual(["Existing address", "Corrected second address"]);
+    expect(lastWrite.sites.map((site) => [site.city, site.address])).toEqual([
+      ["Алматы", "Existing address"],
+      [null, "Алматы, Corrected second address"],
+    ]);
+  });
+
+  it("offers regions alphabetically in the interface language and opens an imported region-only site without errors", async () => {
+    const initial = mainSection();
+    // import-enrich: the site has a region and neither a city nor an address.
+    initial.data.editable.sites = [{ identityId: SITE_ID, address: null, city: null, regionId: REGION_ID }];
+    const regions = {
+      ...regionChoices,
+      items: [
+        { id: SECOND_SITE_ID, code: "KZ-PAV", name: "Павлодарская область", parentCode: null },
+        regionChoices.items[0]!,
+        { id: ROLE_ID, code: "KZ-AKM", name: "Акмолинская область", parentCode: null },
+      ],
+      total: 3,
+    };
+    sectionApi("main_information", initial, { regions: { body: regions } });
+    const { user } = renderRoute("/profile/main-information", { locale: "ru" });
+    await screen.findByRole("textbox", { name: ru.profileEditor.companyPhone });
+    const row = within(screen.getByRole("table", { name: ru.profileView.sites })).getAllByRole("row")[1]!;
+    expect(await within(row).findByText("Алматы")).toBeTruthy();
+    await user.click(within(row).getByRole("button"));
+    await user.click(await screen.findByRole("menuitem", { name: ru.manufacturerProfileWorkspace.rowEdit }));
+    const dialog = siteDialog();
+    expect(valueOf(dialog.getByRole("textbox", { name: ru.profileEditor.siteLocation }))).toBe("");
+    const region = dialog.getByRole("combobox", { name: ru.profileEditor.region });
+    await waitFor(() => expect(disabled(region)).toBe(false));
+    await user.click(region);
+    const options = (await screen.findAllByRole("option")).map((option) => option.textContent);
+    expect(options.slice(1)).toEqual(["Акмолинская область", "Алматы", "Павлодарская область"]);
   });
 
   it.each([
@@ -321,11 +376,12 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     const phone = await screen.findByRole("textbox", { name: t.companyPhone });
     await user.type(phone, "+442079460958");
-    await user.click(screen.getByRole("button", { name: t.remove }));
+    await siteAction(user, 0, t.remove);
+    await user.click(siteDialog().getByRole("button", { name: t.remove }));
     await user.click(screen.getByRole("button", { name: t.save }));
     expect(await screen.findByText(t.errors.site_in_use)).toBeTruthy();
     expect(valueOf(phone)).toBe("+442079460958");
-    expect(screen.queryByRole("textbox", { name: t.productionAddress })).toBeNull();
+    expect(screen.queryByRole("table", { name: en.profileView.sites })).toBeNull();
     expect((api.writes[0].data as MainInformationRead["editable"]).sites).toEqual([]);
     expect(disabled(screen.getByRole("button", { name: t.save }))).toBe(false);
   });
@@ -389,6 +445,23 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     const el=input(t[field]);await user.clear(el);await user.type(el,value);const typed=valueOf(el);await apply(user);
     const message=await screen.findByText(t.errors[error]);expect(valueOf(el)).toBe(typed);expect(el.getAttribute("aria-invalid")).toBe("true");
     expect(el.getAttribute("aria-describedby")).toBe(message.id);expect(api.writes).toHaveLength(0);
+  });
+  // P2-13 (QA 02.12.2026): the phone follows the +7 mask on typing and paste and is saved as E.164; the focal-point
+  // mark reads «Primary contact for communication»; a Cyrillic email is still refused next to the field.
+  it("masks 87001234567 and a pasted 77001234567, saves E.164 and keeps the Cyrillic email refusal",async()=>{
+    const api=sectionApi("contacts",contactsSection());const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user,1);
+    expect(within(screen.getByRole("dialog")).getByRole("checkbox",{name:t.focalPoint})).toBeTruthy();
+    expect(t.focalPoint).toBe("Primary contact for communication");
+    expect(ru.profileEditor.focalPoint).toBe("Основной контакт для связи");
+    const phone=input(t.phone);expect(phone.getAttribute("placeholder")).toBe("+7 (___) ___-__-__");
+    await user.clear(phone);await user.type(phone,"87001234567");expect(valueOf(phone)).toBe("+7 (700) 123-45-67");
+    await user.clear(phone);await user.click(phone);await user.paste("77001234568");expect(valueOf(phone)).toBe("+7 (700) 123-45-68");
+    const mail=input(t.email);await user.clear(mail);await user.type(mail,"тест@example.local");await apply(user);
+    const message=await screen.findByText(t.errors.email_format);expect(mail.getAttribute("aria-describedby")).toBe(message.id);
+    expect(api.writes).toHaveLength(0);
+    await user.clear(mail);await user.type(mail,"second@example.local");await apply(user);await save(user);await screen.findByText(t.saved);
+    expect((api.writes[0].data as ContactsRead).contacts[1]).toMatchObject({phone:"+77001234568",email:"second@example.local"});
+    expect(within(screen.getByRole("table")).getByText("+7 (700) 123-45-68")).toBeTruthy();
   });
   it("requires an explicit focal-point switch, retaining the first until changed",async()=>{
     const api=sectionApi("contacts",contactsSection());const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user,1);

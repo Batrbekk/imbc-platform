@@ -1,19 +1,21 @@
 import { ProfileFieldRemark } from "./review-notes";
 import { LegalDetailsCard } from "./section-views";
-import { useProfileFieldId, moveRow, useProfileChoices } from "./form-data";
-import type { MainInformationRead, MainInformationWrite } from "@imbc/contracts";
+import { useProfileFieldId, moveRow, useProfileChoices, siteLocation } from "./form-data";
+import { productionSiteWriteSchema, type MainInformationRead, type MainInformationWrite } from "@imbc/contracts";
+import { useState } from "react";
+import { RecordEditor } from "./record-editor";
+import { FormGrid } from "@/portal/ui/form-grid";
+import { formGridFull } from "@/portal/ui/form-grid-class";
 import { ProfileAttachments } from "./attachments";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldLabel, FieldError } from "@/components/ui/field";
 import { useFieldMessage } from "./form-data";
 import { canDownloadFile } from "./file-capabilities";
-import { PlusIcon } from "lucide-react";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/i18n/format";
-import { ProfileChoiceField, ProfileGroupError, ProfileRowActions, ProfileTextField } from "./form-fields";
+import { ProfileChoiceField, ProfileGroupError, ProfileTextField } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
 import { Icon } from "@/portal/ui/icon";
 import { Property } from "@/portal/ui/property";
@@ -33,11 +35,9 @@ export function MainInformationForm({
 }) {
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileEditor");
-  const format = useFormat();
   const w = useTranslations("manufacturerProfileWorkspace");
   const v = useTranslations("profileView");
   const brandError = useFieldMessage(errors.description);
-  const regions = useProfileChoices("region", source.selectedRegions);
   const set = (field: "website" | "companyPhone" | "contactEmail", text: string) =>
     onChange({ ...value, [field]: text });
   return (
@@ -101,9 +101,11 @@ export function MainInformationForm({
           <h3>{w("connection")}</h3>
         </header>
         <div className="profile-card-body">
-          {/* PP:458: сайт, телефон и контактный email компании — в порядке прототипа. */}
-          <div className="mfr-field-grid">
+          {/* PP:458: сайт, телефон и контактный email компании — в порядке прототипа. Компоновка форм (QA 02.12):
+              сайт на всю ширину, «Телефон» и «Email» — парой. */}
+          <FormGrid cols={2}>
             <ProfileTextField
+              className={formGridFull}
               path="website"
               label={v("website")}
               value={value.website}
@@ -133,107 +135,8 @@ export function MainInformationForm({
               type="email"
               hint={t("contactEmailHint")}
             />
-          </div>
-          <section
-            id={fieldId("sites")}
-            aria-labelledby={fieldId("sites-heading")}
-            aria-describedby={errors.sites ? `${fieldId("sites")}-error` : undefined}
-            className="flex flex-col gap-3"
-          >
-            <div>
-              <h4 id={fieldId("sites-heading")} className="text-sm font-semibold">
-                {v("sites")}
-              </h4>
-              <p className="section-subtitle">{v("sitesHint")}</p>
-            </div>
-            <ProfileGroupError path="sites" errors={errors} />
-            {regions.isError && (
-              <Alert variant="destructive">
-                <AlertDescription>{t("referenceLoadError")}</AlertDescription>
-                <Button type="button" variant="outline" size="sm" onClick={() => void regions.refetch()}>
-                  {t("retry")}
-                </Button>
-              </Alert>
-            )}
-            {value.sites.map((site, index) => (
-              <Card key={site.identityId ?? index}>
-                <CardHeader className="flex flex-row items-center justify-between gap-2">
-                  <CardTitle className="text-base">{t("siteNumber", { number: format.number(index + 1) })}</CardTitle>
-                  {!disabled && (
-                    <ProfileRowActions
-                      index={index}
-                      count={value.sites.length}
-                      disabled={disabled}
-                      onMove={(to) => onChange({ ...value, sites: moveRow(value.sites, index, to) })}
-                      onRemove={() => onChange({ ...value, sites: value.sites.filter((_, at) => at !== index) })}
-                    />
-                  )}
-                </CardHeader>
-                <CardContent className="grid gap-4 sm:grid-cols-2">
-                  <ProfileGroupError path={`sites.${index}.identityId`} errors={errors} />
-                  <ProfileChoiceField
-                    path={`sites.${index}.regionId`}
-                    label={t("region")}
-                    value={site.regionId}
-                    onChange={(regionId) =>
-                      onChange({
-                        ...value,
-                        sites: value.sites.map((row, at) => (at === index ? { ...row, regionId } : row)),
-                      })
-                    }
-                    disabled={disabled || regions.isPending || regions.isError}
-                    errors={errors}
-                    choices={regions.choices}
-                  />
-                  <ProfileTextField
-                    path={`sites.${index}.address`}
-                    label={t("productionAddress")}
-                    value={site.address}
-                    onChange={(address) =>
-                      onChange({
-                        ...value,
-                        sites: value.sites.map((row, at) => (at === index ? { ...row, address } : row)),
-                      })
-                    }
-                    disabled={disabled}
-                    errors={errors}
-                  />
-                  <ProfileTextField
-                    path={`sites.${index}.city`}
-                    label={t("city")}
-                    value={site.city}
-                    onChange={(city) =>
-                      onChange({
-                        ...value,
-                        sites: value.sites.map((row, at) => (at === index ? { ...row, city } : row)),
-                      })
-                    }
-                    disabled={disabled}
-                    errors={errors}
-                  />
-                </CardContent>
-              </Card>
-            ))}
-            {!value.sites.length && (
-              <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{t("noSites")}</p>
-            )}
-            {!disabled && (
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                onClick={() =>
-                  onChange({
-                    ...value,
-                    sites: [...value.sites, { identityId: null, address: null, city: null, regionId: null }],
-                  })
-                }
-              >
-                <PlusIcon />
-                {t("addSite")}
-              </Button>
-            )}
-          </section>
+          </FormGrid>
+          <ProductionSites value={value} source={source} onChange={onChange} disabled={disabled} errors={errors} />
         </div>
       </section>
     </div>
@@ -307,5 +210,123 @@ export function LegalInformationCard({ data }: { data: MainInformationRead }) {
         </div>
       </div>
     </section>
+  );
+}
+
+type Site = MainInformationWrite["sites"][number];
+
+function ProductionSites({
+  value,
+  source,
+  onChange,
+  disabled,
+  errors,
+}: {
+  value: MainInformationWrite;
+  source: MainInformationRead;
+  onChange: (value: MainInformationWrite) => void;
+  disabled: boolean;
+  errors: SectionFieldErrors;
+}) {
+  const t = useTranslations("profileEditor");
+  const v = useTranslations("profileView");
+  const format = useFormat();
+  const locale = useLocale();
+  const regions = useProfileChoices("region", source.selectedRegions);
+  // P2-08: регион — одиночный выбор по алфавиту в языке интерфейса.
+  const regionChoices = [...regions.choices].sort((a, b) => a.label.localeCompare(b.label, locale));
+  const regionName = (id: string | null) => regions.choices.find((item) => item.value === id)?.label ?? null;
+  // У новой площадки ещё нет identityId: ключ строки держится вне DTO, как у оборудования.
+  const [keys] = useState(() => new WeakMap<Site, string>());
+  const key = (row: Site) => {
+    if (row.identityId) return row.identityId;
+    let identity = keys.get(row);
+    if (!identity) {
+      identity = crypto.randomUUID();
+      keys.set(row, identity);
+    }
+    return identity;
+  };
+  const describe = (row: Site, index: number) =>
+    siteLocation(row) || regionName(row.regionId) || t("siteNumber", { number: format.number(index + 1) });
+  return (
+    <>
+      <ProfileGroupError path="sites" errors={errors} />
+      {regions.isError && (
+        <Alert variant="destructive">
+          <AlertDescription>{t("referenceLoadError")}</AlertDescription>
+          <Button type="button" variant="outline" size="sm" onClick={() => void regions.refetch()}>
+            {t("retry")}
+          </Button>
+        </Alert>
+      )}
+      <RecordEditor<Site>
+        subsection
+        icon="map-pin"
+        title={v("sites")}
+        hint={v("sitesHint")}
+        empty={t("noSites")}
+        addLabel={t("addSite")}
+        count={value.sites.length}
+        path="sites"
+        disabled={disabled}
+        errors={errors}
+        members={value.sites.map((row, index) => ({ row, index, id: key(row) }))}
+        describe={describe}
+        columns={[t("region"), t("siteLocation")]}
+        cells={(row) => [regionName(row.regionId) ?? "—", siteLocation(row) || "—"]}
+        create={() => ({ identityId: null, address: null, city: null, regionId: null })}
+        commit={(id, row, isNew) =>
+          onChange({
+            ...value,
+            sites: isNew
+              ? [...value.sites, row]
+              : value.sites.map((item) => {
+                  if (key(item) !== id) return item;
+                  if (!row.identityId) keys.set(row, id);
+                  return row;
+                }),
+          })
+        }
+        remove={(id) => onChange({ ...value, sites: value.sites.filter((item) => key(item) !== id) })}
+        move={(from, to) => onChange({ ...value, sites: moveRow(value.sites, from, to) })}
+        validate={(row, index) => {
+          const parsed = productionSiteWriteSchema.safeParse(row);
+          return parsed.success
+            ? {}
+            : Object.fromEntries(parsed.error.issues.map((i) => [[`sites.${index}`, ...i.path].join("."), i.message]));
+        }}
+        fields={(row, index, locked, rowErrors, patch) => (
+          <>
+            <ProfileGroupError path={`sites.${index}.identityId`} errors={rowErrors} />
+            <ProfileChoiceField
+              className={formGridFull}
+              path={`sites.${index}.regionId`}
+              label={t("region")}
+              value={row.regionId}
+              onChange={(regionId) => patch({ regionId })}
+              disabled={locked || regions.isPending || regions.isError}
+              errors={rowErrors}
+              choices={regionChoices}
+            />
+            <ProfileTextField
+              className={formGridFull}
+              path={`sites.${index}.address`}
+              label={t("siteLocation")}
+              hint={locked ? undefined : t("siteLocationExample")}
+              value={siteLocation(row) || null}
+              // Правка пишет всю строку в address и очищает city (см. siteLocation выше).
+              onChange={(text) => patch({ address: text, city: null })}
+              disabled={locked}
+              errors={rowErrors}
+            />
+            {/* Замечание эксперта к старому полю «Город» видно у общего поля. */}
+            <div className={formGridFull}>
+              <ProfileGroupError path={`sites.${index}.city`} errors={rowErrors} />
+            </div>
+          </>
+        )}
+      />
+    </>
   );
 }

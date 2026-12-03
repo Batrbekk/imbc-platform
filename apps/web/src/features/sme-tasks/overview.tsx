@@ -114,7 +114,7 @@ export function SmeOverview({ me }: { me: Me }) {
                   ))}
                 </ul>
               ) : (
-                <EmptyState title={t("empty")} />
+                <EmptyState variant="inline" title={t("empty")} />
               )}
             </section>
             <section className="imbc-card sme-block">
@@ -144,7 +144,7 @@ export function SmeOverview({ me }: { me: Me }) {
                   ))}
                 </ul>
               ) : (
-                <p className="sme-empty">{t("lead.noItems")}</p>
+                <EmptyState variant="inline" title={t("lead.noItems")} />
               )}
             </section>
           </div>

@@ -10,6 +10,7 @@ import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { ProfileEntryActivity, ProfileEntryFiles } from "./entry-activity";
 import { ProfileUploadActivity, ProfileUnsavedUploads, useReportedIds } from "./upload-activity";
 import { useProfileFieldId } from "./form-data";
+import { formGridClass } from "@/portal/ui/form-grid-class";
 import type { SectionFieldErrors } from "./section-draft";
 
 type Member<T> = { id: string; row: T; index: number };
@@ -37,6 +38,10 @@ export function RecordEditor<T>({
   fields,
   fileIds,
   savedFileIds,
+  subsection = false,
+  wide = false,
+  icon,
+  formClassName,
 }: {
   title: string;
   hint?: string;
@@ -65,6 +70,14 @@ export function RecordEditor<T>({
   ) => ReactNode;
   fileIds?: (row: T) => string[];
   savedFileIds?: readonly string[];
+  /** Список внутри другой карточки (подзаголовок `mfr-subheader`), а не отдельная карточка. */
+  subsection?: boolean;
+  /** Широкое окно записи (720 px, `manufacturer-product-form`) для форм в две колонки с длинными полями. */
+  wide?: boolean;
+  /** Значок окна добавления и правки. */
+  icon?: string;
+  /** Классы формы окна, по умолчанию сетка в две колонки (`formGridClass(2)`). */
+  formClassName?: string;
 }) {
   const w = useTranslations("manufacturerProfileWorkspace"),
     t = useTranslations("profileEditor"),
@@ -187,12 +200,18 @@ export function RecordEditor<T>({
   );
   const issues = (index: number) =>
     Object.keys(errors).some((k) => k === `${path}.${index}` || k.startsWith(`${path}.${index}.`));
+  const Heading = subsection ? "h4" : "h3";
   return (
-    <section className="profile-card mfr-card">
-      <header className="profile-card-header">
+    <section
+      // Подсписок (площадки) — цель ссылки «Не заполнено» на группу (`#profile-sites`).
+      id={subsection ? fieldId(path) : undefined}
+      className={subsection ? "mfr-record-subsection" : "profile-card mfr-card"}
+      aria-labelledby={id + "-title"}
+    >
+      <header className={subsection ? "mfr-subheader" : "profile-card-header"}>
         <div>
-          <h3>{title}</h3>
-          {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+          <Heading id={id + "-title"}>{title}</Heading>
+          {hint && <p className={subsection ? "section-subtitle" : "text-sm text-muted-foreground"}>{hint}</p>}
         </div>
         {create && addLabel && !disabled && (
           <Button
@@ -208,7 +227,7 @@ export function RecordEditor<T>({
           </Button>
         )}
       </header>
-      <div className="profile-card-body">
+      <div className={subsection ? "mfr-record-subsection-body" : "profile-card-body"}>
         {!members.length ? (
           <p className="text-sm text-muted-foreground">{empty}</p>
         ) : small ? (
@@ -228,11 +247,15 @@ export function RecordEditor<T>({
             <table className="data-table w-full text-left mfr-record-table" aria-label={title}>
               <thead>
                 <tr>
-                  {[...columns, w("actions")].map((label) => (
+                  {columns.map((label) => (
                     <th key={label} scope="col">
                       {label}
                     </th>
                   ))}
+                  {/* P2-21: «Действия» в таблицах профиля выровнены вправо. */}
+                  <th scope="col" className="row-actions-cell text-right">
+                    {w("actions")}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -241,7 +264,7 @@ export function RecordEditor<T>({
                     {cells(item.row, item.index).map((cell, i) => (
                       <td key={i}>{cell}</td>
                     ))}
-                    <td>
+                    <td className="row-actions-cell text-right">
                       {menu(item)}
                       {issues(item.index) && (
                         <Button
@@ -265,8 +288,8 @@ export function RecordEditor<T>({
         <Panel
           open
           title={active.mode === "add" ? (addLabel ?? title) : describe(active.original, active.index)}
-          kind="manufacturer-profile-row"
-          icon={active.mode === "remove" ? "trash" : "note-pencil"}
+          kind={wide && active.mode !== "remove" ? "manufacturer-product-form" : "manufacturer-profile-row"}
+          icon={active.mode === "remove" ? "trash" : (icon ?? "note-pencil")}
           dirty={editing && (uploadIds.size > 0 || JSON.stringify(active.original) !== JSON.stringify(active.row))}
           onClose={close}
           footer={
@@ -301,7 +324,7 @@ export function RecordEditor<T>({
               <ProfileEntryFiles value={{ files, added: remember }}>
                 <form
                   id={id + "-form"}
-                  className="mfr-form-stack grid gap-4"
+                  className={formClassName ?? formGridClass(2)}
                   onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();

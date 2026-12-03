@@ -202,9 +202,12 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
     if (input.logoFileId) await validateProfileFileBindings(tx, context, [{ fileId: input.logoFileId, purposes: ['company_logo'], path: 'logoFileId' }]);
     const oldSites = new Map(old.sites.map((site) => [site.identityId, site]));
     const normalized = (value: string | null) => value?.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ');
+    // P2-08 / MAN-11: the form edits one field «city and address» (stored as address with city cleared), while
+    // older rows keep both columns. The duplicate key is the region plus «city, address», so an edited copy of
+    // an existing site is still recognised as the same location.
     const locationKey = (site: MainInformationWrite['sites'][number]) => {
-      const address = normalized(site.address), city = normalized(site.city);
-      return site.regionId && city && address ? JSON.stringify([site.regionId, city, address]) : null;
+      const location = normalized([site.city, site.address].filter(Boolean).join(', '));
+      return site.regionId && location ? JSON.stringify([site.regionId, location]) : null;
     };
     const sameLocation = (site: MainInformationWrite['sites'][number], key: string) => {
       const previous = oldSites.get(site.identityId);
@@ -355,13 +358,12 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
     return [
       { path: 'companyPhone', code: 'required', satisfied: Boolean(data.companyPhone) },
       { path: 'sites', code: 'site_required', satisfied: data.sites.length > 0 },
-      ...data.sites.flatMap((site, index) =>
-        (['address', 'city', 'regionId'] as const).map((field) => ({
-          path: `sites.${index}.${field}`,
-          code: 'required',
-          satisfied: Boolean(site[field]),
-        })),
-      ),
+      // P2-08 / MAN-11: a site needs a region and «city and address» (one field; a legacy row may hold the city
+      // in its own column, the address is still required). A separate city is no longer a required input.
+      ...data.sites.flatMap((site, index) => [
+        { path: `sites.${index}.regionId`, code: 'required', satisfied: Boolean(site.regionId) },
+        { path: `sites.${index}.address`, code: 'required', satisfied: Boolean(site.address) },
+      ]),
     ];
   }
 }

@@ -13,11 +13,15 @@ import { commodityTypeLabel } from "./commodity-label";
 import { useProfileFieldId } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
+import { formGridClass } from "@/portal/ui/form-grid-class";
+import { cn } from "@/lib/utils";
 
 /** Classification lists are searched and paginated on the server, including leading-zero codes. */
-export function ProfileReferencePicker({ kind, path, label, value, selected, onChange, disabled, errors, allowedCodes }: {
+export function ProfileReferencePicker({ kind, path, label, value, selected, onChange, disabled, errors, allowedCodes, className }: {
   kind: DictionaryCode; path: string; label: string; value: string | null; selected: readonly ProductReference[];
   onChange: (id: string | null, reference?: ProductReference) => void; disabled: boolean; errors: SectionFieldErrors; allowedCodes?: readonly string[];
+  /** Ячейка сетки формы (`FormGrid`). */
+  className?: string;
 }) {
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileRecords"); const locale = useLocale() as "en" | "ru" | "kk"; const format = useFormat();
@@ -42,14 +46,18 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   for (const item of metadata.values()) if (!choices.some((choice) => choice.value === item.id))
     choices.push({ value: item.id, label: name(item), disabled: item.retired || Boolean(allowedCodes && !allowedCodes.includes(item.code)) });
   const pages = Math.max(1, Math.ceil((result.data?.total ?? 0) / 100));
-  if (disabled) return <Field><FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
+  if (disabled) return <Field className={className}><FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
     <Textarea id={fieldId(path)} readOnly rows={1} value={value && metadata.has(value) ? name(metadata.get(value)!) : value ? t("referenceUnknown") : "—"} />
     <ProfileGroupError path={path} errors={errors} />
   </Field>;
-  return <div className="space-y-2">
-    <Field><FieldLabel htmlFor={`${fieldId(path)}-search`}>{t("searchReference", { label })}</FieldLabel>
+  // Компоновка форм (QA 02.12): поиск и выбор — в один ряд, ниже переход по страницам. Короткий закрытый список
+  // (`allowedCodes`, единицы мощности) выбирается сразу, без поиска и страниц: поле встаёт парой к соседнему.
+  const short = Boolean(allowedCodes) && pages <= 1;
+  return <div className={cn("space-y-2", className)}>
+    <div className={short ? undefined : formGridClass(2)}>
+    {!short && <Field><FieldLabel htmlFor={`${fieldId(path)}-search`}>{t("searchReference", { label })}</FieldLabel>
       <Input id={`${fieldId(path)}-search`} value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)} />
-    </Field>
+    </Field>}
     <ProfileChoiceField path={path} label={label} value={value} choices={choices} errors={errors}
       disabled={result.isPending || result.isError} onChange={(id) => {
         const item = result.data?.items.find((item) => item.id === id);
@@ -59,9 +67,10 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
         if(reference) memory?.remember(kind,reference);
         onChange(id, reference);
       }} />
+    </div>
     {result.isError ? <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">{t("referenceError")}</p>
       <Button type="button" variant="outline" size="sm" onClick={() => void result.refetch()}>{t("retry")}</Button></div>
-      : <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      : !short && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Button type="button" variant="outline" size="sm" disabled={result.isFetching || page === 1} onClick={() => setPage((value) => value - 1)}>{t("previous")}</Button>
         <span>{t("page", { page: format.number(page), pages: format.number(pages), total: format.number(result.data?.total ?? 0) })}</span>
         <Button type="button" variant="outline" size="sm" disabled={result.isFetching || page >= pages} onClick={() => setPage((value) => value + 1)}>{t("next")}</Button>
@@ -69,16 +78,18 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   </div>;
 }
 
-export function ProfileReferenceList({ kind, path, label, ids, selected, onChange, disabled, errors }: {
+export function ProfileReferenceList({ kind, path, label, ids, selected, onChange, disabled, errors, className }: {
   kind: DictionaryCode; path: string; label: string; ids: readonly string[]; selected: readonly ProductReference[];
   onChange: (ids: string[]) => void; disabled: boolean; errors: SectionFieldErrors;
+  /** Ячейка сетки формы (`FormGrid`). */
+  className?: string;
 }) {
   const locale = useLocale() as "en" | "ru" | "kk"; const t = useTranslations("profileRecords");
   const [added, setAdded] = useState<ProductReference[]>([]);
   const memory=useContext(ProfileEntryReferences);
   const known = new Map([...added, ...Object.values(memory?.items[kind]??{}), ...selected].map((item) => [item.id, item]));
   const fieldId = useProfileFieldId();
-  return <section id={fieldId(path)} aria-label={label} className="space-y-3 rounded-lg border p-3">
+  return <section id={fieldId(path)} aria-label={label} className={cn("space-y-3 rounded-lg border p-3", className)}>
     <h3 className="text-sm font-medium">{label}</h3>
     <ul className="space-y-2">{ids.map((id) => { const item = known.get(id); return <li key={id} className="flex items-start justify-between gap-3 text-sm">
       <span className="break-words">{item ? `${item.code} — ${entryDisplayName(item.names, locale, item.code)}` : t("referenceUnknown")}</span>

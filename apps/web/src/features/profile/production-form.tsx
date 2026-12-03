@@ -13,7 +13,8 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { FormGrid, NumberInput } from "@/portal/ui/form-grid";
+import { formGridClass, formGridFull } from "@/portal/ui/form-grid-class";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
@@ -80,7 +81,7 @@ export function ProductionForm({
   ) {
     const path = `equipment.${index}`;
     return (
-      <div id={fieldId(path)} className="grid gap-4">
+      <div id={fieldId(path)} className={formGridClass(2) + " " + formGridFull}>
         <ProfileTextField
           path={`${path}.name`}
           label={t("name")}
@@ -88,16 +89,6 @@ export function ProductionForm({
           disabled={disabled}
           errors={errors}
           onChange={(name) => patch({ name })}
-        />
-        <ProfileReferencePicker
-          kind="equipment_type"
-          path={`${path}.typeId`}
-          label={t("type")}
-          value={row.typeId}
-          selected={source.selectedReferences.equipmentTypes}
-          disabled={disabled}
-          errors={errors}
-          onChange={(typeId) => patch({ typeId })}
         />
         <Field>
           <FieldLabel htmlFor={fieldId(`${path}.quantity`)}>{t("quantity")}</FieldLabel>
@@ -109,7 +100,7 @@ export function ProductionForm({
               value={row.quantity === null ? "—" : format.number(row.quantity)}
             />
           ) : (
-            <Input
+            <NumberInput
               id={fieldId(`${path}.quantity`)}
               type="number"
               min={0}
@@ -122,7 +113,19 @@ export function ProductionForm({
           )}
           <ProfileGroupError path={`${path}.quantity`} errors={errors} />
         </Field>
+        <ProfileReferencePicker
+          className={formGridFull}
+          kind="equipment_type"
+          path={`${path}.typeId`}
+          label={t("type")}
+          value={row.typeId}
+          selected={source.selectedReferences.equipmentTypes}
+          disabled={disabled}
+          errors={errors}
+          onChange={(typeId) => patch({ typeId })}
+        />
         <ProfileAttachments
+          className={formGridFull}
           target={{ kind: "production", purpose: "production_photo" }}
           path={`${path}.photoId`}
           label={t("equipmentPhoto")}
@@ -136,7 +139,7 @@ export function ProductionForm({
         <section
           id={fieldId(`${path}.productIdentityIds`)}
           aria-label={t("products")}
-          className="space-y-3 rounded-lg border p-3"
+          className={"space-y-3 rounded-lg border p-3 " + formGridFull}
         >
           <h3 className="text-sm font-medium">{t("products")}</h3>
           <ul className="space-y-2">
@@ -189,7 +192,9 @@ export function ProductionForm({
             <h3>{t("base")}</h3>
           </header>
           <div className="profile-card-body">
-            <div className="mfr-field-grid">
+            {/* Компоновка форм (QA 02.12): площадь, цеха и загрузка — в одну строку, единица — суффиксом в поле;
+                «Основные процессы» ниже на всю ширину. */}
+            <FormGrid cols={3} className="form-grid--bottom">
               {(["areaSqm", "workshopCount", "utilisationPercent"] as const).map((path) => (
                 <Field key={path}>
                   <FieldLabel htmlFor={fieldId(path)}>{t(path)}</FieldLabel>
@@ -207,8 +212,9 @@ export function ProductionForm({
                       }
                     />
                   ) : (
-                    <Input
+                    <NumberInput
                       id={fieldId(path)}
+                      suffix={path === "areaSqm" ? t("unitSqm") : path === "utilisationPercent" ? "%" : undefined}
                       type={path === "workshopCount" ? "number" : "text"}
                       inputMode={path === "workshopCount" ? "numeric" : "decimal"}
                       min={0}
@@ -231,7 +237,7 @@ export function ProductionForm({
                   <ProfileGroupError path={path} errors={errors} />
                 </Field>
               ))}
-            </div>
+            </FormGrid>
             <ProfileReferenceList
               kind="process"
               path="processEntryIds"

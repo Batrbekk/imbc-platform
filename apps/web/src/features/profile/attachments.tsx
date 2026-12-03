@@ -37,6 +37,7 @@ export function ProfileAttachments({
   staff,
   uploadLabel,
   card = false,
+  className,
 }: {
   target: ProfileUploadTarget;
   path: string;
@@ -53,6 +54,8 @@ export function ProfileAttachments({
   staff?: boolean;
   uploadLabel?: string;
   card?: boolean;
+  /** Ячейка сетки формы, например `formGridFull` (зона загрузки — на всю ширину). */
+  className?: string;
 }) {
   const Header = card ? "header" : "div";
   const fieldId = useProfileFieldId();
@@ -238,7 +241,7 @@ export function ProfileAttachments({
     <section
       id={fieldId(path)}
       aria-label={label}
-      className={card ? "profile-card mfr-card" : staff ? "mfr-staff-upload" : "space-y-3 rounded-lg border p-4"}
+      className={cn(card ? "profile-card mfr-card" : staff ? "mfr-staff-upload" : "space-y-3 rounded-lg border p-4", className)}
     >
       <Header className={card ? "profile-card-header" : "flex flex-wrap items-center justify-between gap-3"}>
         <h3 className={card ? undefined : "text-sm font-medium"}>{label}</h3>

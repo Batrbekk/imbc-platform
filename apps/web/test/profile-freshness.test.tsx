@@ -160,7 +160,8 @@ it("lists exactly seven unresponsive sections, confirms the last from its prefil
   expect(section.queryByRole("button", { name: t.confirmSection })).toBeNull();
   await user.click(section.getByRole("button", { name: t.showVerified }));
   const reviewedField = await section.findByLabelText(en.profileEditor.companyPhone, { selector: "textarea" }) as HTMLTextAreaElement;
-  expect(reviewedField.value).toBe("+77001231212");
+  // P2-13: the stored E.164 number is shown with the Kazakhstan mask.
+  expect(reviewedField.value).toBe("+7 (700) 123-12-12");
   expect(reviewedField.readOnly).toBe(true);
   await user.click(section.getByText(en.profileEditor.companyPhone, { selector: "label" }));
   expect(document.activeElement).toBe(reviewedField);

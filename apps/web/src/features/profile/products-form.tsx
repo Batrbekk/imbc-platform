@@ -14,7 +14,8 @@ import { RecordEditor } from "./record-editor";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/portal/ui/form-grid";
+import { formGridClass, formGridFull } from "@/portal/ui/form-grid-class";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
@@ -116,12 +117,16 @@ export function ProductsForm({
       path = `products.${index}`,
       rawKpved = stored?.kpved.filter((item) => item.entryId === null) ?? [];
     return (
-      <div id={fieldId(path)} className="mfr-product-section grid gap-4">
-        <ProfileGroupError path={path} errors={errors} />
-        <ProfileGroupError path={`${path}.identityId`} errors={errors} />
+      // Компоновка форм (QA 02.12): названия, мощность и единица, доля и площадка — парами. Вид, ТН ВЭД и КПВЭД —
+      // справочники с поиском и страницами (поиск и выбор в одном ряду), сведения реестра, сертификаты и
+      // примечание — на всю ширину.
+      <div id={fieldId(path)} className={`mfr-product-section ${formGridClass(2)} ${formGridFull}`}>
+        <div className={formGridFull}>
+          <ProfileGroupError path={path} errors={errors} />
+          <ProfileGroupError path={`${path}.identityId`} errors={errors} />
+        </div>
         {row.kind === "manual" ? (
           <>
-            <div className="grid gap-4 sm:grid-cols-2">
               <ProfileTextField
                 path={`${path}.nameEn`}
                 label={t("nameEn")}
@@ -138,8 +143,8 @@ export function ProductsForm({
                 errors={errors}
                 onChange={(nameRu) => patch({ nameRu })}
               />
-            </div>
             <ProfileReferencePicker
+              className={formGridFull}
               kind="commodity_type"
               path={`${path}.commodityTypeId`}
               label={t("type")}
@@ -150,6 +155,7 @@ export function ProductsForm({
               onChange={(commodityTypeId) => patch({ commodityTypeId })}
             />
             <ProfileReferencePicker
+              className={formGridFull}
               kind="tn_ved"
               path={`${path}.tnVedEntryId`}
               label={t("tnVed")}
@@ -159,10 +165,8 @@ export function ProductsForm({
               errors={errors}
               onChange={(tnVedEntryId) => patch({ tnVedEntryId })}
             />
-            {stored?.tnVedEntryId === null && stored.tnVedCode && (
-              <SourceValue label={t("sourceTnVed")} value={stored.tnVedCode} />
-            )}
             <ProfileReferenceList
+              className={formGridFull}
               kind="kpved"
               path={`${path}.kpvedEntryIds`}
               label={t("kpved")}
@@ -172,13 +176,16 @@ export function ProductsForm({
               errors={errors}
               onChange={(kpvedEntryIds) => patch({ kpvedEntryIds })}
             />
+            {stored?.tnVedEntryId === null && stored.tnVedCode && (
+              <SourceValue className={formGridFull} label={t("sourceTnVed")} value={stored.tnVedCode} />
+            )}
             {rawKpved.length > 0 && (
               <SourceValue
+                className={formGridFull}
                 label={t("sourceKpved")}
                 value={rawKpved.map((item) => [item.code, item.sourceName].filter(Boolean).join(" — ")).join("\n")}
               />
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor={fieldId(`${path}.capacityQuantity`)}>{t("capacity")}</FieldLabel>
                 {disabled ? (
@@ -189,8 +196,9 @@ export function ProductsForm({
                     value={format.decimal(row.capacityQuantity)}
                   />
                 ) : (
-                  <Input
+                  <NumberInput
                     id={fieldId(`${path}.capacityQuantity`)}
+                    type="text"
                     inputMode="decimal"
                     value={row.capacityQuantity ?? ""}
                     onChange={(event) => patch({ capacityQuantity: event.target.value })}
@@ -209,10 +217,9 @@ export function ProductsForm({
                 errors={errors}
                 onChange={(capacityUnitId) => patch({ capacityUnitId })}
               />
-            </div>
           </>
         ) : (
-          <section aria-label={t("registryFacts")} className="space-y-3 rounded-lg border p-4">
+          <section aria-label={t("registryFacts")} className={`space-y-3 rounded-lg border p-4 ${formGridFull}`}>
             <p className="text-sm text-muted-foreground">{t("registryHint")}</p>
             <SourceValue label={t("nameEn")} value={stored?.nameEn} />
             <SourceValue label={t("nameRu")} value={stored?.nameRu} />
@@ -269,8 +276,10 @@ export function ProductsForm({
         {row.kind === "manual" && !disabled ? (
           <Field>
             <FieldLabel htmlFor={fieldId(`${path}.inCountryValueShare`)}>{t("dvc")}</FieldLabel>
-            <Input
+            <NumberInput
               id={fieldId(`${path}.inCountryValueShare`)}
+              type="text"
+              suffix="%"
               inputMode="decimal"
               value={row.inCountryValueShare ?? ""}
               onChange={(e) => patch({ inCountryValueShare: e.target.value || null })}
@@ -302,14 +311,14 @@ export function ProductsForm({
         />
         {/* MAN-23: the hint is only for the case it explains — no saved site to choose yet. */}
         {!disabled && candidates.isSuccess && siteChoices.length === 0 && (
-          <p className="text-xs text-muted-foreground">
+          <p className={`text-xs text-muted-foreground ${formGridFull}`}>
             {t("siteHint", { section: editor("sections.main_information") })}
           </p>
         )}
         <section
           id={fieldId(`${path}.certificateIdentityIds`)}
           aria-label={t("certificates")}
-          className="space-y-3 rounded-lg border p-3"
+          className={`space-y-3 rounded-lg border p-3 ${formGridFull}`}
         >
           <h3 className="text-sm font-medium">{t("certificates")}</h3>
           <ul className="space-y-2">
@@ -353,6 +362,7 @@ export function ProductsForm({
           <ProfileGroupError path={`${path}.certificateIdentityIds`} errors={errors} />
         </section>
         <ProfileTextField
+          className={formGridFull}
           path={`${path}.note`}
           label={t("note")}
           value={row.note}
@@ -381,6 +391,8 @@ export function ProductsForm({
         {(["registry", "manual"] as const).map((kind) => (
           <RecordEditor<ProfileProductWrite>
             key={kind}
+            wide
+            icon="package"
             title={t(kind === "registry" ? "externalRows" : "manualRows")}
             hint={kind === "registry" ? t("registryHint") : undefined}
             empty={t("empty")}
@@ -452,9 +464,9 @@ export function ProductsForm({
     </ProfileEntryReferences>
   );
 }
-function SourceValue({ label, value }: { label: string; value: string | null | undefined }) {
+function SourceValue({ label, value, className }: { label: string; value: string | null | undefined; className?: string }) {
   return (
-    <div className="space-y-1">
+    <div className={className ? `space-y-1 ${className}` : "space-y-1"}>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="whitespace-pre-wrap break-words text-sm">{value || "—"}</p>
     </div>

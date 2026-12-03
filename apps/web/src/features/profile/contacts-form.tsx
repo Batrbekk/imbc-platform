@@ -16,6 +16,8 @@ import { RowMenu } from "@/portal/ui/row-menu";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { moveRow, useFieldMessage, useProfileChoices, useProfileFieldId } from "./form-data";
 import { ProfileTextField } from "./form-fields";
+import { formGridClass, formGridFull } from "@/portal/ui/form-grid-class";
+import { formatPhone } from "@/portal/ui/validate";
 import type { SectionFieldErrors } from "./section-draft";
 
 type Contact = ContactsWrite["contacts"][number];
@@ -195,7 +197,7 @@ export function ContactsForm({
                   { label: t("role"), value: <>{role(row) || "—"}<ProfileFieldRemark path={path(i) + ".roleId"}/></> },
                   { label: t("position"), value: <>{row.position || "—"}<ProfileFieldRemark path={path(i) + ".position"}/></> },
                   { label: t("email"), value: <>{row.email || "—"}<ProfileFieldRemark path={path(i) + ".email"}/></> },
-                  { label: t("phone"), value: <>{row.phone || "—"}<ProfileFieldRemark path={path(i) + ".phone"}/></> },
+                  { label: t("phone"), value: <>{formatPhone(row.phone) || "—"}<ProfileFieldRemark path={path(i) + ".phone"}/></> },
                 ]}
               />
             ))}
@@ -205,11 +207,15 @@ export function ContactsForm({
             <table className="data-table w-full text-left mfr-contact-table">
               <thead>
                 <tr>
-                  {[t("fullName"), t("role"), t("position"), t("email"), t("phone"), w("actions")].map((label) => (
+                  {[t("fullName"), t("role"), t("position"), t("email"), t("phone")].map((label) => (
                     <th key={label} scope="col">
                       {label}
                     </th>
                   ))}
+                  {/* P2-21: «Действия» в таблицах профиля выровнены вправо. */}
+                  <th scope="col" className="row-actions-cell text-right">
+                    {w("actions")}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -217,7 +223,11 @@ export function ContactsForm({
                   <tr data-manufacturer-profile-row={index} key={index}>
                     {(["fullName", "roleId", "position", "email", "phone"] as const).map((key) => (
                       <td key={key} id={panel?.index === index ? undefined : fieldId(path(index) + "." + key)}>
-                        {key === "roleId" ? role(row) : key === "fullName" ? name(row, index) : row[key] || "—"}
+                        {key === "roleId"
+                          ? role(row)
+                          : key === "fullName"
+                            ? name(row, index)
+                            : (key === "phone" ? formatPhone(row.phone) : row[key]) || "—"}
                         {panel?.index !== index && <ProfileFieldRemark path={path(index) + "." + key}/>}
                         {panel?.index !== index && key === "roleId" && <ProfileFieldRemark path={path(index) + ".isFocalPoint"}/>}
                         {key === "roleId" && row.isFocalPoint && (
@@ -225,7 +235,7 @@ export function ContactsForm({
                         )}
                       </td>
                     ))}
-                    <td>{menu(row, index)}</td>
+                    <td className="row-actions-cell text-right">{menu(row, index)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -271,7 +281,7 @@ export function ContactsForm({
           ) : (
             <form
               id={id + "-entry"}
-              className="mfr-form-stack grid gap-4"
+              className={formGridClass(2)}
               noValidate
               onSubmit={(event) => {
                 event.preventDefault();
@@ -279,7 +289,8 @@ export function ContactsForm({
                 apply();
               }}
             >
-              {referenceError}
+              {referenceError && <div className={formGridFull}>{referenceError}</div>}
+              {/* Компоновка форм (QA 02.12): «ФИО» и «Должность», «Почта» и «Телефон» — парами; роль и отметка — на всю ширину. */}
               {(["fullName", "position", "email", "phone"] as const).map((key) => (
                 <ProfileTextField
                   key={key}
@@ -289,18 +300,19 @@ export function ContactsForm({
                   disabled={!editable}
                   errors={currentErrors}
                   type={key === "phone" ? "tel" : key === "email" ? "email" : "text"}
+                  hint={key === "phone" && editable ? t("phoneHint") : undefined}
                   onChange={(text) => patch({ [key]: text })}
                 />
               ))}
               {editable ? (
-                <Field data-invalid={!!roleError}>
+                <Field data-invalid={!!roleError} className={formGridFull}>
                   <span id={fieldId(rolePath) + "-label"}>{t("role")}</span>
                   <RadioGroup
                     id={fieldId(rolePath)}
                     aria-labelledby={fieldId(rolePath) + "-label"}
                     aria-describedby={roleError ? fieldId(rolePath) + "-error" : undefined}
                     aria-invalid={!!roleError}
-                    className="mfr-contact-roles"
+                    className={"mfr-contact-roles " + formGridClass(2) + " form-grid--tight"}
                     value={panel.draft.roleId ?? ""}
                     disabled={roles.isPending || roles.isError}
                     onValueChange={(next: string) => patch({ roleId: next || null })}
@@ -321,12 +333,12 @@ export function ContactsForm({
                   {roleError && <FieldError id={fieldId(rolePath) + "-error"}>{roleError}</FieldError>}
                 </Field>
               ) : (
-                <div>
+                <div className={formGridFull}>
                   <span>{t("role")}</span>
                   <p>{role(panel.draft)}</p>
                 </div>
               )}
-              <Field orientation="horizontal" data-invalid={!!focalError} className="mfr-primary-contact">
+              <Field orientation="horizontal" data-invalid={!!focalError} className={"mfr-primary-contact " + formGridFull}>
                 <Checkbox
                   id={fieldId(focalPath)}
                   checked={panel.draft.isFocalPoint}

@@ -80,6 +80,17 @@ describe('MAN-06–15 / MAN-40 profile write contracts', () => {
     (phone) => expect(normalizeProfilePhone(phone)).toBeNull(),
   );
 
+  // P2-13 (QA 02.12.2026): the web form masks a Kazakhstan number as `+7 (___) ___-__-__`; the stored format stays
+  // E.164, so the mask is presentation only and the server contract is unchanged.
+  it.each([
+    ['+7 (700) 123-45-67', '+77001234567'],
+    ['+7 (701) 000-01-01', '+77010000101'],
+  ])('stores the masked number %s as E.164 %s', (phone, stored) => {
+    expect(normalizeProfilePhone(phone)).toBe(stored);
+    expect(contactsWriteSchema.parse({ contacts: [{ fullName: null, position: null, email: null, phone, roleId: null, isFocalPoint: false }] })
+      .contacts[0]!.phone).toBe(stored);
+  });
+
   it('validates optional company fields when supplied', () => {
     const parsed = mainInformationWriteSchema.parse({
       ...main,
