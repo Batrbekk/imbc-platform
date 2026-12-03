@@ -94,21 +94,47 @@ describe("exact submitted SME workbench REV05–09", () => {
       api.mock.calls.some(([path, init]) => String(path).endsWith("/section-decision") && init?.method === "POST"),
     ).toBe(false);
   });
-  it("REV-05: the section body uses the prototype's profile cards; the manufacturer's login address is not shown", async () => {
+  it.each([
+    { locale: "en", m: en },
+    { locale: "ru", m: ru },
+    { locale: "kk", m: kk },
+  ] as const)("REV-05: the section body uses the prototype's profile cards; the login address is read-only next to the contacts in $locale", async ({ locale, m }) => {
+    // Owner decision 03.12.2026: the IMBC specialist sees the manufacturer's sign-in email in the review, read only,
+    // in «Связь и производственные площадки» next to the company contacts; it is not in the legal card.
     const f = reviewFixture(),
       main = f.sections.main_information;
     if (main.kind !== "main_information") throw Error();
     main.data.loginEmail = "producer-login@review.local";
     stubReview("expert", {}, f);
+    mount(locale);
+    await screen.findAllByText("Demo city, Demo submitted factory address");
+    const section = active(m.profileEditor.sections.main_information);
+    const cards = Array.from(section.querySelectorAll<HTMLElement>(".profile-card.mfr-card"));
+    expect(cards.map((card) => card.querySelector("h3")?.textContent)).toEqual([m.manufacturerProfileWorkspace.brand, m.profileView.legal, m.manufacturerProfileWorkspace.connection]);
+    const connection = cards[2]!,
+      login = connection.querySelector<HTMLElement>("[data-review-login-email]")!;
+    expect(within(login).getByText(m.profileView.loginEmail)).toBeTruthy();
+    expect(within(login).getByText("producer-login@review.local")).toBeTruthy();
+    expect(within(login).getByText(m.profileView.loginHint)).toBeTruthy();
+    expect(within(connection).getByText(m.profileView.companyEmail)).toBeTruthy();
+    // Read only: no input, button or link for the address; the legal card and the other cards do not repeat it.
+    expect(login.querySelector("input, textarea, button, a")).toBeNull();
+    expect(within(section).getAllByText("producer-login@review.local")).toHaveLength(1);
+    expect(within(cards[1]!).queryByText(m.profileView.loginEmail)).toBeNull();
+    // The decision block and field remarks stay under the section.
+    expect(within(section).getByRole("region", { name: m.reviewWorkflow.sectionDecision })).toBeTruthy();
+  });
+  it("REV-05: a review without a manufacturer account shows «not specified» for the sign-in email", async () => {
+    const f = reviewFixture(),
+      main = f.sections.main_information;
+    if (main.kind !== "main_information") throw Error();
+    main.data.loginEmail = null;
+    stubReview("expert", {}, f);
     mount();
     await screen.findAllByText("Demo city, Demo submitted factory address");
-    const section = active(en.profileEditor.sections.main_information);
-    const titles = Array.from(section.querySelectorAll(".profile-card.mfr-card h3"), (node) => node.textContent);
-    expect(titles).toEqual([en.manufacturerProfileWorkspace.brand, en.profileView.legal, en.manufacturerProfileWorkspace.connection]);
-    expect(within(section).queryByText("producer-login@review.local")).toBeNull();
-    expect(within(section).queryByText(en.profileView.loginEmail)).toBeNull();
-    // The decision block and field remarks stay under the section.
-    expect(within(section).getByRole("region", { name: en.reviewWorkflow.sectionDecision })).toBeTruthy();
+    const login = active(en.profileEditor.sections.main_information).querySelector<HTMLElement>("[data-review-login-email]")!;
+    expect(within(login).getByText(en.portal.ui.notSpecified)).toBeTruthy();
+    expect(within(login).queryByText(en.profileView.loginHint)).toBeNull();
   });
   it("REV-06: explains why a section with an undecided document cannot be accepted yet", async () => {
     stubReview("expert");

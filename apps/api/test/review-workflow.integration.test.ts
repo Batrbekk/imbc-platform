@@ -330,7 +330,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     ).toMatchObject({ before: { status: 'submitted' }, after: { status: 'under_review' } });
   });
   it.each(ROLES)('HTTP gives %s only the exact role and assigned-SME workflow', async (roleName) => {
-    const { sent } = await ready(),
+    const { g, sent } = await ready(),
       path = `/api/v1/reviews/assignments/${sent.assignmentId}`;
     const roleHttp = await startHttp({
       controllers: [ReviewActionsController, ReviewAssignmentMetadataController],
@@ -347,6 +347,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
       // REV-02, REV-03: the read-only view of a review is for SMEs only.
       for (const view of [`${path}/view`, `${path}/view/sections/contacts`])
         expect((await roleHttp.get(view, roleName)).status).toBe(roleName === 'expert' ? 200 : 403);
+      // Owner decision 03.12.2026 (REV-05): the manufacturer's sign-in email is in the review projection of
+      // «Основные сведения», read only, for the SME alone — in the work and in the read-only view of the review.
+      for (const section of [`${path}/sections/main_information`, `${path}/view/sections/main_information`]) {
+        const response = await roleHttp.get(section, roleName);
+        expect(response.status, section).toBe(roleName === 'expert' ? 200 : 403);
+        const text = await response.text();
+        if (roleName !== 'expert') {
+          expect(text, section).not.toContain(g.actor.email);
+          continue;
+        }
+        const main = reviewSectionReadSchema.parse(JSON.parse(text));
+        if (main.kind !== 'main_information') throw new Error('Wrong section');
+        expect(main.data.loginEmail, section).toBe(g.actor.email);
+      }
       const meta = await roleHttp.get(`/api/v1/reviews/assignment-queue/${sent.assignmentId}`, roleName);
       expect(meta.status).toBe(roleName === 'administrator' ? 200 : 403);
       const result = await roleHttp.send('POST', `${path}/submit-result`, roleName, {});
@@ -1413,6 +1427,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
         expect(response.status).toBe(200);
         const page = await response.json();
         expect(JSON.stringify(page)).not.toContain(note);
+        // Owner decision 03.12.2026 (REV-05): the sign-in email stays in the SME's review projection only.
+        expect(JSON.stringify(page)).not.toContain(g.actor.email);
+        expect(JSON.stringify(page)).not.toContain('loginEmail');
         if (role === 'operator') {
           const operator = catalogPublicCompanySchema.parse(page);
           expect(operator.tier).toBe('tier_3');

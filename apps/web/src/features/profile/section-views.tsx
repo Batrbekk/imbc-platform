@@ -215,8 +215,9 @@ export function MainInformationView({ data }: { data: MainInformationRead }) {
   const t = useView(),
     w = useTranslations("manufacturerProfileWorkspace"),
     mode = useContext(ProfileEditModeContext),
+    staff = useFileScope().staff,
     // Проверка анкеты (REV-05, MAN-23): подписи — из сохранённой редакции, без текущего справочника.
-    regions = useProfileChoices("region", data.selectedRegions, !useFileScope().staff);
+    regions = useProfileChoices("region", data.selectedRegions, !staff);
   const value = data.editable;
   const regionName = (id: string | null) => (id && regions.choices.find((choice) => choice.value === id)?.label) || "";
   const logo = data.logo && value.logoFileId === data.logo.fileId && canDownloadFile(data.logo) &&
@@ -256,6 +257,20 @@ export function MainInformationView({ data }: { data: MainInformationRead }) {
             <Property label={t("companyEmail")}>{text(value.contactEmail)}</Property>
             <ProfileFieldRemark path="contactEmail" />
           </div>
+          {/* Решение владельца 03.12.2026 (REV-05): Специалист IMBC в проверке анкеты видит адрес входа производителя рядом
+              с контактами компании, только для чтения. Сервер отдаёт его лишь в проекции проверки, роли SME. */}
+          {staff ? (
+            <div data-review-login-email="">
+              <Property label={t("loginEmail")}>
+                {data.loginEmail ? (
+                  <>
+                    {text(data.loginEmail)}
+                    <Note>{t("loginHint")}</Note>
+                  </>
+                ) : null}
+              </Property>
+            </div>
+          ) : null}
         </div>
         <div className="mfr-subheader">
           <div>
@@ -292,7 +307,7 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
   const t = useView(),
     e = useTranslations("profileEditor"),
     format = useFormat(),
-    // Специалист IMBC в проверке анкеты (REV-05) не видит адрес входа производителя: это учётные данные, не раздел.
+    // Специалист IMBC в проверке анкеты (REV-05) видит адрес входа не здесь, а в карточке «Связь» рядом с контактами.
     staff = useFileScope().staff;
   const legal = data.legalInformation;
   // Источник Adata: в прототипе плашка без пояснения; пояснение остаётся, только когда сведения не получены.

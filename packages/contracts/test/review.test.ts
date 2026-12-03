@@ -8,6 +8,8 @@ import {
   reviewSectionDecisionInputSchema,
   reviewWorkbenchSchema,
 } from '../src/review.js';
+import { catalogMainSchema } from '../src/catalog-company.js';
+import { mainInformationReadSchema } from '../src/profile-main.js';
 import { SECTION_KINDS } from '../src/profile-sections.js';
 
 const profileId = '00000000-0000-4000-8000-000000000001';
@@ -164,5 +166,12 @@ describe('Production review contracts', () => {
         sections: view.sections.map((section) => ({ ...section, retainedFromAssignmentId: assignmentId })),
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('sign-in email in the review projection (owner decision 03.12.2026, REV-05)', () => {
+  it('is a field of the SME review section «Основные сведения», not of the operator and observer catalogue section', () => {
+    expect(Object.keys(mainInformationReadSchema.shape)).toContain('loginEmail');
+    expect(Object.keys(catalogMainSchema.shape)).not.toContain('loginEmail');
   });
 });
