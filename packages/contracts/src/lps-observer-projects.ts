@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { LOCALES } from './enums.js';
 import { lpsUuidSchema, lpsPlannedLaunchSchema, lpsSearchTextSchema } from './lps-fields.js';
-import { lpsPotentialSchema } from './lps-projects.js';
+import { lpsPortfolioSchema, lpsPotentialSchema } from './lps-projects.js';
 import { lpsOperatorReferenceSchema as ref } from './lps-operator.js';
 const n = z.int().nonnegative(),
   refKey = z.union([lpsUuidSchema, z.literal('unknown')]);
@@ -55,6 +55,11 @@ export const lpsObserverProjectOverviewSchema = z.strictObject({
   potentialByStatus: z.array(
     z.strictObject({ statusId: lpsUuidSchema, potential: lpsPotentialSchema.nullable(), count: z.int().positive() }),
   ),
+  /**
+   * Owner decision 03.12.2026: the observer sees the «Инвестиции, USD» and «Новые рабочие места» totals of its
+   * selection, as the operator does. Only the two sums: the open project projection stays without financial fields.
+   */
+  portfolio: lpsPortfolioSchema,
 });
 export type LpsObserverProject = z.output<typeof lpsObserverProjectSchema>;
 export type LpsObserverProjectList = z.output<typeof lpsObserverProjectListSchema>;

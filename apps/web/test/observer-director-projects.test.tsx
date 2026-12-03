@@ -52,7 +52,10 @@ function setup(role: "observer" | "director" | "administrator", extra: Record<st
         lastUpdatedOn: "2026-11-28",
         manufacturerProfileId: profile,
       };
-  const total = observed ? overview : { ...overview, totalCompanies: 1, commodityGroups: [] };
+  // Owner decision 03.12.2026: the observer's overview carries the two portfolio totals, as the operator's does.
+  const total = observed
+    ? { ...overview, portfolio: { investmentUsd: "59250000.75", newJobs: 1352 } }
+    : { ...overview, totalCompanies: 1, commodityGroups: [] };
   const { rowNumber: _, ...staff } = LPS_ENTRY;
   void _;
   return stubLps(role, {
@@ -155,13 +158,26 @@ describe("Phase B localization projects", () => {
     await waitFor(async () => expect(await tile(m.lpsProjects.investment)).toBe("—"));
     expect(document.body.textContent).not.toMatch(/\$59M\+|350\+/);
   });
-  it("observer has no portfolio tiles", async () => {
+  it.each([
+    { locale: "en", messages: en, money: "$59.3M", jobs: "1,352" },
+    { locale: "ru", messages: ru, money: "$59,3 млн", jobs: "1\u00a0352" },
+    { locale: "kk", messages: kk, money: "$59,3 млн", jobs: "1\u00a0352" },
+  ] as const)("observer sees the portfolio totals in $locale, without a financial field of a single project", async ({ locale, messages: m, money, jobs }) => {
+    // Owner decision 03.12.2026: «Инвестиции» and «Рабочие места» totals for the observer, as for the operator.
     setup("observer");
-    renderRoute("/lps", { locale: "en" });
-    await screen.findByText(en.lpsProjects.total);
-    expect(screen.queryByText(en.lpsProjects.investment)).toBeNull();
-    expect(screen.queryByText(en.lpsProjects.jobs)).toBeNull();
-    expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("5");
+    const { user } = renderRoute("/lps", { locale });
+    const tile = async (label: string) =>
+      (await screen.findByText(label)).closest("button")!.querySelector(".kpi-number")!.textContent!.replace(/\s/g, " ");
+    expect(await tile(m.lpsProjects.investment)).toBe(money.replace(/\s/g, " "));
+    expect(await tile(m.lpsProjects.jobs)).toBe(jobs.replace(/\s/g, " "));
+    expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("7");
+    // The project card stays the open projection: no investment, jobs, contacts or comment of the project.
+    const table = await screen.findByRole("table");
+    await user.click(within(table).getByRole("button", { name: m.lpsOperator.openDetails.replace("{company}", publicCompany) }));
+    const dialog = await screen.findByRole("dialog", { name: publicCompany });
+    expect(within(dialog).queryByText(m.lpsProjects.investment)).toBeNull();
+    expect(within(dialog).queryByText(m.lpsProjects.jobs)).toBeNull();
+    expect(dialog.textContent).not.toMatch(/59[,.]3|1[\s,\u00a0]?352/);
   });
   it("director opens the register, reads authorized internal details on demand and can manage the project", async () => {
     const api = setup("director"),

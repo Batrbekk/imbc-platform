@@ -161,6 +161,14 @@ export class LpsObserverProjectsService {
           .sort((a, b) => rank(a.id) - rank(b.id))
           .map((x) => ({ reference: x.id ? publicOperatorReference(refs.get(x.id)!) : null, count: x.count }));
       const priority = (value: LpsPotential | null) => (value === null ? 3 : ['high', 'medium', 'low'].indexOf(value));
+      // Owner decision 03.12.2026: the «Инвестиции, USD» and «Новые рабочие места» totals, as the operator gets them.
+      // Rows and filters are the open projection's own (the same as the list and the «Всего» tile); only the two sums
+      // of the record leave SQL, never a per-project value. The open projection itself stays without financial fields.
+      const [sums] = (
+        await tx.execute<{ investmentUsd: string | null; newJobs: string | null }>(sql`
+   select sum(x.investment_usd)::text "investmentUsd", sum(x.new_jobs)::text "newJobs"
+   from lps_observer_open_project e join lps_entry x on x.id=e.id and x.deleted_at is null where ${selected(q)}`)
+      ).rows;
       return lpsObserverProjectOverviewSchema.parse({
         totalEntries: values.find((x) => x.kind === 'all')!.count,
         statuses: bucket('status'),
@@ -170,6 +178,10 @@ export class LpsObserverProjectsService {
           .filter((x) => x.kind === 'matrix')
           .sort((a, b) => rank(a.id) - rank(b.id) || priority(a.potential) - priority(b.potential))
           .map((x) => ({ statusId: x.id, potential: x.potential, count: x.count })),
+        portfolio: {
+          investmentUsd: sums?.investmentUsd ?? null,
+          newJobs: sums?.newJobs == null ? null : Number(sums.newJobs),
+        },
       });
     });
   }

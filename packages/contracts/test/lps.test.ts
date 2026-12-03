@@ -5,6 +5,8 @@ import {
   lpsContactWriteSchema,
   lpsEntryWriteSchema,
   lpsInvestmentSchema,
+  lpsObserverProjectOverviewSchema,
+  lpsObserverProjectSchema,
   lpsQuerySchema,
   parseLpsLaunch,
 } from '../src/lps.js';
@@ -112,5 +114,26 @@ describe('LPS nullable business facts', () => {
       false,
     );
     expect(lpsQuerySchema.safeParse({ bin: '123456789012' }).success).toBe(false);
+  });
+});
+
+describe('observer portfolio totals (owner decision 03.12.2026)', () => {
+  const overview = { totalEntries: 1, statuses: [], regions: [], commodityTypes: [], potentialByStatus: [] };
+  it('carries exactly the two sums in the observer overview, exact decimal and «no value» as null', () => {
+    expect(lpsObserverProjectOverviewSchema.parse({ ...overview, portfolio: { investmentUsd: '9007199254740993.0012', newJobs: 700 } }).portfolio)
+      .toEqual({ investmentUsd: '9007199254740993.0012', newJobs: 700 });
+    expect(lpsObserverProjectOverviewSchema.parse({ ...overview, portfolio: { investmentUsd: null, newJobs: null } }).portfolio)
+      .toEqual({ investmentUsd: null, newJobs: null });
+    expect(lpsObserverProjectOverviewSchema.safeParse(overview).success).toBe(false);
+    expect(lpsObserverProjectOverviewSchema.safeParse({ ...overview, portfolio: { investmentUsd: null, newJobs: null, items: [] } }).success).toBe(false);
+  });
+  it('keeps the open project projection without a financial field', () => {
+    const row = {
+      id, companyName: 'Synthetic', scopeDescription: 'Pump', status: { id, code: 'planning', names: { kk: null, ru: null, en: 'Planning' } },
+      regions: [], commodityTypes: [], potential: null, plannedLaunch: null, manufacturerProfileId: null,
+    };
+    expect(lpsObserverProjectSchema.safeParse(row).success).toBe(true);
+    for (const extra of [{ investmentUsd: '1' }, { newJobs: 1 }, { comment: 'x' }, { contacts: [] }])
+      expect(lpsObserverProjectSchema.safeParse({ ...row, ...extra }).success, Object.keys(extra)[0]).toBe(false);
   });
 });

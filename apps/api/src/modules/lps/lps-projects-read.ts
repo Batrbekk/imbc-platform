@@ -65,7 +65,8 @@ export async function readLpsProjectOverview(tx: Database, query: LpsProjectOver
  * shows for the same query (all filters, as the «Всего» tile). Financial fields of a project are part of the full LPS
  * record, so only its readers get them: IMBC staff (LPS_STAFF_ROLES) and, by the owner decision 30.11.2026 (delta v1.4,
  * instead of LPS-09 and roles-matrix 28.11 «Портфель»), the operator. The observer reads its own open projection without
- * them. Projects without a value are not counted; `null` means no project of the selection has it.
+ * them; by the owner decision 03.12.2026 it gets only these two totals, computed in `LpsObserverProjectsService.overview`
+ * over its projection. Projects without a value are not counted; `null` means no project of the selection has it.
  */
 export const LPS_FULL_RECORD_READERS: readonly string[] = [...LPS_STAFF_ROLES, 'operator'];
 export async function readLpsPortfolio(tx: Database, query: LpsProjectOverviewQuery, reader: string) {

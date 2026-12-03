@@ -74,8 +74,8 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
     return {code, icon, status, count, buckets};
   });
   const max = Math.max(1, ...groups.map(group=>group.count));
-  // Portfolio tiles: sums of the selected projects from the server, only for readers of the projects' financial fields
-  // (IMBC staff and, by the owner decision 30.11.2026, the operator); the observer's answer has no `portfolio`.
+  // Portfolio tiles: sums of the selected projects from the server — IMBC staff and, by the owner decisions 30.11.2026
+  // and 03.12.2026, the operator and the observer (only the totals: the observer's project card has no financial field).
   const portfolio = overview.portfolio;
   const investment = (value: string | null) => {
     const amount = value === null ? NaN : Number(value);

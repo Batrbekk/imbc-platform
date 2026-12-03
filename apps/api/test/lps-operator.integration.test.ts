@@ -3,7 +3,7 @@ import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 import { nativeContext } from './support/native-cohort.js';
 import 'reflect-metadata';
-import { ROLES,lpsManufacturerLookupResponseSchema,LPS_OPERATOR_SORT_COLUMNS,lpsOperatorListSchema,lpsOperatorDashboardSchema,lpsOperatorEntrySchema,lpsOperatorProjectSchema,lpsOperatorEvidencePageSchema,lpsProjectListSchema,lpsProjectOverviewSchema,lpsListSchema,lpsEntryReadSchema,lpsCompanyReadSchema,type Role,type LpsEntryRead } from '@imbc/contracts';
+import { ROLES,lpsObserverProjectOverviewSchema,lpsObserverProjectSchema,lpsManufacturerLookupResponseSchema,LPS_OPERATOR_SORT_COLUMNS,lpsOperatorListSchema,lpsOperatorDashboardSchema,lpsOperatorEntrySchema,lpsOperatorProjectSchema,lpsOperatorEvidencePageSchema,lpsProjectListSchema,lpsProjectOverviewSchema,lpsListSchema,lpsEntryReadSchema,lpsCompanyReadSchema,type Role,type LpsEntryRead } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { afterAll,afterEach,beforeAll,beforeEach,describe,expect,it } from 'vitest';
@@ -94,7 +94,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect(await (await roleProjects.get(eg+'/'+first.id,'expert')).json()).toEqual(await (await roleProjects.get(dg+'/'+first.id,'director')).json());
     for(const path of ['/api/v1/lps/entries/'+first.id,'/api/v1/lps/entries','/api/v1/lps/dashboard',root+'/projects',root+'/projects/'+first.id])
       expect((await roleProjects.get(path,'observer')).status).toBe(403);
-    const before=async()=>Promise.all([og,og+'/overview',og+'/'+first.id,og+'?sort=regions',og+'?sort=commodityTypes'].map(async path=>(await roleProjects.get(path,'observer')).text()));
+    // The overview's portfolio totals follow the records' figures (owner decision 03.12.2026); the rest of the open answer does not.
+    const open=(path:string,text:string)=>path.endsWith('/overview')?JSON.stringify({...JSON.parse(text),portfolio:undefined}):text;
+    const before=async()=>Promise.all([og,og+'/overview',og+'/'+first.id,og+'?sort=regions',og+'?sort=commodityTypes'].map(async path=>open(path,await (await roleProjects.get(path,'observer')).text())));
     const [page,,detail]=await before();
     const row=JSON.parse(detail!);expect(Object.keys(row).sort()).toEqual(['id','companyName','scopeDescription','status','regions','commodityTypes','potential','plannedLaunch','manufacturerProfileId'].sort());
     expect(row.companyName).toBe(first.company.name);expect(row.manufacturerProfileId).toBeNull();expect(JSON.parse(page!).total).toBe(3);
@@ -201,25 +203,33 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     await body(await staff.send('PUT',`/api/v1/lps/entries/${first.id}`,'expert',{...write(first),potential:null}));
     expect((await projects('potentials=high')).total).toBe(0);
   });
-  it('portfolio tiles: staff readers and the operator get investment and new-job sums of the filtered selection; the observer answer has none',async()=>{
+  it('portfolio tiles: staff readers, the operator and the observer get investment and new-job sums of the filtered selection; the observer still gets no per-project figure',async()=>{
     await body(await staff.send('PUT',`/api/v1/lps/entries/${second.id}`,'expert',{...write(second),investmentUsd:'7.5',newJobs:3}));
     const overview=async(role:'director'|'expert'|'administrator'|'operator',query='')=>lpsProjectOverviewSchema.parse(await body(await roleProjects.get(`/api/v1/lps/${role}/projects/overview?${query}`,role)));
-    // Owner decision 30.11.2026 (delta v1.4): the operator reads the financial fields, so it also gets the tiles.
-    for(const role of ['director','expert','administrator','operator'] as const){
+    const observerOverview=async(query='')=>lpsObserverProjectOverviewSchema.parse(await body(await roleProjects.get(`/api/v1/lps/observer/projects/overview?${query}`,'observer')));
+    // Owner decisions: the operator reads the financial fields (30.11.2026); the observer gets only the totals (03.12.2026).
+    const expected:[string,{investmentUsd:string|null;newJobs:number|null}][]=[
       // Exact PostgreSQL numeric: the sum exceeds the float range without rounding.
-      expect((await overview(role)).portfolio,role).toEqual({investmentUsd:'9007199254741000.5012',newJobs:703});
-      expect((await overview(role,`statusIds=${refs.localized}`)).portfolio,role).toEqual({investmentUsd:'7.5',newJobs:3});
-      expect((await overview(role,'q=Fixture%20pump')).portfolio,role).toEqual({investmentUsd:'9007199254740993.0012',newJobs:700});
+      ['',{investmentUsd:'9007199254741000.5012',newJobs:703}],
+      [`statusIds=${refs.localized}`,{investmentUsd:'7.5',newJobs:3}],
+      ['q=Fixture%20pump',{investmentUsd:'9007199254740993.0012',newJobs:700}],
       // No project of the selection has a value: the tile shows «—», not 0.
-      expect((await overview(role,`statusIds=${refs.on_hold}`)).portfolio,role).toEqual({investmentUsd:null,newJobs:null});
+      [`statusIds=${refs.on_hold}`,{investmentUsd:null,newJobs:null}],
+    ];
+    for(const [query,portfolio] of expected){
+      for(const role of ['director','expert','administrator','operator'] as const)expect((await overview(role,query)).portfolio,role+query).toEqual(portfolio);
+      expect((await observerOverview(query)).portfolio,'observer '+query).toEqual(portfolio);
     }
-    for(const [path,role] of [['/api/v1/lps/observer/projects/overview','observer'],['/api/v1/lps/observer/projects/overview?q=Fixture%20pump','observer']] as const){
-      const response=await roleProjects.get(path,role);
-      expect(response.status,path).toBe(200);
-      const text=await response.text();
-      expect(JSON.parse(text),path).not.toHaveProperty('portfolio');
-      expect(text,path).not.toMatch(/portfolio|investment|newJobs|9007199254740993|\b700\b/);
+    // The open projection of a project and its list stay without financial fields, contacts or comment.
+    for(const path of ['/api/v1/lps/observer/projects','/api/v1/lps/observer/projects?q=Fixture%20pump','/api/v1/lps/observer/projects/'+first.id,'/api/v1/lps/observer/projects/'+second.id]){
+      const text=await (await roleProjects.get(path,'observer')).text();
+      expect(text,path).not.toMatch(/portfolio|investment|newJobs|contacts|comment|9007199254740993|"7\.5"/);
     }
+    const detail=lpsObserverProjectSchema.parse(await body(await roleProjects.get('/api/v1/lps/observer/projects/'+second.id,'observer')));
+    expect(Object.keys(detail).sort()).toEqual(['id','companyName','scopeDescription','status','regions','commodityTypes','potential','plannedLaunch','manufacturerProfileId'].sort());
+    // The overview of the observer has exactly the open keys plus the two totals.
+    expect(Object.keys(await body(await roleProjects.get('/api/v1/lps/observer/projects/overview','observer')) as object).sort())
+      .toEqual(['totalEntries','statuses','regions','commodityTypes','potentialByStatus','portfolio'].sort());
   });
   it('M-6 denies a catalogue-free LPS editor both lookup and profile assignment, including create; staff can search by BIN',async()=>{
     // Delta v1.4 (owner decision 30.11.2026): the administrator now reads the catalogue. The M-6 rule is kept for a
