@@ -288,7 +288,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     expect(await reread('operator')).toMatchObject({ text: edit.text, own: true });
     expect(await reread('colleague')).toMatchObject({ text: edit.text, own: false });
     expect(await (await req('other')).json()).toMatchObject({ items: [] });
-    expect((await (await http.get(notes + '?kind=note', 'expert')).json()).items[0]).toMatchObject({ id: note.id, text: edit.text });
+    expect(await (await http.get(notes + '?kind=note', 'expert')).json()).toMatchObject({ items: [{ id: note.id, text: edit.text }] });
     expect((await req('operator', '/' + note.id, 'PATCH', edit, randomUUID())).status).toBe(409);
     expect((await req('colleague', '/' + note.id, 'DELETE', { expectedVersion: 2 }, randomUUID())).status).toBe(403);
     expect((await req('operator', '/' + note.id, 'DELETE', { expectedVersion: 2 }, randomUUID())).status).toBe(200);
