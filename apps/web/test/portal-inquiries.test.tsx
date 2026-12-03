@@ -605,3 +605,30 @@ it.each(["operator", "manufacturer"] as const)(
     );
   },
 );
+
+it("P1-04: the SME comments, with files, in an answered operator ↔ manufacturer dialogue the server opens to it", async () => {
+  mockSmallScreen(false);
+  const expert: Me = { ...me, user: { ...me.user, role: "expert", organizationType: "imbc", id: id(81), organizationId: id(52), fullName: "Test specialist" } };
+  const direct = { ...row, direction: "direct", status: "received_reply", staffDirect: { operator: "Synthetic buyer", manufacturer: "Synthetic plant" } };
+  const reply = { ...message, id: id(9), senderRole: "manufacturer", authorName: "Plant engineer", body: "Rating confirmed", attachments: [] };
+  let sent: unknown = null;
+  wire({
+    "GET /api/auth/me": { body: expert },
+    ["GET " + base]: { body: { ...list, items: [direct], tabs: { ...list.tabs, direct: 1 } } },
+    ["GET " + base + "/" + row.id]: { body: { thread: direct, messages: [message, reply], canReply: true } },
+    ["POST " + base + "/" + row.id + "/messages"]: (_u, init) => {
+      sent = JSON.parse(String(init?.body));
+      const comment = { ...message, id: id(10), senderRole: "expert", authorName: "Test specialist", body: "IMBC comment", attachments: [] };
+      return Response.json({ thread: { ...direct, version: 4 }, messages: [message, reply, comment], canReply: true });
+    },
+  });
+  const { user } = renderRoute("/imbc/requests", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: row.subject }));
+  const d = within(await screen.findByRole("dialog"));
+  await d.findByText("Rating confirmed");
+  await user.type(d.getByRole("textbox", { name: "Your reply" }), "IMBC comment");
+  expect(d.getByRole("button", { name: en.portalInquiries.attach })).toBeTruthy();
+  await user.click(d.getByRole("button", { name: en.portalInquiries.sendReply }));
+  await d.findByText("IMBC comment");
+  expect(sent).toMatchObject({ body: "IMBC comment" });
+});
