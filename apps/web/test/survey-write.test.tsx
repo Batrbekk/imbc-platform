@@ -17,6 +17,7 @@ import {
   record,
   RECORD,
   request,
+  ownRequest,
   REQUEST_PATH,
   stubSurvey,
   TIME, URL as surveyPageUrl,
@@ -484,7 +485,7 @@ describe("Survey writes retain intent and exact evidence", () => {
       [`GET ${REQUEST_PATH}`]: (url) => {
         const offset = Number(url.searchParams.get("offset") ?? 0);
         return Response.json({
-          items: Array.from({ length: 50 }, (_, n) => request(offset + n + 1)),
+          items: Array.from({ length: 50 }, (_, n) => ownRequest(offset + n + 1)),
           total: 120,
           offset,
           limit: 50,

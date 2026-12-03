@@ -19,7 +19,7 @@ import { FRESHNESS, useFreshnessConfirmation } from "@/features/profile/freshnes
 import { sectionPath } from "@/features/profile/profile-data";
 import { InspectionSitePicker } from "@/features/site-survey/site-picker";
 import { useInspectionSites } from "@/features/site-survey/site-choice";
-import { readSurveyRequests, requestSurvey } from "@/features/site-survey/api";
+import { readOwnSurveyRequests, requestSurvey } from "@/features/site-survey/api";
 import { api, ApiError } from "@/lib/api";
 import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { Badge } from "@/portal/ui/badge";
@@ -108,7 +108,8 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
   const surveys = useQuery({
     queryKey: [...key(v), "survey"],
     queryFn: async ({ signal }) => {
-      const result = await readSurveyRequests("offset=0&limit=3", v.profileId, signal, true);
+      // P1-11: the latest request and how the SME closed it (outcome) decide the card after a reload.
+      const result = await readOwnSurveyRequests("offset=0&limit=1&order=desc", v.profileId, signal, true);
       if (result.items.some((r) => r.organizationId !== v.organizationId)) throw new ApiError(403, "forbidden", "");
       return result;
     },
@@ -147,7 +148,22 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
   const data = records.isSuccess ? records.data : undefined,
     lines = products.isSuccess ? products.data : undefined,
     noVerifiedProducts = lines === null,
-    survey = surveys.isSuccess ? surveys.data : undefined;
+    survey = surveys.isSuccess ? surveys.data : undefined,
+    latest = survey?.items[0],
+    outcome = latest?.outcome ?? null,
+    // Prototype `surveyLabel`: an open request — «Запрос отправлен»; a closed one — its result («Обследован IMBC»,
+    // «Срок действия истёк» when the positive record no longer counts, «Площадка не подтверждена»).
+    surveyState: { label: string; tone: "success" | "info" | "neutral" | "warning" } = latest && !outcome
+      ? { label: "development.sent", tone: "info" }
+      : outcome
+        ? outcome.result === "yes"
+          ? v.surveyed
+            ? { label: "development.surveyConfirmed", tone: "success" }
+            : { label: "development.surveyExpired", tone: "warning" }
+          : { label: "development.surveyUnconfirmed", tone: "neutral" }
+        : v.surveyed
+          ? { label: "development.surveyDone", tone: "success" }
+          : { label: "development.surveyAvailable", tone: "neutral" };
   const name = (r: OwnAgarCdpStatus) => {
     const p = lines?.items.find((p) => p.productLineIdentityId === r.productLineIdentityId);
     return p ? (productName(p, locale) ?? "—") : "—";
@@ -212,28 +228,26 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
             ) : (
               <>
                 <div>
-                  <Badge
-                    label={t(
-                      v.surveyed
-                        ? "development.surveyDone"
-                        : survey.total
-                          ? "development.sent"
-                          : "development.surveyAvailable",
-                    )}
-                    tone={v.surveyed ? "success" : survey.total ? "info" : "neutral"}
-                  />
+                  <Badge label={t(surveyState.label)} tone={surveyState.tone} />
                 </div>
                 <p className="section-subtitle">{t("development.surveyHint")}</p>
-                {survey.items[0] && (
-                  <div className="mfr-dev-survey-date">
+                {latest && (
+                  <div className={"mfr-dev-survey-date" + (outcome ? " grid gap-3 sm:grid-cols-2" : "")}>
+                    {outcome && (
+                      <Property label={t("development.surveyPrevious")}>
+                        <time className="tabular-nums" dateTime={outcome.visitStartedOn}>
+                          {f.date(outcome.visitStartedOn)}
+                        </time>
+                      </Property>
+                    )}
                     <Property label={t("development.sent")}>
-                      <time className="tabular-nums" dateTime={survey.items[0].requestedAt}>
-                        {f.date(survey.items[0].requestedAt)}
+                      <time className="tabular-nums" dateTime={latest.requestedAt}>
+                        {f.date(latest.requestedAt)}
                       </time>
                     </Property>
                   </div>
                 )}
-                {!survey.total && (
+                {(!latest || outcome) && (
                   <div>
                     <Button
                       primary
@@ -562,9 +576,10 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
       s.query.refetch({ cancelRefetch: false, throwOnError: true }),
     ]);
   });
-  const histNames = (hist.isSuccess ? hist.data.items : []).filter(
-    (h) => h.action === "profile.update.confirmation" || h.action === "profile.freshness.confirmed",
-  );
+  // P2-14: one confirmation (POST 201) writes two audit rows in one transaction — `profile.update.confirmation`
+  // (the manufacturer's act) and `profile.freshness.confirmed` (the quarter restarting as its consequence,
+  // quarterly_confirm → quarterly_reset). The list shows the act only: one action, one line.
+  const histNames = (hist.isSuccess ? hist.data.items : []).filter((h) => h.action === "profile.update.confirmation");
   const last = s.confirmedAt ?? v.lastConfirmedAt,
     view = s.view,
     stale = view && view.state !== "active";

@@ -110,6 +110,8 @@ export const siteSurveyRequestListQuerySchema = z.strictObject({
   ...page,
   name: z.string().max(200).optional(),
   profileId: uuid.optional(),
+  /** P1-11: «Развитие» reads the latest request first; the SME queue and the history keep the oldest first. */
+  order: z.enum(['asc', 'desc']).optional(),
 });
 
 /** Metadata is resolved for this record's pin, including history; it never follows the global latest upload. */
@@ -197,6 +199,24 @@ export const siteSurveyRequestListSchema = z.strictObject({
   limit: z.number().int().positive().max(100),
 });
 export type SiteSurveyRequestList = z.infer<typeof siteSurveyRequestListSchema>;
+/**
+ * P1-11: the manufacturer's own request with the outcome the SME closed it with (IMBC-20, prototype «Развитие»):
+ * only the result and the visit dates; the report, its expiry, the comment and the author stay with IMBC.
+ */
+export const siteSurveyRequestOutcomeSchema = z.strictObject({
+  result: z.enum(SITE_SURVEY_RESULTS),
+  visitStartedOn: day,
+  visitEndedOn: day.nullable(),
+  completedAt: siteSurveyTimestampSchema,
+});
+export const siteSurveyOwnRequestSchema = siteSurveyRequestReadSchema.extend({
+  outcome: siteSurveyRequestOutcomeSchema.nullable(),
+});
+export const siteSurveyOwnRequestListSchema = siteSurveyRequestListSchema.extend({
+  items: z.array(siteSurveyOwnRequestSchema).max(100),
+});
+export type SiteSurveyOwnRequest = z.infer<typeof siteSurveyOwnRequestSchema>;
+export type SiteSurveyOwnRequestList = z.infer<typeof siteSurveyOwnRequestListSchema>;
 
 /** OPR-10/GEN-13 company-page exception: only dates and a currently eligible signed report. */
 export const siteSurveyCurrentReportSchema = z

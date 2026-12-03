@@ -53,6 +53,8 @@ function titleKey(n:Pick<NoticeFeedItem,"event"|"kind"|"subject">,role:Role):str
   case "standard":return n.kind==="str"?"titles.str":n.kind==="ktre"?"titles.ktre":"titles.standard";
   case "freshness":return n.kind==="second_notice"?"titles.freshnessSecond":n.kind==="unresponsive_notice"?"titles.freshnessUnresponsive":"events.freshness";
   case "account":return n.kind&&ACCOUNT_TITLES[n.kind]?"titles."+ACCOUNT_TITLES[n.kind]:"events.account";
+  // N6 (0116): the manufacturer's own survey result; operators keep NOT-11 «Обновлены сведения об обследовании».
+  case "surveyed":return role==="manufacturer"?"titles.surveyResult":"events.surveyed";
   default:return (TITLED.has(n.event)?"titles.":"events.")+n.event;
  }
 }
@@ -78,6 +80,11 @@ function useNoticeText(role:Role){
   }
   if(n.event==="freshness")return t(n.kind==="second_notice"?"bodies.freshnessSecond":n.kind==="unresponsive_notice"?"bodies.freshnessUnresponsive":"bodies.freshness");
   if(n.event==="critical")return t("critical."+(n.kind&&["account.blocked","pull_api.revoked","auth.locked_out","failed"].includes(n.kind)?n.kind.replaceAll(".","_"):"failed"));
+  if(n.event==="surveyed"&&role==="manufacturer"){
+   const visit=n.reference&&/^\d{4}-\d{2}-\d{2}$/.test(n.reference)?f.dateNumeric(n.reference):null;
+   const outcome=n.kind==="yes"?t("bodies.surveyYes"):n.kind==="no"?t("bodies.surveyNo"):"";
+   return [outcome,visit].filter(Boolean).join(" · ");
+  }
   if(n.event==="surveyed"||n.event==="unlocked"||n.event==="subscriptionPause")return t("bodies."+n.event);
   return "";
  };
@@ -105,16 +112,21 @@ function useNoticeText(role:Role){
 }
 function EmailBadge(){const t=useTranslations("portalNotices");return <span className="notice-email" title={t("emailCopy")}><Icon name="envelope-simple"/>{t("emailBadge")}</span>}
 
+/** P1-12: id уведомлений, уже показанных этой вкладке, по контексту получателя (`scope(me)`). */
+const announcedNotices=new Map<string,Set<string>>();
 export function NoticeBell({me,open,onToggle,onClose}:{me:Me;open:boolean;onToggle:()=>void;onClose:()=>void}){
  const t=useTranslations("portalNotices"),variant=variantOf(me.user.role),[tab,setTab]=useState<"all"|"unread">("all");
  const feed=useStream(me,{limit:12,offset:0,unread:tab==="unread"},true),actions=useNoticeActions(me),text=useNoticeText(me.user.role),panel=useRef<HTMLElement>(null),loc=useLocation(),navigate=useNavigate();
  const data=feed.isError?undefined:feed.data,small=useSmallScreen(),ts=useTranslations("portal.shell"),drawer=useRef<HTMLDialogElement>(null),[settings,setSettings]=useState(false);
- const seen=useRef<Set<string>|null>(null);
  useEffect(()=>{const dialog=drawer.current;if(small&&dialog){if(open&&!dialog.open)dialog.showModal();else if(!open&&dialog.open)dialog.close()}if(open){const p=panel.current;(p?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')??p?.querySelector<HTMLElement>(".mobile-notification-close")??p?.querySelector<HTMLElement>("button,a"))?.focus({preventScroll:true})}},[open,small]);
- // `announced` прототипа: новое непрочитанное событие после первой загрузки — важный тост с «Открыть».
- useEffect(()=>{if(!data||tab!=="all")return;const known=seen.current;if(!known){seen.current=new Set(data.items.map(n=>n.id));return}
+ // `announced` прототипа: новое непрочитанное событие после первой загрузки — важный тост с «Открыть» в общей стопке
+ // (правый нижний угол, как у собственных действий). P1-12: показанные id живут в модуле на вкладку и получателя, так что
+ // повторный опрос, смена вкладки колокольчика или перемонтирование оболочки не повторяют и не теряют тост; после
+ // перезагрузки первая выдача — только точка отсчёта (в браузере ничего не хранится, apps/web/AGENTS.md).
+ const ctx=scope(me);
+ useEffect(()=>{if(!data)return;const known=announcedNotices.get(ctx);if(!known){announcedNotices.set(ctx,new Set(data.items.map(n=>n.id)));return}
   for(const n of data.items.filter(n=>!n.read&&!known.has(n.id)).slice(0,3).reverse())toast(text.title(n),{important:true,type:"info",email:n.emailDelivered,open:()=>void actions.mark(n.id,n.destination)});
-  for(const n of data.items)known.add(n.id)},[data,tab,text,actions]);
+  for(const n of data.items)known.add(n.id)},[data,ctx,text,actions]);
  const items=(data?.items??[]).slice(0,variant==="manufacturer"?6:12),unread=data?.unread??0;
  const openNotice=(n:NoticeFeedItem)=>void actions.mark(n.id,n.destination).then(ok=>{if(ok)onClose()});
  const tabs=variant!=="business"&&<div className="notification-tabs" role="tablist" aria-label={t(variant==="operator"?"listLabel":"title")}>{(["all","unread"] as const).map(k=><button key={k} type="button" role="tab" aria-selected={tab===k} tabIndex={tab===k?0:-1} onClick={()=>setTab(k)}>{t("tabs."+k)}</button>)}</div>;
