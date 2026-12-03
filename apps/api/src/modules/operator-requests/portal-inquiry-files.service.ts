@@ -25,6 +25,7 @@ import { inquiryStore } from './thread-store.js';
 
 const uploadRoute = '/api/v1/inquiries/attachments';
 const downloadRoute = '/api/v1/inquiries/:id/attachments/:fileId';
+const discardRoute = '/api/v1/inquiries/attachments/:fileId';
 const unavailable = () => new ProblemException(503, 'storage_unavailable', 'Хранилище файлов недоступно');
 const corrupt = () =>
   new ProblemException(409, 'file_content_corrupt', 'Содержимое файла не соответствует сохранённой версии');
@@ -83,6 +84,31 @@ export class PortalInquiryFilesService {
       throw error;
     }
     return meta;
+  }
+
+  /**
+   * P1-03: the author removes an own upload that was never sent (× on the file, closing the form). The row goes in the
+   * same transaction as its audit entry; the bytes are removed after the commit, so a failed storage call can only leave
+   * unreachable bytes, never a row pointing at missing content. A sent file is not found (404) and stays intact.
+   */
+  async discardUpload(actor: AuthUser, fileId: string, ip: string | null) {
+    if (!isUuid(fileId)) throw notFound();
+    const storageKey = await inquiryTransaction(this.pool, this.audit, actor, 'inquiry.write', discardRoute, ip, async (tx) => {
+      const key = await inquiryStore.discardAttachment(tx, actor, fileId);
+      await this.audit.record(
+        {
+          userId: actor.id,
+          organizationId: actor.organizationId,
+          action: 'inquiry.attachment_discarded',
+          objectType: 'inquiry_attachment',
+          objectId: fileId.toLowerCase(),
+          ip,
+        },
+        tx,
+      );
+      return key;
+    });
+    await this.discard(storageKey);
   }
 
   private async discard(storageKey: string) {

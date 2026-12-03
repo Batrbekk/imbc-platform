@@ -157,6 +157,10 @@ export const inquiryStore = {
     );
     return { id: f.id, name: f.name, mimeType: f.mimeType, sizeBytes: f.sizeBytes };
   },
+  /** P1-03: removes the author's own upload that no message has taken; returns its object key (or 404). */
+  async discardAttachment(tx: Database, a: AuthUser, f: string): Promise<string> {
+    return value(tx, sql`select portal_inquiry_discard_file(${a.id},${a.organizationId},${f})v`);
+  },
   async getAttachment(tx: Database, a: AuthUser, id: string, fileId: string): Promise<InquiryStoredAttachment> {
     return value(tx, sql`select portal_inquiry_file(${a.id},${a.organizationId},${id},${fileId})v`);
   },

@@ -7,6 +7,7 @@ import { Field, inputClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import type { Transport } from "./client";
+import { discardAll, type Discard } from "./discard";
 
 const ACCEPT = ["pdf", "jpg", "jpeg", "png", "docx", "xlsx", "pptx"];
 function useFileSize() {
@@ -26,7 +27,7 @@ export function Uploads({
   variant,
   maxFiles = 12,
 }: {
-  client: Pick<Transport, "upload">;
+  client: Pick<Transport, "upload"> & Discard;
   files: PortalInquiryAttachment[];
   change: (files: PortalInquiryAttachment[]) => void;
   busy: boolean;
@@ -161,7 +162,10 @@ export function Uploads({
                 type="button"
                 aria-label={t("removeAttachment", { name: f.name })}
                 disabled={busy || locked}
-                onClick={() => change(files.filter((x) => x.id !== f.id))}
+                onClick={() => {
+                  change(files.filter((x) => x.id !== f.id));
+                  discardAll(client, [f]);
+                }}
               >
                 <Icon name="x" />
               </button>
@@ -206,7 +210,10 @@ export function Uploads({
                 type="button"
                 aria-label={t("removeFile", { name: f.name })}
                 disabled={busy || locked}
-                onClick={() => change(files.filter((x) => x.id !== f.id))}
+                onClick={() => {
+                  change(files.filter((x) => x.id !== f.id));
+                  discardAll(client, [f]);
+                }}
               >
                 <Icon name="x" />
               </button>
@@ -256,7 +263,10 @@ export function Uploads({
               className="conversation-file-action"
               aria-label={t("removeFile", { name: f.name })}
               disabled={busy || locked}
-              onClick={() => change(files.filter((x) => x.id !== f.id))}
+              onClick={() => {
+                  change(files.filter((x) => x.id !== f.id));
+                  discardAll(client, [f]);
+                }}
             >
               <Icon name="x" />
             </button>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { useLocale, useTranslations } from "use-intl";
 import { useQuery } from "@tanstack/react-query";
@@ -18,6 +18,7 @@ import { CompanyLogo } from "@/portal/ui/logo";
 import { Panel } from "@/portal/ui/panel";
 import { useLegalFormLabels } from "@/features/catalogue/legal-form-label";
 import { type Transport } from "./client";
+import { useDiscardOnLeave } from "./discard";
 import { Uploads } from "./files";
 import { useSubmit } from "./submit";
 
@@ -93,8 +94,19 @@ export function Compose({
       ),
   });
   const company = initialProfile ? fixed.data : chosen;
-  const save = useSubmit(client, null, onSaved, onRefused);
+  // P1-03: после подтверждённой отправки вложения принадлежат сообщению; закрытая без отправки форма их удаляет.
+  const delivered = useRef(false);
+  const save = useSubmit(
+    client,
+    null,
+    (detail) => {
+      delivered.current = true;
+      onSaved(detail);
+    },
+    onRefused,
+  );
   const locked = uploading || save.sending || save.uncertain;
+  useDiscardOnLeave(client, files, () => delivered.current || save.sending || save.uncertain);
   const clear = (key: keyof typeof errors) => setErrors((e) => (e[key] ? { ...e, [key]: "" } : e));
   /** `submitRequest`: ошибки у полей (`aria-invalid`), фокус — на первое ошибочное поле. */
   function submit(e: React.FormEvent) {
@@ -159,16 +171,17 @@ export function Compose({
         id="final-request-company"
         items={(search.data?.items ?? []).map((p) => ({ profileId: p.profileId, name: nameOf(p), bin: p.bin, legalForm: p.legalForm ?? null }))}
         value={chosen ? { profileId: chosen.id, name: chosen.name, bin: chosen.bin, legalForm: chosen.legalForm ?? null } : null}
-        inputValue={chosen ? chosen.name : q}
+        inputValue={q}
+        // P1-03: Base UI сообщает название выбранного варианта сразу после `onValueChange`, когда замыкание
+        // ещё видит прежний `chosen === null`. Выбор сбрасывается только правкой текста, по текущему состоянию.
         onInputValueChange={(next) => {
-          if (chosen && next === chosen.name) return;
-          setChosen(null);
           setQ(next);
+          setChosen((current) => (current && next !== current.name ? null : current));
           clear("company");
         }}
         onValueChange={(item) => {
           setChosen(item ? { id: item.profileId, name: item.name, bin: item.bin, legalForm: item.legalForm ?? null } : null);
-          setQ("");
+          setQ(item?.name ?? "");
           clear("company");
         }}
         itemKey={(item) => item.profileId}

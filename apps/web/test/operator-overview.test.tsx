@@ -151,8 +151,8 @@ describe("operator overview OP-01", () => {
       String(url) === "/api/v1/catalog/search?agarYear=2026&agarStatus=under_assessment&pageSize=20",
     )).toBe(true));
     expect(router.state.location.search).toBe("?agarYear=2026&agarStatus=under_assessment");
-    expect(screen.getByRole("button", { name: en.portal.catalogue.subscribe }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(en.portal.catalogue.subscriptionFilterUnavailable)).toBeTruthy();
+    // P1-07: the AGAR selection is a regular search, so a subscription can save it as well (OPR-15).
+    expect(screen.getByRole("button", { name: en.portal.catalogue.subscribe }).hasAttribute("disabled")).toBe(false);
 
     await user.click(chip);
     await waitFor(() => expect(router.state.location.search).toBe(""));

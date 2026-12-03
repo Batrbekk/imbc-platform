@@ -208,7 +208,8 @@ function Record({ r }: { r: WorkRow }) {
       </div>
       {w.editable && r.own ? (
         <div className="profile-work-record-actions">
-          {(r.kind === "note" ? [true] : [false, true]).map((del) => (
+          {/* P1-06: автор изменяет и удаляет свою запись любого вида, в том числе заметку (прототип `workControls`). */}
+          {[false, true].map((del) => (
             <button
               type="button"
               key={String(del)}

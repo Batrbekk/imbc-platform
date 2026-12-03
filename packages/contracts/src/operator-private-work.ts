@@ -14,9 +14,12 @@ const kinds = [
 ] as const;
 export const workCreateSchema = z.discriminatedUnion('kind', kinds);
 export const workVersionSchema = z.strictObject({ expectedVersion: z.int().positive() });
+// P1-06 (аудит 02.12.2026): автор изменяет и удаляет свою запись любого вида, в том числе заметку, как в
+// прототипе 28.11 (delta v1.4, OP-03; вместо OPR-23 «заметки не редактируются»). Чужую запись сервер не меняет.
 export const workUpdateSchema = z.discriminatedUnion('kind', [
   kinds[0].extend(workVersionSchema.shape),
   kinds[1].extend(workVersionSchema.shape),
+  kinds[2].extend(workVersionSchema.shape),
 ]);
 export const workFileSchema = portalInquiryAttachmentSchema;
 export const workRowSchema = z.strictObject({

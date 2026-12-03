@@ -112,6 +112,22 @@ export function ExportSelectionForm({
       else Object.assign(next, { [k]: v });
       return next;
     });
+  // P1-07: «Tier 3» — как в каталоге (`catalogue-toolbar`): уровень компании Tier 3 или текущая продукция Tier 3,
+  // то есть tier=tier_3 и productTier3=true. Сохранённая выборка открывается с исходными ключами: productTier3
+  // меняется, только когда пользователь сам включает или снимает Tier 3.
+  const tierValue = [...new Set([...(selection.tier ?? []), ...(selection.productTier3 === true ? ["tier_3" as const] : [])])];
+  const setTier = (next: readonly string[]) =>
+    setSelection((s) => {
+      const was = (s.tier ?? []).includes("tier_3") || s.productTier3 === true,
+        on = next.includes("tier_3");
+      const base = next.filter((v): v is "tier_1" | "tier_2" => v === "tier_1" || v === "tier_2");
+      const tier = on && (!was || (s.tier ?? []).includes("tier_3")) ? [...base, "tier_3" as const] : base;
+      const draft: PortalExportSelection = { ...s, tier };
+      if (on && !was) draft.productTier3 = true;
+      if (!on && was) delete draft.productTier3;
+      if (!tier.length) delete draft.tier;
+      return draft;
+    });
   const authority = {
     identity: catalogDownloadContext(me.user),
     proof: client.getQueryState(meKey)?.dataUpdateCount ?? -1,
@@ -271,30 +287,38 @@ export function ExportSelectionForm({
   const facets = ["region", "group", "type", "cert", "tier", "updateStatus", "oked", "worksWith", "work"] as const;
   const chips: { key: string; label: string; clear: () => void }[] = [];
   for (const key of facets) {
-    for (const value of selection[key] ?? []) {
+    for (const value of key === "tier" ? tierValue : (selection[key] ?? [])) {
       const selected = options(key).find((o) => o.value === value);
       const label = cat("selectionChip", { label: t(key), value: selected?.label ?? String(value) });
       chips.push({
         key: key + ":" + value,
         label,
         clear: () =>
-          set(
-            key,
-            (selection[key] as readonly (string | number)[]).filter((v) => v !== value),
-          ),
+          key === "tier"
+            ? setTier(tierValue.filter((v) => v !== value))
+            : set(
+                key,
+                (selection[key] as readonly (string | number)[]).filter((v) => v !== value),
+              ),
       });
     }
   }
-  for (const key of ["q", ...fieldKeys, ...boolKeys, "productTier3", "agarYear", "agarStatus"] as const) {
+  for (const key of ["q", ...fieldKeys, ...boolKeys, "productTier3", "agarYear", "agarStatus", "adata"] as const) {
     const value = selection[key];
-    if (value === undefined || value === "") continue;
+    // Tier 3 продукции входит в чип «Уровень: Tier 3»; отдельно показывается только явное «нет».
+    if (value === undefined || value === "" || (key === "productTier3" && value === true)) continue;
     const display =
       typeof value === "boolean"
         ? t(value ? "yes" : "no")
         : typeof value === "number"
-          ? fmt.number(value)
+          ? // Год программы AGAR — не количество: без разделителя разрядов («2026», не «2,026»).
+            key === "agarYear"
+            ? String(value)
+            : fmt.number(value)
           : key === "agarStatus"
             ? cat("agarStatuses." + value)
+            : key === "adata"
+              ? cat(value === "yes" ? "adataYes" : "adataNo")
             : key.startsWith("verified") || key === "certValidUntil"
               ? fmt.date(value)
               : String(value);
@@ -427,8 +451,8 @@ export function ExportSelectionForm({
                     query={k === "type" ? type.query : undefined}
                     status={k === "type" ? type.status : undefined}
                     options={options(k)}
-                    value={selection[k] ?? []}
-                    onChange={(v) => set(k, v)}
+                    value={k === "tier" ? tierValue : (selection[k] ?? [])}
+                    onChange={(v) => (k === "tier" ? setTier(v as string[]) : set(k, v))}
                   />
                 </div>
               ))}
@@ -497,48 +521,59 @@ export function ExportSelectionForm({
                     />
                   </div>
                 ))}
-                {once && (
-                  <label className="block min-w-0">
-                    <span className={labelCss}>{t("agarYear")}</span>
-                    <input
-                      className={css}
-                      type="number"
-                      onWheel={blurOnWheel}
-                      min={2000}
-                      max={9999}
-                      value={selection.agarYear ?? ""}
-                      onChange={(e) => set("agarYear", e.target.value ? Number(e.target.value) : undefined)}
-                    />
-                  </label>
-                )}
-                {once && (
-                  <>
-                    {/* Статус AGAR недоступен без года: отключённая группа выключает кнопку выбора. */}
-                    <fieldset disabled={!selection.agarYear} className="subscription-draft-facet min-w-0 disabled:opacity-60">
-                      <span className={labelCss}>{t("agarStatus")}</span>
-                      <FilterChoice
-                        id={prefix + "-agarStatus"}
-                        label={t("agarStatus")}
-                        value={selection.agarStatus ?? ""}
-                        options={[{ value: "", label: t("all") }, ...AGAR_PROGRAM_STATUSES.map((v) => ({ value: v, label: t(v) }))]}
-                        onChange={(v) => set("agarStatus", v)}
-                        idleText={t("all")}
-                      />
-                    </fieldset>
-                    <div className="flex min-h-9 items-end gap-2 text-[13px] text-slate-700">
-                      <span className="flex h-9 items-center gap-2">
-                        <Checkbox
-                          id={prefix + "-productTier3"}
-                          checked={selection.productTier3 === true}
-                          onCheckedChange={(checked) => set("productTier3", checked || undefined)}
-                        />
-                        <label htmlFor={prefix + "-productTier3"} className="cursor-pointer">{t("productTier3")}</label>
-                      </span>
-                    </div>
-                  </>
-                )}
+                {/* P1-07: AGAR и «Проверка Adata» — в разовой выгрузке и в подписке, как в поиске каталога. */}
+                <label className="block min-w-0">
+                  <span className={labelCss}>{t("agarYear")}</span>
+                  <input
+                    className={css}
+                    id={prefix + "-agarYear"}
+                    type="number"
+                    onWheel={blurOnWheel}
+                    min={2000}
+                    max={9999}
+                    value={selection.agarYear ?? ""}
+                    onChange={(e) =>
+                      setSelection((s) => {
+                        const next = { ...s };
+                        if (e.target.value) next.agarYear = Number(e.target.value);
+                        else {
+                          delete next.agarYear;
+                          delete next.agarStatus;
+                        }
+                        return next;
+                      })
+                    }
+                  />
+                </label>
+                {/* Статус AGAR недоступен без года: отключённая группа выключает кнопку выбора. */}
+                <fieldset disabled={!selection.agarYear} className="subscription-draft-facet min-w-0 disabled:opacity-60">
+                  <span className={labelCss}>{t("agarStatus")}</span>
+                  <FilterChoice
+                    id={prefix + "-agarStatus"}
+                    label={t("agarStatus")}
+                    value={selection.agarStatus ?? ""}
+                    options={[{ value: "", label: t("all") }, ...AGAR_PROGRAM_STATUSES.map((v) => ({ value: v, label: t(v) }))]}
+                    onChange={(v) => set("agarStatus", v)}
+                    idleText={t("all")}
+                  />
+                </fieldset>
+                <div className="subscription-draft-facet min-w-0">
+                  <span className={labelCss}>{t("adata")}</span>
+                  <FilterChoice
+                    id={prefix + "-adata"}
+                    label={t("adata")}
+                    value={selection.adata ?? ""}
+                    options={[
+                      { value: "", label: cat("adataAny") },
+                      { value: "yes", label: cat("adataYes") },
+                      { value: "no", label: cat("adataNo") },
+                    ]}
+                    onChange={(v) => set("adata", v === "yes" || v === "no" ? v : undefined)}
+                    idleText={cat("adataAny")}
+                  />
+                </div>
               </div>
-              <p className="text-xs text-slate-500 mt-2">{t(once ? "onceLimits" : "scheduledLimits")}</p>
+              <p className="text-xs text-slate-500 mt-2">{t("selectionLimits")}</p>
               </CollapsibleContent>
             </Collapsible>
             <div id={prefix + "-draft-chips"}>

@@ -20,6 +20,7 @@ const doubles = vi.hoisted(() => ({
   transaction: vi.fn(),
   register: vi.fn(),
   get: vi.fn(),
+  discard: vi.fn(),
   audit: vi.fn(),
   rolledBack: new WeakSet<object>(),
 }));
@@ -28,7 +29,7 @@ vi.mock('../src/modules/operator-requests/thread-access.js', async (original) =>
   inquiryTransaction: doubles.transaction,
 }));
 vi.mock('../src/modules/operator-requests/thread-store.js', () => ({
-  inquiryStore: { registerAttachment: doubles.register, getAttachment: doubles.get },
+  inquiryStore: { registerAttachment: doubles.register, getAttachment: doubles.get, discardAttachment: doubles.discard },
 }));
 vi.mock('../src/database/transaction.js', async (original) => ({
   ...(await original<typeof import('../src/database/transaction.js')>()),
@@ -128,6 +129,26 @@ describe('private inquiry attachment lifecycle', () => {
     doubles.register.mockRejectedValueOnce(failure);
     await expect(service.upload(actor, upload('a.pdf', pdf), null)).rejects.toBe(failure);
     expect(storage.objects.size).toBe(0);
+  });
+
+  it('P1-03: discarding an own unsent upload audits it, then removes its bytes; a refused discard keeps them', async () => {
+    const { service, storage } = setup();
+    const kept = await service.upload(actor, upload('draft.pdf', pdf), null);
+    const [key] = storage.keys(bucket);
+    const missing = new ProblemException(404, 'not_found', 'Не найдено');
+    doubles.discard.mockRejectedValueOnce(missing);
+    await expect(service.discardUpload(actor, kept.id, null)).rejects.toBe(missing);
+    expect(storage.keys(bucket)).toEqual([key]);
+    doubles.discard.mockResolvedValueOnce(key);
+    doubles.audit.mockClear();
+    await service.discardUpload(actor, kept.id, '10.0.0.1');
+    expect(doubles.discard).toHaveBeenLastCalledWith(expect.anything(), actor, kept.id);
+    expect(doubles.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'inquiry.attachment_discarded', objectId: kept.id, ip: '10.0.0.1' }),
+      expect.anything(),
+    );
+    expect(storage.keys(bucket)).toEqual([]);
+    await expect(service.discardUpload(actor, 'not-a-uuid', null)).rejects.toMatchObject({ status: 404 });
   });
 
   it('retains already registered private bytes after an ambiguous commit acknowledgement', async () => {
@@ -237,6 +258,19 @@ it('serves the concrete HTTP routes as a private attachment download through the
     expect(download.headers.get('content-length')).toBe(String(pdf.length));
     expect(download.headers.get('content-type')).toBe('application/pdf');
     expect(Buffer.from(await download.arrayBuffer())).toEqual(pdf);
+    // P1-03: DELETE of an own unsent upload is 204 without a body; an unknown or sent file is 404.
+    doubles.discard.mockImplementation(async (_tx, _actor, id) => {
+      if (!staged || staged.id !== id) throw new ProblemException(404, 'not_found', 'Not found');
+      const key = staged.storageKey;
+      staged = undefined;
+      return key;
+    });
+    const removed = await fetch(base + '/attachments/' + meta.id, { method: 'DELETE' });
+    expect(removed.status).toBe(204);
+    expect(removed.headers.get('cache-control')).toBe('private, no-store');
+    expect(await removed.text()).toBe('');
+    expect((await fetch(base + '/attachments/' + meta.id, { method: 'DELETE' })).status).toBe(404);
+    expect((await fetch(base + '/attachments/not-a-file', { method: 'DELETE' })).status).toBe(404);
   } finally {
     await app.close();
   }

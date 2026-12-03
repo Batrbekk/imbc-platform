@@ -11,6 +11,9 @@ import { PortalExportWorkspaceService } from '../src/modules/catalog/portal-expo
 import { ExportSubscriptionDownloadService } from '../src/modules/catalog/export-subscription-download.service.js';
 import { CatalogDeliveryService } from '../src/modules/catalog/catalog-delivery.service.js';
 import { CatalogService } from '../src/modules/catalog/catalog.service.js';
+import { ExportSubscriptionsService } from '../src/modules/catalog/export-subscriptions.service.js';
+import { assertSavedSelectionAllowed } from '../src/modules/catalog/catalog-overview.js';
+import type { Database } from '../src/database/database.module.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
@@ -132,6 +135,45 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions an
     await pool.query("select portal_export_allocate($1,$2,$1,$2,$3,'Neutral export','csv',$4::jsonb)",[actor,org,randomUUID(),JSON.stringify(filters)]);
     const history=(await pool.query("select portal_export_history($1,$2,$1,$2,$3::jsonb) as data",[actor,org,JSON.stringify({q:'Испытательный регион',lang:'ru'})])).rows[0].data;
     expect(history.items[0].filterLabels.region[code]).toBe('Испытательный регион');
+  });
+  it('P1-07: a subscription saves and reproduces the catalogue search with Tier 3, AGAR and Adata; staff filters stay out', async () => {
+    const db = drizzle(pool, { schema, casing: 'snake_case' }),
+      audit = new AuditService(db),
+      storage = new MemoryObjectStorage();
+    const env = { S3_BUCKET_FILES: 'op06-private' } as Env;
+    const catalog = new CatalogDeliveryService(db, audit, new CatalogService(db, {} as Redis, audit), storage, env);
+    const workspace = new PortalExportWorkspaceService(db, audit, catalog, storage, env);
+    const manage = new ExportSubscriptionsService(db, audit);
+    const me: AuthUser = { id: actor, organizationId: org, organizationType: 'operator', role: 'operator', email: 'a@op06.local', fullName: null, locale: 'en' };
+    const ctx = { expectedAccountId: actor, expectedOrganizationId: org };
+    // The catalogue's «Tier 3» sends both keys (company Tier 3 or a current Tier 3 product), as the search does.
+    const search = { tier: ['tier_3'], productTier3: true, agarYear: 2026, agarStatus: 'in_implementation', adata: 'yes', sort: 'name' };
+    const created = await manage.create(me, { ...ctx, operationId: randomUUID(), groupAndType: 'same-product', name: 'Full catalogue search', format: 'csv', period: 'weekly', filters: search }, null);
+    expect(created.filters).toEqual(search);
+    const listed = async () => (await workspace.list(me, { ...ctx, q: 'Full catalogue search' }, null)).items.find((x) => x.id === created.id)!;
+    expect((await listed()).filters).toEqual(search);
+    const prepare = vi.spyOn(catalog, 'prepareExport');
+    expect(await workspace.preview(me, created.id, { ...ctx, filters: search }, null)).toMatchObject({ contractVersion: 2 });
+    expect(prepare.mock.calls.at(-1)?.[2]).toMatchObject({ productTier3: true, tier: ['tier_3'], agarYear: 2026, adata: 'yes' });
+    prepare.mockRestore();
+    const changed = { ...search, adata: 'no', agarStatus: 'ceased' };
+    const edited = await workspace.edit(me, created.id, { ...ctx, operationId: randomUUID(), expectedVersion: 1, name: 'Full catalogue search', format: 'csv', period: 'weekly', filters: changed }, null);
+    expect(edited).toMatchObject({ version: 2, filters: changed });
+    expect((await listed()).filters).toEqual(changed);
+    // PostgreSQL keeps its own allowlist: staff-only filters and unknown keys are still refused below the contract.
+    for (const extra of [{ register: 'unpublished' }, { profileStatus: ['draft'] }, { tier3: true }])
+      await expect(pool.query("select export_subscription_create($1,$2,$3,'Refused',$4::jsonb,'csv','weekly',$1,$2)",
+        [actor, org, randomUUID(), JSON.stringify({ sort: 'name', ...extra })])).rejects.toMatchObject({ code: '22023' });
+    // The same authority as the catalogue: a role without Tier 3 products cannot save Tier 3 or AGAR; Adata stays open.
+    const check = (role: AuthUser['role'], filters: Record<string, unknown>) =>
+      db.transaction((tx) => assertSavedSelectionAllowed(tx as unknown as Database, role, { sort: 'name', ...filters }));
+    await expect(check('observer', { productTier3: true })).rejects.toMatchObject({ status: 403 });
+    await expect(check('observer', { agarYear: 2026 })).rejects.toMatchObject({ status: 403 });
+    await expect(check('observer', { adata: 'yes' })).resolves.toBeUndefined();
+    await expect(check('operator', search)).resolves.toBeUndefined();
+    // A one-off export from the workspace accepts the same selection, Adata included.
+    const once = await workspace.generate(me, { ...ctx, operationId: randomUUID(), name: 'Once with Adata', format: 'csv', filters: { adata: 'no' } }, null);
+    expect(once).toMatchObject({ source: 'once', filters: { adata: 'no' } });
   });
   it('keeps active one-off receipts personal and never publishes a file for a failed job', async () => {
     const key = randomUUID();

@@ -293,6 +293,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
     expect(r.kpis.replied).toBe(1);
     expect(r.tabs.all).toBe(0);
   });
+  it('P1-03: only the author discards an own unsent upload; a sent file, another author or a reader role cannot', async () => {
+    const [op, op2] = operators as [AuthUser, AuthUser];
+    const staged = (n: string) => ({
+      id: randomUUID(), name: n + '.pdf', mimeType: 'application/pdf', sizeBytes: 64, storageKey: randomUUID(), sha256: '2'.repeat(64),
+    });
+    const kept = staged('Unsent draft'), sent = staged('Sent with the inquiry');
+    await run((tx) => store.registerAttachment(tx, op, kept));
+    await run((tx) => store.registerAttachment(tx, op, sent));
+    // A colleague of the same organisation and the read-only director are refused; the row is untouched.
+    await expect(run((tx) => store.discardAttachment(tx, op2, kept.id))).rejects.toMatchObject({ status: 404 });
+    await expect(run((tx) => store.discardAttachment(tx, director, kept.id))).rejects.toMatchObject({ status: 403 });
+    await send(op, { counterparty: 'imbc', subject: 'Bound file', body: 'Keep this file', attachmentIds: [sent.id] });
+    await expect(run((tx) => store.discardAttachment(tx, op, sent.id))).rejects.toMatchObject({ status: 404 });
+    expect(await run((tx) => store.discardAttachment(tx, op, kept.id))).toBe(kept.storageKey);
+    await expect(run((tx) => store.discardAttachment(tx, op, kept.id))).rejects.toMatchObject({ status: 404 });
+    const left = (await pool.query('select id from portal_inquiry_attachment where id=any($1::uuid[])', [[kept.id, sent.id]])).rows;
+    expect(left).toEqual([{ id: sent.id }]);
+    // A discarded upload can no longer be attached to a new inquiry.
+    await expect(
+      send(op, { counterparty: 'imbc', subject: 'Late bind', body: 'Discarded file', attachmentIds: [kept.id] }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
   it('IMBC-18 / NOT-32: the IMBC General Director reads exactly the SME projection and every write is refused', async () => {
     const [op, , foreign] = operators as [AuthUser, AuthUser, AuthUser];
     const fid = randomUUID(),

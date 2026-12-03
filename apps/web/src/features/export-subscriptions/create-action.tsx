@@ -1,6 +1,6 @@
 import { catalogFilterSchema, type ExportSubscriptionIdentity, type PortalExportSelection } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { ExportSelectionForm } from "@/features/portal-exports/selection-form";
@@ -27,19 +27,12 @@ export function CreateSubscriptionAction({
     portal = useTranslations("portal.catalogue");
   const client = useQueryClient(),
     navigate = useNavigate(),
-    small = useSmallScreen(),
-    id = useId();
+    small = useSmallScreen();
+  // P1-07: подписка сохраняет текущий поиск целиком — Tier 3, AGAR и «Проверка Adata» в том числе (OPR-15).
   const source = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(currentSearch)));
-  const unsupported =
-    source.success &&
-    (source.data.productTier3 !== undefined ||
-      source.data.agarYear !== undefined ||
-      source.data.agarStatus !== undefined ||
-      // «Проверка Adata» (delta v1.4): плановые выгрузки этот фильтр не принимают.
-      source.data.adata !== undefined);
   const [draft, setDraft] = useState<{ filters: PortalExportSelection; me: Me } | null>(null);
   function open() {
-    if (!authorityCurrent || small || !source.success || unsupported) return;
+    if (!authorityCurrent || small || !source.success) return;
     const me = client.getQueryData<Me>(meKey),
       owner = ownerScope(me);
     if (
@@ -64,15 +57,9 @@ export function CreateSubscriptionAction({
             label={trigger === "portal" ? portal("subscribe") : t("subscribe")}
             data-fa="catalogue-subscribe"
             data-mobile-desktop-only=""
-            disabled={small || !source.success || unsupported}
-            aria-describedby={unsupported ? id : undefined}
+            disabled={small || !source.success}
             onClick={open}
           />
-          {unsupported && (
-            <small id={id} className="basis-full text-slate-600" data-mobile-desktop-only="">
-              {portal("subscriptionFilterUnavailable")}
-            </small>
-          )}
         </>
       )}
       {draft && (
