@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
+import { assetsInlineLimit } from "./asset-inline.ts";
 import { devProxy } from "./dev-proxy.ts";
 import { portalCssIsolation } from "./portal-css-isolation.ts";
 
@@ -26,6 +27,8 @@ export default defineConfig(({ mode }) => ({
   server: {
     proxy: devProxy(loadEnv(mode, packageDir, "")),
   },
+  // P2-05: fonts are never inlined as `data:` URLs (`font-src 'self'`), see asset-inline.ts.
+  build: { assetsInlineLimit },
   test: {
     environment: "jsdom",
     setupFiles: ["test/setup.ts"],
