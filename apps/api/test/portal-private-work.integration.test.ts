@@ -12,6 +12,7 @@ import {
   cooperationReviewsSchema,
   cooperationReviewMarkSchema,
   workFileSchema,
+  workListSchema,
   workRowSchema,
   catalogDownloadContext,
 } from '@imbc/contracts';
@@ -256,7 +257,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
       404,
     );
   });
-  it('OPR-22–24: scopes existing work entries to the approved IMBC roles and preserves immutable notes', async () => {
+  it('OPR-22–24: scopes existing work entries to the approved IMBC roles; only the author edits or deletes a note (P1-06)', async () => {
     const notes = '/api/v1/profiles/' + profile + '/operator-activity';
     const input = { kind: 'note', text: 'Synthetic operator note', attachmentIds: [] };
     const note = workRowSchema.parse(await (await req('operator', '', 'POST', input, randomUUID())).json());
@@ -273,9 +274,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     for (const actor of ['operator', 'manufacturer', 'observer', 'administrator'] as const)
       expect((await http.get(notes + '?kind=note', actor)).status).toBe(403);
     expect(await (await req('other')).json()).toMatchObject({ items: [] });
-    expect((await req('operator', '/' + note.id, 'PATCH', { ...input, expectedVersion: 1 }, randomUUID())).status).toBe(400);
-    expect((await req('colleague', '/' + note.id, 'DELETE', { expectedVersion: 1 }, randomUUID())).status).toBe(403);
-    expect((await req('operator', '/' + note.id, 'DELETE', { expectedVersion: 1 }, randomUUID())).status).toBe(200);
+    // P1-06: a colleague of the same organisation and another operator organisation cannot change the author's note.
+    const edit = { ...input, text: 'Synthetic operator note, corrected', expectedVersion: 1 };
+    expect((await req('colleague', '/' + note.id, 'PATCH', edit, randomUUID())).status).toBe(403);
+    expect((await req('other', '/' + note.id, 'PATCH', edit, randomUUID())).status).toBe(404);
+    expect((await req('operator', '/' + note.id, 'PATCH', { ...edit, kind: 'visit', date: '2020-02-12' }, randomUUID())).status).toBe(400);
+    const edited = await req('operator', '/' + note.id, 'PATCH', edit, randomUUID());
+    expect(edited.status).toBe(200);
+    expect(workRowSchema.parse(await edited.json())).toMatchObject({ id: note.id, text: edit.text, version: 2, own: true });
+    // After a reload the author and the colleague read the correction; the other organisation still sees nothing.
+    const reread = async (actor: 'operator' | 'colleague') =>
+      workListSchema.parse(await (await req(actor)).json()).items.find((i) => i.id === note.id);
+    expect(await reread('operator')).toMatchObject({ text: edit.text, own: true });
+    expect(await reread('colleague')).toMatchObject({ text: edit.text, own: false });
+    expect(await (await req('other')).json()).toMatchObject({ items: [] });
+    expect((await (await http.get(notes + '?kind=note', 'expert')).json()).items[0]).toMatchObject({ id: note.id, text: edit.text });
+    expect((await req('operator', '/' + note.id, 'PATCH', edit, randomUUID())).status).toBe(409);
+    expect((await req('colleague', '/' + note.id, 'DELETE', { expectedVersion: 2 }, randomUUID())).status).toBe(403);
+    expect((await req('operator', '/' + note.id, 'DELETE', { expectedVersion: 2 }, randomUUID())).status).toBe(200);
     expect(await (await http.get(notes + '?kind=note', 'expert')).json()).toEqual({ items: [], hasMore: false });
 
     const bytes = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url)), form = new FormData();
