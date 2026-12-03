@@ -630,6 +630,7 @@
       "inquiry_read": "Inquiries viewed",
       "inquiry_write": "Inquiry message",
       "inquiry_attachment_uploaded": "Inquiry attachment uploaded",
+      "inquiry_attachment_discarded": "Unsent inquiry attachment removed",
       "lps_read": "Localization project viewed",
       "lps_edit": "Localization project changed",
       "lps_dashboard": "Localization summary viewed",

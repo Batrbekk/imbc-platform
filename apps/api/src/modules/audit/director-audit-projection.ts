@@ -25,7 +25,7 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
     certificate: 'schedule.changed',
   }),
   inquiries: group({
-    inquiry: 'attachment_uploaded created message_added read read_all read_marked write',
+    inquiry: 'attachment_discarded attachment_uploaded created message_added read read_all read_marked write',
     imbc_request: 'answer answered closed read send sent',
     operator_request: 'read replied reply send sent',
   }),

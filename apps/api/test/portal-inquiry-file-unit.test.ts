@@ -20,6 +20,7 @@ const doubles = vi.hoisted(() => ({
   transaction: vi.fn(),
   register: vi.fn(),
   get: vi.fn(),
+  discard: vi.fn(),
   audit: vi.fn(),
   rolledBack: new WeakSet<object>(),
 }));
@@ -28,7 +29,7 @@ vi.mock('../src/modules/operator-requests/thread-access.js', async (original) =>
   inquiryTransaction: doubles.transaction,
 }));
 vi.mock('../src/modules/operator-requests/thread-store.js', () => ({
-  inquiryStore: { registerAttachment: doubles.register, getAttachment: doubles.get },
+  inquiryStore: { registerAttachment: doubles.register, getAttachment: doubles.get, discardAttachment: doubles.discard },
 }));
 vi.mock('../src/database/transaction.js', async (original) => ({
   ...(await original<typeof import('../src/database/transaction.js')>()),
@@ -128,6 +129,26 @@ describe('private inquiry attachment lifecycle', () => {
     doubles.register.mockRejectedValueOnce(failure);
     await expect(service.upload(actor, upload('a.pdf', pdf), null)).rejects.toBe(failure);
     expect(storage.objects.size).toBe(0);
+  });
+
+  it('P1-03: discarding an own unsent upload audits it, then removes its bytes; a refused discard keeps them', async () => {
+    const { service, storage } = setup();
+    const kept = await service.upload(actor, upload('draft.pdf', pdf), null);
+    const [key] = storage.keys(bucket);
+    const missing = new ProblemException(404, 'not_found', 'Не найдено');
+    doubles.discard.mockRejectedValueOnce(missing);
+    await expect(service.discardUpload(actor, kept.id, null)).rejects.toBe(missing);
+    expect(storage.keys(bucket)).toEqual([key]);
+    doubles.discard.mockResolvedValueOnce(key);
+    doubles.audit.mockClear();
+    await service.discardUpload(actor, kept.id, '10.0.0.1');
+    expect(doubles.discard).toHaveBeenLastCalledWith(expect.anything(), actor, kept.id);
+    expect(doubles.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'inquiry.attachment_discarded', objectId: kept.id, ip: '10.0.0.1' }),
+      expect.anything(),
+    );
+    expect(storage.keys(bucket)).toEqual([]);
+    await expect(service.discardUpload(actor, 'not-a-uuid', null)).rejects.toMatchObject({ status: 404 });
   });
 
   it('retains already registered private bytes after an ambiguous commit acknowledgement', async () => {

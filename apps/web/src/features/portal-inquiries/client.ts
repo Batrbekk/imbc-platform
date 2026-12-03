@@ -151,6 +151,10 @@ export function transport(client: QueryClient, identity: string, lifetime: Abort
           headers: { "Idempotency-Key": key },
         }),
       ),
+    /** P1-03: the author removes an own unsent upload; the server refuses a sent or foreign file (404). */
+    discard: async (fileId: string) => {
+      await request<void>(root + "/attachments/" + encodeURIComponent(fileId), { method: "DELETE" });
+    },
     upload: async (file: File, signal: AbortSignal) => {
       const body = new FormData();
       body.append("file", file);

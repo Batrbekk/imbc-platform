@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { portalInquiryRecipientsSchema, type PortalInquiryAttachment, type PortalInquiryDetail } from "@imbc/contracts";
 import { useTranslations } from "use-intl";
@@ -6,6 +6,7 @@ import { Field, inputClass } from "@/portal/ui/field";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { Panel } from "@/portal/ui/panel";
 import { Button } from "@/portal/ui/button";
+import { useDiscardOnLeave } from "./discard";
 import { Uploads } from "./files";
 import { root, type Transport } from "./client";
 import { useSubmit } from "./submit";
@@ -39,8 +40,19 @@ export function RoleCompose({
     [invalid, setInvalid] = useState(false),
     [files, setFiles] = useState<PortalInquiryAttachment[]>([]),
     [busy, setBusy] = useState(false);
-  const save = useSubmit(client, null, onSaved, onRefused),
+  // P1-03: закрытая без отправки форма удаляет свои загрузки; отправленные принадлежат сообщению.
+  const delivered = useRef(false);
+  const save = useSubmit(
+      client,
+      null,
+      (detail) => {
+        delivered.current = true;
+        onSaved(detail);
+      },
+      onRefused,
+    ),
     locked = busy || save.sending || save.uncertain;
+  useDiscardOnLeave(client, files, () => delivered.current || save.sending || save.uncertain);
   useEffect(() => {
     const id = setTimeout(() => setTerm(text.trim()), 250);
     return () => clearTimeout(id);

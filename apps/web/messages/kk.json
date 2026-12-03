@@ -630,6 +630,7 @@
       "inquiry_read": "Сұрауларды қарау",
       "inquiry_write": "Сұраудағы хабарлама",
       "inquiry_attachment_uploaded": "Сұрау тіркемесі жүктелді",
+      "inquiry_attachment_discarded": "Жіберілмеген сұрау тіркемесі жойылды",
       "lps_read": "Оқшаулау жобасын қарау",
       "lps_edit": "Оқшаулау жобасын өзгерту",
       "lps_dashboard": "Оқшаулау жиынтығын қарау",

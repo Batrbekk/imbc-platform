@@ -1,6 +1,7 @@
 import { ALLOWED_FILE_TYPES } from '@imbc/contracts';
 import {
   Controller,
+  Delete,
   Get,
   Header,
   HttpCode,
@@ -40,6 +41,15 @@ export class PortalInquiryFilesController {
   @UseInterceptors(inquiryUploadInterceptor())
   upload(@Auth() auth: AuthContext, @UploadedFile() file: Express.Multer.File | undefined, @Req() req: Request) {
     return this.files.upload(auth.user, file, auditIp(req));
+  }
+
+  /** P1-03: discard an own upload that no message has taken. A sent file or another author's file is 404. */
+  @Delete('attachments/:fileId')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  @Can('inquiry.write')
+  async discard(@Auth() auth: AuthContext, @Param('fileId') fileId: string, @Req() req: Request): Promise<void> {
+    await this.files.discardUpload(auth.user, fileId, auditIp(req));
   }
 
   @Get(':id/attachments/:fileId')
