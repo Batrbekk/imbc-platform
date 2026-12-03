@@ -239,7 +239,7 @@ function OrganizationEditor({
   return (
     <Panel
       open
-      kind="admin-organization"
+      kind="admin-organization-form"
       icon="buildings"
       title={o(creating ? "add" : "editTitle")}
       dirty={dirty}

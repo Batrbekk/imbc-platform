@@ -68,8 +68,10 @@ describe("Administrator audit log (ADM-06, AUD-03)", () => {
       const query = new URL(String(list[0]), "http://localhost").searchParams;
       expect(query.getAll("kinds")).toEqual(["subscriptions"]);
       expect(query.getAll("roles")).toEqual(["operator"]);
-      // The chip names the design category.
-      expect([...document.querySelectorAll('[data-fa="remove-filter"]')].map((chip) => chip.textContent)).toEqual(["Оператор", "Подписки Операторов"]);
+      // P2-17: the active condition is shown once, in its filter, with one common reset — no chip row repeating them.
+      expect(document.querySelectorAll('[data-fa="remove-filter"]')).toHaveLength(0);
+      expect(document.querySelector('[data-fa="filter"][data-fv="adminAudit-kind"]')?.textContent).toContain("Подписки Операторов");
+      expect(document.querySelectorAll('[data-fa="reset-filters"]:not([disabled])')).toHaveLength(1);
       await user.click(screen.getByRole("button", { name: "Выгрузить CSV" }));
       await waitFor(() => expect(make).toHaveBeenCalledOnce());
       const csv = new URL(String(api.mock.calls.find(([url]) => String(url).startsWith(base + "/export?"))![0]), "http://localhost").searchParams;
@@ -80,6 +82,17 @@ describe("Administrator audit log (ADM-06, AUD-03)", () => {
       Reflect.deleteProperty(URL, "createObjectURL");
       Reflect.deleteProperty(URL, "revokeObjectURL");
     }
+  });
+
+  it("P1-09: over the CSV limit the export is disabled before any request and the hint gives the volume and how to narrow it", async () => {
+    const api = stubApi({ ...routes, ["GET " + base]: { body: { ...page, total: 48213, summary: { ...page.summary, entries: 48213 } } } });
+    renderRoute("/admin/audit", { locale: "en" });
+    await screen.findByRole("table");
+    const button = screen.getByRole("button", { name: "Export CSV" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const hint = document.getElementById(button.getAttribute("aria-describedby")!)!;
+    expect(hint.textContent).toBe("Events in this selection: 48,213. One CSV file holds up to 10,000. Narrow the period or filters to export.");
+    expect(api.mock.calls.some(([url]) => String(url).includes("/export"))).toBe(false);
   });
 
   it("an overview link ?event= opens the event card; on a phone the rows are cards without export", async () => {

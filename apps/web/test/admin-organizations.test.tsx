@@ -68,6 +68,11 @@ describe("Users → Organizations (ADM-03, prototype admin-access.js)", () => {
     const kpi = (key: string) => document.querySelector(`[data-organizations-kpi="${key}"] .kpi-value`)?.textContent;
     expect([kpi("total"), kpi("operators"), kpi("observers"), kpi("activeAccounts")]).toEqual(["3", "2", "1", "1"]);
     expect(screen.getByText("Primary operators: 1")).toBeTruthy();
+    // P2-18: the KPI counts active accounts, the column all of them; the caption gives the column's total.
+    const listedAccounts = [...document.querySelectorAll("tbody tr")].reduce((n, row) => n + Number(row.querySelectorAll("td")[3]?.textContent ?? 0), 0);
+    expect(document.querySelector('[data-organizations-kpi="activeAccounts"] .admin-kpi-caption')?.textContent).toBe(
+      t.accountsTotal.replace("{n}", String(listedAccounts)),
+    );
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([t.name, t.type, t.main, t.accountsCount, t.api, expect.any(String)]);
     // IMBC and manufacturers are not in this list (prototype); their accounts stay on the Accounts tab.
     expect(screen.queryByRole("button", { name: "IMBC" })).toBeNull();

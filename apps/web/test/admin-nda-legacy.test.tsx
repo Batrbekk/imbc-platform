@@ -25,12 +25,37 @@ it("ADM-10: historical versions are rows of “All NDA versions”; the active o
   const t = en.portalNda;
   const table = await screen.findByRole("table");
   const rows = within(table).getAllByRole("row").slice(1).map((row) => [...row.querySelectorAll("td")].slice(0, 5).map((c) => c.textContent));
+  // P2-19: an open interval reads «from …» without a hanging dash; an author without a recorded name is «Not recorded».
   expect(rows).toEqual([
-    ["v2", t.active, "13.11.2026 —", "4", "—"],
-    ["v1", t.archived, "16.06.2026 – 13.11.2026", "—", "—"],
+    ["v2", t.active, "from 13.11.2026", "4", t.authorUnrecorded],
+    ["v1", t.archived, "16.06.2026 – 13.11.2026", "—", t.authorUnrecorded],
   ]);
   // The separate “Publication history” card of the old screen is gone.
   expect(screen.queryByRole("heading", { name: en.ndaAdmin.history })).toBeNull();
   await person.click(within(table).getByRole("button", { name: "v1" }));
   expect(await screen.findByText("Synthetic earlier agreement text")).toBeTruthy();
+});
+
+it("P2-19: «Create version based on v1» opens a new draft with the text of a version published before the editions; the active text is unchanged", async () => {
+  const api = stubApi({
+    "GET /api/auth/me": { body: { user, gates: { mfa: true, responsibility: true }, homePath: "/admin/overview", otpDelivery: "email", ndaPortalEditor: true } },
+    "GET /api/v1/admin/nda/versions": {
+      body: { items: [{ ...version(1, true, "2026-11-13T10:00:00.000Z"), publishedBy: null, publishedByName: null }], nextBeforeVersion: null },
+    },
+    "GET /api/v1/admin/nda/documents": {
+      body: { items: [], active: null, activeCounts: { signed: 3, eligible: 14 }, currentVersionNumber: 1, total: 0, offset: 0, limit: 25 },
+    },
+    "GET /api/v1/admin/nda/versions/1": { body: { ...version(1, true, "2026-11-13T10:00:00.000Z"), publishedBy: null, body: "Synthetic first agreement text" } },
+  });
+  const { user: person } = renderRoute("/admin/nda", { locale: "en" });
+  const t = en.portalNda;
+  const table = await screen.findByRole("table");
+  const row = within(table).getAllByRole("row")[1]!;
+  expect([...row.querySelectorAll("td")].slice(0, 5).map((c) => c.textContent)).toEqual(["v1", t.active, "from 13.11.2026", "3", t.authorPlatform]);
+  await person.click(screen.getByRole("button", { name: t.basedOn.replace("{version}", "v1") }));
+  const dialog = await screen.findByRole("dialog");
+  await person.click(await within(dialog).findByRole("tab", { name: /РУС/ }));
+  expect(await within(dialog).findByDisplayValue("Synthetic first agreement text")).toBeTruthy();
+  // Opening the draft writes nothing: no PUT, no publication.
+  expect(api.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method && (init as RequestInit).method !== "GET")).toBe(false);
 });

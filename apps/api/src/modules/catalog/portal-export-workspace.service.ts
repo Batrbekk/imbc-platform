@@ -154,7 +154,7 @@ export class PortalExportWorkspaceService {
       portalSubscriptionViewSchema.parse(
         (
           await tx.execute(
-            sql`select portal_export_edit(${a.id}::uuid,${a.organizationId}::uuid,${s.expectedAccountId}::uuid,${s.expectedOrganizationId}::uuid,${id}::uuid,${s.operationId}::uuid,${s.expectedVersion},${s.name},${JSON.stringify(s.filters)}::jsonb,${s.format}::export_format,${s.period}::subscription_period) v`,
+            sql`select portal_export_edit(${a.id}::uuid,${a.organizationId}::uuid,${s.expectedAccountId}::uuid,${s.expectedOrganizationId}::uuid,${id}::uuid,${s.operationId}::uuid,${s.expectedVersion},${s.name},${JSON.stringify(s.filters)}::jsonb,${s.format}::export_format,${s.period}::subscription_period,${ip}::inet) v`,
           )
         ).rows[0]?.v,
       ),

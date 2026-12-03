@@ -165,6 +165,11 @@ describe("OP-07 portal route and editorial UI", () => {
     media.set(false);
     await user.click(screen.getByRole("button", { name: en.portalNews.add }));
     const dialog = await screen.findByRole("dialog");
+    // P2-11: a form offers «Cancel» on the left and its concrete action on the right; «Close» belongs to a preview.
+    expect(within(dialog).getAllByRole("button").filter((b) => b.closest("footer")).map((b) => b.textContent)).toEqual([
+      en.portalNews.cancel,
+      en.portalNews.publish,
+    ]);
     await user.click(within(dialog).getByRole("button", { name: en.portalNews.publish }));
     expect(saved).toBeUndefined();
     expect(within(dialog).getByText(en.portalNews.missing)).toBeTruthy();

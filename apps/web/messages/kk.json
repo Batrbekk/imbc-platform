@@ -500,14 +500,17 @@
       "operator_visit": "Оператор сапары",
       "portal_settings": "Портал баптаулары",
       "site_survey": "Алаңды тексеру",
-      "tech_spec_file": "STR/KTRE файлы"
+      "tech_spec_file": "STR/KTRE файлы",
+      "subscription_run": "Жазылымның іске қосылуы"
     },
     "field": {
       "status": "Күй",
       "state": "Жағдай",
       "role": "Рөл",
       "potential": "Әлеует",
-      "localization_potential": "Жергіліктендіру әлеуеті"
+      "localization_potential": "Жергіліктендіру әлеуеті",
+      "format": "Пішім",
+      "period": "Кезеңділік"
     },
     "unknownRole": "Рөлі белгісіз",
     "values": {
@@ -519,7 +522,12 @@
       "blocked": "Бұғатталған",
       "low": "Төмен",
       "medium": "Орташа",
-      "high": "Жоғары"
+      "high": "Жоғары",
+      "paused": "Тоқтатылған",
+      "deleted": "Жойылған",
+      "daily": "Күн сайын",
+      "weekly": "Апта сайын",
+      "monthly": "Ай сайын"
     },
     "category": {
       "access": "Қолжетімділік",
@@ -537,6 +545,7 @@
       "other": "Басқа"
     },
     "exportTooLarge": "Таңдау тым үлкен. CSV жүктеу үшін мерзімді немесе сүзгілерді нақтылаңыз.",
+    "exportLimit": "Таңдаудағы оқиғалар: {total}. Бір CSV файлына {limit} оқиғадан артық сыймайды. Жүктеу үшін кезеңді немесе сүзгілерді тарылтыңыз.",
     "csv": {
       "column": {
         "event_id": "Оқиға ID",
@@ -779,7 +788,8 @@
       "technical_requirements_file_replaced": "STR/KTRE файлы ауыстырылды",
       "technical_requirements_product_created": "STR/KTRE өнімі қосылды",
       "technical_requirements_product_renamed": "STR/KTRE өнімінің атауы өзгертілді",
-      "technical_requirements_product_retired": "STR/KTRE өнімі қолданыстан шығарылды"
+      "technical_requirements_product_retired": "STR/KTRE өнімі қолданыстан шығарылды",
+      "export_subscription_run": "Жазылым бойынша жүктеу"
     }
   },
   "directorOverview": {
@@ -959,6 +969,7 @@
     "langs": "Тілдер",
     "save": "Сақтау",
     "close": "Жабу",
+    "cancel": "Бас тарту",
     "publish": "Жариялау",
     "hide": "Жасыру",
     "delete": "Жою",
@@ -1197,6 +1208,10 @@
     "intro": "Портал пайдаланушылары қабылдайтын ақпаратты жария етпеу туралы келісім (NDA). Бір уақытта бір ғана нұсқа қолданылады",
     "version": "Нұсқа",
     "author": "Авторы",
+    "authorPlatform": "IMBC платформасы",
+    "authorUnrecorded": "Көрсетілмеген",
+    "since": "{date} бастап",
+    "until": "{date} дейін",
     "view": "Қарау",
     "publish": "Нұсқаны жариялау",
     "published": "Нұсқа жарияланды",
@@ -2135,6 +2150,7 @@
     "operators": "Операторлар",
     "observers": "Бақылаушылар",
     "mainCount": "Негізгі операторлар: {n}",
+    "accountsTotal": "Барлық есептік жазбалар: {n}",
     "activeAccounts": "Белсенді есептік жазбалар",
     "search": "Ұйымды іздеу",
     "type": "Түрі",
@@ -5847,6 +5863,7 @@
     "exporting": "CSV дайындалуда…",
     "exportError": "Журналды жүктеп алу мүмкін болмады. Қайталап көріңіз.",
     "exportTooLarge": "Бір файл үшін оқиғалар тым көп. Кезеңді немесе сүзгілерді тарылтыңыз.",
+    "exportLimit": "Таңдаудағы оқиғалар: {total}. Бір CSV файлына {limit} оқиғадан артық сыймайды. Жүктеу үшін кезеңді немесе сүзгілерді тарылтыңыз.",
     "search": "Оқиғаны, пайдаланушыны немесе нысанды іздеу",
     "role": "Рөл",
     "kind": "Оқиға түрі",
@@ -5944,7 +5961,8 @@
       "forecast_published": "Сұраныс болжамы жарияланды",
       "due_diligence_run_requested": "Adata тексеруі сұралды",
       "diligence_report_published": "Due Diligence есебі жарияланды",
-      "migration_invite": "Көшірілген өндірушілер шақырылды"
+      "migration_invite": "Көшірілген өндірушілер шақырылды",
+      "export_subscription_run": "Жазылым бойынша жүктеу"
     },
     "type": {
       "account": "Есептік жазба",
@@ -5960,7 +5978,8 @@
       "route": "Бет немесе API",
       "audit_log": "Аудит журналы",
       "export_subscription": "Жазылым",
-      "catalog": "Каталог"
+      "catalog": "Каталог",
+      "subscription_run": "Жазылымның іске қосылуы"
     }
   },
   "smeTier": {

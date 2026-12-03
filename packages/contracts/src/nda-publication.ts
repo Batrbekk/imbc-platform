@@ -26,6 +26,8 @@ export const ndaPublicationReceiptSchema = z.strictObject({
 
 export const ndaVersionSummarySchema = ndaPublicationReceiptSchema.extend({
   publishedBy: z.uuid().nullable(),
+  /** P2-19 (ADM-10): the publisher's full name, when the account has one; optional for an older API. */
+  publishedByName: z.string().max(500).nullable().optional(),
   isCurrent: z.boolean(),
 });
 export const ndaVersionDetailSchema = ndaVersionSummarySchema.extend({ body: z.string() });

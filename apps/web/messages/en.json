@@ -500,14 +500,17 @@
       "operator_visit": "Operator visit",
       "portal_settings": "Portal settings",
       "site_survey": "Site survey",
-      "tech_spec_file": "STR/KTRE file"
+      "tech_spec_file": "STR/KTRE file",
+      "subscription_run": "Subscription run"
     },
     "field": {
       "status": "Status",
       "state": "State",
       "role": "Role",
       "potential": "Potential",
-      "localization_potential": "Localization potential"
+      "localization_potential": "Localization potential",
+      "format": "Format",
+      "period": "Frequency"
     },
     "unknownRole": "Unknown role",
     "values": {
@@ -519,7 +522,12 @@
       "blocked": "Blocked",
       "low": "Low",
       "medium": "Medium",
-      "high": "High"
+      "high": "High",
+      "paused": "Paused",
+      "deleted": "Deleted",
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "monthly": "Monthly"
     },
     "category": {
       "access": "Access",
@@ -537,6 +545,7 @@
       "other": "Other"
     },
     "exportTooLarge": "This selection is too large. Narrow the date range or filters to download the CSV.",
+    "exportLimit": "Events in this selection: {total}. One CSV file holds up to {limit}. Narrow the period or filters to export.",
     "csv": {
       "column": {
         "event_id": "Event ID",
@@ -779,7 +788,8 @@
       "technical_requirements_file_replaced": "STR/KTRE file replaced",
       "technical_requirements_product_created": "STR/KTRE product added",
       "technical_requirements_product_renamed": "STR/KTRE product renamed",
-      "technical_requirements_product_retired": "STR/KTRE product retired"
+      "technical_requirements_product_retired": "STR/KTRE product retired",
+      "export_subscription_run": "Subscription export run"
     }
   },
   "directorOverview": {
@@ -959,6 +969,7 @@
     "langs": "Languages",
     "save": "Save",
     "close": "Close",
+    "cancel": "Cancel",
     "publish": "Publish",
     "hide": "Hide",
     "delete": "Delete",
@@ -1197,6 +1208,10 @@
     "intro": "Portal users accept the non-disclosure agreement (NDA). Only one version is active at a time",
     "version": "Version",
     "author": "Author",
+    "authorPlatform": "IMBC platform",
+    "authorUnrecorded": "Not recorded",
+    "since": "from {date}",
+    "until": "until {date}",
     "view": "View",
     "publish": "Publish version",
     "published": "Version published",
@@ -2135,6 +2150,7 @@
     "operators": "Operators",
     "observers": "Observers",
     "mainCount": "Primary operators: {n}",
+    "accountsTotal": "All accounts: {n}",
     "activeAccounts": "Active accounts",
     "search": "Search organizations",
     "type": "Type",
@@ -5847,6 +5863,7 @@
     "exporting": "Preparing CSV…",
     "exportError": "Could not export the log. Try again.",
     "exportTooLarge": "Too many events for one file. Narrow the period or filters.",
+    "exportLimit": "Events in this selection: {total}. One CSV file holds up to {limit}. Narrow the period or filters to export.",
     "search": "Search events, users or objects",
     "role": "Role",
     "kind": "Event type",
@@ -5944,7 +5961,8 @@
       "forecast_published": "Demand forecast published",
       "due_diligence_run_requested": "Adata check requested",
       "diligence_report_published": "Due Diligence report published",
-      "migration_invite": "Migrated manufacturers invited"
+      "migration_invite": "Migrated manufacturers invited",
+      "export_subscription_run": "Subscription export run"
     },
     "type": {
       "account": "Account",
@@ -5960,7 +5978,8 @@
       "route": "Page or API",
       "audit_log": "Audit log",
       "export_subscription": "Subscription",
-      "catalog": "Catalogue"
+      "catalog": "Catalogue",
+      "subscription_run": "Subscription run"
     }
   },
   "smeTier": {

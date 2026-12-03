@@ -500,14 +500,17 @@
       "operator_visit": "Визит оператора",
       "portal_settings": "Настройки портала",
       "site_survey": "Обследование площадки",
-      "tech_spec_file": "Файл STR/KTRE"
+      "tech_spec_file": "Файл STR/KTRE",
+      "subscription_run": "Запуск подписки"
     },
     "field": {
       "status": "Статус",
       "state": "Состояние",
       "role": "Роль",
       "potential": "Потенциал",
-      "localization_potential": "Потенциал локализации"
+      "localization_potential": "Потенциал локализации",
+      "format": "Формат",
+      "period": "Периодичность"
     },
     "unknownRole": "Роль неизвестна",
     "values": {
@@ -519,7 +522,12 @@
       "blocked": "Заблокировано",
       "low": "Низкий",
       "medium": "Средний",
-      "high": "Высокий"
+      "high": "Высокий",
+      "paused": "Приостановлено",
+      "deleted": "Удалено",
+      "daily": "Ежедневно",
+      "weekly": "Еженедельно",
+      "monthly": "Ежемесячно"
     },
     "category": {
       "access": "Доступ",
@@ -537,6 +545,7 @@
       "other": "Другое"
     },
     "exportTooLarge": "Выборка слишком велика. Чтобы скачать CSV, сократите период или уточните фильтры.",
+    "exportLimit": "Событий в выборке: {total}. В один файл CSV помещается не больше {limit}. Сузьте период или фильтры, чтобы выгрузить.",
     "csv": {
       "column": {
         "event_id": "ID события",
@@ -779,7 +788,8 @@
       "technical_requirements_file_replaced": "Заменён файл STR/KTRE",
       "technical_requirements_product_created": "Добавлена продукция STR/KTRE",
       "technical_requirements_product_renamed": "Переименована продукция STR/KTRE",
-      "technical_requirements_product_retired": "Продукция STR/KTRE выведена из употребления"
+      "technical_requirements_product_retired": "Продукция STR/KTRE выведена из употребления",
+      "export_subscription_run": "Выгрузка по подписке"
     }
   },
   "directorOverview": {
@@ -959,6 +969,7 @@
     "langs": "Языки",
     "save": "Сохранить",
     "close": "Закрыть",
+    "cancel": "Отмена",
     "publish": "Опубликовать",
     "hide": "Скрыть",
     "delete": "Удалить",
@@ -1197,6 +1208,10 @@
     "intro": "Соглашение о неразглашении (NDA), принимаемое пользователями портала. Одновременно активна только одна версия",
     "version": "Версия",
     "author": "Автор",
+    "authorPlatform": "Платформа IMBC",
+    "authorUnrecorded": "Не указан",
+    "since": "с {date}",
+    "until": "по {date}",
     "view": "Просмотреть",
     "publish": "Опубликовать версию",
     "published": "Версия опубликована",
@@ -2135,6 +2150,7 @@
     "operators": "Операторы",
     "observers": "Наблюдатели",
     "mainCount": "Основных операторов: {n}",
+    "accountsTotal": "Всего учётных записей: {n}",
     "activeAccounts": "Активных учётных записей",
     "search": "Найти организацию",
     "type": "Тип",
@@ -5847,6 +5863,7 @@
     "exporting": "Готовим CSV…",
     "exportError": "Не удалось выгрузить журнал. Повторите попытку.",
     "exportTooLarge": "Слишком много событий для одного файла. Сузьте период или фильтры.",
+    "exportLimit": "Событий в выборке: {total}. В один файл CSV помещается не больше {limit}. Сузьте период или фильтры, чтобы выгрузить.",
     "search": "Найти событие, пользователя или объект",
     "role": "Роль",
     "kind": "Тип события",
@@ -5944,7 +5961,8 @@
       "forecast_published": "Опубликован прогноз спроса",
       "due_diligence_run_requested": "Запрошена проверка Adata",
       "diligence_report_published": "Опубликован отчёт Due Diligence",
-      "migration_invite": "Приглашены перенесённые производители"
+      "migration_invite": "Приглашены перенесённые производители",
+      "export_subscription_run": "Выгрузка по подписке"
     },
     "type": {
       "account": "Учётная запись",
@@ -5960,7 +5978,8 @@
       "route": "Страница или API",
       "audit_log": "Журнал аудита",
       "export_subscription": "Подписка",
-      "catalog": "Каталог"
+      "catalog": "Каталог",
+      "subscription_run": "Запуск подписки"
     }
   },
   "smeTier": {
