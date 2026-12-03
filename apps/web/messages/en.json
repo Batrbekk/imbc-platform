@@ -321,7 +321,7 @@
       "role": "IMBC specialist",
       "ddRequests": "Due Diligence inquiries",
       "unanswered": "Unanswered inquiries",
-      "recent": "Recent inquiries about checks and new messages",
+      "recent": "Recent inquiries",
       "run": "Run check",
       "answer": "Reply",
       "view": "Open",
@@ -1708,7 +1708,7 @@
     "sheetTitle": "Menu",
     "signOutAs": "Sign out ({email})",
     "sheetDescription": "Platform sections",
-    "lps": "LPS register",
+    "lps": "Localization project register",
     "reviewAssignments": "Review assignments",
     "siteSurveyRequests": "Survey requests",
     "operatorRequests": "Requests to IMBC",
@@ -3467,9 +3467,9 @@
     "certificateNumber": "Certificate number: {number}"
   },
   "lps": {
-    "title": "LPS register",
+    "title": "Localization project register",
     "description": "Localisation proposals, products and services.",
-    "companies": "LPS companies",
+    "companies": "Localization project companies",
     "table": "Table",
     "dashboard": "Dashboard",
     "filters": "Filters",
@@ -3484,8 +3484,8 @@
     "applyDates": "Apply dates",
     "addCity": "Add city filter",
     "removeCity": "Remove city: {city}",
-    "newEntry": "New LPS entry",
-    "editEntry": "Edit LPS entry",
+    "newEntry": "New localization project",
+    "editEntry": "Edit localization project",
     "entryDescription": "Company, product / service and status are required. Other business values may be unknown.",
     "newCompany": "New company",
     "editCompany": "Edit company",
@@ -3527,7 +3527,7 @@
     "deleting": "Deleting…",
     "close": "Close",
     "retry": "Retry",
-    "loading": "Loading LPS…",
+    "loading": "Loading…",
     "referenceSearch": "Search: {label}",
     "addReference": "Add: {label}",
     "referenceError": "Could not load reference choices.",
@@ -3539,7 +3539,7 @@
     "retired": "Retired",
     "legacy": "Legacy",
     "lcLegacy": "LC (legacy)",
-    "tbd": "TBD — to be decided",
+    "tbd": "To be determined",
     "page": "Page {page} of {pages}",
     "found": "{count, plural, one {{total} entry} other {{total} entries}}",
     "foundCompanies": "{count, plural, one {{total} company} other {{total} companies}}",
@@ -3549,21 +3549,21 @@
     "totalCompanies": "Distinct companies",
     "dashboardHint": "Counts use the current filters. An entry may belong to several regions or groups; these category totals are not added together. Select a count to see its entries.",
     "drilldown": "Show entries: {name} ({count})",
-    "empty": "No LPS entries yet",
+    "empty": "No localization projects yet",
     "emptyDescription": "Saved localisation proposals will appear here.",
     "emptyEditableDescription": "Add a company and a localisation proposal to begin.",
-    "emptyCompanies": "No LPS companies yet",
+    "emptyCompanies": "No localization project companies yet",
     "noMatches": "No matching entries",
     "noMatchesDescription": "Change or clear the current filters.",
     "invalidFilters": "This address contains invalid filters. Clear them to continue.",
-    "tableDescription": "LPS entries. Scroll horizontally to read all columns.",
+    "tableDescription": "Localization projects. Scroll horizontally to read all columns.",
     "savedAt": "Last saved",
     "discardTitle": "Discard unsaved changes?",
     "discardDescription": "Your current form changes will be lost.",
     "keepEditing": "Keep editing",
     "discard": "Discard changes",
     "deleteCompany": "Delete company",
-    "deleteEntry": "Delete LPS entry",
+    "deleteEntry": "Delete localization project",
     "deleteCompanyDescription": "A company can be deleted only after all its active entries have been deleted.",
     "deleteEntryDescription": "The entry will disappear from the register and dashboard. Its history is retained.",
     "columns": {
@@ -3589,23 +3589,23 @@
     },
     "errors": {
       "validation": "Check the required company, product / service and status, launch period, numbers, location pairs and contact methods.",
-      "forbidden": "You do not have access to the LPS register.",
+      "forbidden": "You do not have access to the localization project register.",
       "session": "Sign in again to continue.",
-      "sessionChanged": "Your session changed. Reload the LPS register to continue.",
+      "sessionChanged": "Your session changed. Reload the localization project register to continue.",
       "notFound": "This record is no longer available. Your form changes have been kept.",
       "busy": "Another action is using this record. Try again shortly.",
       "reference": "Select valid current reference values. Existing retired choices can be retained in their original fields.",
       "childScope": "A location or contact no longer belongs to this entry. Check the form before saving again.",
       "profileLinkRequiresCatalog": "Only an SME or the general director can change the project company or its manufacturer profile link.",
-      "companyInUse": "This company has active LPS entries. Delete those entries before deleting the company.",
-      "defaultUnavailable": "The LPS reference values are not yet available. Contact IMBC.",
+      "companyInUse": "This company has active localization projects. Delete those projects before deleting the company.",
+      "defaultUnavailable": "The localization project reference values are not yet available. Contact IMBC.",
       "conflict": "The record changed or cannot be saved now. Your form changes have been kept.",
       "unexpected": "Could not complete this action. Your form changes have been kept; try again."
     },
     "savingDescription": "A save is in progress. Wait for its result before leaving this page.",
     "rowsPerPage": "Rows per page",
     "details": "Details",
-    "detailsTitle": "LPS entry details",
+    "detailsTitle": "Localization project details",
     "detailsDescription": "Full current business information. This view does not change the entry.",
     "openDetails": "View record for {company}",
     "sourceEvidence": {
@@ -4396,7 +4396,7 @@
       "add": "Add project",
       "edit": "Edit project",
       "company": "Company",
-      "companyHint": "A company from the LPS register. If it is not listed, create a new one.",
+      "companyHint": "A company of the localization project register. If it is not listed, create a new one.",
       "scope": "Localization scope",
       "region": "Region",
       "productType": "Product type",
@@ -4412,7 +4412,7 @@
       "save": "Save",
       "deleteTitle": "Delete project",
       "deleteWarning": "The project will be removed from the register and stage totals",
-      "deleteCompanyTitle": "Delete LPS company"
+      "deleteCompanyTitle": "Delete company"
     },
     "addProject": "Add project",
     "title": "Localization Projects",
@@ -4446,20 +4446,23 @@
     "levels": {
       "high": "High",
       "medium": "Medium",
-      "low": "Low",
-      "none": "Not assessed"
+      "low": "Low"
     },
     "stages": {
       "planning": "Planning",
       "in_process": "In Progress",
       "localized": "Localized",
-      "on_hold": "On hold"
+      "on_hold": "Stopped"
     },
     "definitions": {
       "high": "Strong prospects for localization",
       "medium": "Prospects depend on meeting project conditions",
-      "low": "Limited scope for localization",
-      "none": "Not assessed yet: the hatched part of the bar"
+      "low": "Limited scope for localization"
+    },
+    "launch": {
+      "quarter": "Q{quarter} {year}",
+      "range": "{from} – {to}",
+      "tbd": "To be determined"
     },
     "profileLookup": {
       "label": "Catalog manufacturer",
@@ -4490,7 +4493,7 @@
     "attachmentsShown": "Shown {shown} of {total}"
   },
   "lpsOperator": {
-    "title": "LPS register",
+    "title": "Localization project register",
     "description": "Seven approved fields. Read only.",
     "columns": {
       "company": "Company",

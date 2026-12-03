@@ -1,5 +1,5 @@
 import { focusManager } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { Me } from "@/lib/session";
@@ -475,4 +475,24 @@ it('FC-06: a published commodity row opens its own scoped page reader; denied pi
  const release=uuid(87), commodity=item.commodity.id;
  const calls=stubApi({'GET /api/auth/me':{body:{...session,portalForecastDocuments:true}},['GET '+forecast]:{body:published},['GET '+forecast+'/commodity-documents']:{body:{versionId:edition.id,releaseId:release,items:[{commodityId:commodity,label:item.commodity.name,available:true}]}},['POST '+forecast+'/commodity-documents/'+release+'/'+commodity+'/page']:(_url,init)=>{expect(new Headers(init?.headers).get('x-imbc-forecast-account')).toBe(scope.expectedAccountId);expect(JSON.parse(String(init?.body))).toMatchObject({...scope,page:1,zoom:'fit'});return Response.json({code:'nda_required'},{status:403});}});
  const {user}=renderRoute(route,{locale:'en'});await user.click(await screen.findByRole('button',{name:item.subcommodity.name}));const pane=await screen.findByRole('dialog',{name:item.commodity.name});await waitFor(()=>expect(pane.querySelector('[role="alert"]')?.textContent).toMatch(/Data unavailable/));expect(pane.querySelector('canvas,a[href]')).toBeNull();expect(calls.mock.calls.some(([u])=>String(u).endsWith('/'+release+'/'+commodity+'/page'))).toBe(true);
+});
+
+it('P2-20: «Действия» is a visible heading, the total sits with its numbers, and a missing PDF is known before the click',async()=>{
+ const release=uuid(88);
+ stubApi({'GET /api/auth/me':{body:{...session,portalForecastDocuments:true}},['GET '+forecast]:{body:published},['GET '+forecast+'/commodity-documents']:{body:{versionId:edition.id,releaseId:release,items:[{commodityId:item.commodity.id,label:item.commodity.name,available:false}]}}});
+ const {user}=renderRoute(route,{locale:'en'});
+ const table=await screen.findByRole('table');
+ const headers=within(table).getAllByRole('columnheader');
+ expect(headers.at(-1)!.textContent).toBe(en.portal.ui.rowActions.heading);
+ expect(headers.at(-1)!.className).toContain('row-actions-cell');
+ expect(headers.find(h=>h.getAttribute('data-column')==='Total_Estimated_until_2031')).toBeTruthy();
+ await user.click(within(table).getByRole('button',{name:item.subcommodity.name}));
+ // Without a PDF the name opens the item's details, not an empty viewer.
+ const details=await screen.findByRole('dialog',{name:en.forecastGrid.details});
+ expect(within(details).queryByText(en.portalForecastEditions.missing)).toBeNull();
+ await user.keyboard('{Escape}');
+ await user.click(table.querySelector<HTMLButtonElement>('[data-fa="forecast-menu"]')!);
+ const pdf=await screen.findByRole('menuitem',{name:new RegExp(en.portalForecastEditions.viewPdf)});
+ expect(pdf.hasAttribute('disabled')).toBe(true);
+ expect(pdf.textContent).toContain(en.portalForecastEditions.missing);
 });

@@ -10,6 +10,7 @@ import { lpsApi } from "./api";
 import { useLpsAuthority, mayLinkProfile } from "./authority";
 import { LpsError } from "./feedback";
 import { LpsSourceEvidenceDisclosure } from "./source-evidence";
+import { useLaunchText } from "@/features/lps-operator/name";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div className="min-w-0 space-y-1"><dt className="text-sm font-medium text-muted-foreground">{label}</dt><dd className="whitespace-pre-wrap wrap-anywhere">{children}</dd></div>;
@@ -18,7 +19,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 export function LpsEntryDetails({ retry, selected, actorId, returnFocus, onClose }: {
   retry: () => void; selected: { id: string; rowNumber: number } | null; actorId: string; returnFocus: RefObject<HTMLElement | null>; onClose: () => void;
 }) {
-  const t = useTranslations("lps"), project = useTranslations("lpsProjects"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), authority = useLpsAuthority();
+  const t = useTranslations("lps"), project = useTranslations("lpsProjects"), launch = useLaunchText(), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), authority = useLpsAuthority();
   // A fresh scoped read, separate from table values, so a deleted entry or lost permission never
   // displays a cached record. Source evidence has its own mounted lifetime in the dialog.
   const result = useQuery({ queryKey: [...authority.key, "entry-detail", actorId, selected?.id, locale], enabled: authority.visible && Boolean(selected), staleTime: 0, gcTime: 0, retry: false,
@@ -39,9 +40,9 @@ export function LpsEntryDetails({ retry, selected, actorId, returnFocus, onClose
           <Fact label={t("columns.commodityGroups")}>{references(row.commodityGroups)}</Fact>
           <Fact label={t("columns.scopeDescription")}>{row.scopeDescription}</Fact>
           <Fact label={t("columns.status")}>{reference(row.status)}</Fact>
-          <Fact label={project("potential")}>{project(`levels.${row.potential ?? "none"}`)}</Fact>
+          <Fact label={project("potential")}>{row.potential ? project(`levels.${row.potential}`) : "—"}</Fact>
           {row.manufacturerProfileId && mayLinkProfile(authority) && <Fact label={project("profileLookup.label")}><LinkedProfile value={row.manufacturerProfileId}/></Fact>}
-          <Fact label={t("columns.plannedLaunch")}>{row.plannedLaunch === "TBD" ? t("tbd") : row.plannedLaunch ?? "—"}</Fact>
+          <Fact label={t("columns.plannedLaunch")}>{launch(row.plannedLaunch)}</Fact>
           <Fact label={t("columns.comment")}>{row.comment ?? "—"}</Fact>
           <Fact label={t("columns.investmentUsd")}>{format.decimal(row.investmentUsd)}</Fact>
           <Fact label={t("columns.newJobs")}>{row.newJobs === null ? "—" : format.number(row.newJobs)}</Fact>

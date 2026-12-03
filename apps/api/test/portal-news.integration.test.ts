@@ -220,7 +220,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const rows = await projects();
       expect(rows).toHaveLength(1);
       expect(rows[0]!.company).toBeNull();
+      // P2-10: the automatic heading names the company and the object, so several project events differ in the feed.
+      expect(rows[0]!.title).toBe('New localization project: Fixture LPS — published register item');
+      const ruItem = portalNewsList
+        .parse(await (await req('observer', 'news?category=company&language=ru')).json())
+        .items.find((n) => n.id === rows[0]!.id);
+      expect(ruItem?.title).toBe('Новый проект по локализации: Fixture LPS — published register item');
       expect(JSON.stringify(rows)).not.toContain('confidential-review-comment');
+      // An edited heading is the editor's: it is shown as stored.
+      await pool.query("update portal_news_item set title_i18n=title_i18n||'{\"en\":\"Edited heading\"}'::jsonb where id=$1", [rows[0]!.id]);
+      expect((await projects())[0]!.title).toBe('Edited heading');
       await pool.query('update lps_entry set deleted_at=now(),deleted_by=$2 where id=$1', [entry, by]);
       expect(await projects()).toHaveLength(0);
       expect((await req('director', 'news/' + rows[0]!.id)).status).toBe(404);

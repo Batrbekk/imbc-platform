@@ -120,6 +120,9 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
     <div id="catalogue-advanced-collapse" className="catalogue-advanced-collapse" data-open={String(open)} aria-hidden={!open} inert={!open}>
       <div className="catalogue-advanced-clip">
         <div id="catalogue-advanced-panel" className="catalogue-advanced-panel" role="group" aria-label={t("advancedGroup")}>
+          {/* P2-06: the API fields below the design's own (OKED, work, cooperation count, update status) have their label
+              above; an idle trigger says «Все» instead of repeating a long label («Сотрудничество с крупными операторами»
+              was cut to «…с крупными оп...» at 1440 px). The design's own fields keep the field name, as in the prototype. */}
           <div className="catalogue-advanced-grid">
             <AdvancedField id="catalogue-tnved-prefix" label={t("tnvedPrefix")}>
               <input
@@ -197,7 +200,7 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
             )}
             {/* Ниже — поля API, которых нет в прототипе, в том же оформлении. */}
             {canReadWork && <AdvancedField id="catalogue-work-filter" label={activity("section")}>
-                <Filter id="catalogue|work" triggerId="catalogue-work-filter" label={activity("section")} value={filters.work}
+                <Filter id="catalogue|work" triggerId="catalogue-work-filter" label={activity("section")} idleText={t("adataAny")} value={filters.work}
                   options={CATALOG_PRIVATE_WORK.map(value => ({value, label: activity(`title.${value === "notes" ? "note" : value === "visits" ? "visit" : value}`)}))}
                   onChange={values => set({work: CATALOG_PRIVATE_WORK.filter(kind => values.includes(kind))})} />
             </AdvancedField>}
@@ -205,6 +208,7 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
               <div id="catalogue-oked-filter">
                 <Filter
                   id="catalogue|oked"
+                  idleText={t("adataAny")}
                   label={filterText("oked")}
                   options={oked.options}
                   value={filters.oked}
@@ -228,6 +232,7 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
               <div id="catalogue-works-with-filter">
                 <Filter
                   id="catalogue|worksWith"
+                  idleText={t("adataAny")}
                   label={filterText("worksWith")}
                   options={WORKS_WITH.map((value) => ({ value, label: filterText("worksWithValue", { count: format.number(Number(value)) }) }))}
                   value={filters.worksWith}
@@ -239,6 +244,7 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
               <div id="catalogue-update-status-filter">
                 <Filter
                   id="catalogue|updateStatus"
+                  idleText={t("adataAny")}
                   label={filterText("updateStatus")}
                   options={UPDATE_STATUSES.map((value) => ({ value, label: status(value) }))}
                   value={filters.updateStatus}

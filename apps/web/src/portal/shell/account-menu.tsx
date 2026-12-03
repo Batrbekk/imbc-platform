@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 
 import type { Me, useLogout } from "@/lib/session";
-import { personInitials } from "@/portal/ui/format";
+import { initials, personInitials } from "@/portal/ui/format";
 import { Icon } from "@/portal/ui/icon";
 
 /** Код роли на аватаре, когда имени нет (`RBAC.active.code` в js/rbac.js). */
@@ -104,7 +104,8 @@ export function AccountMenu({
           if (open) trigger.current?.focus({ preventScroll: true });
         }}
       >
-        <span id="avatar-initials">{personInitials(fullName) || ROLE_CODE[role]}</span>
+        {/* P2-10: without a full name (a manufacturer registered by a company) the company's initials, not the role code. */}
+        <span id="avatar-initials">{personInitials(fullName) || (role === "manufacturer" ? initials(me.organizationName) : "") || ROLE_CODE[role]}</span>
       </button>
       <div id="account-menu" className="shell-menu" hidden={!open} ref={panel}>
         <div className="shell-account-summary">

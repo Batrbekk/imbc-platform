@@ -76,6 +76,36 @@ describe("operator overview OP-01", () => {
     expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("50.0%");
   });
 
+  it("P2-09: the inactive switch reflects its value in position, colour and aria-checked, and keeps it across a reload", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/dashboard/overview?lang=en": { body: OVERVIEW },
+      "GET /api/v1/dashboard/overview?updateStatus=active%2Coutdated&lang=en": { body: { ...OVERVIEW, total: 6 } },
+    });
+    const { user, router } = renderRoute("/dashboard", { locale: "en" });
+    const toggle = await screen.findByRole("switch", { name: en.portal.overview.inactive });
+    const thumb = () => document.getElementById("toggle-inactive-thumb")!.className;
+    // Default (delta v1.4, OPR-01): on — right, primary colour, no parameter in the address.
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.className).toContain("bg-primary");
+    expect(thumb()).toContain("translate-x-[18px]");
+    expect(router.state.location.search).toBe("");
+    await user.click(toggle);
+    await screen.findByRole("link", { name: "Show selection (6)" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(toggle.className).toContain("bg-slate-300");
+    expect(thumb()).toContain("translate-x-[3px]");
+    expect(new URLSearchParams(router.state.location.search).get("updateStatus")).toBe("active,outdated");
+    cleanup();
+    // A reload of the same address starts with the switch off and the matching selection.
+    renderRoute("/dashboard?updateStatus=active%2Coutdated", { locale: "en" });
+    const again = await screen.findByRole("switch", { name: en.portal.overview.inactive });
+    expect(again.getAttribute("aria-checked")).toBe("false");
+    await screen.findByRole("link", { name: "Show selection (6)" });
+    await user.click(again);
+    await waitFor(() => expect(again.getAttribute("aria-checked")).toBe("true"));
+  });
+
   it("does not infer the import state from zero published participants; the catalogue honours explicit unloaded metadata", async () => {
     const counts = { under_assessment: 0, recommendations_issued: 0, in_implementation: 0, ceased: 0 };
     stubApi({

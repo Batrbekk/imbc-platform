@@ -6,6 +6,7 @@ import { AuthLayout, type AuthRouteHandle } from "@/routes/auth/layout";
 import { LoginPage } from "@/routes/auth/login";
 import { InitialNdaPage } from "@/routes/auth/initial-nda";
 import { RegisterPage } from "@/routes/auth/register";
+import { ResetPasswordPage } from "@/routes/auth/reset-password";
 import { ResponsibilityPage } from "@/routes/auth/responsibility";
 import { VerifyPage } from "@/routes/auth/verify";
 import { HomePage } from "@/routes/home";
@@ -50,6 +51,8 @@ export const routes: RouteObject[] = [
           { path: "auth/verify", handle: { authView: "verify" } satisfies AuthRouteHandle, element: <VerifyPage /> },
           { path: "auth/responsibility", handle: { authView: "responsibility" } satisfies AuthRouteHandle, element: <ResponsibilityPage /> },
           { path: "auth/nda", handle: { authView: "nda" } satisfies AuthRouteHandle, element: <InitialNdaPage /> },
+          // P2-04: a direct address of the recovery screen goes into the identity service's recovery, as «Забыли пароль?».
+          { path: "reset-password", handle: { authView: "login" } satisfies AuthRouteHandle, element: <ResetPasswordPage /> },
         ],
       },
       {

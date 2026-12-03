@@ -1,7 +1,7 @@
 import { can, catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
@@ -31,6 +31,19 @@ type Criteria = {
   includeInactive: boolean;
 };
 const EMPTY: Criteria = { region: [], group: [], type: [], includeInactive: true };
+type LocalCriteria = Omit<Criteria, "includeInactive">;
+/**
+ * P2-09: «Показать неактивные» lives in the address, in the catalogue's format (OPR-05, delta v1.4): on by default and
+ * without a parameter; off writes `updateStatus=active,outdated`. A reload or a new sign-in to the same address keeps it.
+ */
+const ACTIVE_ONLY = "active,outdated";
+function strip(value: Criteria): LocalCriteria;
+function strip(value: Partial<Criteria>): Partial<LocalCriteria>;
+function strip(value: Partial<Criteria>): Partial<LocalCriteria> {
+  const { includeInactive: ignored, ...rest } = value;
+  void ignored;
+  return rest;
+}
 const queryFor = (s: Criteria) => serializeCatalog({
   region: s.region, group: s.group, type: s.type, updateStatus: s.includeInactive ? [] : ["active", "outdated"],
 });
@@ -103,7 +116,23 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const common = useTranslations("common");
   const fmt = useFormat();
   const mobile = useSmallScreen();
-  const [criteria, set] = useState(EMPTY);
+  const [local, setLocal] = useState<LocalCriteria>(strip(EMPTY));
+  const [params, setParams] = useSearchParams();
+  const includeInactive = params.get("updateStatus") !== ACTIVE_ONLY;
+  const criteria: Criteria = { ...local, includeInactive };
+  const writeInactive = (value: boolean) => {
+    if (value === includeInactive) return;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.delete("updateStatus");
+      else next.set("updateStatus", ACTIVE_ONLY);
+      return next;
+    }, { replace: true, preventScrollReset: true });
+  };
+  const set = (next: Criteria) => {
+    setLocal(strip(next));
+    writeInactive(next.includeInactive);
+  };
   const [expandedRegions,setExpandedRegions]=useState(false);
   const [typesOpen, setTypesOpen] = useState(false);
   const snapshot = useRef<Criteria | null>(null);
@@ -126,10 +155,14 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const typeCounts = !typesQuery ? base : typesQuery===query ? results : typesQuery===comparisonQuery ? regional : typesQuery===denominatorQuery ? population : extraTypes;
   const selected = results.data;
   const all = base.data;
-  const patch = (diff: Partial<Criteria>) => set((value) => ({ ...value, ...diff }));
-  const toggleRegion = (code: string) => set((value) => ({ ...value, region: toggle(value.region, code) }));
-  const toggleGroup = (group: CommodityGroup) => set((value) => ({ ...value, group: toggle(value.group, group) }));
-  const toggleType = (type: string) => set((value) => ({ ...value, type: toggle(value.type, type) }));
+  const patch = (diff: Partial<Criteria>) => {
+    if (diff.includeInactive !== undefined) writeInactive(diff.includeInactive);
+    const rest = strip(diff);
+    if (Object.keys(rest).length) setLocal((value) => ({ ...value, ...rest }));
+  };
+  const toggleRegion = (code: string) => setLocal((value) => ({ ...value, region: toggle(value.region, code) }));
+  const toggleGroup = (group: CommodityGroup) => setLocal((value) => ({ ...value, group: toggle(value.group, group) }));
+  const toggleType = (type: string) => setLocal((value) => ({ ...value, type: toggle(value.type, type) }));
   const drilldown = (filter: string) => {
     const params = new URLSearchParams(filter); if (role === "director" || role === "expert" || role === "administrator") params.set("register", "published");
     return params.size ? "?" + params.toString() : "";
@@ -286,8 +319,9 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
     { id: "listings", label: t("products"), value: fmt.number(data.production.products), caption: t("verified"), icon: "stack" },
     { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(COMMODITY_GROUPS.length) }), icon: "squares-four" },
     { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{fmt.number(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap gap-1">
-      {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums"
-        to={addFilter("productTier3", "true", { tier: "tier_3" })}>{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</Link>}
+      {/* P2-03: the link is the 44 px touch area on a phone, the pill inside keeps the design's size. */}
+      {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="kpi-tier3-link inline-flex items-center"
+        to={addFilter("productTier3", "true", { tier: "tier_3" })}><span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums">{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</span></Link>}
     </span>, icon: "shield-check" },
     { id: "catalogue-share", label: t("share"), value: pct, caption: t("shareOf", { total: fmt.number(all) }), icon: "chart-pie" },
   ];

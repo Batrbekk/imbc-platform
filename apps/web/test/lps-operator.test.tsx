@@ -91,7 +91,8 @@ describe('Human-approved LPS7 operator route',()=>{
   it('the actual OP-04 route drills down to a stage and rating, without disclosing an unlinked profile',async()=>{
     const calls=stub('operator',projectEndpoints),{user,router}=renderRoute('/lps/operator?q=Fixture',{locale:'en'});
     await screen.findByRole('heading',{name:en.lpsProjects.title});
-    await user.click(await screen.findByRole('button',{name:'Group Alpha, High, 1'}));
+    // P2-02: a known stage code is named by the glossary, not by the stored dictionary name.
+    await user.click(await screen.findByRole('button',{name:'Planning, High, 1'}));
     const params=new URLSearchParams(router.state.location.search);
     expect(params.get('q')).toBe('Fixture');expect(params.getAll('statusIds')).toEqual([r]);expect(params.getAll('potentials')).toEqual(['high']);
     const table=await screen.findByRole('table');

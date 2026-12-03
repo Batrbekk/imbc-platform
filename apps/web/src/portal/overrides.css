@@ -244,24 +244,56 @@
 .portal-combobox-item { padding: 7px 32px 7px 10px; border-radius: 5px; font-size: 13px; line-height: 1.4; cursor: pointer; }
 .portal-combobox-item[data-highlighted] { background: var(--muted); }
 .portal-combobox-content [data-slot="combobox-empty"] { padding: 8px 12px; font-size: 12px; color: var(--muted-foreground); }
-/* "Progress by stage" (LPS-09): the prototype only knows rated projects; on real data most projects have no potential
- * yet. Their part of the bar gets its own neutral colour, otherwise it was transparent and its number floated in the
- * empty track. On a phone the same part is listed under the bar as text (not a filter: there is no "unrated" filter). */
-.project-potential-none {
-  /* hatched, so it does not read as "low" (solid slate-200) */
-  --potential: repeating-linear-gradient(135deg, var(--palette-slate-100) 0 4px, var(--palette-slate-200) 4px 6px);
-  --potential-value: var(--palette-slate-700);
-  --potential-dot: var(--palette-slate-300);
-  --potential-tint: var(--card);
-  --potential-ink: var(--palette-slate-600);
-  --potential-border: var(--palette-slate-300);
-}
-.project-potential-badge.project-potential-none { border-style: dashed; }
-.project-touch-segment.project-potential-none { pointer-events: none; color: var(--muted-foreground); }
+/* P2-01/P2-02: projects without a potential are not a fourth level; their part of the stage bar is the bar's empty
+ * state — the same track as no projects — so only the three levels of the design are drawn, on one scale. */
+.project-bar-fill[data-unrated] { background: transparent; }
 /* LPS portfolio tiles on a phone: a long sum ("$147,8 млн") wrapped to two lines and pushed the neighbour tile's number
  * down; the sum stays on one line and shrinks with the screen instead. */
 @media (max-width: 768px) {
   .project-kpi[data-op04-metric] .kpi-number { white-space: nowrap; font-size: clamp(18px, 5.6vw, 28px); }
+}
+/* P2-20 (QA 02.12.2026), ux-patterns «Список»: in the demand forecast table «Итого до 2031» sits on the right above its
+ * numbers (tabular figures), and «Действия» is visible on the right with the 16 px inner padding of the lists. */
+.forecast-table th[data-column="Total_Estimated_until_2031"] .sort-header-button > span { text-align: end; }
+.forecast-table [data-column="Total_Estimated_until_2031"] { font-variant-numeric: tabular-nums; }
+.forecast-table .row-actions-cell { padding-inline-end: var(--space-4); }
+/* P2-03 (QA 02.12.2026), ux-patterns «Языки и мобильный режим»: on a phone every target is at least 44 × 44 px.
+ * Controls grow to the size; text links inside a line (map attribution, e-mail and phone) get a 44 px tall hit area
+ * from padding that the negative margin takes back, so the line and its neighbours do not move. */
+@media (max-width: 768px) {
+  #op01-kpi-grid .kpi-number > a,
+  .kpi-tier3-link,
+  .standard-open,
+  .admin-line a[href^="/admin/audit"] {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--control-mobile-height);
+    min-height: var(--control-mobile-height);
+  }
+  .mobile-card-heading > :is(button, a) {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--control-mobile-height);
+    min-height: var(--control-mobile-height);
+    text-align: start;
+  }
+  [data-fa="news-profile"],
+  .filter-reset,
+  input[type="search"],
+  .profile-privacy > label {
+    min-width: var(--control-mobile-height);
+    min-height: var(--control-mobile-height);
+  }
+  .profile-privacy > label { align-items: center; }
+  .map-source-link,
+  a[href^="mailto:"],
+  a[href^="tel:"] {
+    display: inline-block;
+    max-width: 100%;
+    padding-block: 16px;
+    margin-block: -16px;
+    overflow-wrap: anywhere;
+  }
 }
 /* The prototype's preflight in utilities.css is unlayered: `button, a, input { color: inherit }` beats every layered
  * Tailwind colour utility, so shadcn buttons (`Button`, `buttonVariants` on links) showed dark text on blue and an

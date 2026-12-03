@@ -51,5 +51,10 @@ describe("initials / personInitials", () => {
     // Скобки и кавычки в имени учётной записи не попадают на аватар.
     expect(personInitials("Производитель (демо)")).toBe("ПД");
     expect(personInitials("«Тест» Иванов")).toBe("ТИ");
+    // P2-10: no mixed Cyrillic and Latin initials («АI» read as "AI"); Kazakh letters are Cyrillic.
+    expect(personInitials("Администратор IMBC")).toBe("А");
+    expect(personInitials("Ахметова Әйгерім Нұрланқызы")).toBe("АӘ");
+    expect(personInitials("Smith John")).toBe("SJ");
+    expect(personInitials("IMBC Админ Иванов")).toBe("I");
   });
 });

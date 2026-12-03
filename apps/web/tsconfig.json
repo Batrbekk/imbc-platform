@@ -16,5 +16,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "test", "vite.config.ts", "dev-proxy.ts", "portal-css-isolation.ts", "eslint.config.js"]
+  "include": ["src", "test", "vite.config.ts", "asset-inline.ts", "csp-zod.ts", "dev-proxy.ts", "portal-css-isolation.ts", "eslint.config.js"]
 }

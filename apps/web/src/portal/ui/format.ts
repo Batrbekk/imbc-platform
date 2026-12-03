@@ -14,14 +14,25 @@ export function initials(name: string | null | undefined): string {
     .toUpperCase();
 }
 
-/** Инициалы человека — `UI.personInitials` из js/ui.js: первые буквы двух первых слов. */
+/** Письменность буквы: инициалы аватара не смешивают кириллицу и латиницу. */
+function script(letter: string): "cyrillic" | "latin" | "other" {
+  return /\p{Script=Cyrillic}/u.test(letter) ? "cyrillic" : /\p{Script=Latin}/u.test(letter) ? "latin" : "other";
+}
+
+/**
+ * Инициалы человека — `UI.personInitials` из js/ui.js: первые буквы двух первых слов ФИО («фамилия, имя»).
+ * P2-10: вторая буква берётся из ближайшего слова той же письменности, что и первая: «Администратор IMBC» даёт «А»,
+ * а не смешанное «АI», похожее на латинское «AI»; казахские буквы (Ә, Ұ, Қ…) — кириллица.
+ */
 export function personInitials(name: string | null | undefined): string {
-  return String(name ?? "")
+  // Первая буква или цифра слова: «Производитель (демо)» даёт «ПД», а не «П(».
+  const firsts = String(name ?? "")
     .trim()
     .split(/\s+/)
-    .slice(0, 2)
-    // Первая буква или цифра слова: «Производитель (демо)» даёт «ПД», а не «П(».
     .map((word) => word.match(/[\p{L}\p{N}]/u)?.[0] ?? "")
-    .join("")
-    .toLocaleUpperCase();
+    .filter(Boolean);
+  const [first] = firsts;
+  if (!first) return "";
+  const second = firsts.slice(1).find((letter) => script(letter) === script(first));
+  return (first + (second ?? "")).toLocaleUpperCase();
 }

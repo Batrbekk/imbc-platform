@@ -152,6 +152,11 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const unified = screen.getByRole("button", { name: ru.portal.catalogue.unifiedRegister });
     expect(unified.textContent).toContain(ru.portal.catalogue.unifiedRegister);
     expect(unified.textContent).not.toContain(ru.portal.catalogue.unifiedAny);
+    // P2-06: a long API field has its name above; the idle trigger says «Все» and is not cut off.
+    const works = screen.getByRole("button", { name: ru.catalog.filters.worksWith });
+    expect(works.textContent).toContain(ru.portal.catalogue.adataAny);
+    expect(works.textContent).not.toContain(ru.catalog.filters.worksWith);
+    expect(screen.getByText(ru.catalog.filters.worksWith, { selector: "label" })).toBeTruthy();
     // Сортировка по умолчанию — подпись «Компания», а не значение name.
     const sort = screen.getByRole("button", { name: `Сортировка: ${ru.portal.catalogue.columns.name}` });
     expect(sort.textContent).toContain(ru.portal.catalogue.columns.name);

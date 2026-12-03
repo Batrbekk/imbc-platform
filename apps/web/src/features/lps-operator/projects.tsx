@@ -16,7 +16,7 @@ import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { PAGE_SIZES } from "@/portal/ui/table-layout";
 import { SortGlyph } from "@/portal/ui/data-table";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
-import { operatorLpsName, operatorProjectSite } from "./name";
+import { operatorLpsName, operatorProjectSite, useLaunchText, useStageName } from "./name";
 
 export type ProjectDisplay = Pick<LpsProject,"id"|"scopeDescription"|"status"|"regions"|"commodityTypes"|"potential"|"plannedLaunch"|"manufacturerProfileId"> & {
   company: {name:string}; lastUpdatedOn?:LpsProject["lastUpdatedOn"];
@@ -38,18 +38,19 @@ const snapshot = (query: LpsProjectQuery): Record<Facet, string[]> => ({
 });
 type Patch = Record<string, string | string[] | null>;
 
+// P2-02, glossary of the design: potential has three levels; a project without one shows the empty field «—».
 function PotentialBadge({ value }: { value: LpsPotential | null }) {
   const t = useTranslations("lpsProjects");
   return value
     ? <span className={`project-potential-badge project-potential-${value}`}><span className="project-potential-dot" aria-hidden="true"/>{t(`levels.${value}`)}</span>
-    : <span className="project-potential-badge project-potential-none"><span className="project-potential-dot" aria-hidden="true"/>{t("levels.none")}</span>;
+    : <span className="text-slate-400">—</span>;
 }
 
 function StageBadge({ status, detail=false }: { status: LpsOperatorReference; detail?:boolean }) {
-  const locale = useLocale();
+  const stageName = useStageName();
   const tone = status.code==="localized" ? "bg-emerald-50 text-emerald-700 border-emerald-200"
     : status.code==="in_process" ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-slate-100 text-slate-700 border-slate-200";
-  const name=operatorLpsName(status,locale);
+  const name=stageName(status);
   return <span className={`inline-flex items-center px-2.5 ${detail?"py-1 text-xs":"py-0.5 text-[11.5px]"} rounded-full border font-medium whitespace-nowrap ${tone}`} title={name}>{name}</span>;
 }
 function Monogram({name,card=false}:{name:string;card?:boolean}) {
@@ -65,7 +66,7 @@ function CompanyName({ row }: { row: ProjectDisplay }) {
 function ProjectOverview({ overview, facets, total, query, change, clear }: {
   overview: ProjectFigures; facets: ProjectFigures; total: number; query: LpsProjectQuery; change: (patch: Patch) => void; clear: () => void;
 }) {
-  const t = useTranslations("lpsProjects"), locale = useLocale(), format = useFormat(), mobile=useSmallScreen();
+  const t = useTranslations("lpsProjects"), stageName = useStageName(), format = useFormat(), mobile=useSmallScreen();
   const groups = stages.map(([code, icon]) => {
     const status = (facets.statuses.find(s=>s.reference.code===code) ?? overview.statuses.find(s=>s.reference.code===code))?.reference;
     const buckets = overview.potentialByStatus.filter(x=>x.statusId===status?.id);
@@ -87,16 +88,14 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
   const choose = (id: string, value?: LpsPotential) => change({statusIds:[id],potentials:value?[value]:null});
   const active = (id: string | undefined, level?: LpsPotential) => query.statusIds.length===1&&query.statusIds[0]===id
     && (level?query.potentials.length===1&&query.potentials[0]===level:!query.potentials.length);
-  const unrated=overview.potentialByStatus.some(bucket=>bucket.potential===null);
-  const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}
-    {unrated&&<><dt><PotentialBadge value={null}/></dt><dd className="text-slate-600 leading-relaxed">{t("definitions.none")}</dd></>}</dl>;
+  const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}</dl>;
   return <div id="op04-lps-summary" className="space-y-4"><div className="lps-dashboard" data-lps-dashboard="lps">
     <div id="op04-kpi-strip" className="lps-kpi-grid" data-kpi-tiles={portfolio?7:5}>
       <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" onClick={clear}>
         <span className="project-kpi-label"><span>{t("total")}</span><Icon name="stack"/></span><span className="kpi-number">{format.number(total)}</span>
       </button>
       {groups.map(({code, icon, status, count})=><button key={code} type="button" data-interactive="true" className="lps-kpi-tile project-kpi" disabled={!status||!count} aria-pressed={active(status?.id)} onClick={()=>status&&choose(status.id)}>
-        <span className="project-kpi-label"><span>{status?operatorLpsName(status, locale):t(`stages.${code}`)}</span><Icon name={icon}/></span>
+        <span className="project-kpi-label"><span>{status?stageName(status):t(`stages.${code}`)}</span><Icon name={icon}/></span>
         <span className="kpi-number">{format.number(count)}</span>
       </button>)}
       {portfolio&&<>
@@ -111,21 +110,22 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
     <div className="lps-dashboard-lower">
       <div className="lps-dashboard-chart"><h3 className="font-heading text-[14.5px] font-bold text-slate-900">{t("progress")}</h3>
         <div id="op04-lps-stacked-chart" className="mt-4 space-y-3">{groups.map(({code,status,count,buckets})=>{
-          const label=status?operatorLpsName(status,locale):t(`stages.${code}`);
-          const segments=buckets.toSorted((a,b)=>[...LPS_POTENTIALS,null].indexOf(a.potential)-[...LPS_POTENTIALS,null].indexOf(b.potential));
+          const label=status?stageName(status):t(`stages.${code}`);
+          // P2-01/P2-02: only the three levels are drawn, as in the design; projects without a potential stay the
+          // unfilled rest of the stage bar (its total is on the right), not a hatched fourth level.
+          const segments=buckets.flatMap(({potential,count:amount})=>potential?[{potential,count:amount}]:[])
+            .toSorted((a,b)=>LPS_POTENTIALS.indexOf(a.potential)-LPS_POTENTIALS.indexOf(b.potential));
           return <div className="lps-dashboard-stack" data-lps-portfolio-group={code} key={code}>
             <button type="button" className="project-stage-trigger" aria-pressed={active(status?.id)} disabled={!status||!count} onClick={()=>status&&choose(status.id)}>{label}</button>
-            <div className="project-bar-track" onClick={mobile&&status?()=>choose(status.id):undefined}><div className="project-bar-fill" style={{width:`${100*count/max}%`,"--segment-count":segments.length} as CSSProperties}>
-              {segments.map(({potential,count:amount})=><span key={potential??"none"} className={`project-bar-portion project-potential-${potential??"none"}`} style={{width:`${100*amount/count}%`}} title={`${t(`levels.${potential??"none"}`)}: ${format.number(amount)}`}>
-                <span aria-hidden={!!potential}>{format.number(amount)}</span>
-                {!mobile&&potential&&status&&<button type="button" className="lps-stack-seg project-segment" aria-pressed={active(status.id,potential)} aria-label={t("segment",{stage:label,potential:t(`levels.${potential}`),count:format.number(amount)})} onClick={()=>choose(status.id,potential)}/>}
+            <div className="project-bar-track" onClick={mobile&&status?()=>choose(status.id):undefined}><div className="project-bar-fill" data-unrated={segments.reduce((sum,segment)=>sum+segment.count,0)<count||undefined} style={{width:`${100*count/max}%`,"--segment-count":segments.length} as CSSProperties}>
+              {segments.map(({potential,count:amount})=><span key={potential} className={`project-bar-portion project-potential-${potential}`} style={{width:`${100*amount/count}%`}} title={`${t(`levels.${potential}`)}: ${format.number(amount)}`}>
+                <span aria-hidden="true">{format.number(amount)}</span>
+                {!mobile&&status&&<button type="button" className="lps-stack-seg project-segment" aria-pressed={active(status.id,potential)} aria-label={t("segment",{stage:label,potential:t(`levels.${potential}`),count:format.number(amount)})} onClick={()=>choose(status.id,potential)}/>}
               </span>)}
             </div></div><span className="text-right text-xs font-semibold text-slate-600 tabular-nums">{format.number(count)}</span>
-            <div className="project-touch-segments">{segments.flatMap(({potential,count:amount})=>potential&&status?[<button key={potential} type="button" className={`project-touch-segment project-potential-${potential}`} aria-pressed={active(status.id,potential)} onClick={()=>choose(status.id,potential)}>
+            <div className="project-touch-segments">{segments.flatMap(({potential,count:amount})=>status?[<button key={potential} type="button" className={`project-touch-segment project-potential-${potential}`} aria-pressed={active(status.id,potential)} onClick={()=>choose(status.id,potential)}>
               <span className="project-potential-dot" aria-hidden="true"/><span>{t(`levels.${potential}`)}</span><strong>{format.number(amount)}</strong>
-            </button>]:potential?[]:[<span key="none" className="project-touch-segment project-potential-none">
-              <span className="project-potential-dot" aria-hidden="true"/><span>{t("levels.none")}</span><strong>{format.number(amount)}</strong>
-            </span>])}</div>
+            </button>]:[])}</div>
           </div>;
         })}</div>
       </div>
@@ -155,13 +155,14 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusin
     const timer=window.setTimeout(()=>search(draft.trim()),240);
     return()=>window.clearTimeout(timer);
   },[draft,query.q]);
-  const labelFor = (ref: LpsOperatorReference | null) => ref?operatorLpsName(ref,locale):legacy("unknown");
-  const optionsFor = (refs: Array<{ reference: LpsOperatorReference | null }> | undefined) =>
-    refs?.map(({reference})=>({value:reference?.id??"unknown", label:labelFor(reference)}))??[];
+  const stageName = useStageName();
+  const labelFor = (ref: LpsOperatorReference | null, stage = false) => ref?(stage?stageName(ref):operatorLpsName(ref,locale)):legacy("unknown");
+  const optionsFor = (refs: Array<{ reference: LpsOperatorReference | null }> | undefined, stage = false) =>
+    refs?.map(({reference})=>({value:reference?.id??"unknown", label:labelFor(reference, stage)}))??[];
   const filters = [
     {key:"commodityTypeIds",id:"type",label:t("commodityTypes"),options:optionsFor(facets?.commodityTypes)},
     {key:"regionIds",id:"region",label:t("regions"),options:optionsFor(facets?.regions)},
-    {key:"statusIds",id:"stage",label:t("status"),options:optionsFor(facets?.statuses)},
+    {key:"statusIds",id:"stage",label:t("status"),options:optionsFor(facets?.statuses, true)},
     {key:"potentials",id:"potential",label:t("potential"),options:LPS_POTENTIALS.map(value=>({value,label:t(`levels.${value}`)}))},
   ] as const;
   const hasFilters=!!query.q||filters.some(filter=>query[filter.key].length)||query.commodityGroupIds.length>0||!!query.lastUpdatedFrom||!!query.lastUpdatedTo;
@@ -222,7 +223,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
   /** Extra row-menu items of a role that edits the register (SME: «Изменить», «Удалить»). */
   rowActions?:(id:string)=>RowMenuItem[];
 }) {
-  const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
+  const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), launch=useLaunchText(), locale=useLocale(), format=useFormat();
   const isMobile=useSmallScreen(), navigate=useNavigate(), actionLabel=useTranslations("portal.ui.rowActions");
   const visibleColumns=columns.filter(column=>!hideBusinessDate||column!=="lastUpdatedOn");
   const references=(values:LpsOperatorReference[])=>values.map(value=>operatorLpsName(value,locale)).join(", ");
@@ -248,7 +249,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
       case "regions": return <><div className="text-slate-800 font-medium">{references(row.regions)||t("notSpecified")}</div><div className="text-xs text-slate-500 mt-0.5 leading-snug">{references(row.commodityTypes)}</div></>;
       case "status": return <StageBadge status={row.status}/>;
       case "potential": return <PotentialBadge value={row.potential}/>;
-      case "plannedLaunch": return row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—";
+      case "plannedLaunch": return launch(row.plannedLaunch);
       case "lastUpdatedOn": return format.dateNumeric(row.lastUpdatedOn??null);
     }
   };
@@ -311,7 +312,7 @@ function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:num
  * the production site from the record's locations and the project's attachments in the design's «Вложения» block.
  */
 export function ProjectDetails({ row, close, status, audience="operator", internal, actions, details, attachments }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode; details?:LpsProjectDetails; attachments?:ReactNode }) {
-  const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), lps=useTranslations("lps"), locale=useLocale(), format=useFormat();
+  const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), launch=useLaunchText(), locale=useLocale(), format=useFormat();
   const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ")||"—";
   return <Panel open onClose={close} title={row?.company.name??legacy("details")} kind="lps-detail" eyebrow={t("projectDetail")} icon="factory"
     footer={<><Button label={legacy("close")} data-fa="close-panel"/>{actions}{row&&(row.manufacturerProfileId
@@ -323,7 +324,7 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
         <div><div className="text-xs text-slate-500">{t("scopeDescription")}</div><div className="text-sm font-semibold text-slate-900 mt-0.5">{row.scopeDescription}</div></div>
         <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/70">
           <div><div className="text-xs text-slate-500">{t("regions")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5">{row.regions.length?refs(row.regions):t("notSpecified")}</div></div>
-          <div><div className="text-xs text-slate-500">{t("plannedLaunch")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5 tabular-nums">{row.plannedLaunch==="TBD"?lps("tbd"):row.plannedLaunch??"—"}</div></div>
+          <div><div className="text-xs text-slate-500">{t("plannedLaunch")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5 tabular-nums">{launch(row.plannedLaunch)}</div></div>
         </div>
       </div>
       {/* OP-04/LPS-09: no absent field is evidence of an empty internal record. */}
