@@ -6,7 +6,7 @@
 -- and after the manufacturer's single reply (OPR-29 still limits the manufacturer to one reply and the operator to
 -- none). The director stays read-only (IMBC-18). The comment sends no email (no NOT rule); in-app copies go to the
 -- operator author and the manufacturer accounts of the company, whose view still hides an anonymous operator (OPR-28).
--- Body of 0101, only the operator-to-manufacturer guard differs.
+-- Body of 0105 (attachment scope before the reply limit), only the operator-to-manufacturer guard differs.
 CREATE OR REPLACE FUNCTION portal_inquiry_append(a uuid,o uuid,wanted uuid,k uuid,p jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE r text:=public.portal_inquiry_actor(a,o,'inquiry.write'); t public.portal_inquiry; prep jsonb; mid uuid;
@@ -25,6 +25,11 @@ BEGIN
   -- R2's first reply is attached above in the same transaction; all other writes
   -- on an operator-to-manufacturer request must be the manufacturer's first reply or an SME comment.
   IF t.origin='operator' AND t.recipient='manufacturer' AND NOT (r='expert' OR (r='manufacturer' AND NOT t.replied)) THEN
+   IF cardinality(ids)>12 THEN RAISE EXCEPTION 'Too many attachments' USING ERRCODE='PI400'; END IF;
+   IF (SELECT count(*) FROM public.portal_inquiry_attachment
+       WHERE id=ANY(ids) AND owner_id=a AND owner_org=o AND message_id IS NULL)<>cardinality(ids) THEN
+    RAISE EXCEPTION 'Attachment unavailable' USING ERRCODE='PI404';
+   END IF;
    RAISE EXCEPTION 'Operator request allows one manufacturer reply' USING ERRCODE='PI409';
   END IF;
   stamp:=greatest(clock_timestamp(),t.updated_at+interval '1 microsecond');
