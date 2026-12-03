@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   IMPORT_ENRICH_MODES,
+  IMPORT_ENRICH_SUBCOMMANDS,
   IMPORT_ENRICH_USAGE,
   importEnrichCli,
+  parseImportEnrichCommand,
   parseImportEnrichMode,
 } from '../src/import-enrich-cli.js';
 import { PROVISIONAL_COMMODITY_TYPES } from '../src/modules/initial-import/import-enrichment.js';
@@ -33,6 +35,40 @@ describe('import-enrich: разбор режима', () => {
   it('без DATABASE_URL ничего не открывает и печатает только подсказку', async () => {
     for (const mode of IMPORT_ENRICH_MODES)
       await expect(importEnrichCli([mode], {})).rejects.toThrow(IMPORT_ENRICH_USAGE);
+  });
+});
+
+// Designer's audit 02.12.2026: `retype` (workbook commodity types) and `lps-regions` (LPS region), each plan or apply.
+describe('import-enrich: подкоманды retype и lps-regions', () => {
+  it('принимает ровно «подкоманда plan|apply», без подкоманды — прежний import-enrich', () => {
+    expect(IMPORT_ENRICH_SUBCOMMANDS).toEqual(['retype', 'lps-regions']);
+    for (const command of IMPORT_ENRICH_SUBCOMMANDS)
+      for (const mode of IMPORT_ENRICH_MODES)
+        expect(parseImportEnrichCommand([command, mode])).toEqual({ command, mode });
+    for (const mode of IMPORT_ENRICH_MODES)
+      expect(parseImportEnrichCommand([mode])).toEqual({ command: 'enrich', mode });
+  });
+
+  it('отказывает без режима, с лишним аргументом, в другом регистре и с опечаткой', () => {
+    for (const args of [
+      ['retype'],
+      ['retype', 'plan', 'apply'],
+      ['retype', 'revert'],
+      ['Retype', 'plan'],
+      ['retype', 'PLAN'],
+      ['retipe', 'plan'],
+      ['lps-regions'],
+      ['lps_regions', 'apply'],
+      ['lps-regions', 'apply', '--force'],
+      ['plan', 'retype'],
+    ])
+      expect(() => parseImportEnrichCommand(args)).toThrow(IMPORT_ENRICH_USAGE);
+  });
+
+  it('без DATABASE_URL ничего не открывает', async () => {
+    for (const command of IMPORT_ENRICH_SUBCOMMANDS)
+      for (const mode of IMPORT_ENRICH_MODES)
+        await expect(importEnrichCli([command, mode], {})).rejects.toThrow(IMPORT_ENRICH_USAGE);
   });
 });
 

@@ -737,6 +737,8 @@
       "migration_test_publication_applied": "Импорттың сынақ жариялауы жүргізілді",
       "migration_test_publication_reverted": "Импорттың сынақ жариялауы тоқтатылды",
       "migration_import_enriched": "Импорт өңірмен және тауар тобымен толықтырылды",
+      "migration_import_retyped": "Импорттың уақытша тауар түрлері талдаушы кітабындағы түрлермен ауыстырылды",
+      "migration_lps_regions_filled": "Импорттағы LPS жобаларына талдаушы кітабынан өңір көрсетілді",
       "migration_imbc_acceptance": "IMBC көшірілген деректерді қабылдады",
       "migration_pdf_attached": "Көшіруге PDF тіркелді",
       "migration_pdf_map_staged": "PDF сәйкестендіру дайындалды",

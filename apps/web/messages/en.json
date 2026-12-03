@@ -737,6 +737,8 @@
       "migration_test_publication_applied": "Import test publication applied",
       "migration_test_publication_reverted": "Import test publication reverted",
       "migration_import_enriched": "Import enriched with region and commodity group",
+      "migration_import_retyped": "Import commodity types replaced with the analyst's workbook types",
+      "migration_lps_regions_filled": "Imported LPS projects given regions from the analyst's workbook",
       "migration_imbc_acceptance": "Migrated data accepted by IMBC",
       "migration_pdf_attached": "PDF attached to migration",
       "migration_pdf_map_staged": "PDF mapping staged",

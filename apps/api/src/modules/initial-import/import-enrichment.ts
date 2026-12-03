@@ -50,6 +50,7 @@ import {
   revertOne,
   type KeepReason,
 } from './test-publication.js';
+import { workbookTypeCode } from './workbook-commodity-types.js';
 
 export const IMPORT_ENRICHMENT_ACTION = 'migration.import_enriched';
 export const IMPORT_ENRICHMENT_NOTE = 'исправление импорта: регион и товарная группа из книги аналитика и Adata';
@@ -89,17 +90,17 @@ export const LINE_OUTCOMES = [
 ] as const;
 export type LineOutcome = (typeof LINE_OUTCOMES)[number];
 
-type Counts<K extends string> = Record<K, number>;
-const zero = <K extends string>(keys: readonly K[]) => Object.fromEntries(keys.map((k) => [k, 0])) as Counts<K>;
-const add = (c: Record<string, number>, k: string, by = 1) => {
+export type Counts<K extends string> = Record<K, number>;
+export const zero = <K extends string>(keys: readonly K[]) => Object.fromEntries(keys.map((k) => [k, 0])) as Counts<K>;
+export const add = (c: Record<string, number>, k: string, by = 1) => {
   c[k] = (c[k] ?? 0) + by;
 };
-const sqlState = (error: unknown) => {
+export const sqlState = (error: unknown) => {
   const e = error as { code?: unknown; cause?: { code?: unknown } } | null;
   const code = e?.code ?? e?.cause?.code;
   return typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : 'unknown';
 };
-const database = (pool: pg.Pool) => drizzle(pool, { schema, casing: 'snake_case' }) as unknown as Database;
+export const database = (pool: pg.Pool) => drizzle(pool, { schema, casing: 'snake_case' }) as unknown as Database;
 type Scope = { profileId: string; organizationId: string };
 
 /** Справочники, на которые ссылается исправление: коды регионов и типы товаров с их группой и английским названием. */
@@ -234,8 +235,12 @@ async function enrichmentFor(
     }
     const names = new Set(source.map((s) => comparableTypeName(s.type)));
     const [name] = names;
+    // The workbook's own types (workbook-commodity-types.ts), once loaded, are found by any of their spellings.
+    const workbook = names.size === 1 ? workbookTypeCode(group, source[0]!.type) : null;
     const existing =
-      names.size === 1 && name ? refs.types.filter((t) => t.group === group && comparableTypeName(t.en) === name) : [];
+      names.size === 1 && name
+        ? refs.types.filter((t) => t.group === group && (comparableTypeName(t.en) === name || t.code === workbook))
+        : [];
     if (existing.length === 1) {
       changes.push({ identityId, group, typeId: existing[0]!.id, existing: true });
       lines.push({ outcome: 'existing_type', group });
@@ -251,7 +256,7 @@ async function enrichmentFor(
 const hasChanges = (e: Enrichment) => e.regionId !== null || e.changes.length > 0;
 
 /** Revert, исправление или повторная публикация не прошли: профиль откатывается целиком и остаётся опубликованным как был. */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(readonly reason: string) {
     super(reason);
   }
@@ -319,12 +324,12 @@ function count(t: Totals, e: Enrichment) {
 }
 const sortedRegions = (byRegion: Totals['byRegion']) =>
   Object.fromEntries(REGION_CODES.flatMap((code) => (byRegion[code] ? [[code, byRegion[code]]] : [])));
-const revisionsOf = (marker: { revisions: Record<string, string> }) => ({
+export const revisionsOf = (marker: { revisions: Record<string, string> }) => ({
   main: marker.revisions.main_information!,
   products: marker.revisions.products!,
 });
 
-const activeMarkers = async (db: Database) =>
+export const activeMarkers = async (db: Database) =>
   (
     await db.execute<{ id: string }>(sql`
     select t.id from test_publication t join manufacturer_profile p on p.id=t.profile_id and p.organization_id=t.organization_id
