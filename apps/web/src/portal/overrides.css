@@ -244,20 +244,6 @@
 .portal-combobox-item { padding: 7px 32px 7px 10px; border-radius: 5px; font-size: 13px; line-height: 1.4; cursor: pointer; }
 .portal-combobox-item[data-highlighted] { background: var(--muted); }
 .portal-combobox-content [data-slot="combobox-empty"] { padding: 8px 12px; font-size: 12px; color: var(--muted-foreground); }
-/* "Progress by stage" (LPS-09): the prototype only knows rated projects; on real data most projects have no potential
- * yet. Their part of the bar gets its own neutral colour, otherwise it was transparent and its number floated in the
- * empty track. On a phone the same part is listed under the bar as text (not a filter: there is no "unrated" filter). */
-.project-potential-none {
-  /* hatched, so it does not read as "low" (solid slate-200) */
-  --potential: repeating-linear-gradient(135deg, var(--palette-slate-100) 0 4px, var(--palette-slate-200) 4px 6px);
-  --potential-value: var(--palette-slate-700);
-  --potential-dot: var(--palette-slate-300);
-  --potential-tint: var(--card);
-  --potential-ink: var(--palette-slate-600);
-  --potential-border: var(--palette-slate-300);
-}
-.project-potential-badge.project-potential-none { border-style: dashed; }
-.project-touch-segment.project-potential-none { pointer-events: none; color: var(--muted-foreground); }
 /* LPS portfolio tiles on a phone: a long sum ("$147,8 млн") wrapped to two lines and pushed the neighbour tile's number
  * down; the sum stays on one line and shrinks with the screen instead. */
 @media (max-width: 768px) {

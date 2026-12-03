@@ -4,13 +4,14 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/i18n/format";
 import { lpsTableAmount } from "./data";
+import { useLaunchText, useStageName } from "@/features/lps-operator/name";
 
 type Row = LpsEntryRead & { rowNumber: number };
 export function LpsTable({ rows, query, sort, editable, edit, remove, details, busy }: {
   rows: readonly Row[]; query: LpsQuery; sort: (column: LpsSortColumn) => void; editable: boolean;
   edit: (row: Row) => void; remove: (row: Row) => void; details: (row: Row, trigger: HTMLElement) => void; busy: boolean;
 }) {
-  const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat();
+  const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), launch = useLaunchText(), stageName = useStageName();
   const name = (item: LpsReferenceBase) => entryDisplayName(item.names, locale, item.code);
   const values = (items: readonly LpsReferenceBase[]) => items.length ? items.map((item) => <div key={item.id}>{name(item)}</div>) : t("unknown");
   const cell = (row: Row, key: LpsSortColumn) => {
@@ -20,14 +21,14 @@ export function LpsTable({ rows, query, sort, editable, edit, remove, details, b
       case "countries": return values(row.company.countries);
       case "commodityTypes": return values(row.commodityTypes);
       case "commodityGroups": return values(row.commodityGroups);
-      case "status": return name(row.status);
+      case "status": return stageName(row.status);
       case "investmentUsd": return <span title={format.decimal(row.investmentUsd)}>{format.decimal(lpsTableAmount(row.investmentUsd))}</span>;
       case "newJobs": return row.newJobs === null ? "—" : format.number(row.newJobs);
       case "lastUpdatedOn": return format.date(row.lastUpdatedOn);
       case "cities": return row.locations.length ? row.locations.map((location) => <div key={location.id} className="mb-2 min-h-6 last:mb-0">{location.city ?? "—"}</div>) : t("unknown");
       case "regions": return row.locations.length ? row.locations.map((location) => <div key={location.id} className="mb-2 min-h-6 last:mb-0">{location.region ? name(location.region) : t("unknown")}</div>) : t("unknown");
       case "contactNames": case "contactTitles": case "emails": case "phones": return null;
-      case "plannedLaunch": return row.plannedLaunch === "TBD" ? t("tbd") : row.plannedLaunch ?? "—";
+      case "plannedLaunch": return launch(row.plannedLaunch);
       case "scopeDescription": case "comment": return row[key] ?? "—";
     }
   };

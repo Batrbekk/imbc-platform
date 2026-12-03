@@ -39,7 +39,8 @@ describe("LPS-03 full staff record reader; operator projection pending", () => {
     expect(within(dialog).getByText(/Full current product description/).textContent).toBe(value.scopeDescription);
     const amount = within(dialog).getByText(t.columns.investmentUsd, { selector: "dt" }).nextElementSibling?.textContent;
     expect(amount).toBe(locale === "en" ? "9,007,199,254,740,993.12500" : "9\u00a0007\u00a0199\u00a0254\u00a0740\u00a0993,12500");
-    expect(within(dialog).getByText("Q2 2028 / Q1 2029")).toBeTruthy();
+    // P2-02: the stored «Q2 2028 / Q1 2029» is read out in the interface language.
+    expect(within(dialog).getByText({ en: "Q2 2028 – Q1 2029", ru: "II кв. 2028 – I кв. 2029", kk: "2028 ж. II тоқсан – 2029 ж. I тоқсан" }[locale])).toBeTruthy();
     const general = within(dialog).getByRole("region", { name: t.contactNumber.replace("{number}", "2") });
     expect(within(general).getByText("general@lps.local")).toBeTruthy();
     expect(within(general).getByText("+70000000002 ext. 001")).toBeTruthy();

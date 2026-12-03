@@ -37,7 +37,8 @@ describe("LPS producer-independent register", () => {
     expect(within(table).getAllByText("Demo region")).toHaveLength(2);
     expect(within(table).getByText("general@lps.local")).toBeTruthy();
     expect(within(table).getByText("+70000000002 ext. 001")).toBeTruthy();
-    expect(within(table).getByText(LPS_ENTRY.plannedLaunch!)).toBeTruthy();
+    // P2-02: the stored «Q2 2028 / Q1 2029» is read out in the interface language.
+    expect(within(table).getByText({ en: "Q2 2028 – Q1 2029", ru: "II кв. 2028 – I кв. 2029", kk: "2028 ж. II тоқсан – 2029 ж. I тоқсан" }[locale])).toBeTruthy();
     expect(within(table).getAllByRole("columnheader")[11].textContent).toBe(t.columns.newJobs);
     expect(document.body.textContent).not.toContain(lpsId(40));
     expect(document.body.textContent).not.toContain("MISSING_MESSAGE");
