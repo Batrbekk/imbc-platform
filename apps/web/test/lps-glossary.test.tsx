@@ -63,7 +63,7 @@ describe("localization project glossary (P2-02)", () => {
     // Chart: one segment (the rated project); the two unrated ones are the unfilled part of the bar, the total stays 3.
     const chart = document.getElementById("op04-lps-stacked-chart")!;
     expect(chart.querySelectorAll(".project-bar-portion")).toHaveLength(1);
-    expect(chart.querySelector(".project-bar-fill")?.hasAttribute("data-unrated")).toBe(true);
+    expect(chart.querySelector(`[data-lps-portfolio-group="on_hold"] .project-bar-fill`)?.hasAttribute("data-unrated")).toBe(true);
     expect(within(chart).getByRole("button", { name: `${m.lpsProjects.stages.on_hold}, ${m.lpsProjects.levels.high}, 1` })).toBeTruthy();
     // Planned launch in the interface language, including TBD.
     body.forEach((tr, index) => expect(within(tr).getByText(launch[index]!)).toBeTruthy());
