@@ -243,8 +243,11 @@ export function RegisterForm() {
       <form id="auth-register-form" ref={formRef} onSubmit={onSubmit} noValidate>
         <section className="auth-form-section">
           <h2>{t("sectionCompany")}</h2>
-          {textField("companyName", { label: t("companyName"), autoComplete: "organization", max: 300 })}
-          {textField("bin", { label: t("bin"), hint: t("binHint"), max: 12, numeric: true })}
+          {/* Название и БИН — короткая пара: на широком экране в две колонки (auth-layout.css). */}
+          <div className="auth-form-pair">
+            {textField("companyName", { label: t("companyName"), autoComplete: "organization", max: 300 })}
+            {textField("bin", { label: t("bin"), hint: t("binHint"), max: 12, numeric: true })}
+          </div>
         </section>
         <section className="auth-form-section">
           <h2>{portal("account")}</h2>
@@ -259,6 +262,9 @@ export function RegisterForm() {
             <AuthLink href={passwordResetUrl("/", locale)} label={t("recoverAccount")} />
           )}
           {textField("heardAboutUs", { label: t("heardAboutUs"), max: 500 })}
+        </section>
+        <section className="auth-form-section">
+          <h2>{t("sectionConsents")}</h2>
           <Consent
             name="acceptPlatformTerms"
             label={t("acceptPlatformTerms")}

@@ -10,7 +10,7 @@ const ru = {
   platform: "Платформа IMBC",
   // Словарь `auth` прототипа.
   login: "Вход в портал",
-  loginHint: "Введите данные вашего аккаунта IMBC",
+  loginHint: "Для производителей, операторов, наблюдателей и специалистов IMBC",
   email: "Email",
   password: "Пароль",
   confirm: "Подтверждение пароля",
@@ -78,13 +78,19 @@ const ru = {
   requiredProfile: "Проверка данных",
   otherAccount: "Войти с другой учётной записью",
   infoTitle: "Проверьте почту",
+  // Логотип и левая панель экранов входа (common.logoAlt, authPanel.* приложения).
+  logoAlt: "IMBC — International Machine Building Center",
+  panelTitle: "Реестр проверенных казахстанских производителей",
+  panelPoint1: "Специалисты IMBC проверяют профиль производителя по разделам и документам",
+  panelPoint2: "Операторы NCOC, TCO и KPO находят производителей и выгружают их данные",
+  panelPoint3: "Производители получают прогноз спроса, STR и KTRE",
 };
 export type Copy = typeof ru;
 
 const kk: Copy = {
   platform: "IMBC платформасы",
   login: "Порталға кіру",
-  loginHint: "IMBC есептік жазбаңыздың деректерін енгізіңіз",
+  loginHint: "Өндірушілерге, операторларға, бақылаушыларға және IMBC мамандарына арналған",
   email: "Email",
   password: "Құпиясөз",
   confirm: "Құпиясөзді растау",
@@ -151,12 +157,18 @@ const kk: Copy = {
   requiredProfile: "Деректерді тексеру",
   otherAccount: "Басқа тіркелгімен кіру",
   infoTitle: "Поштаңызды тексеріңіз",
+  // Логотип и левая панель экранов входа (common.logoAlt, authPanel.* приложения).
+  logoAlt: "IMBC — International Machine Building Center",
+  panelTitle: "Тексерілген қазақстандық өндірушілер тізілімі",
+  panelPoint1: "IMBC мамандары өндіруші профилін бөлімдер мен құжаттар бойынша тексереді",
+  panelPoint2: "NCOC, TCO және KPO операторлары өндірушілерді тауып, деректерін жүктеп алады",
+  panelPoint3: "Өндірушілер сұраныс болжамын, STR және KTRE алады",
 };
 
 const en: Copy = {
   platform: "IMBC Platform",
   login: "Sign in to the portal",
-  loginHint: "Enter your IMBC account details",
+  loginHint: "For manufacturers, operators, observers and IMBC staff",
   email: "Email",
   password: "Password",
   confirm: "Confirm password",
@@ -223,6 +235,12 @@ const en: Copy = {
   requiredProfile: "Review details",
   otherAccount: "Use another account",
   infoTitle: "Check your email",
+  // Логотип и левая панель экранов входа (common.logoAlt, authPanel.* приложения).
+  logoAlt: "IMBC — International Machine Building Center",
+  panelTitle: "Register of verified Kazakhstan manufacturers",
+  panelPoint1: "IMBC specialists verify each manufacturer profile section by section, with its documents",
+  panelPoint2: "Operators NCOC, TCO and KPO find manufacturers and export their data",
+  panelPoint3: "Manufacturers receive the demand forecast, STR and KTRE",
 };
 
 export const copy: Record<Locale, Copy> = { ru, kk, en };

@@ -134,7 +134,6 @@ export function IdpLinkConfirmPage({ kc, ui }: { kc: Page<"login-idp-link-confir
         </button>
         <button name="submitAction" value="linkAccount" type="submit" className="button button--primary auth-submit">
           <span>{t.linkAccount}</span>
-          <Icon name="arrow-right" />
         </button>
       </form>
     </AuthCard>
@@ -163,7 +162,6 @@ export function TermsPage({ kc, ui }: { kc: Page<"terms.ftl">; ui: Ui }) {
       <form action={kc.url.loginAction} method="post">
         <button type="submit" name="accept" value="true" className="button button--primary auth-submit">
           <span>{t.accept}</span>
-          <Icon name="arrow-right" />
         </button>
         <button type="submit" name="cancel" value="true" className="button button--ghost auth-submit">
           <span>{t.decline}</span>

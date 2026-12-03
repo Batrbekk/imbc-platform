@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import brandMark from "../portal/assets/brand.svg";
+import { BrandMark, BrandWordmark } from "./brand";
 import type { KcContext } from "./KcContext";
 import { Icon } from "./parts";
 import { languageOrder, languages, type Copy, type Locale } from "./translations";
 
 /**
- * Рамка страниц сервиса идентификации — разметка, которую `show` прототипа (js/auth.js) кладёт в `#auth-screen`,
- * та же, что AuthFrame приложения (apps/web/src/portal/auth/auth-frame.tsx; сверяет
- * apps/web/test/auth-frame-parity.test.ts). `body[data-auth]` (его ждёт auth.css) ставится на время показа.
+ * Рамка страниц сервиса идентификации (NFR-15, редизайн 03.12.2026) — та же разметка, что AuthFrame приложения
+ * (apps/web/src/portal/auth/auth-frame.tsx; сверяет apps/web/test/auth-frame-parity.test.ts): от 1024 px слева
+ * тёмная панель IMBC, справа форма; уже — шапка 56 px с логотипом и языком (src/portal/auth-layout.css).
+ * `body[data-auth]` (его ждёт auth.css) ставится на время показа.
  */
 export function AuthFrame(props: { view: string; kc: KcContext; t: Copy; locale: Locale; children: ReactNode }) {
   const { view, kc, t, locale, children } = props;
@@ -21,20 +22,70 @@ export function AuthFrame(props: { view: string; kc: KcContext; t: Copy; locale:
   return (
     <main id="main-content">
       <section id="auth-screen" data-i18n-ignore="">
-        <div className="auth-bar">
-          <div className="auth-bar-inner">
-            <span className="shell-brand auth-brand">
-              <img src={brandMark} width={28} height={28} alt="" />
-              <span className="brand-wordmark">IMBC</span>
-            </span>
-            <AuthLanguage kc={kc} t={t} locale={locale} />
+        <div className="auth-work">
+          <div className="auth-bar">
+            <div className="auth-bar-inner">
+              <span className="shell-brand auth-brand" role="img" aria-label={t.logoAlt}>
+                <BrandMark className="auth-brand-mark" />
+                <BrandWordmark className="auth-brand-wordmark" />
+              </span>
+              <AuthLanguage kc={kc} t={t} locale={locale} />
+            </div>
+          </div>
+          <div className="auth-content" data-auth-view={view}>
+            {children}
           </div>
         </div>
-        <div className="auth-content" data-auth-view={view}>
-          {children}
-        </div>
+        <AuthPanel t={t} />
       </section>
     </main>
+  );
+}
+
+
+/** Подпись под логотипом — название организации из logoAlt без «IMBC — » (как brandCaption приложения). */
+function brandCaption(logoAlt: string) {
+  return logoAlt.replace(/^IMBC\s*[—–-]\s*/, "");
+}
+
+const POINTS = [
+  ["seal-check", "panelPoint1"],
+  ["factory", "panelPoint2"],
+  ["chart-line-up", "panelPoint3"],
+] as const;
+
+/**
+ * Левая панель (видна от 1024 px) — AuthPanel приложения в варианте входа: логотип с подписью, назначение
+ * платформы в трёх тезисах, «© 2026 IMBC». Заголовок — h2: единственный h1 страницы стоит у формы.
+ */
+export function AuthPanel({ t }: { t: Copy }) {
+  const logoAlt = t.logoAlt;
+  return (
+    <aside className="auth-panel" aria-labelledby="auth-panel-title">
+      <div className="auth-panel-inner">
+        <div className="auth-panel-brand">
+          <span className="auth-panel-logo" role="img" aria-label={logoAlt}>
+            <BrandMark className="auth-panel-mark" />
+            <BrandWordmark className="auth-panel-wordmark" />
+          </span>
+          <p className="auth-panel-caption" aria-hidden="true">
+            {brandCaption(logoAlt)}
+          </p>
+        </div>
+        <div className="auth-panel-body">
+          <h2 id="auth-panel-title">{t.panelTitle}</h2>
+          <ul className="auth-panel-points">
+            {POINTS.map(([icon, key]) => (
+              <li key={key}>
+                <Icon name={icon} />
+                <span>{t[key]}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="auth-panel-foot">© 2026 IMBC</p>
+      </div>
+    </aside>
   );
 }
 

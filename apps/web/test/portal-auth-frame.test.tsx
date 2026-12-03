@@ -11,6 +11,7 @@ import { AuthAgree, AuthDetails, AuthError, AuthLink, AuthRecord, AuthSubmit } f
 
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
+import ru from "../messages/ru.json";
 import { renderRoute } from "./support/render";
 
 const q = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -28,21 +29,30 @@ const frame = (view: "login" | "register", child = <p id="child">x</p>) => [
 ];
 
 describe("AuthFrame", () => {
-  it("main#main-content > section#auth-screen[data-i18n-ignore] с .auth-bar и .auth-content[data-auth-view] (show)", () => {
+  it("main#main-content > section#auth-screen[data-i18n-ignore] > .auth-work (.auth-bar, .auth-content[data-auth-view]) и aside.auth-panel", () => {
     renderRoute("/", { locale: "ru", routes: frame("login") });
     const main = q("main#main-content");
     const section = main.querySelector(":scope > section#auth-screen")!;
     expect(section.getAttribute("data-i18n-ignore")).toBe("");
-    expect(Array.from(section.children).map((c) => classes(c))).toEqual(["auth-bar", "auth-content"]);
-    const inner = section.querySelector(":scope > .auth-bar > .auth-bar-inner")!;
+    // Рабочая зона — первой в DOM (форма читается раньше панели), колонки расставляет auth-layout.css.
+    expect(Array.from(section.children).map((c) => c.tagName + "." + classes(c))).toEqual(["DIV.auth-work", "ASIDE.auth-panel"]);
+    const work = section.querySelector(":scope > .auth-work")!;
+    expect(Array.from(work.children).map((c) => classes(c))).toEqual(["auth-bar", "auth-content"]);
+    const inner = work.querySelector(":scope > .auth-bar > .auth-bar-inner")!;
     const brand = inner.children[0]!;
     expect(brand.tagName).toBe("SPAN");
     expect(classes(brand)).toBe("shell-brand auth-brand");
-    const img = brand.querySelector("img")!;
-    expect([img.getAttribute("width"), img.getAttribute("height"), img.getAttribute("alt")]).toEqual(["28", "28", ""]);
-    expect(brand.querySelector("span.brand-wordmark")!.textContent).toBe("IMBC");
+    expect([brand.getAttribute("role"), brand.getAttribute("aria-label")]).toEqual(["img", ru.common.logoAlt]);
+    expect(Array.from(brand.children).map((c) => c.tagName.toLowerCase() + "." + c.getAttribute("class"))).toEqual([
+      "svg.auth-brand-mark",
+      "svg.auth-brand-wordmark",
+    ]);
+    for (const svg of Array.from(brand.children)) {
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.querySelector("path")!.getAttribute("fill")).toBe("currentColor");
+    }
     expect(classes(inner.children[1]!)).toBe("auth-language");
-    const content = section.querySelector(":scope > .auth-content")!;
+    const content = work.querySelector(":scope > .auth-content")!;
     expect(content.getAttribute("data-auth-view")).toBe("login");
     expect(content.querySelector("#child")).toBeTruthy();
     expect(document.getElementById("portal-header")).toBeNull();
@@ -204,14 +214,16 @@ describe("AuthCard и остальные части", () => {
     });
     const root = q(".auth-content > div");
     expect(classes(root)).toBe("auth-single auth-wide");
-    const back = root.children[0] as HTMLAnchorElement;
+    expect(root.children).toHaveLength(1);
+    const card = root.children[0]!;
+    expect([card.tagName, classes(card)]).toEqual(["SECTION", "imbc-card auth-card"]);
+    // «← Вернуться ко входу» — в шапке формы, над заголовком (редизайн 03.12.2026).
+    const back = card.children[0] as HTMLAnchorElement;
     expect([back.tagName, back.className, back.getAttribute("href"), back.textContent]).toEqual(["A", "auth-back", "/login", "Вернуться ко входу"]);
     expect(Array.from(back.children).map((c) => c.className)).toEqual(["ph ph-arrow-left"]);
-    const card = root.children[1]!;
-    expect([card.tagName, classes(card)]).toEqual(["SECTION", "imbc-card auth-card"]);
-    const header = card.children[0]!;
+    const header = card.children[1]!;
     expect([header.tagName, header.className, header.innerHTML]).toEqual(["HEADER", "auth-heading", "<h1>Заголовок</h1><p>Подсказка</p>"]);
-    expect(card.children[1]!.id).toBe("in");
+    expect(card.children[2]!.id).toBe("in");
   });
 
   it("без wide, back и hint: только auth-single, карточка и заголовок без <p>", () => {
@@ -243,13 +255,14 @@ describe("AuthCard и остальные части", () => {
     expect([submit!.type, classes(submit!), submit!.innerHTML]).toEqual([
       "submit",
       "button button--primary auth-submit",
-      '<span>Создать</span><i class="ph ph-arrow-right" aria-hidden="true"></i>',
+      // Без стрелки «→» (редизайн 03.12.2026): значок — только если экран его передал.
+      "<span>Создать</span>",
     ]);
     expect(submit!.disabled).toBe(false);
     expect([pendingSubmit!.disabled, pendingSubmit!.getAttribute("aria-busy"), pendingSubmit!.querySelector("span")!.textContent]).toEqual([true, "true", "Идёт проверка…"]);
     expect(pendingSubmit!.querySelector("i.ph-paper-plane-tilt")).toBeTruthy();
     const link = q<HTMLAnchorElement>("a.auth-link[href='/register']");
-    expect(link.innerHTML).toBe('Регистрация<i class="ph ph-arrow-right" aria-hidden="true"></i>');
+    expect(link.innerHTML).toBe("Регистрация");
     expect(q("a.auth-link[href='https://x.kz/a']")).toBeTruthy();
     expect(q("dl.auth-details").innerHTML).toBe("<div><dt>ФИО</dt><dd>Иван</dd></div><div><dt>Роль</dt><dd>Админ</dd></div>");
     const record = q("div.auth-record");
@@ -269,7 +282,7 @@ describe("AuthCard и остальные части", () => {
 });
 
 describe("AuthLayout", () => {
-  it("кладёт маршрут в рамку; view — из handle маршрута (задача 3); правой панели реестра нет", () => {
+  it("кладёт маршрут в рамку; view — из handle маршрута (задача 3); у шагов после входа — панель входа", () => {
     renderRoute("/auth/nda", {
       locale: "ru",
       routes: [{ element: <AuthLayout />, children: [{ path: "/auth/nda", handle: { authView: "nda" }, element: <p id="page">nda</p> }] }],
@@ -277,6 +290,8 @@ describe("AuthLayout", () => {
     expect(q(".auth-content").getAttribute("data-auth-view")).toBe("nda");
     expect(document.body.dataset.auth).toBe("nda");
     expect(q("main#main-content #auth-screen .auth-content #page")).toBeTruthy();
-    expect(document.querySelector("aside")).toBeNull();
+    // Правой панели реестра прежнего макета нет; левая панель IMBC (NFR-15) у nda — вариант входа.
+    expect(screen.queryByText(ru.authLayout.title)).toBeNull();
+    expect(q("aside.auth-panel h2").textContent).toBe(ru.authPanel.loginTitle);
   });
 });

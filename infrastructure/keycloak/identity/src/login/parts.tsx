@@ -30,7 +30,7 @@ export function Icon({ name }: { name: string }) {
   return <i className={`ph ph-${name}`} aria-hidden="true" />;
 }
 
-/** Ссылка `back` прототипа: над карточкой, на вход. */
+/** Ссылка `back` прототипа: в шапке формы над заголовком (редизайн 03.12.2026), на вход. */
 export function AuthBack({ href, ui }: { href: string; ui: Ui }) {
   return (
     <a className="auth-back" href={href}>
@@ -41,8 +41,8 @@ export function AuthBack({ href, ui }: { href: string; ui: Ui }) {
 }
 
 /**
- * Карточка — обёртка `.auth-single` из `invite`/`reset` прототипа: ссылка назад, `section.imbc-card.auth-card`,
- * значок успеха `div.auth-success-icon` (вариант `reset` после отправки письма) и заголовок `header`.
+ * Карточка — обёртка `.auth-single` из `invite`/`reset` прототипа: `section.imbc-card.auth-card` со ссылкой назад
+ * в шапке (рамку снимает auth-layout.css), значок успеха `div.auth-success-icon` (вариант `reset` после отправки письма) и заголовок `header`.
  */
 export function AuthCard(props: {
   title: string;
@@ -53,8 +53,8 @@ export function AuthCard(props: {
 }) {
   return (
     <div className="auth-single">
-      {props.back}
       <section className="imbc-card auth-card">
+        {props.back}
         {props.success && (
           <div className="auth-success-icon">
             {props.success === "envelope" ? <Icon name="envelope-simple-open" /> : <Icon name="check-circle" />}
@@ -186,13 +186,14 @@ export function AuthField({
 export function AuthSubmit({
   ui,
   label,
-  icon = "arrow-right",
+  icon,
   name,
   value,
 }: {
   ui: Ui;
   label: string;
-  icon?: "arrow-right" | "send" | "sign-out";
+  /** Значок после подписи; стрелки «→» у кнопок нет (редизайн 03.12.2026). */
+  icon?: "send" | "sign-out";
   name?: string;
   value?: string;
 }) {
@@ -206,13 +207,7 @@ export function AuthSubmit({
       value={value}
     >
       <span>{ui.submitting ? ui.t.submitting : label}</span>
-      {icon === "send" ? (
-        <Icon name="paper-plane-tilt" />
-      ) : icon === "sign-out" ? (
-        <Icon name="sign-out" />
-      ) : (
-        <Icon name="arrow-right" />
-      )}
+      {icon === "send" ? <Icon name="paper-plane-tilt" /> : icon === "sign-out" ? <Icon name="sign-out" /> : null}
     </button>
   );
 }
@@ -222,7 +217,6 @@ export function PrimaryLink({ href, label }: { href: string; label: string }) {
   return (
     <a className="button button--primary auth-submit" href={href}>
       <span>{label}</span>
-      <Icon name="arrow-right" />
     </a>
   );
 }
@@ -232,7 +226,6 @@ export function AuthLink({ href, label }: { href: string; label: string }) {
   return (
     <a className="auth-link" href={href}>
       {label}
-      <Icon name="arrow-right" />
     </a>
   );
 }

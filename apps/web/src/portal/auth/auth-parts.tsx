@@ -5,11 +5,11 @@ import { Icon } from "@/portal/ui/icon";
 
 /**
  * Кнопка отправки — `primary`. Пока `pending`, подпись заменяется на `pendingLabel` («checking»/«saving») и кнопка
- * недоступна. `disabled` — своё условие экрана (в прототипе его нет: код шага входа проверяется до отправки).
+ * недоступна. Значка по умолчанию нет: стрелки «→» у кнопок убраны (редизайн 03.12.2026); `icon` — по выбору экрана. `disabled` — своё условие экрана (в прототипе его нет: код шага входа проверяется до отправки).
  */
 export function AuthSubmit({
   label,
-  icon = "arrow-right",
+  icon,
   pending,
   pendingLabel,
   disabled,
@@ -32,26 +32,20 @@ export function AuthSubmit({
       aria-describedby={describedBy}
     >
       <span>{pending && pendingLabel ? pendingLabel : label}</span>
-      <Icon name={icon} />
+      {icon && <Icon name={icon} />}
     </button>
   );
 }
 
-/** Ссылка в конце карточки — `footerLink`: внутренний адрес (`to`) или внешний (`href`). */
+/** Ссылка в конце карточки — `footerLink`: внутренний адрес (`to`) или внешний (`href`); без стрелки «→». */
 export function AuthLink({ to, href, label }: { to?: string; href?: string; label: string }) {
-  const content = (
-    <>
-      {label}
-      <Icon name="arrow-right" />
-    </>
-  );
   return to ? (
     <Link className="auth-link" to={to}>
-      {content}
+      {label}
     </Link>
   ) : (
     <a className="auth-link" href={href}>
-      {content}
+      {label}
     </a>
   );
 }

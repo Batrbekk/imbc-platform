@@ -1808,6 +1808,7 @@
     "title": "Manufacturer registration",
     "subtitle": "After registration you will receive a link to set your password (valid for 72 hours)",
     "sectionCompany": "Company",
+    "sectionConsents": "Consents",
     "companyName": "Company name",
     "bin": "BIN",
     "binHint": "12 digits",
@@ -1968,6 +1969,19 @@
     "description": "Company profiles and verified information for manufacturers, operators and the IMBC team.",
     "security": "Your role determines access to information. Signing in on a new device requires a code sent by email.",
     "footer": "IMBC · Connecting with manufacturers"
+  },
+  "authPanel": {
+    "loginTitle": "Register of verified Kazakhstan manufacturers",
+    "loginPoint1": "IMBC specialists verify each manufacturer profile section by section, with its documents",
+    "loginPoint2": "Operators NCOC, TCO and KPO find manufacturers and export their data",
+    "loginPoint3": "Manufacturers receive the demand forecast, STR and KTRE",
+    "registerTitle": "Joining the register as a manufacturer",
+    "step1Title": "Application by BIN",
+    "step1Text": "Company name, BIN and work email",
+    "step2Title": "Activation by link",
+    "step2Text": "The emailed link is valid for 72 hours: open it and set your password",
+    "step3Title": "IMBC review",
+    "step3Text": "Complete the company profile; an IMBC specialist reviews it before it appears in the catalogue"
   },
   "account": {
     "organization": "Organization",
@@ -5291,7 +5305,7 @@
     },
     "auth": {
       "login": "Sign in to the portal",
-      "loginHint": "Enter your IMBC account details",
+      "loginHint": "For manufacturers, operators, observers and IMBC staff",
       "email": "Email",
       "loginEmail": "Sign-in email",
       "password": "Password",

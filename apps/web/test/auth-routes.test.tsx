@@ -146,10 +146,13 @@ describe("вход (ADR-04, AUTH-01)", () => {
       "/api/auth/password-reset?returnTo=%2F&locale=kk",
     );
     expect(document.title).toBe(`${kk.login.title} · ${kk.common.appName}`);
-    // Рамка утверждённого дизайна: бренд один, декоративный и не ссылка (как `span.auth-brand` прототипа).
-    expect(document.querySelectorAll(".auth-brand img")).toHaveLength(1);
-    expect(document.querySelector(".auth-brand img")?.getAttribute("alt")).toBe("");
-    expect(document.querySelector(".auth-brand")?.closest("a")).toBeNull();
+    // Рамка экранов входа (NFR-15): логотип в шапке — role="img" с именем logoAlt, не ссылка (как `span.auth-brand`
+    // прототипа); знак и надпись внутри — декоративные svg.
+    const brand = document.querySelector(".auth-bar .auth-brand")!;
+    expect([brand.getAttribute("role"), brand.getAttribute("aria-label")]).toEqual(["img", kk.common.logoAlt]);
+    expect(Array.from(brand.querySelectorAll("svg"), (svg) => svg.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
+    expect(brand.querySelector("img")).toBeNull();
+    expect(brand.closest("a")).toBeNull();
 
     await user.click(screen.getByRole("link", { name: kk.portal.auth.registerLink }));
     expect(router.state.location.pathname).toBe("/register");
@@ -171,7 +174,7 @@ describe("вход (ADR-04, AUTH-01)", () => {
 });
 
 describe("рамка экранов входа по утверждённому дизайну (LANG-01)", () => {
-  it("у экранов входа один бренд IMBC в верхней строке, меню языка на трёх языках и нет правой панели реестра (kk, ru, en)", async () => {
+  it("у экранов входа логотип IMBC в шапке и в левой панели, меню языка и тексты панели на трёх языках (kk, ru, en)", async () => {
     for (const [locale, messages] of [
       ["kk", kk],
       ["ru", ru],
@@ -180,12 +183,19 @@ describe("рамка экранов входа по утверждённому �
       renderRoute("/login?error=no_account", { locale });
 
       expect(await screen.findByRole("heading", { level: 1, name: messages.portal.auth.login })).toBeTruthy();
-      expect(document.querySelectorAll(".auth-bar .auth-brand img")).toHaveLength(1);
-      expect(document.querySelector(".auth-brand .brand-wordmark")?.textContent).toBe("IMBC");
+      // Логотип — дважды: в шапке (видна уже 1024 px) и в левой панели (видна от 1024 px), CSS показывает один.
+      expect(screen.getAllByRole("img", { name: messages.common.logoAlt })).toHaveLength(2);
       expect(document.querySelector("[data-auth-language-toggle]")?.getAttribute("aria-label")).toBe(
         messages.portal.auth.lang,
       );
-      expect(document.querySelector("aside")).toBeNull();
+      const panel = screen.getByRole("complementary", { name: messages.authPanel.loginTitle });
+      expect(panel.querySelector("h2")?.textContent).toBe(messages.authPanel.loginTitle);
+      expect(Array.from(panel.querySelectorAll(".auth-panel-points li"), (li) => li.textContent)).toEqual([
+        messages.authPanel.loginPoint1,
+        messages.authPanel.loginPoint2,
+        messages.authPanel.loginPoint3,
+      ]);
+      expect(panel.querySelector(".auth-panel-foot")?.textContent).toBe("© 2026 IMBC");
       expect(screen.queryByText(messages.authLayout.title)).toBeNull();
       cleanup();
     }

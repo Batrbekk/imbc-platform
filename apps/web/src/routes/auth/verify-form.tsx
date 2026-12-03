@@ -9,7 +9,6 @@ import { api, ApiError } from "@/lib/api";
 import { signInDestination } from "@/lib/auth-navigation";
 import { authDestination, meKey, useMe, type Me } from "@/lib/session";
 import { useCooldown } from "@/lib/use-cooldown";
-import { AuthExit } from "@/portal/auth/auth-exit";
 import { AuthField } from "@/portal/auth/auth-field";
 import { AuthSubmit } from "@/portal/auth/auth-parts";
 import { Icon } from "@/portal/ui/icon";
@@ -185,7 +184,6 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
       </button>
       {!developmentCode && <p>{t("deliveryHint")}</p>}
       <p>{t("trust")}</p>
-      <AuthExit changeAccount />
     </>
   );
 }

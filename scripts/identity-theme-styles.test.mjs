@@ -16,6 +16,12 @@ const theme = join(root, 'infrastructure/keycloak/identity');
 const themePortal = join(theme, 'src/portal');
 
 const COPIED_STYLES = ['utilities.css', 'tokens.css', 'components.css', 'mobile.css', 'auth.css'];
+// Рамка экранов входа IMBC (NFR-15, редизайн 03.12.2026): свой файл приложения (не копия прототипа), apps/web/src/portal/.
+const AUTH_LAYOUT = 'auth-layout.css';
+// Логотип IMBC: знак, надпись и полный логотип — apps/web/src/assets/brand/ → src/brand/ темы.
+const webBrand = join(root, 'apps/web/src/assets/brand');
+const themeBrand = join(theme, 'src/brand');
+const BRAND_FILES = ['imbc-logo.svg', 'imbc-mark.svg', 'imbc-wordmark.svg'];
 const IMPORT_ORDER = [
   'fonts/fonts.css',
   'fonts/phosphor-regular.css',
@@ -24,6 +30,7 @@ const IMPORT_ORDER = [
   'styles/components.css',
   'styles/mobile.css',
   'styles/auth.css',
+  AUTH_LAYOUT,
 ];
 const FORBIDDEN_DEPENDENCIES = [
   'tailwindcss',
@@ -67,6 +74,23 @@ test('стили, шрифты и знак темы — побайтные ко�
     const source = readFileSync(join(webPortal, name));
     const copy = readFileSync(join(themePortal, name));
     assert.ok(source.equals(copy), `${name} отличается от apps/web/src/portal/${name}: обновите копию (cp -p)`);
+  }
+  const layout = readFileSync(join(webPortal, AUTH_LAYOUT));
+  assert.ok(existsSync(join(themePortal, AUTH_LAYOUT)), `нет src/portal/${AUTH_LAYOUT}`);
+  assert.ok(layout.equals(readFileSync(join(themePortal, AUTH_LAYOUT))), `${AUTH_LAYOUT} отличается от apps/web/src/portal/${AUTH_LAYOUT}`);
+});
+
+test('логотип IMBC темы — побайтные копии apps/web/src/assets/brand, плоские: currentColor, без градиентов и растра', () => {
+  assert.deepEqual(files(themeBrand), BRAND_FILES, 'набор файлов src/brand темы');
+  assert.deepEqual(files(webBrand), BRAND_FILES, 'набор файлов apps/web/src/assets/brand');
+  for (const name of BRAND_FILES) {
+    const source = readFileSync(join(webBrand, name));
+    assert.ok(source.equals(readFileSync(join(themeBrand, name))), `src/brand/${name} отличается от apps/web/src/assets/brand/${name}`);
+    const svg = source.toString('utf8');
+    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 \d+ \d+"/, `${name}: корень svg с viewBox`);
+    const fills = [...svg.matchAll(/\bfill="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(fills.length > 0 && fills.every((fill) => fill === 'currentColor'), `${name}: заливка только currentColor`);
+    assert.doesNotMatch(svg, /<(linearGradient|radialGradient|filter|image|pattern|mask|style|script)\b|\bstroke=|\bstyle=|href=/, `${name}: градиент, растр, тень или стиль`);
   }
 });
 
@@ -121,7 +145,7 @@ test('в исходниках темы нет импортов shadcn/ui, lucide
 // Классы, которые определяют скопированные таблицы стилей (и значки Phosphor).
 function knownClasses() {
   const known = new Set();
-  for (const name of [...COPIED_STYLES.map((n) => `styles/${n}`), 'fonts/phosphor-regular.css']) {
+  for (const name of [...COPIED_STYLES.map((n) => `styles/${n}`), AUTH_LAYOUT, 'fonts/phosphor-regular.css']) {
     walkStyleRules(readFileSync(join(webPortal, name), 'utf8'), (selector) => {
       for (const cls of classesInSelector(selector)) known.add(cls);
     });

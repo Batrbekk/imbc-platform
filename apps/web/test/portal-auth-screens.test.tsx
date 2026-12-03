@@ -60,10 +60,8 @@ describe("/login — карточка по login прототипа", () => {
 
     const primary = card.querySelector<HTMLAnchorElement>("a.button.button--primary.auth-submit")!;
     expect(primary.getAttribute("href")).toBe("/api/auth/login?returnTo=%2Fcatalog&locale=ru&prompt=login");
-    expect(Array.from(primary.children).map((c) => c.tagName + "." + c.className)).toEqual([
-      "SPAN.",
-      "I.ph ph-arrow-right",
-    ]);
+    // Без стрелки «→» (редизайн 03.12.2026).
+    expect(Array.from(primary.children).map((c) => c.tagName + "." + c.className)).toEqual(["SPAN."]);
     expect(primary.textContent).toBe(ru.login.useAnotherEmail);
 
     const entry = card.querySelector(":scope > .auth-entry-links")!;
@@ -163,6 +161,10 @@ describe("/auth/verify — код из письма", () => {
     const exit = screen.getByRole("button", { name: ru.auth.changeAccount });
     expect(exit.tagName).toBe("BUTTON");
     expect(classes(exit)).toBe("auth-back");
+    // В шапке формы над заголовком (редизайн 03.12.2026).
+    const card = exit.closest("section.auth-card")!;
+    expect(card.firstElementChild).toBe(exit);
+    expect(exit.nextElementSibling?.matches("header.auth-heading")).toBe(true);
   });
 });
 
@@ -334,24 +336,31 @@ describe("/register — карточка по register прототипа с п�
   const SENT = { "POST /api/v1/registrations": { status: 202, body: { status: "accepted" } } };
   const R = ru.register;
 
-  it("карточка .auth-wide, ссылка «назад», h1 и пояснение, два раздела .auth-form-section с h2", async () => {
+  it("карточка .auth-wide, ссылка «назад» в шапке формы, h1 и пояснение, три раздела .auth-form-section с h2", async () => {
     stubApi(TERMS);
     renderRoute("/register", { locale: "ru" });
     await screen.findByRole("checkbox", { name: R.acceptNda.replace("{version}", "2") });
     const card = expectCard(R.title, { wide: true, hint: R.subtitle });
-    expect(card.parentElement!.querySelector(":scope > a.auth-back")!.getAttribute("href")).toBe("/login");
+    expect(card.querySelector(":scope > a.auth-back:first-child")!.getAttribute("href")).toBe("/login");
 
     const form = card.querySelector<HTMLFormElement>("form#auth-register-form")!;
     expect(form.noValidate).toBe(true);
     const sections = form.querySelectorAll(":scope > section.auth-form-section");
-    expect(sections).toHaveLength(2);
+    expect(sections).toHaveLength(3);
     expect(Array.from(sections, (s) => s.querySelector(":scope > h2")!.textContent)).toEqual([
       R.sectionCompany,
       ru.portal.auth.account,
+      R.sectionConsents,
     ]);
-    expect(Array.from(sections[0]!.querySelectorAll<HTMLInputElement>("input"), (i) => i.name)).toEqual([
+    // Название и БИН — пара в две колонки на широком экране.
+    expect(Array.from(sections[0]!.querySelectorAll<HTMLInputElement>(":scope > .auth-form-pair input"), (i) => i.name)).toEqual([
       "companyName",
       "bin",
+    ]);
+    expect(Array.from(sections[2]!.querySelectorAll<HTMLInputElement>("input[type=checkbox]"), (i) => i.name)).toEqual([
+      "acceptPlatformTerms",
+      "acceptPersonalData",
+      "acceptNda",
     ]);
     expect(
       Array.from(sections[1]!.querySelectorAll<HTMLInputElement>("input:not([type=checkbox])"), (i) => i.name),

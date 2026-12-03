@@ -11,7 +11,6 @@ import { leaveApp } from "@/lib/leave-app";
 import { resolveLoginState } from "@/lib/login-state";
 import { AuthCard } from "@/portal/auth/auth-card";
 import { AuthLink } from "@/portal/auth/auth-parts";
-import { Icon } from "@/portal/ui/icon";
 
 /** Вход идёт через BFF: /api/auth/login → Keycloak → /api/auth/callback (ADR-04). */
 export function LoginPage() {
@@ -55,7 +54,6 @@ export function LoginPage() {
       )}
       <a className="button button--primary auth-submit" href={loginUrl(state.target, locale, "login")}>
         <span>{t(signedOut ? "signInAgain" : known === "no_account" ? "useAnotherEmail" : "button")}</span>
-        <Icon name="arrow-right" />
       </a>
       <div className="auth-entry-links">
         <div>

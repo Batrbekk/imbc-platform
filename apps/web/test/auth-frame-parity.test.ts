@@ -18,6 +18,9 @@ const repository = (path: string) => readFileSync(resolve(import.meta.dirname, "
 const appFrame = repository("apps/web/src/portal/auth/auth-frame.tsx");
 const appLanguage = repository("apps/web/src/portal/auth/auth-language.tsx");
 const themeFrame = repository("infrastructure/keycloak/identity/src/login/frame.tsx");
+const appPanel = repository("apps/web/src/portal/auth/auth-panel.tsx");
+const appBrand = repository("apps/web/src/portal/ui/brand.tsx");
+const themeBrand = repository("infrastructure/keycloak/identity/src/login/brand.tsx");
 
 /**
  * Разметка рамки `<main>…</main>` без выражений: компоненты — только имя (`<AuthLanguage />`), значения
@@ -37,6 +40,42 @@ function frameMarkup(source: string) {
     .replace(/>\s+</g, "><")
     .replace(/>\s+\{/g, ">{")
     .replace(/\}\s+</g, "}<")
+    .trim();
+}
+
+/** Разметка `<aside>…</aside>` левой панели в варианте входа: у приложения ветка регистрации вырезана. */
+function panelMarkup(source: string) {
+  const start = source.indexOf("<aside");
+  const end = source.indexOf("</aside>", start);
+  expect(start, "нет <aside> в панели").toBeGreaterThan(-1);
+  let markup = source.slice(start, end + "</aside>".length);
+  // Приложение: `{view === "register" ? (<div …регистрация…</div>) : (<div …вход…</div>)}` → ветка входа.
+  const open = markup.indexOf('{view === "register" ? (');
+  if (open > -1) {
+    const otherwise = markup.indexOf(") : (", open);
+    const close = markup.lastIndexOf(")}", markup.indexOf('<p className="auth-panel-foot"'));
+    expect(otherwise, "нет ветки входа").toBeGreaterThan(open);
+    markup = markup.slice(0, open) + markup.slice(otherwise + ") : (".length, close) + markup.slice(close + 2);
+  }
+  return markup
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+    .replace(/<([A-Z]\w*)\b[^>]*\/>/g, "<$1 />")
+    .replace(/=\{[^{}]*\}/g, "={…}")
+    // Тексты: `{t("loginTitle")}` приложения и `{t.panelTitle}` темы — одно и то же место; сверка строк — ниже.
+    .replace(/\{(?:t\([^)]*\)|t\.\w+|t\[\w+\]|brandCaption\(logoAlt\))\}/g, "{text}")
+    .replace(/\s+/g, " ")
+    .replace(/>\s+</g, "><")
+    .replace(/>\s+\{/g, ">{")
+    .replace(/\}\s+</g, "}<")
+    .trim();
+}
+
+/** Код компонента логотипа без комментариев и строк import (пути к файлам знака у пакетов свои). */
+function brandCode(source: string) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^import .*$/gm, "")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
@@ -98,14 +137,40 @@ describe("рамка экранов входа", () => {
 
   it("рамка темы Keycloak — та же разметка, что AuthFrame приложения (main#main-content > section#auth-screen …)", () => {
     const app = frameMarkup(appFrame);
-    expect(app).toContain('<main id="main-content"><section id="auth-screen" data-i18n-ignore="">');
-    expect(app).toContain('<span className="shell-brand auth-brand"><img src={…} width={…} height={…} alt="" />');
-    expect(app).toContain('<span className="brand-wordmark">IMBC</span>');
-    expect(app).toContain('<div className="auth-content" data-auth-view={…}>{children}</div>');
+    expect(app).toContain('<main id="main-content"><section id="auth-screen" data-i18n-ignore=""><div className="auth-work">');
+    expect(app).toContain(
+      '<span className="shell-brand auth-brand" role="img" aria-label={…}><BrandMark /><BrandWordmark /></span>',
+    );
+    expect(app).toContain('<div className="auth-content" data-auth-view={…}>{children}</div></div><AuthPanel /></section>');
     expect(frameMarkup(themeFrame)).toBe(app);
-    // Знак — один и тот же файл (копия в теме сверяет scripts/identity-theme-styles.test.mjs).
-    expect(appFrame).toMatch(/import brandMark from "@\/portal\/assets\/brand\.svg";/);
-    expect(themeFrame).toMatch(/import brandMark from "\.\.\/portal\/assets\/brand\.svg";/);
+    // Логотип NFR-15 — один и тот же компонент (файлы знака в теме — копии, их сверяет
+    // scripts/identity-theme-styles.test.mjs); заглушка прототипа assets/brand.svg больше не подключается.
+    for (const source of [appFrame, themeFrame]) {
+      expect(source).toMatch(/<BrandMark className="auth-brand-mark" \/>/);
+      expect(source).toMatch(/<BrandWordmark className="auth-brand-wordmark" \/>/);
+      expect(source).not.toMatch(/brand\.svg/);
+    }
+    expect(appFrame).toMatch(/import \{ BrandMark, BrandWordmark \} from "@\/portal\/ui\/brand";/);
+    expect(themeFrame).toMatch(/import \{ BrandMark, BrandWordmark \} from "\.\/brand";/);
+  });
+
+  it("левая панель темы — вариант входа AuthPanel приложения; компонент логотипа один и тот же (NFR-15)", () => {
+    const app = panelMarkup(appPanel);
+    expect(app).toContain('<aside className="auth-panel" aria-labelledby="auth-panel-title"><div className="auth-panel-inner"><div className="auth-panel-brand">');
+    expect(app).toContain('<span className="auth-panel-logo" role="img" aria-label={…}><BrandMark /><BrandWordmark /></span>');
+    expect(app).toContain('<p className="auth-panel-caption" aria-hidden="true">{text}</p>');
+    expect(app).toContain('<h2 id="auth-panel-title">{text}</h2><ul className="auth-panel-points">');
+    expect(app).toContain('<p className="auth-panel-foot">© 2026 IMBC</p></div></aside>');
+    expect(panelMarkup(themeFrame)).toBe(app);
+    // Значки тезисов и подпись под логотипом — те же.
+    const icons = (source: string) => [...source.matchAll(/\["([\w-]+)", "(?:loginPoint|panelPoint)\d"\]/g)].map((m) => m[1]);
+    expect(icons(themeFrame)).toEqual(icons(appPanel));
+    expect(icons(appPanel)).toEqual(["seal-check", "factory", "chart-line-up"]);
+    const caption = (source: string) => /function brandCaption[\s\S]*?\n\}/.exec(source)?.[0].replace(/\s+/g, " ");
+    expect(caption(themeFrame)).toBe(caption(appPanel));
+    expect(brandCode(themeBrand)).toBe(brandCode(appBrand));
+    expect(appBrand).toMatch(/from "@\/assets\/brand\/imbc-mark\.svg\?raw";/);
+    expect(themeBrand).toMatch(/from "\.\.\/brand\/imbc-mark\.svg\?raw";/);
   });
 
   it("обе рамки ставят body[data-auth] на время показа и снимают при уходе (show/hide прототипа)", () => {
@@ -138,6 +203,14 @@ describe("рамка экранов входа", () => {
       const theme = copy[locale];
       const auth = messages.portal.auth as Record<string, unknown>;
       expect(theme.platform, locale).toBe(messages.common.appName);
+      // Логотип и панель входа (NFR-15): название — common.logoAlt, тексты — authPanel.* приложения.
+      expect(theme.logoAlt, locale).toBe(messages.common.logoAlt);
+      expect([theme.panelTitle, theme.panelPoint1, theme.panelPoint2, theme.panelPoint3], locale).toEqual([
+        messages.authPanel.loginTitle,
+        messages.authPanel.loginPoint1,
+        messages.authPanel.loginPoint2,
+        messages.authPanel.loginPoint3,
+      ]);
       expect(Object.fromEntries(SHARED_KEYS.map((key) => [key, theme[key]])), locale).toEqual(
         Object.fromEntries(SHARED_KEYS.map((key) => [key, auth[key]])),
       );

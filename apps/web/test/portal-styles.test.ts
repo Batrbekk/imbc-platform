@@ -28,6 +28,8 @@ const IMPORT_ORDER = [
   "styles/admin-publications.css",
   "styles/editorial.css",
   "overrides.css",
+  // Экраны входа IMBC (редизайн 03.12.2026): свой файл, побайтная копия — в теме Keycloak.
+  "auth-layout.css",
 ];
 
 describe("стили утверждённого дизайна", () => {
@@ -44,7 +46,8 @@ describe("стили утверждённого дизайна", () => {
 
   it("состав файлов на диске совпадает с SOURCE.json", () => {
     // tw4-exclusions.css не копия, а файл, сгенерированный scripts/portal-tw4-exclusions.mjs.
-    const authored = new Set(["portal.css", "overrides.css", "tw4-exclusions.css", "SOURCE.json"]);
+    // auth-layout.css — рамка экранов входа IMBC, написана здесь (копию в теме сверяет scripts/identity-theme-styles.test.mjs).
+    const authored = new Set(["portal.css", "overrides.css", "auth-layout.css", "tw4-exclusions.css", "SOURCE.json"]);
     const onDisk = (readdirSync(portal, { recursive: true, withFileTypes: true }) as Dirent[])
       .filter((e) => e.isFile())
       .map((e) => relative(portal, join(e.parentPath, e.name)).split(sep).join("/"))
