@@ -58,8 +58,11 @@ export function PersonnelForm({
           <h3>{w("headcount")}</h3>
         </header>
         <div className="profile-card-body">
-          {/* Компоновка форм (QA 02.12): три категории штата — в один ряд; ниже итог и число не-граждан РК
-              (MAN-18, P2-10). На телефоне ряды складываются в одну колонку. */}
+          {/* Компоновка форм (QA 02.12): три категории штата — в один ряд; ниже итог и число нерезидентов (MAN-18),
+              затем граждане РК и их доля. На телефоне ряды складываются в одну колонку. P2-10: подпись поля
+              нерезидентов не заменена на «не-граждане РК» — поле хранит резидентство, гражданство — citizenCount
+              (docs/handoff/2026-11-29-personnel-citizenship.md); «Количество не-граждан РК» в режиме чтения
+              считается как итог минус граждане. */}
           <FormGrid cols={3} className="form-grid--bottom">
             {(["productionWorkersCount", "engineersCount", "managersCount"] as const).map(countField)}
           </FormGrid>
