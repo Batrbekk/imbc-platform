@@ -23,6 +23,7 @@ import { allowed } from "@/features/portal-inquiries/client";
 import { type Me, useMe } from "@/lib/session";
 import { Badge } from "@/portal/ui/badge";
 import { Icon } from "@/portal/ui/icon";
+import { SkeletonLines } from "@/portal/ui/skeleton";
 
 const ROW =
   "operational-summary-row w-full text-left rounded-[8px] border border-border px-3 py-2.5 hover:bg-slate-50 hover:border-slate-300 transition-colors cursor-pointer min-w-0 block";
@@ -85,7 +86,6 @@ function Requests({ me, identity }: { me: Me; identity: string }) {
   const context = catalogDownloadContext(me.user);
   const q = useQuery({
     queryKey: ["op01-inquiries", identity],
-    gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) =>
       portalInquiryListSchema.parse(
@@ -145,7 +145,7 @@ function Requests({ me, identity }: { me: Me; identity: string }) {
               </button>
             ))
           ) : q.isPending ? (
-            <p role="status" className="text-xs text-slate-500">{inquiries("loading")}</p>
+            <SkeletonLines />
           ) : (
             <Quiet>{t("requestsEmpty")}</Quiet>
           )}
@@ -164,7 +164,6 @@ function Subscriptions({ me, identity }: { me: Me; identity: string }) {
   const active = useQuery({
     queryKey: ["op01-subscriptions", identity, lang],
     enabled: !!scope,
-    gcTime: 0,
     retry: false,
     queryFn: ({ signal }) =>
       readWorkspace(scope!, "subscriptions", { ...exportDefaults("subscriptions"), state: ["active"], limit: 2 }, signal, lang, true),
@@ -172,7 +171,6 @@ function Subscriptions({ me, identity }: { me: Me; identity: string }) {
   const history = useQuery({
     queryKey: ["op01-exports", identity, lang],
     enabled: !!scope,
-    gcTime: 0,
     retry: false,
     queryFn: ({ signal }) => readWorkspace(scope!, "history", { ...exportDefaults("history"), limit: 1 }, signal, lang, true),
   });
@@ -199,7 +197,7 @@ function Subscriptions({ me, identity }: { me: Me; identity: string }) {
               </button>
             ))
           ) : active.isPending && scope ? (
-            <p role="status" className="text-xs text-slate-500">{t("loading")}</p>
+            <SkeletonLines />
           ) : (
             <Quiet>{t("subscriptionsEmpty")}</Quiet>
           )}
@@ -216,7 +214,6 @@ function News({ identity }: { identity: string }) {
   const navigate = useNavigate();
   const q = useQuery({
     queryKey: ["op01-news", identity, lang],
-    gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) =>
       portalNewsList.parse(await api("/v1/news?" + new URLSearchParams({ language: lang, offset: "0", limit: "3" }), { signal, passive: true })),
@@ -244,7 +241,7 @@ function News({ identity }: { identity: string }) {
               </button>
             ))
           ) : q.isPending ? (
-            <p role="status" className="text-xs text-slate-500">{t("loading")}</p>
+            <SkeletonLines />
           ) : (
             <Quiet>{t("newsEmpty")}</Quiet>
           )}

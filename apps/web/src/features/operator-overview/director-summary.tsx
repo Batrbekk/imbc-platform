@@ -4,13 +4,15 @@ import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { type CatalogAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
 import { useFormat } from "@/i18n/format";
+import { keepPreviousWithin } from "@/lib/keep-previous";
 import { ApiError } from "@/lib/api";
 import { buttonClass } from "@/portal/ui/button";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Icon } from "@/portal/ui/icon";
 import { Property } from "@/portal/ui/property";
+import { SkeletonCards } from "@/portal/ui/skeleton";
 
-export function DirectorSummary({ authority }: { authority: CatalogAuthority }) {
+export function DirectorSummary({ authority, ready = true }: { authority: CatalogAuthority; ready?: boolean }) {
   const t = useTranslations("directorOverview"),
     common = useTranslations("common"),
     fmt = useFormat(),
@@ -18,6 +20,10 @@ export function DirectorSummary({ authority }: { authority: CatalogAuthority }) 
   const q = useQuery({
     queryKey: ["director-overview", authority.identity, authority.proof],
     gcTime: 0,
+    // The overview stays on screen while Me is rechecked; this read waits for the recheck, then rereads under the new
+    // proof and keeps the previous figures of the same account meanwhile (owner's remarks 03.12.2026).
+    enabled: ready,
+    placeholderData: keepPreviousWithin(["director-overview", authority.identity]),
     queryFn: async ({ signal }) =>
       directorSummarySchema.parse(await readCatalog(client, authority, "/v1/dashboard/director-summary", signal)),
   });
@@ -81,7 +87,7 @@ export function DirectorSummary({ authority }: { authority: CatalogAuthority }) 
         {q.isError ? (
           <ErrorState title={common("error")} onRetry={() => void q.refetch()} />
         ) : !data ? (
-          <p role="status">{common("loading")}</p>
+          <SkeletonCards cards={3} />
         ) : (
           <div className="operational-summary-grid">
             {stat("verification", "companies", data.verification.total, "seal-check", [

@@ -126,14 +126,23 @@ const apiCalls = (api: ReturnType<typeof stubApi>) =>
 /** Колокольчик читает ленту уведомлений на языке интерфейса (0094). */
 const bellRead = (locale = "kk") => `/api/v1/notifications/feed?limit=12&offset=0&lang=${locale}`;
 const BELL_READ = bellRead();
+// Owner's remarks 03.12.2026 (item 7): the overview takes its type choices from its own answer, so it no longer reads the
+// commodity type dictionary on start. The operator's overview also reads its operational summary (OP-01: inquiries,
+// subscriptions, exports, news) once the overview has answered.
+const OPERATOR_SUMMARY = [
+  "/api/v1/inquiries?direction=all&sort=date&order=desc&offset=0&limit=2",
+  "/api/v1/catalog/subscriptions/workspace?expectedAccountId=00000000-0000-4000-8000-000000000001&expectedOrganizationId=00000000-0000-4000-8000-000000000002&lang=kk&state=active&sort=createdOn&order=desc&offset=0&limit=2",
+  "/api/v1/catalog/subscriptions/history?expectedAccountId=00000000-0000-4000-8000-000000000001&expectedOrganizationId=00000000-0000-4000-8000-000000000002&lang=kk&sort=date&order=desc&offset=0&limit=1",
+  "/api/v1/news?language=kk&offset=0&limit=3",
+];
 const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   manufacturer: ["/api/v1/profiles/own/portal", OWN_SECTIONS, "/api/v1/inquiries/badge"],
-  expert: ["/api/v1/sme/overview", "/api/v1/sme/catalog-overview?lang=kk", "/api/v1/sme/tasks?tab=all&limit=1", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
+  expert: ["/api/v1/sme/overview", "/api/v1/sme/catalog-overview?lang=kk", "/api/v1/sme/tasks?tab=all&limit=1"],
   // Delta v1.4: the administrator's overview also shows the published manufacturer analytics.
-  administrator: ["/api/v1/admin/portal/overview", "/api/v1/dashboard/overview?lang=kk", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
-  director: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dashboard/director-summary", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
-  operator: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/inquiries/badge"],
-  observer: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dictionaries/commodity_type/choices?lang=kk&page=1&pageSize=100"],
+  administrator: ["/api/v1/admin/portal/overview", "/api/v1/dashboard/overview?lang=kk"],
+  director: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dashboard/director-summary"],
+  operator: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/inquiries/badge", ...OPERATOR_SUMMARY],
+  observer: ["/api/v1/dashboard/overview?lang=kk"],
 };
 async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string, locale = "kk") {
   const expected = START_REQUESTS[role].map((url) => url.replace("lang=kk", "lang=" + locale));

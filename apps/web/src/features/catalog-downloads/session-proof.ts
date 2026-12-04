@@ -1,5 +1,5 @@
 import { CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext } from "@imbc/contracts";
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, useIsFetching } from "@tanstack/react-query";
 import { useCallback, useSyncExternalStore } from "react";
 
 import { api, ApiError } from "@/lib/api";
@@ -22,6 +22,20 @@ export function useCatalogSessionInvalidated(client: QueryClient) {
   }), [client]);
   return useSyncExternalStore(subscribe, () => client.getQueryState(meKey)?.isInvalidated === true);
 }
+
+/**
+ * Catalogue reads keyed by the account rather than by the Me revision wait while Me is rechecked or refused: a read during
+ * the recheck would be refused as a changed session. The view keeps its shown data meanwhile (owner's remarks 03.12.2026).
+ */
+export function useSessionSettled(client: QueryClient) {
+  const checking = useIsFetching({ queryKey: meKey, exact: true });
+  const invalidated = useCatalogSessionInvalidated(client);
+  return checking === 0 && !invalidated;
+}
+
+/** The current Me revision as a read's proof, taken when the read starts. */
+export const currentAuthority = (client: QueryClient, identity: string): CatalogAuthority =>
+  ({ identity, proof: client.getQueryState(meKey)?.dataUpdateCount ?? 0 });
 
 /** A stale response from an old actor must not suppress a newer, independently confirmed session. */
 export function catalogSessionProof(client: QueryClient, identity: string, proof?: number) {

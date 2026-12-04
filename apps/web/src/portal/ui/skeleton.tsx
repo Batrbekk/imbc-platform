@@ -37,3 +37,13 @@ export function SkeletonCards({ cards = 3 }: { cards?: number }) {
     </div>
   );
 }
+
+/** Строки-заготовки внутри уже показанной карточки (короткие списки обзора) вместо текста «Загрузка…». */
+export function SkeletonLines({ lines = 2 }: { lines?: number }) {
+  const t = useTranslations("portal.ui");
+  return (
+    <div className="skeleton-lines" role="status" aria-label={t("loading")} aria-busy="true">
+      {Array.from({ length: lines }, (_, index) => <span key={index} className="skeleton skeleton-line" aria-hidden="true" />)}
+    </div>
+  );
+}
