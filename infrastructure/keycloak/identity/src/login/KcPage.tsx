@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { KcContext } from "./KcContext";
 import { AuthFrame } from "./frame";
-import type { Ui } from "./parts";
+import { ClientErrors, type Ui, validateForm } from "./parts";
 import { LoginPage, OtpPage, ResetPasswordPage, UpdatePasswordPage } from "./pages-forms";
 import {
   ErrorPage,
@@ -26,6 +26,16 @@ export default function KcPage({ kcContext: kc }: { kcContext: KcContext }) {
   const locale = getLocale(kc.locale?.currentLanguageTag);
   const t = copy[locale];
   const [submitting, setSubmitting] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // Ввод в поле с ошибкой проверки снимает её у этого поля; остальные остаются до следующей отправки.
+  useEffect(() => {
+    const clear = (event: Event) => {
+      const id = event.target instanceof Element ? event.target.id : "";
+      if (id) setErrors((current) => (id in current ? Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)) : current));
+    };
+    document.addEventListener("input", clear);
+    return () => document.removeEventListener("input", clear);
+  }, []);
   useEffect(() => {
     document.documentElement.lang = locale;
     document.title = t.platform;
@@ -42,13 +52,25 @@ export default function KcPage({ kcContext: kc }: { kcContext: KcContext }) {
     t,
     locale,
     submitting,
-    onSubmit: () => setSubmitting(true),
+    onSubmit: (event) => {
+      // Кнопка с formNoValidate («Отмена» действия приложения) уходит без проверки, как и прежде.
+      const submitter = (event.nativeEvent as SubmitEvent).submitter;
+      const found = submitter?.hasAttribute("formnovalidate") ? {} : validateForm(event.currentTarget, t);
+      setErrors(found);
+      const first = Object.keys(found)[0];
+      if (first) {
+        event.preventDefault();
+        document.getElementById(first)?.focus();
+        return;
+      }
+      setSubmitting(true);
+    },
     freshLoginUrl,
     backUrl: kc.pageId === "login-reset-password.ftl" ? freshLoginUrl : kc.url.loginUrl || freshLoginUrl,
   };
   return (
     <AuthFrame view={viewOf(kc.pageId)} kc={kc} t={t} locale={locale}>
-      {page(kc, ui)}
+      <ClientErrors value={errors}>{page(kc, ui)}</ClientErrors>
     </AuthFrame>
   );
 }

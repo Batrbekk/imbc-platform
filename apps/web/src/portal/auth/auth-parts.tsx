@@ -94,6 +94,7 @@ export function AuthAgree({
   disabled,
   error,
   hint,
+  action,
   children,
 }: {
   name: string;
@@ -103,24 +104,39 @@ export function AuthAgree({
   error?: string;
   /** Пояснение под подписью (вне `label`, чтобы не попасть в имя галочки): `div.auth-strength > span`. */
   hint?: string;
+  /**
+   * Действие в той же строке, что и подпись (wave 2 дизайнера, Auth: «Прочитать» рядом с текстом согласия), вне `label`:
+   * щелчок по нему не ставит галочку и не входит в её имя. Длинная подпись переносится внутри строки.
+   */
+  action?: ReactNode;
   children: ReactNode;
 }) {
+  const label = (
+    <label className="auth-agree">
+      <input
+        type="checkbox"
+        name={name}
+        id={`auth-${name}`}
+        required
+        checked={checked}
+        onChange={onChange}
+        disabled={disabled}
+        aria-describedby={hint ? `auth-${name}-hint auth-${name}-error` : `auth-${name}-error`}
+        aria-invalid={error ? "true" : undefined}
+      />
+      {children}
+    </label>
+  );
   return (
-    <div>
-      <label className="auth-agree">
-        <input
-          type="checkbox"
-          name={name}
-          id={`auth-${name}`}
-          required
-          checked={checked}
-          onChange={onChange}
-          disabled={disabled}
-          aria-describedby={hint ? `auth-${name}-hint auth-${name}-error` : `auth-${name}-error`}
-          aria-invalid={error ? "true" : undefined}
-        />
-        {children}
-      </label>
+    <div className="auth-consent">
+      {action ? (
+        <div className="auth-agree-row">
+          {label}
+          {action}
+        </div>
+      ) : (
+        label
+      )}
       {hint && (
         <div id={`auth-${name}-hint`} className="auth-strength">
           <span>{hint}</span>

@@ -195,7 +195,8 @@ describe("рамка экранов входа по утверждённому �
         messages.authPanel.loginPoint2,
         messages.authPanel.loginPoint3,
       ]);
-      expect(panel.querySelector(".auth-panel-foot")?.textContent).toBe("© 2026 IMBC");
+      expect(panel.querySelector(".auth-panel-foot")?.textContent).toBe("© 2026 IMBCimbc.kz");
+      expect(panel.querySelector(".auth-panel-foot .auth-panel-site")?.textContent).toBe("imbc.kz");
       expect(screen.queryByText(messages.authLayout.title)).toBeNull();
       cleanup();
     }

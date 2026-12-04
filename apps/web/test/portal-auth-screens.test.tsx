@@ -384,11 +384,14 @@ describe("/register — карточка по register прототипа с п�
     ]);
     for (const label of agrees) {
       const box = label.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+      // Wave 2 дизайнера (Auth): «Прочитать» — в одной строке с подписью согласия, вне label.
       const row = label.parentElement!;
-      expect(row.querySelector(`p.auth-error[role=alert]#${box.id}-error`)).toBeTruthy();
-      const read = row.parentElement!.querySelector(`button.auth-link[type=button]`);
+      expect(row.classList.contains("auth-agree-row")).toBe(true);
+      expect(row.parentElement!.querySelector(`p.auth-error[role=alert]#${box.id}-error`)).toBeTruthy();
+      const read = row.querySelector(`:scope > button.auth-link[type=button]`);
       expect(read).toBeTruthy();
       expect(label.contains(read)).toBe(false);
+      expect(label.nextElementSibling).toBe(read);
       expect(read!.textContent).toBe(R.read);
     }
     // Пояснение NDA привязано к галочке.

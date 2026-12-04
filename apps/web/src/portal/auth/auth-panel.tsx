@@ -78,7 +78,12 @@ export function AuthPanel({ view }: { view: AuthView }) {
             </ul>
           </div>
         )}
-        <p className="auth-panel-foot">© 2026 IMBC</p>
+        {/* Wave 2 дизайнера 04.12.2026 (Auth): домен IMBC рядом с «© 2026 IMBC» — текстом, без внешней ссылки: на страницах
+            входа внешних адресов нет (scripts/identity-theme-styles.test.mjs). */}
+        <p className="auth-panel-foot">
+          <span>© 2026 IMBC</span>
+          <span className="auth-panel-site">imbc.kz</span>
+        </p>
       </div>
     </aside>
   );

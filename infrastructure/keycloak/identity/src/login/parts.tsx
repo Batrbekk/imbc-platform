@@ -1,4 +1,4 @@
-import { type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { createContext, type FormEvent, type InputHTMLAttributes, type ReactNode, use } from "react";
 import { kcSanitize } from "keycloakify/lib/kcSanitize";
 import type { KcContext } from "./KcContext";
 import type { Copy, Locale } from "./translations";
@@ -20,6 +20,40 @@ export type Ui = {
   /** Куда ведёт «Вернуться ко входу». */
   backUrl: string;
 };
+
+/**
+ * Ошибки проверки формы до отправки (wave 2 дизайнера 04.12.2026, Auth): браузерные всплывающие сообщения выключены
+ * (`noValidate`), потому что они на языке браузера, а не страницы; свои тексты на языке страницы стоят под полем,
+ * как ошибки сервера, и связаны с ним через aria-describedby. Ключ — id поля.
+ */
+export const ClientErrors = createContext<Record<string, string>>({});
+
+type Checked = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+/** Почта латиницей в формате браузера (`type=email`): та же подсказка, что в приложении (`auth.emailError` прототипа). */
+const emailInvalid = (field: Checked) =>
+  field instanceof HTMLInputElement && field.type === "email" && (field.validity.typeMismatch || /[^\x21-\x7e]/.test(field.value));
+
+/**
+ * Проверка формы перед отправкой — те же правила, что прежде проверял браузер: обязательное поле, формат почты,
+ * минимальная длина нового пароля, совпадение подтверждения. Возвращает ошибки по id поля (пусто — можно отправлять).
+ */
+export function validateForm(form: HTMLFormElement, t: Copy): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const fields = [...form.elements].filter(
+    (element): element is Checked =>
+      (element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement) &&
+      !!element.id && !element.disabled && !(element instanceof HTMLInputElement && ["hidden", "checkbox", "radio"].includes(element.type)),
+  );
+  const first = form.elements.namedItem("password-new");
+  for (const field of fields) {
+    const value = field.value;
+    if (field.required && !value.trim()) errors[field.id] = t.required;
+    else if (value && emailInvalid(field)) errors[field.id] = t.emailError;
+    else if (field instanceof HTMLInputElement && field.minLength > 0 && value.length < field.minLength) errors[field.id] = t.passwordHint;
+    else if (field.name === "password-confirm" && first instanceof HTMLInputElement && value !== first.value) errors[field.id] = t.mismatch;
+  }
+  return errors;
+}
 
 /** Подставляет текст сервера для `${key}` (отображаемые имена атрибутов, требуемых действий, способов входа). */
 export const translated = (value: string | undefined, kc: KcContext) =>
@@ -164,7 +198,11 @@ export function AuthField({
   link?: ReactNode;
 }) {
   const id = input.id ?? `auth-${name}`;
-  const { invalid, error } = state ?? fieldState(kc, [errorKey]);
+  const server = state ?? fieldState(kc, [errorKey]);
+  // Своя проверка до отправки — поверх ответа сервера: она про то, что введено сейчас.
+  const client = use(ClientErrors)[id];
+  const invalid = server.invalid || !!client;
+  const error = client ?? server.error;
   return (
     <div className="form-field auth-field">
       <Caption id={id} label={label} star={star} link={link} />

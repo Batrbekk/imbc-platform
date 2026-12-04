@@ -27,6 +27,9 @@ const ru = {
   resetHint: "Укажите email вашего аккаунта",
   resetSend: "Отправить ссылку для сброса",
   mismatch: "Введите тот же пароль ещё раз",
+  // Проверка формы до отправки на языке страницы (wave 2 дизайнера): portal.auth.required и portal.auth.emailError приложения.
+  required: "Заполните поле",
+  emailError: "Введите корректный email на латинице, например name@company.kz",
   strength: "Надёжность пароля",
   weak: "Слабый",
   medium: "Средний",
@@ -108,6 +111,9 @@ const kk: Copy = {
   resetHint: "Есептік жазбаңыздың email мекенжайын енгізіңіз",
   resetSend: "Қалпына келтіру сілтемесін жіберу",
   mismatch: "Сол құпиясөзді қайта енгізіңіз",
+  // Проверка формы до отправки на языке страницы (wave 2 дизайнера): portal.auth.required и portal.auth.emailError приложения.
+  required: "Өрісті толтырыңыз",
+  emailError: "Email мекенжайын латын әріптерімен енгізіңіз, мысалы name@company.kz",
   strength: "Құпиясөздің сенімділігі",
   weak: "Әлсіз",
   medium: "Орташа",
@@ -187,6 +193,9 @@ const en: Copy = {
   resetHint: "Enter your account email address",
   resetSend: "Send reset link",
   mismatch: "Enter the same password again",
+  // Проверка формы до отправки на языке страницы (wave 2 дизайнера): portal.auth.required и portal.auth.emailError приложения.
+  required: "Complete this field",
+  emailError: "Enter a valid email address in Latin characters, for example name@company.kz",
   strength: "Password strength",
   weak: "Weak",
   medium: "Moderate",

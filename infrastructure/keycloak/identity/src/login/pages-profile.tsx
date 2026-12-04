@@ -1,8 +1,10 @@
 import type { Attribute } from "keycloakify/login/KcContext";
 import type { KcContext } from "./KcContext";
+import { use } from "react";
 import {
   AuthCard,
   AuthField,
+  ClientErrors,
   AuthRecord,
   AuthSubmit,
   describedBy,
@@ -30,10 +32,13 @@ function attributeLabel(a: Attribute, kc: KcContext, ui: Ui) {
 /** Атрибут, который можно менять: поле как `field()`; выбор из списка — нативный select.form-input. */
 function ProfileField({ attribute: a, kc, ui }: { attribute: Attribute; kc: KcContext; ui: Ui }) {
   const label = attributeLabel(a, kc, ui);
+  const clientErrors = use(ClientErrors);
   const options = a.validators.options?.options;
   if (options && !a.multivalued) {
     const id = `auth-${a.name}`;
-    const state = fieldState(kc, [a.name]);
+    const server = fieldState(kc, [a.name]);
+    const client = clientErrors[id];
+    const state = { invalid: server.invalid || !!client, error: client ?? server.error };
     return (
       <div className="form-field auth-field">
         <div className="auth-field-caption">
@@ -99,7 +104,7 @@ export function ProfilePage({ kc, ui }: { kc: Page<ProfilePageId>; ui: Ui }) {
           displayMessage=messagesPerField.exists('global'); ошибки атрибутов — у полей. */}
       <ServerMessage kc={kc} display={kc.messagesPerField.exists("global")} />
       {readOnly.length > 0 && <AuthRecord entries={readOnly.map((a) => [attributeLabel(a, kc, ui), shown(a)])} />}
-      <form action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
+      <form action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit} noValidate>
         {attributes
           .filter((a) => !a.readOnly)
           .map((attribute) => (
