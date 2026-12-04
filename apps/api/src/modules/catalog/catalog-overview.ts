@@ -1,12 +1,14 @@
-import type { CatalogFilter, Locale, Role } from '@imbc/contracts';
+import { IMBC_ASSESSMENT_BANDS, IMBC_ASSESSMENT_BOUNDARY, type CatalogFilter, type ImbcAssessmentBand, type Locale, type Role } from '@imbc/contracts';
 import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { ProblemException } from '../../common/problem.js';
 import type { Database } from '../../database/database.module.js';
 import { selectedTierSql } from '../profiles/profile-tier.js';
 
 /** Neither row membership nor filtered totals may reveal Tier 3 or the AGAR roster to a reader without its policy. */
-export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products, unpublished = false, profileStatus = false, diligence = false) {
+export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products, unpublished = false, profileStatus = false, diligence = false, assessment = false) {
   if ((!products && f.productTier3 !== undefined) || (!publicAgar && f.agarYear !== undefined) || (!unpublished && f.register === 'unpublished') ||
+    // «Оценка IMBC» (B12): отбор по диапазону раскрывает оценку компании — только `imbc_assessment.filter` (GEN-08).
+    (!assessment && f.assessment?.length) ||
     // «Проверка Adata» (delta v1.4): каталог и его разовая выгрузка; Pull API и сводки обзора фильтр не принимают.
     (!diligence && f.adata !== undefined) ||
     // REV-04: статус анкеты фильтруют только роли IMBC, читающие все профили (GEN-08).
@@ -24,6 +26,21 @@ export async function assertSavedSelectionAllowed(tx: Database, role: Role, filt
   const products = !!(await policyForTransaction(tx)).can(role, 'tier.read_products', 'a_register');
   assertOverviewFiltersAllowed({ ...filters, page: 1, pageSize: 25 }, products, products, false, false, true);
 }
+
+/**
+ * «Оценка IMBC» (B12 от 03.12.2026): попадает ли процент в диапазон — по правилу границ из контрактов
+ * (IMBC_ASSESSMENT_BOUNDARY), одному для счётчиков «Обзора», отбора и подписей интерфейса.
+ */
+export function assessmentBandSql(percent: SQLWrapper, key: ImbcAssessmentBand): SQL {
+  const band = IMBC_ASSESSMENT_BANDS.find((value) => value.key === key)!;
+  return IMBC_ASSESSMENT_BOUNDARY === 'lower'
+    ? sql`(${percent}>=${band.from} and ${band.to === 100 ? sql`${percent}<=100` : sql`${percent}<${band.to}`})`
+    : sql`(${band.from === 0 ? sql`${percent}>=0` : sql`${percent}>${band.from}`} and ${percent}<=${band.to})`;
+}
+/** Текущая оценка профиля (вид imbc_assessment_current, 0122) в одном из диапазонов. */
+export const hasAssessmentBand = (profile: SQLWrapper, keys: readonly ImbcAssessmentBand[]) => sql`exists(
+  select 1 from imbc_assessment_current assessment where assessment.profile_id=${profile}
+    and (${sql.join(keys.map((key) => assessmentBandSql(sql`assessment.percent`, key)), sql` or `)}))`;
 
 /** A company with multiple published regions contributes zero to the unknown group. */
 export const lacksPublishedRegion=(profile:SQLWrapper)=>sql`not exists(select from catalog_profile_facet rf where rf.profile_id=${profile} and rf.facet='region')`;
@@ -62,7 +79,7 @@ export async function requestedAgarRoster(tx: Database, year: number) {
  * once per distinct participant profile (`offset 0` keeps the planner from pushing it below the `distinct`).
  */
 export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean, canReadAgar = canReadProducts, roster?: 'omit' | SQL) {
-  const [production] = (await tx.execute<{ products: number; groups: unknown; types: unknown; tier3Manufacturers?: number }>(sql`
+  const [production] = (await tx.execute<{ products: number; groups: unknown; types: unknown; tier3Manufacturers?: number; assessment: unknown }>(sql`
     with matched as materialized (
       select profile_id, organization_id from catalog_visible where ${matched}
     ), lines as materialized (
@@ -88,11 +105,15 @@ export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter
         from(select "group",count(*)::int as count from lines where "group" is not null group by "group") g) as groups,
       (select coalesce(jsonb_agg(t order by t.count desc,t.code),'[]'::jsonb)
         from(select code,"group",label,count(distinct profile_id)::int as count from lines where code is not null and not retired group by code,"group",label) t) as types
-      ${canReadProducts? sql`,(select count(*)::int from matched m where ${hasExpectedTier3Product(sql`m.profile_id`)} or ${selectedTierSql(sql`m.profile_id`)}='tier_3') as "tier3Manufacturers"`:sql``}
+      ${canReadProducts? sql`,(select count(*)::int from matched m where ${hasExpectedTier3Product(sql`m.profile_id`)} or ${selectedTierSql(sql`m.profile_id`)}='tier_3') as "tier3Manufacturers"`:sql``},
+      -- «Оценка IMBC» (B12): только число заводов выборки в каждом диапазоне; сами проценты в ответ не попадают.
+      (select jsonb_build_object('assessed',count(*)::int,'bands',jsonb_build_object(
+          ${sql.join(IMBC_ASSESSMENT_BANDS.map(({ key }) => sql`${key}::text,count(*) filter (where ${assessmentBandSql(sql`a.percent`, key)})::int`), sql`,`)}))
+        from matched m join imbc_assessment_current a on a.profile_id=m.profile_id) as assessment
     `)).rows;
   if (!production) throw new Error('Missing overview aggregate');
-  const { tier3Manufacturers, ...facts } = production;
-  if (!canReadAgar || roster === 'omit') return { production: facts, ...(canReadProducts ? {tier3Manufacturers} : {}) };
+  const { tier3Manufacturers, assessment, ...facts } = production;
+  if (!canReadAgar || roster === 'omit') return { production: facts, assessment, ...(canReadProducts ? {tier3Manufacturers} : {}) };
   // This denominator is the visible annual roster, independent of the temporary dashboard filters.
   // Draft/withdrawn profiles must not affect the year, the public aggregate or the catalogue drill-down.
   const [agar] = (await tx.execute(sql`
@@ -118,5 +139,5 @@ export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter
         'ceased',count(*) filter (where v.status='ceased')) as counts
     from cohort y left join visible v on v.program_year=y.year group by y.year
   `)).rows;
-  return { production: facts, ...(canReadProducts ? {tier3Manufacturers} : {}), agar };
+  return { production: facts, assessment, ...(canReadProducts ? {tier3Manufacturers} : {}), agar };
 }

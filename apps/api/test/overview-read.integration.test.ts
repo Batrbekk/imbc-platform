@@ -86,6 +86,9 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
     await pool.query(`insert into agar_program_participant(program_year,profile_id,status)
       select y,profile_id,'under_assessment' from catalog_visible,
         (values (extract(year from current_timestamp at time zone 'Asia/Almaty')::int),(extract(year from current_timestamp at time zone 'Asia/Almaty')::int-1)) v(y)`);
+    // «Оценка IMBC» (B12 от 03.12.2026): historical assessments 2.5 %, 5 %, … 100 % for the forty published profiles.
+    await pool.query(`insert into imbc_assessment(profile_id,organization_id,visit_on,percent,source,source_reference)
+      select profile_id,organization_id,'2024-01-01',2.5*row_number() over (order by profile_id),'analyst_workbook','overview fixture' from catalog_visible`);
     const db = drizzle(pool, { schema, casing: 'snake_case' }) as unknown as Database;
     catalog = new CatalogService(db, {} as never, new AuditService(db));
   });
@@ -109,6 +112,8 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
     expect(warm.lookups).toBe(PROFILES);
     expect(warm.value).toEqual({ ...nationwide.value, generatedAt: warm.value.generatedAt });
     expect(nationwide.value.agar).toEqual({ year: expect.any(Number), total: PROFILES, counts: { under_assessment: PROFILES, recommendations_issued: 0, in_implementation: 0, ceased: 0 } });
+    // The assessment bands come with the same aggregate: no guard call of their own (lower boundary rule: 20 % is «20–40»).
+    expect(nationwide.value.assessment).toEqual({ assessed: PROFILES, bands: { '0-20': 7, '20-40': 8, '40-60': 8, '60-80': 8, '80-100': 9 } });
     expect(nationwide.value).toMatchObject({
       total: PROFILES,
       byRegion: [{ region: 'submit_region', count: PROFILES }],
@@ -142,6 +147,9 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
     expect(observed.calls).toBe(0);
     expect(observed.value.total).toBe(PROFILES);
     expect(observed.value.tier3Manufacturers).toBeUndefined();
+    expect(observed.value.assessment).toEqual(nationwide.value.assessment);
+    expect(lean.value.assessment).toEqual(nationwide.value.assessment);
+    expect(empty.value.assessment).toEqual({ assessed: 0, bands: { '0-20': 0, '20-40': 0, '40-60': 0, '60-80': 0, '80-100': 0 } });
     // A write to one manufacturer's inputs re-checks that manufacturer only.
     await pool.query('update catalog_visible set refreshed_at=refreshed_at where profile_id=(select profile_id from catalog_visible order by profile_id limit 1)');
     const touched = await guardCalls((service) => service.overview(filter(), actors.operator, 'en'));

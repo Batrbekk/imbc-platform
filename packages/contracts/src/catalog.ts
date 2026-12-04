@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES, type OrganizationType, type Role } from './enums.js';
 import { legalFormFieldSchema } from './legal-form.js';
+import { IMBC_ASSESSMENT_BAND_KEYS, imbcAssessmentDistributionSchema } from './imbc-assessment.js';
 
 /** OP-01: opt-in response metadata for clients with the new strict catalogue schema. */
 export const CATALOG_AGAR_ROSTER_HEADER = 'x-imbc-agar-roster';
@@ -94,6 +95,11 @@ export const catalogFilterFields = {
      * читателям каталога. Pull API и плановые выгрузки его не принимают (в прототипе этих каналов нет).
      */
     adata: z.enum(['yes', 'no']).optional(),
+    /**
+     * «Оценка IMBC» (просьба IMBC 03.12.2026, B12): диапазон текущей оценки завода. Отбор раскрывает, у кого какая оценка,
+     * поэтому его принимают только роли с `imbc_assessment.filter` (GEN-08); Pull API и плановые выгрузки — никогда.
+     */
+    assessment: csv(z.enum(IMBC_ASSESSMENT_BAND_KEYS)),
     // Выдача
     sort: z.enum(['name', 'verified_at', 'region']).default('name'),
     page: z.coerce.number().int().min(1).default(1),
@@ -220,6 +226,8 @@ export const catalogOverviewSchema = dashboardSchema.extend({
     })),
   }),
   tier3Manufacturers: count.optional(),
+  /** «Оценка IMBC»: заводы выборки по пяти диапазонам; у прежнего сервера ключа нет. */
+  assessment: imbcAssessmentDistributionSchema.optional(),
   agar: z.object({
     year: z.number().int(),
     total: count,

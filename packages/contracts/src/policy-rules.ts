@@ -53,12 +53,27 @@ export const DIRECTOR_INQUIRY_READ_RULE = Object.freeze({
   role: 'director', action: 'inquiry.read', dataClass: 'c_imbc', condition: 'none', effect: 'allow',
 } satisfies PolicyRuleDefinition);
 
+/**
+ * «Оценка IMBC» (просьба IMBC 03.12.2026, B12; решение команды 05.12.2026) — одно место прав:
+ * - `imbc_assessment.write` — только Специалист IMBC; сервер ещё требует его собственную запись обследования;
+ * - `imbc_assessment.read` — отдельный процент компании: SME, ГД и Администратор IMBC;
+ * - `imbc_assessment.filter` — отбор «Обзора» и каталога по диапазону (раскрывает, у кого какая оценка): те же роли.
+ * Оператор, наблюдатель и производитель процента не видят и диапазоном не отбирают — консервативно по умолчанию; открыть
+ * им — добавить роль сюда. Число заводов в диапазонах видят все роли с «Обзором» (`dashboard.read`).
+ */
+export const IMBC_ASSESSMENT_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze([
+  ...allow('expert', 'none', ['imbc_assessment.write']),
+  ...(['expert', 'director', 'administrator'] as const).flatMap((role) =>
+    allow(role, 'none', ['imbc_assessment.read', 'imbc_assessment.filter'])),
+].map((rule) => Object.freeze(rule)));
+export const isImbcAssessmentRule = (rule: PolicyRuleDefinition) => rule.action.startsWith('imbc_assessment.');
 
 /** GEN-10 / v1.4 section 4: one release dataset, including G. Absence of a row always denies. */
 export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
   [
     ...portalInquiryRules,
     DIRECTOR_INQUIRY_READ_RULE,
+    ...IMBC_ASSESSMENT_POLICY_RULES,
     ...allow('expert', 'none', ['forecast.publish']),
     ...allow('observer','none',['lps.read_open_projects']),
     ...allow('director','none',['dashboard.director_summary']),
@@ -181,7 +196,7 @@ const redesignedAdminReads: ReadonlySet<string> = new Set([
   'catalog.search','dashboard.read','profile.read','external_checks.read','tier.read','tier.read_products','focal_point.read',
 ]);
 export const PRE_ADMIN_PORTAL_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
-  RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' && rule.action !== 'external_sync.run' && rule !== DIRECTOR_INQUIRY_READ_RULE &&
+  RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' && rule.action !== 'external_sync.run' && rule !== DIRECTOR_INQUIRY_READ_RULE && !isImbcAssessmentRule(rule) &&
     !(rule.role === 'administrator' && redesignedAdminReads.has(rule.action)))
     .map(rule => rule.role === 'administrator' && rule.action === 'audit.read'
       ? Object.freeze({ ...rule, condition: 'account_events' as const }) : rule),

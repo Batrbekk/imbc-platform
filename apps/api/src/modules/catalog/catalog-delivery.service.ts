@@ -36,7 +36,8 @@ export class CatalogDeliveryService{
    // REV-04: «Статус профиля» в выгрузке — только у ролей IMBC со всеми профилями (scope `all`).
    // «Проверка Adata» (delta v1.4): разовая выгрузка каталога повторяет его выборку; плановая и рабочее место выгрузок
    // этот ключ не принимают по своим схемам.
-   assertOverviewFiltersAllowed(filters,!!policy.can(actor.role,'tier.read_products','a_register'),undefined,undefined,scope==='all',true);
+   assertOverviewFiltersAllowed(filters,!!policy.can(actor.role,'tier.read_products','a_register'),undefined,undefined,scope==='all',true,
+     !!policy.can(actor.role,'imbc_assessment.filter','a_register'));
    const selection = filters.register === 'published' ? 'visible' : scope;
    // Subscription upgrades and processing share the same database. Determine the available projection
    // inside this authority snapshot; neither an empty selection table nor revoked privileges are a fallback.

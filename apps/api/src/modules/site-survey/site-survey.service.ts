@@ -2,6 +2,7 @@ import { plannedSurveyView, inspectionHistory, savePlannedSite, selectPlannedSit
 import { fieldView, lockField, finishField } from './survey-field-store.js';
 import { verifiedSurveyReceipt } from './survey-receipt.js';
 import { parseSurveyInput } from './survey-parse.js';
+import { assertAssessmentWriter, saveSurveyAssessment } from './survey-assessment.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   siteSurveyCreateSchema,
@@ -208,6 +209,9 @@ export class SiteSurveyService {
     const key = parseSurveyInput(siteSurveyIdempotencyKeySchema, idempotency).toLowerCase();
     const field = origin?.kind === 'requested' ? origin : undefined,
       planned = origin?.kind === 'planned' ? origin.f : undefined;
+    // «Оценка IMBC» (B12): входит в отпечаток, только когда задана, — отпечатки прежних запросов не меняются.
+    const assessment = origin?.f.assessmentPercent ?? null,
+      scored = assessment === null ? [] : [{ assessmentPercent: assessment }];
     const fingerprint = field
       ? createHash('sha256')
           .update(
@@ -218,12 +222,13 @@ export class SiteSurveyService {
               field.f.site.siteId,
               field.f.site.revisionId,
               input,
+              ...scored,
             ]),
           )
           .digest('hex')
       : planned
         ? createHash('sha256')
-            .update(JSON.stringify(['planned-site-inspection:v1', planned.site.siteId, planned.site.revisionId, input]))
+            .update(JSON.stringify(['planned-site-inspection:v1', planned.site.siteId, planned.site.revisionId, input, ...scored]))
             .digest('hex')
         : surveyCreateFingerprint({ ...input, reportFileId: input.reportFileId! });
     return runSurveyAction(
@@ -240,6 +245,7 @@ export class SiteSurveyService {
         const replay = await this.replayCreate(tx, scope!, actor.id, key, fingerprint);
         if (field) await lockField(tx, actor, scope!, field.requestId, field.f, replay?.id);
         if (planned) await selectPlannedSite(tx, scope!, planned, replay?.id);
+        if (assessment !== null) await assertAssessmentWriter(tx, actor);
         if (replay) return replay;
         const observation = await this.publication.observeBeforeMutation(tx, scope!);
         const at = await surveyClock(tx, null);
@@ -290,6 +296,7 @@ export class SiteSurveyService {
         });
         if (planned) await savePlannedSite(tx, scope!, after.id, planned.site);
         if (field) await finishField(tx, this.audit, actor, scope!, field.requestId, after.id, field.f.site, ip);
+        if (assessment !== null) await saveSurveyAssessment(tx, this.audit, actor, scope!, after.id, assessment, ip);
         await this.publication.refreshAfterMutation(tx, scope!, observation);
         await hook?.('projection', tx);
         return receipt;

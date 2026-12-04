@@ -14,6 +14,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { taskDetail, forbidden } from '../sme-tasks/sme-task-store.js';
 import { lockedSurveyRecord, surveyViews } from './survey-store.js';
 import type { SurveyScope } from './survey-scope.js';
+import { surveyAssessment } from './survey-assessment.js';
 export const fieldChanged = () =>
   new ProblemException(409, 'survey_task_changed', 'Задача или редакция площадки изменилась.');
 const siteFields = sql`ps.identity_id as "siteId",m.section_revision_id as "revisionId",ps.address,ps.city`;
@@ -74,6 +75,7 @@ export async function fieldView(tx: Database, a: AuthUser, scope: SurveyScope, r
     resultSite,
     sites: !task.closedAt ? (await surveySiteChoices(tx, scope)).sites : [],
     result: r ? (await surveyViews(tx, scope, [r]))[0] : null,
+    assessmentPercent: r ? await surveyAssessment(tx, r.id) : null,
   });
 }
 export async function lockField(

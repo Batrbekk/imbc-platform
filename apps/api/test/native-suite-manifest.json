@@ -125,7 +125,8 @@
       "test/site-survey-notice-migration.integration.test.ts",
       "test/site-survey-publication.integration.test.ts",
       "test/site-survey-upload.integration.test.ts",
-      "test/sme-task-workspace.integration.test.ts"
+      "test/sme-task-workspace.integration.test.ts",
+      "test/imbc-assessment-survey.integration.test.ts"
     ],
     "unit_only": [
       "test/test-publish-imported-cli.test.ts",
@@ -206,7 +207,8 @@
       "test/confirmed-deadlock-retry.test.ts",
       "test/identity-create-problem.test.ts",
       "test/adata-prototype-snapshot.test.ts",
-      "test/forecast-keys.test.ts"
+      "test/forecast-keys.test.ts",
+      "test/imbc-assessment-workbook.test.ts"
     ],
     "release2_forecast": [
       "test/forecast-foundation.integration.test.ts"
@@ -270,7 +272,8 @@
       "test/test-publish-imported.integration.test.ts",
       "test/import-enrichment.integration.test.ts",
       "test/import-retype.integration.test.ts",
-      "test/agar-roster-registry.integration.test.ts"
+      "test/agar-roster-registry.integration.test.ts",
+      "test/imbc-assessment-import.integration.test.ts"
     ],
     "overview_read": [
       "test/overview-read.integration.test.ts",

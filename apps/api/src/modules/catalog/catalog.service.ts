@@ -41,7 +41,7 @@ import { catalogLegalFormAvailable, catalogV2Available, readCatalogSection, read
 import { profileCandidateRevisions } from '../profiles/profile-candidate.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import type { AuthContext } from '../auth/auth.types.js';
-import { lacksPublishedRegion, assertOverviewFiltersAllowed, hasCurrentTier3, overviewFacts, requestedAgarRoster } from './catalog-overview.js';
+import { lacksPublishedRegion, assertOverviewFiltersAllowed, hasAssessmentBand, hasCurrentTier3, overviewFacts, requestedAgarRoster } from './catalog-overview.js';
 
 const t = catalogVisible;
 const DASHBOARD_TTL_S = 60;
@@ -211,6 +211,8 @@ export class CatalogService {
       const published = sql`exists(select 1 from portal_diligence_report adata where adata.profile_id=${t.profileId} and adata.bin=${t.bin})`;
       where.push(f.adata === 'yes' ? published : sql`not ${published}`);
     }
+    // «Оценка IMBC» (B12): диапазон текущей оценки (право проверяет вызывающий: assertOverviewFiltersAllowed).
+    if (f.assessment?.length) where.push(hasAssessmentBand(t.profileId, f.assessment));
     if (f.verifiedFrom)
       where.push(sql`${t.verifiedAt} >= (${f.verifiedFrom}::date::timestamp at time zone 'Asia/Almaty')`);
     if (f.verifiedTo)
@@ -223,7 +225,8 @@ export class CatalogService {
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
       const productScope=!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register'));
       const observerAgar=v2 && actor?.role==='observer' && actual==='visible' && auth?.policy.can(actor.role,'dashboard.read','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible';
-      assertOverviewFiltersAllowed(f,productScope,productScope||!!observerAgar,v2 && actual==='all' && actor?.role==='administrator',v2 && actual==='all',v2);
+      assertOverviewFiltersAllowed(f,productScope,productScope||!!observerAgar,v2 && actual==='all' && actor?.role==='administrator',v2 && actual==='all',v2,
+        !!(v2 && actor && auth?.policy.can(actor.role,'imbc_assessment.filter','a_register')));
       const workOwner=privateWorkTenant(f,actor,auth?.policy);
       const roster=rosterMetadata && f.agarYear!==undefined && v2 ? {agarRoster:await requestedAgarRoster(tx,f.agarYear)} : {};
       if(actual==='all'&&v2&&f.register!=='published'){
@@ -424,7 +427,7 @@ export class CatalogService {
       if(sme&&(actor.role!=='expert'||actor.organizationType!=='imbc'||!auth?.policy.can(actor.role,'review.take')))throw new ProblemException(403,'forbidden','Нет доступа.');
       const canReadProducts=!!auth?.policy.can(actor.role,'tier.read_products','a_register');
       const canReadAgar=canReadProducts || (overview && actor.role==='observer' && auth?.scope==='visible' && auth.policy.can(actor.role,'catalog.search','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible');
-      assertOverviewFiltersAllowed(f,canReadProducts,canReadAgar);
+      assertOverviewFiltersAllowed(f,canReadProducts,canReadAgar,false,false,false,!!auth?.policy.can(actor.role,'imbc_assessment.filter','a_register'));
       const criteria=this.buildConditions(f,'public','same-product',privateWorkTenant(f,actor,auth?.policy));
       const conditions=[...criteria,sql`catalog_projection_current_cached(${t.profileId})`],where=and(...conditions)!;
       // OPR-31…34: the filter and the projection guard run once; both aggregates below read exactly this set in the same

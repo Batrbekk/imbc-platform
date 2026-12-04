@@ -1037,6 +1037,10 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.read': 'all',
       'lps.edit': 'all',
       'lps.dashboard': 'all',
+      // «Оценка IMBC» (B12 от 03.12.2026): SME ставит оценку, видит процент и отбирает по диапазону.
+      'imbc_assessment.write': 'all',
+      'imbc_assessment.read': 'all',
+      'imbc_assessment.filter': 'all',
     },
     administrator: {
       'help.read': 'all', 'help.manage': 'all',
@@ -1063,6 +1067,8 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'focal_point.read': 'all',
       'audit.read': 'all', // AUD-03 (delta v1.4): full journal
       'external_sync.run': 'all', // Owner decision 30.11.2026: Adata and e-Ondiris sync of one company
+      'imbc_assessment.read': 'all', // B12: the company percent and the band selection, no writing
+      'imbc_assessment.filter': 'all',
     },
     director: {
       'help.read': 'all',
@@ -1089,6 +1095,8 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'lps.read': 'all',
       'lps.edit': 'all',
       'lps.dashboard': 'all',
+      'imbc_assessment.read': 'all', // B12: the company percent and the band selection, no writing
+      'imbc_assessment.filter': 'all',
     },
     operator: {
       'help.read': 'all',
