@@ -1,7 +1,7 @@
 import {RowForecastDocument,type ForecastScope} from './edition-documents';
 import {forecastPdfAvailable,useForecastDocuments} from './forecast-documents';
 import { forecastWorkspaceSorts, type ForecastWorkspacePage, type ForecastWorkspaceQuery } from "@imbc/contracts";
-import { useState } from "react";
+import { useCallback, useState, type ReactNode, type UIEvent } from "react";
 import { useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
 import { Badge } from "@/portal/ui/badge";
@@ -12,6 +12,7 @@ import { Pagination } from "@/portal/ui/pagination";
 import { Panel } from "@/portal/ui/panel";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { FORECAST_BOOK_COLUMNS, type ForecastBookColumn } from "./book-columns";
 type Row = ForecastWorkspacePage["items"][number];
 export type GridSort = ForecastWorkspaceQuery["sort"];
 const names: Record<GridSort, string> = {
@@ -26,6 +27,13 @@ const names: Record<GridSort, string> = {
   unit: "Unit_of_Measure",
   quantity: "quantity",
 };
+/** «Действия» (P2-20) after the book columns, px. */
+const ACTIONS_WIDTH = 88;
+/** Phone sort choices: workbook order and the sortable columns of FORECAST_BOOK_COLUMNS, in their order. */
+const phoneSorts: GridSort[] = [
+  "row",
+  ...FORECAST_BOOK_COLUMNS.flatMap((c) => (c.sort && forecastWorkspaceSorts.includes(c.sort) ? [c.sort] : [])),
+];
 export function ForecastOrder({
   sort,
   direction,
@@ -43,7 +51,7 @@ export function ForecastOrder({
       ariaLabel={t("sortBy")}
       iconSvg={<SortGlyph direction={sort === "row" ? null : direction} />}
       value={sort + "|" + direction}
-      options={forecastWorkspaceSorts.flatMap((k) =>
+      options={phoneSorts.flatMap((k) =>
         (["asc", "desc"] as const)
           .filter((d) => k !== "row" || d === "asc")
           .map((d) => ({
@@ -53,10 +61,34 @@ export function ForecastOrder({
       )}
       onChange={(v) => {
         const [k, d] = String(v).split("|");
-        if (forecastWorkspaceSorts.includes(k as GridSort) && (d === "asc" || d === "desc")) onSort(k as GridSort, d);
+        if (phoneSorts.includes(k as GridSort) && (d === "asc" || d === "desc")) onSort(k as GridSort, d);
       }}
     />
   );
+}
+/**
+ * Which edges of the horizontally scrolled table have hidden columns: the pinned first column and «Действия» draw
+ * their divider only while something scrolls under them.
+ */
+function useScrollEdges() {
+  const [edges, setEdges] = useState({ start: false, end: false });
+  const measure = useCallback((el: HTMLElement) => {
+    const start = el.scrollLeft > 0,
+      end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setEdges((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+  }, []);
+  const watch = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return;
+      measure(el);
+      const observer = new ResizeObserver(() => measure(el));
+      observer.observe(el);
+      if (el.firstElementChild) observer.observe(el.firstElementChild);
+      return () => observer.disconnect();
+    },
+    [measure],
+  );
+  return [watch, edges, (e: UIEvent<HTMLDivElement>) => measure(e.currentTarget)] as const;
 }
 export function ForecastGrid({
   page,
@@ -80,6 +112,7 @@ export function ForecastGrid({
     ui = useTranslations("portal.ui"),
     f = useFormat(),
     small = useSmallScreen();
+  const [watchScroll, hidden, onTableScroll] = useScrollEdges();
   const [pdf,source]=useState<string|null>(null);
   const doc=page.items.find(v=>v.id===pdf);
   const documents=useForecastDocuments(documentScope,page.edition?.id);
@@ -91,52 +124,80 @@ export function ForecastGrid({
   const [opened, setOpened] = useState<string | null>(null),
     row = page.items.find((v) => v.id === opened);
   const fieldLabel = (key: string) =>
-    key === "quantity" && page.edition ? t("throughYear", { year: String(page.edition.horizonEndYear) }) : t(key);
+    (key === "quantity" || key === "Total_Estimated_until_2031") && page.edition
+      ? t("throughYear", { year: String(page.edition.horizonEndYear) })
+      : t(key);
   const mapping = (v: Row) => v.groups.map((g) => g.name).join(", ");
-  const shown = (v: Row, k: GridSort) =>
+  // Решение IMBC 04.12.2026: every column of the book, in the order of FORECAST_BOOK_COLUMNS (book-columns.ts).
+  // FPAL: the server sends it to IMBC staff only; a manufacturer item has no such key, so the column is not there.
+  const staff = page.items.some((v) => v.fpalCode !== undefined);
+  const columns = FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || staff);
+  const ownColumns = (v: Row) => FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || v.fpalCode !== undefined);
+  const text = (v: Row, key: ForecastBookColumn): string =>
     ({
-      row: "",
-      group: v.sourceGroup ?? (mapping(v) || t("unknown")),
-      commodity: v.commodity.name,
-      subcommodity: v.subcommodity.name,
-      description: v.description,
-      kpved: v.kpvedCode || "—",
-      kpvedName: v.kpvedName || "—",
-      tnVed: v.tnVedCode,
-      quantity: f.decimal(v.totalQuantity),
-      unit: v.unit.name,
-    })[k];
+      Commodity_group: v.sourceGroup ?? (mapping(v) || t("unknown")),
+      KPVED_code: v.kpvedCode || "—",
+      KPVED_name: v.kpvedName || "—",
+      TNVED_code: v.tnVedCode,
+      FPAL_code: v.fpalCode ?? "—",
+      Commodity_name: v.commodity.name,
+      Sub_commodity_name: v.subcommodity.name,
+      Full_Description: v.description,
+      Unit_of_Measure: v.unit.name,
+      Total_Estimated_until_2031: f.decimal(v.totalQuantity),
+    })[key];
   const asFields = (v: Row, detail = false) => {
-    const parts: [string, string][] = detail
-      ? [
-          ["declared", v.sourceGroup ?? t("unknown")],
-          ["classified", mapping(v) || t("unknown")],
-        ]
-      : [[v.sourceGroup ? "Commodity_group" : mapping(v) ? "classified" : "Commodity_group", shown(v, "group")]];
-    const dimensions = detail
-      ? (["commodity", "subcommodity", "description", "kpved", "kpvedName", "tnVed", "quantity", "unit"] as const)
-      : (["description", "kpved", "kpvedName", "tnVed", "quantity", "unit"] as const);
-    for (const key of dimensions) {
-      parts.push([names[key], shown(v, key)]);
+    const parts: [string, string, boolean?][] = [];
+    for (const { key, long } of ownColumns(v)) {
+      // The phone card shows the subcategory and category in its header.
+      if (!detail && (key === "Sub_commodity_name" || key === "Commodity_name")) continue;
+      if (key === "Commodity_group") {
+        if (detail) {
+          parts.push([key, v.sourceGroup ?? t("unknown")]);
+          if (mapping(v)) parts.push(["classified", mapping(v)]);
+        } else parts.push([v.sourceGroup ? key : mapping(v) ? "classified" : key, text(v, key)]);
+        continue;
+      }
+      parts.push([key, text(v, key), !detail && long]);
       // Russian TN VED name from the transition keys (решение IMBC 01.12.2026), Russian interface only.
-      if (detail && key === "tnVed" && v.tnVedName) parts.push(["TNVED_name", v.tnVedName]);
+      if (detail && key === "TNVED_code" && v.tnVedName) parts.push(["TNVED_name", v.tnVedName]);
     }
-    // FPAL: the server sends it to IMBC staff only; a manufacturer item has no such key.
-    if (v.fpalCode !== undefined) parts.push(["FPAL_code", v.fpalCode ?? "—"]);
-    return parts.map(([key, value]) => (
-      <div className="mobile-card-field" key={key}>
+    // The item panel: the portal's label/value rows (`kv-row`), as in the company profile.
+    if (detail)
+      return parts.map(([key, value]) => (
+        <div className="kv-row" key={key} data-column={key}>
+          <dt className="kv-label">{fieldLabel(key)}</dt>
+          <dd className="kv-value">{value}</dd>
+        </div>
+      ));
+    return parts.map(([key, value, clamp]) => (
+      <div className="mobile-card-field" key={key} data-column={key}>
         <dt className="mobile-card-label">{fieldLabel(key)}</dt>
-        <dd className="mobile-card-value tabular-nums">{value}</dd>
+        <dd className="mobile-card-value tabular-nums">
+          {clamp ? <span className="forecast-clamp">{value}</span> : value}
+        </dd>
       </div>
     ));
   };
-  const headings = [
-    ["group", "groupHeading"],
-    ["subcommodity", "Commodity_name"],
-    ["description", "Full_Description"],
-    ["kpved", "codesHeading"],
-    ["quantity", "quantity"],
-  ] as const;
+  const cell = (v: Row, key: ForecastBookColumn, long?: boolean): ReactNode => {
+    if (key === "Commodity_group")
+      return (
+        <>
+          <Badge label={text(v, key)} />
+          {!v.sourceGroup && mapping(v) ? <small>{t("classified")}</small> : null}
+        </>
+      );
+    if (key === "Sub_commodity_name")
+      return (
+        <button className="forecast-open" type="button" onClick={() => primary(v)}>
+          {v.subcommodity.name}
+        </button>
+      );
+    const value = text(v, key);
+    if (long) return <span className="forecast-clamp" title={value}>{value}</span>;
+    if (key === "TNVED_code" && v.tnVedName) return <span title={v.tnVedName}>{value}</span>;
+    return value;
+  };
   const menu = (v: Row) => (
     <RowMenu
       name={v.subcommodity.name}
@@ -172,68 +233,78 @@ export function ForecastGrid({
             ))}
           </ul>
         ) : (
-          <table className="data-table forecast-table" aria-label={l("title")}>
-            <colgroup>
-              {[9, 22, 34, 14, 13, 8].map((width, i) => (
-                <col key={i} style={{ width: width + "%" }} />
-              ))}
-            </colgroup>
-            <thead>
-              <tr>
-                {headings.map(([k, label]) => (
-                  <th
-                    scope="col"
-                    key={k}
-                    data-column={k === "quantity" ? "Total_Estimated_until_2031" : undefined}
-                    aria-sort={k === sort ? (direction === "asc" ? "ascending" : "descending") : undefined}
-                  >
-                    <button
-                      type="button"
-                      className="sort-header-button"
-                      data-sort-active={k === sort}
-                      aria-label={t("sort", { label: fieldLabel(label) })}
-                      onClick={() => onSort(k, k === sort && direction === "asc" ? "desc" : "asc")}
-                    >
-                      <span>{fieldLabel(label)}</span>
-                      <SortGlyph direction={k === sort ? direction : null} />
-                    </button>
-                  </th>
+          <div
+            className="forecast-table-scroll thin-scroll"
+            ref={watchScroll}
+            onScroll={onTableScroll}
+            data-hidden-start={hidden.start || undefined}
+            data-hidden-end={hidden.end || undefined}
+          >
+            <table
+              className="data-table forecast-table"
+              aria-label={l("title")}
+              style={{ minWidth: columns.reduce((sum, c) => sum + c.width, ACTIONS_WIDTH) }}
+            >
+              <colgroup>
+                {columns.map((c) => (
+                  <col key={c.key} style={{ width: c.width }} />
                 ))}
-                {/* P2-20, ux-patterns «Список»: visible «Действия» on the right with the 16 px inner padding. */}
-                <th scope="col" className="row-actions-cell">
-                  {ui("rowActions.heading")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.items.map((v) => (
-                <tr key={v.id} onClick={documentScope?e=>{if(!(e.target as HTMLElement).closest("button,a,input,select,[role=menu]"))primary(v);}:undefined}>
-                  <td title={t(v.sourceGroup ? "declared" : "classified")}>
-                    <Badge label={shown(v, "group")} />
-                    {!v.sourceGroup && mapping(v) ? <small>{t("classified")}</small> : null}
-                  </td>
-                  <td>
-                    <button className="forecast-open" type="button" onClick={() => primary(v)}>
-                      {v.subcommodity.name}
-                    </button>
-                    <small>{v.commodity.name}</small>
-                  </td>
-                  <td>{v.description}</td>
-                  <td>
-                    <abbr title={v.kpvedName ?? undefined}>{v.kpvedCode ?? "—"}</abbr>
-                    <small title={v.tnVedName ?? undefined}>{v.tnVedCode}</small>
-                    {v.fpalCode !== undefined && v.fpalCode !== null && (
-                      <small data-column="FPAL_code" title={t("FPAL_code")}>FPAL {v.fpalCode}</small>
-                    )}
-                  </td>
-                  <td data-column="Total_Estimated_until_2031">
-                    <span>{f.decimal(v.totalQuantity)}</span> {v.unit.name}
-                  </td>
-                  <td className="row-actions-cell">{menu(v)}</td>
+                <col style={{ width: ACTIONS_WIDTH }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  {columns.map(({ key, sort: k, numeric }, i) => (
+                    <th
+                      scope="col"
+                      key={key}
+                      data-column={key}
+                      data-align={numeric ? "number" : undefined}
+                      className={i === 0 ? "forecast-pin-start" : undefined}
+                      aria-sort={k && k === sort ? (direction === "asc" ? "ascending" : "descending") : undefined}
+                    >
+                      {k ? (
+                        <button
+                          type="button"
+                          className="sort-header-button"
+                          data-sort-active={k === sort}
+                          aria-label={t("sort", { label: fieldLabel(key) })}
+                          onClick={() => onSort(k, k === sort && direction === "asc" ? "desc" : "asc")}
+                        >
+                          <span>{fieldLabel(key)}</span>
+                          <SortGlyph direction={k === sort ? direction : null} />
+                        </button>
+                      ) : (
+                        // No server sort for this column (FPAL): a plain heading.
+                        <span className="forecast-plain-heading">{fieldLabel(key)}</span>
+                      )}
+                    </th>
+                  ))}
+                  {/* P2-20, ux-patterns «Список»: visible «Действия» on the right with the 16 px inner padding. */}
+                  <th scope="col" className="row-actions-cell">
+                    {ui("rowActions.heading")}
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {page.items.map((v) => (
+                  <tr key={v.id} onClick={documentScope?e=>{if(!(e.target as HTMLElement).closest("button,a,input,select,[role=menu]"))primary(v);}:undefined}>
+                    {columns.map(({ key, long, numeric }, i) => (
+                      <td
+                        key={key}
+                        data-column={key}
+                        data-align={numeric ? "number" : undefined}
+                        className={i === 0 ? "forecast-pin-start" : undefined}
+                        title={key === "Commodity_group" ? t(v.sourceGroup ? "declared" : "classified") : undefined}
+                      >
+                        {cell(v, key, long)}
+                      </td>
+                    ))}
+                    <td className="row-actions-cell">{menu(v)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )
       ) : (
         <EmptyState title={t("empty")} subtitle={t("changeFilters")} />
@@ -249,7 +320,7 @@ export function ForecastGrid({
       {documentScope&&doc&&page.edition&&<RowForecastDocument key={page.edition.id+doc.id} scope={documentScope} editionId={page.edition.id} label={doc.commodity.name} commodityId={doc.commodity.id} close={()=>source(null)}/>}
       {row && (
         <Panel open title={t("details")} icon="list" onClose={() => setOpened(null)}>
-          <dl className="mobile-card-fields">{asFields(row, true)}</dl>
+          <dl className="forecast-detail-fields">{asFields(row, true)}</dl>
         </Panel>
       )}
     </section>

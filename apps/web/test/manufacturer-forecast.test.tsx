@@ -7,7 +7,10 @@ import type { Me } from "@/lib/session";
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
+import { FORECAST_BOOK_COLUMNS } from "@/features/forecast/book-columns";
+
 import { problem, stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
 import { renderRoute } from "./support/render";
 
 const uuid = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
@@ -441,7 +444,7 @@ describe("approved 2026-12-01 forecast book", () => {
     });
     const { user } = renderRoute(directorRoute, { locale: "en" });
     await screen.findByText(item.description);
-    expect(screen.getByText("FPAL FP-SYN-1")).toBeTruthy();
+    expect(document.querySelector('.forecast-table td[data-column="FPAL_code"]')?.textContent).toBe("FP-SYN-1");
     await user.click(screen.getByRole("button", { name: "Synthetic ball valve" }));
     const panel = await screen.findByRole("dialog");
     expect(panel.textContent).toContain("FP-SYN-1");
@@ -495,4 +498,109 @@ it('P2-20: «Действия» is a visible heading, the total sits with its nu
  const pdf=await screen.findByRole('menuitem',{name:new RegExp(en.portalForecastEditions.viewPdf)});
  expect(pdf.hasAttribute('disabled')).toBe(true);
  expect(pdf.textContent).toContain(en.portalForecastEditions.missing);
+});
+
+// Решение IMBC 04.12.2026 (Инкар Изембай): the table shows every column of the approved book, in the book's order, from
+// one list (book-columns.ts). FPAL stays with IMBC staff (решение IMBC 01.12.2026, the server sends it only to them).
+describe("every column of the approved book", () => {
+  const book = [
+    "Commodity_group",
+    "KPVED_code",
+    "KPVED_name",
+    "TNVED_code",
+    "FPAL_code",
+    "Commodity_name",
+    "Sub_commodity_name",
+    "Full_Description",
+    "Unit_of_Measure",
+    "Total_Estimated_until_2031",
+  ];
+  const line = {
+    ...item,
+    subcommodity: { id: null, name: "Synthetic ball valve" },
+    sourceGroup: "A",
+    groups: [],
+    description: "Synthetic long description ".repeat(12).trim(),
+  };
+  const heading = (key: string) => (key === "Total_Estimated_until_2031" ? "Total through 2031" : en.forecastGrid[key as keyof typeof en.forecastGrid]);
+  it("lists the book's columns in its order", () => {
+    expect(FORECAST_BOOK_COLUMNS.map((c) => c.key)).toEqual(book);
+    expect(FORECAST_BOOK_COLUMNS.filter((c) => c.staffOnly).map((c) => c.key)).toEqual(["FPAL_code"]);
+  });
+  it("gives IMBC staff all ten columns, sorts by the server's columns and keeps FPAL a plain heading", async () => {
+    const calls: URL[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: director },
+      [`GET ${directorForecast}`]: (u) => {
+        calls.push(u);
+        return Response.json({ ...published, items: [{ ...line, fpalCode: "FP-SYN-2" }] });
+      },
+    });
+    const { user } = renderRoute(directorRoute, { locale: "en" });
+    const table = await screen.findByRole("table");
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers.map((h) => h.getAttribute("data-column"))).toEqual([...book, null]);
+    expect(headers.map((h) => h.textContent)).toEqual([...book.map(heading), en.portal.ui.rowActions.heading]);
+    expect(headers[0]!.className).toContain("forecast-pin-start");
+    expect(table.closest(".forecast-table-scroll")).toBeTruthy();
+    // FPAL has no server sort: no button and no aria-sort.
+    const fpal = headers[book.indexOf("FPAL_code")]!;
+    expect(within(fpal).queryByRole("button")).toBeNull();
+    expect(headers.filter((h) => within(h).queryByRole("button")).length).toBe(9);
+    const cells = within(table).getAllByRole("cell");
+    expect(cells.map((c) => c.getAttribute("data-column"))).toEqual([...book, null]);
+    const text = (key: string) => cells[book.indexOf(key)]!.textContent;
+    expect([text("Commodity_group"), text("KPVED_code"), text("KPVED_name"), text("TNVED_code"), text("FPAL_code")]).toEqual(
+      ["A", item.kpvedCode, item.kpvedName, item.tnVedCode, "FP-SYN-2"],
+    );
+    expect([text("Commodity_name"), text("Sub_commodity_name"), text("Unit_of_Measure")]).toEqual([
+      item.commodity.name,
+      "Synthetic ball valve",
+      item.unit.name,
+    ]);
+    // Numbers: tabular figures on the right, with their heading.
+    expect(cells[book.indexOf("Total_Estimated_until_2031")]!.getAttribute("data-align")).toBe("number");
+    expect(headers[book.indexOf("Total_Estimated_until_2031")]!.getAttribute("data-align")).toBe("number");
+    // A long value is cut to three lines with the whole text in the hint.
+    const description = cells[book.indexOf("Full_Description")]!.querySelector(".forecast-clamp");
+    expect(description?.getAttribute("title")).toBe(line.description);
+    await user.click(within(table).getByRole("button", { name: /unit/i }));
+    await waitFor(() => expect(calls.at(-1)?.searchParams.get("sort")).toBe("unit"));
+    await user.click(within(table).getByRole("button", { name: /kpved name/i }));
+    await waitFor(() => expect(calls.at(-1)?.searchParams.get("sort")).toBe("kpvedName"));
+    await user.click(within(table).getByRole("button", { name: "Synthetic ball valve" }));
+    const panel = await screen.findByRole("dialog");
+    expect([...panel.querySelectorAll("[data-column]")].map((x) => x.getAttribute("data-column"))).toEqual(book);
+    expect(panel.textContent).toContain(line.description);
+  });
+  it("gives a manufacturer the nine columns without FPAL", async () => {
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${forecast}`]: () => Response.json({ ...published, items: [line] }),
+    });
+    renderRoute(route, { locale: "ru" });
+    const table = await screen.findByRole("table");
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers.map((h) => h.getAttribute("data-column"))).toEqual([...book.filter((k) => k !== "FPAL_code"), null]);
+    expect(headers[book.indexOf("KPVED_name")]!.textContent).toBe(ru.forecastGrid.KPVED_name);
+    expect(table.querySelector('[data-column="FPAL_code"]')).toBeNull();
+  });
+  it("shows every book field on a phone card and in its panel, FPAL to IMBC staff only", async () => {
+    mockSmallScreen(true);
+    stubApi({
+      "GET /api/auth/me": { body: director },
+      [`GET ${directorForecast}`]: () => Response.json({ ...published, items: [{ ...line, fpalCode: "FP-SYN-3" }] }),
+    });
+    const { user } = renderRoute(directorRoute, { locale: "kk" });
+    const card = (await screen.findByRole("heading", { name: "Synthetic ball valve" })).closest("li")!;
+    // The subcategory and category are the card's heading; the other eight fields are listed under it.
+    expect([...card.querySelectorAll("dl [data-column]")].map((x) => x.getAttribute("data-column"))).toEqual(
+      book.filter((k) => k !== "Commodity_name" && k !== "Sub_commodity_name"),
+    );
+    expect(card.textContent).toContain(item.commodity.name);
+    expect(card.textContent).toContain(kk.forecastGrid.FPAL_code);
+    await user.click(within(card).getByRole("button", { name: "Synthetic ball valve" }));
+    const panel = await screen.findByRole("dialog");
+    expect([...panel.querySelectorAll("[data-column]")].map((x) => x.getAttribute("data-column"))).toEqual(book);
+  });
 });
