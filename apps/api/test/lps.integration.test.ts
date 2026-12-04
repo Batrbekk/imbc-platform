@@ -27,6 +27,7 @@ import { startHttp, type HttpStand } from './support/http.js';
 import { archiveLpsFixtureRows } from './support/lps-fixture.js';
 import { ORGANIZATION_TYPE } from './support/organization-type.js';
 
+const LPS_EDITOR_ROLES = ['expert', 'administrator'] as const;
 const ROOT = '/api/v1/lps';
 describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and HTTP', () => {
   let pool: pg.Pool, db: Database, http: HttpStand, service: LpsService;
@@ -226,9 +227,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     throw new Error('Expected real PostgreSQL lock wait was not observed');
   };
 
+  // P1-01 (owner decision 05.12.2026): the director keeps the extended reading but no longer edits (before: all three
+  // IMBC staff roles edited). LPS_EDITOR_ROLES — the SME and the administrator.
   it.each(ROLES)('%s sees only its persisted policy rights over class G', async (role) => {
     const read = ['expert', 'administrator', 'director'].includes(role),
-      edit = ['expert', 'administrator', 'director'].includes(role);
+      edit = (LPS_EDITOR_ROLES as readonly string[]).includes(role);
     for (const path of [
       '/entries',
       `/entries/${first.id}`,
@@ -242,7 +245,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
       edit ? 201 : 403,
     );
   });
-  it.each(LPS_STAFF_ROLES)('%s round-trips every business field, shared company and immutable author/audit', async (role) => {
+  it.each(LPS_EDITOR_ROLES)('%s round-trips every business field, shared company and immutable author/audit', async (role) => {
     const baseline = await dashboard();
     const profileBefore = (await pool.query('select count(*)::int count from manufacturer_profile')).rows;
     const company = lpsCompanyReadSchema.parse(await json(await http.send('POST', `${ROOT}/companies`, role,
@@ -956,7 +959,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
       ).rows.map((value) => value.email),
     ).toEqual(first.contacts[0]!.emails);
   });
-  it.each(LPS_STAFF_ROLES)('%s fresh actor revocation after guard denies under its row lock before any mutation', async role => {
+  it.each(LPS_EDITOR_ROLES)('%s fresh actor revocation after guard denies under its row lock before any mutation', async role => {
     const blocker = await pool.connect();
     try {
       await blocker.query('begin');

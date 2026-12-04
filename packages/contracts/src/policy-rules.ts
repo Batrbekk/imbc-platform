@@ -68,6 +68,14 @@ export const IMBC_ASSESSMENT_POLICY_RULES: readonly PolicyRuleDefinition[] = Obj
 ].map((rule) => Object.freeze(rule)));
 export const isImbcAssessmentRule = (rule: PolicyRuleDefinition) => rule.action.startsWith('imbc_assessment.');
 
+/**
+ * GEN-04 / LPS-03 (v1.3): the director edited the LPS register. Removed from the release by P1-01 (owner decision
+ * 05.12.2026): the director only reads projects. Earlier stages keep the row, so a historical replay stays exact.
+ */
+export const DIRECTOR_LPS_EDIT_RULE = Object.freeze({
+  role: 'director', action: 'lps.edit', dataClass: 'g_lps', condition: 'none', effect: 'allow',
+} satisfies PolicyRuleDefinition);
+
 /** GEN-10 / v1.4 section 4: one release dataset, including G. Absence of a row always denies. */
 export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
   [
@@ -162,8 +170,9 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
       'tier.read',
       'tier.read_products',
       'focal_point.read',
+      // P1-01 (owner decision 05.12.2026, wave 2 of the designer): the director reads the extended LPS projection but
+      // no longer creates, changes or deletes projects — no `lps.edit` row (DIRECTOR_LPS_EDIT_RULE stays in history).
       'lps.read',
-      'lps.edit',
       'lps.dashboard',
     ]),
     ...allow('operator', 'visible_profile', [
@@ -195,12 +204,13 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
 const redesignedAdminReads: ReadonlySet<string> = new Set([
   'catalog.search','dashboard.read','profile.read','external_checks.read','tier.read','tier.read_products','focal_point.read',
 ]);
-export const PRE_ADMIN_PORTAL_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
-  RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' && rule.action !== 'external_sync.run' && rule !== DIRECTOR_INQUIRY_READ_RULE && !isImbcAssessmentRule(rule) &&
+export const PRE_ADMIN_PORTAL_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze([
+  ...RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' && rule.action !== 'external_sync.run' && rule !== DIRECTOR_INQUIRY_READ_RULE && !isImbcAssessmentRule(rule) &&
     !(rule.role === 'administrator' && redesignedAdminReads.has(rule.action)))
     .map(rule => rule.role === 'administrator' && rule.action === 'audit.read'
       ? Object.freeze({ ...rule, condition: 'account_events' as const }) : rule),
-);
+  DIRECTOR_LPS_EDIT_RULE,
+]);
 export const PRE_OBSERVER_PROJECTS_POLICY_RULES = Object.freeze(
   PRE_ADMIN_PORTAL_POLICY_RULES.filter(rule => rule.action !== 'lps.read_open_projects'),
 );

@@ -51,8 +51,8 @@ function strictRoute(path:string){
 describe("Astra LPS v3 StrictMode and response generation",()=>{
  it.each(shapes)("$path root StrictMode cancellation still loads and first Retry restores a hidden dirty editor",async shape=>{
   let cancelled=0,failMe=false;
-  stubLps("director",{
-   "GET /api/auth/me":()=>failMe?refusal(503):response(lpsMe("director")),
+  stubLps("expert",{
+   "GET /api/auth/me":()=>failMe?refusal(503):response(lpsMe("expert")),
    [`GET /api/v1/lps/${shape.api}`]:(_url,init)=>new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>resolve(response(shape.body(shape.marker))),20);
     const abort=()=>{clearTimeout(timer);cancelled++;reject(new DOMException("Aborted","AbortError"));};
@@ -73,7 +73,7 @@ describe("Astra LPS v3 StrictMode and response generation",()=>{
  });
  it.each(shapes)("$path same-component query navigation ignores only its cancelled prior read",async shape=>{
   let cancelled=0,started=false;
-  stubLps("director",{[`GET /api/v1/lps/${shape.api}`]:(url,init)=>new Promise((resolve,reject)=>{
+  stubLps("expert",{[`GET /api/v1/lps/${shape.api}`]:(url,init)=>new Promise((resolve,reject)=>{
    const next=url.searchParams.get("offset")==="50";started=true;
    const timer=setTimeout(()=>resolve(response({...shape.body(next?"Current page after cancellation":"Old pending page"),total:51,offset:next?50:0})),next?10:1000);
    const abort=()=>{clearTimeout(timer);if(!next)cancelled++;reject(new DOMException("Aborted","AbortError"));};
@@ -85,10 +85,10 @@ describe("Astra LPS v3 StrictMode and response generation",()=>{
   expect(screen.queryByText("Old pending page")).toBeNull();
  });
  it.each(shapes)("$path legitimate fresh changed actor is accepted when no later cache observation exists",async shape=>{
-  let failMe=false,current=lpsMe("director");
-  stubLps("director",{
+  let failMe=false,current=lpsMe("expert");
+  stubLps("expert",{
    "GET /api/auth/me":()=>failMe?refusal(503):response(current),
-   [`GET /api/v1/lps/${shape.api}`]:()=>response(shape.body(current.user.organizationId===lpsMe("director").user.organizationId?shape.marker:"Legitimate fresh company B")),
+   [`GET /api/v1/lps/${shape.api}`]:()=>response(shape.body(current.user.organizationId===lpsMe("expert").user.organizationId?shape.marker:"Legitimate fresh company B")),
    [`GET /api/v1/lps/${shape.api}/${shape.id}`]:{body:shape.record},
   });
   const {user}=renderRoute(shape.path,{routes,locale:"en"});await screen.findByRole("table");
@@ -99,10 +99,10 @@ describe("Astra LPS v3 StrictMode and response generation",()=>{
   expect(screen.queryByText(shape.marker)).toBeNull();
  });
  it.each(shapes)("$path late rejected recovery cannot publish an error over a newer observed actor",async shape=>{
-  let failMe=false,hold=false,release!:(value:Response)=>void,current=lpsMe("director");
-  stubLps("director",{
+  let failMe=false,hold=false,release!:(value:Response)=>void,current=lpsMe("expert");
+  stubLps("expert",{
    "GET /api/auth/me":()=>failMe?refusal(503):hold?new Promise(resolve=>{release=resolve;}):response(current),
-   [`GET /api/v1/lps/${shape.api}`]:()=>response(shape.body(current.user.organizationId===lpsMe("director").user.organizationId?shape.marker:"Current fresh actor B")),
+   [`GET /api/v1/lps/${shape.api}`]:()=>response(shape.body(current.user.organizationId===lpsMe("expert").user.organizationId?shape.marker:"Current fresh actor B")),
   });
   const {user}=renderRoute(shape.path,{routes,locale:"en"});await screen.findByRole("table");
   failMe=true;await act(()=>client.invalidateQueries({queryKey:meKey}));await waitFor(()=>expect(screen.queryByRole("table")).toBeNull());failMe=false;hold=true;
@@ -114,7 +114,7 @@ describe("Astra LPS v3 StrictMode and response generation",()=>{
   await screen.findAllByText("Current fresh actor B");
  });
  it.each(shapes)("$path root StrictMode is usable with an immediate abort-ignoring transport",async shape=>{
-  stubLps("director");strictRoute(shape.path);
+  stubLps("expert");strictRoute(shape.path);
   await waitFor(()=>expect(document.body.textContent).toContain(shape.marker));
   await screen.findByRole("table");
  });

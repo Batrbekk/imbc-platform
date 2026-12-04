@@ -16,7 +16,7 @@ const routes=[{path:'/lps',Component:Entries},{path:'/lps/companies',Component:C
 const shapes=[{path:'/lps',url:`/api/v1/lps/entries/${LPS_ENTRY.id}`,label:en.lps.scopeRequired,marker:LPS_ENTRY.scopeDescription},{path:'/lps/companies',url:`/api/v1/lps/companies/${LPS_COMPANY.id}`,label:en.lps.companyNameRequired,marker:LPS_COMPANY.name}];
 describe('ASTRA LPS authority boundaries',()=>{
  it.each(shapes)('$path hides private editor and blocks Save after confirmed write403',async shape=>{
-  stubLps('director',{[`PUT ${shape.url}`]:problem(403,'forbidden')});
+  stubLps('expert',{[`PUT ${shape.url}`]:problem(403,'forbidden')});
   const {user}=renderRoute(shape.path,{routes,locale:'en'});
   await user.click(await screen.findByRole('button',{name:en.lps.edit}));
   const dialog=await screen.findByRole('dialog');
@@ -40,7 +40,7 @@ describe('ASTRA LPS authority boundaries',()=>{
 
 describe('ASTRA LPS safety controls',()=>{
  it.each(shapes)('$path preserves a recoverable editor on ordinary write503',async shape=>{
-  stubLps('director',{[`PUT ${shape.url}`]:problem(503,'busy')});
+  stubLps('expert',{[`PUT ${shape.url}`]:problem(503,'busy')});
   const {user}=renderRoute(shape.path,{routes,locale:'en'});
   await user.click(await screen.findByRole('button',{name:en.lps.edit}));
   const dialog=await screen.findByRole('dialog');

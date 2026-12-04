@@ -59,7 +59,7 @@ async function openEvidence(user: Interactor, dialog: Awaited<ReturnType<typeof 
 
 describe("LPS import evidence and append-only resolutions", () => {
   it.each([
-    ["expert", "en"], ["administrator", "ru"], ["director", "kk"],
+    ["expert", "en"], ["administrator", "ru"], ["expert", "kk"],
   ] as const)("%s can inspect original cells and record a decision in %s", async (role, locale) => {
     const received: LpsSourceResolutionWrite[] = [];
     const decisions: LpsSourceResolution[] = [];
@@ -99,6 +99,23 @@ describe("LPS import evidence and append-only resolutions", () => {
     expect(calls.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET")).toHaveLength(1);
   });
 
+  // P1-01 (owner decision 05.12.2026, instead of the director's decisions of GEN-04/LPS-03): the director inspects the
+  // original cells and the decision history but has no form to record a decision.
+  it("director inspects original cells in kk without a decision form", async () => {
+    const calls = stubLps("director", {
+      ["GET " + detailPath]: { body: entry },
+      ["GET " + evidencePath]: url => evidence(url, [source()]),
+      ["GET " + historyPath(firstRow)]: url => history(url, []),
+    });
+    const { user } = renderRoute("/lps", { locale: "kk", routes });
+    const dialog = await openCard(user, "kk");
+    const panel = await openEvidence(user, dialog, "kk");
+    expect(await panel.findByText('<unsafe data-cell="original">')).toBeTruthy();
+    expect(panel.queryByRole("textbox", { name: kk.lps.sourceEvidence.decision })).toBeNull();
+    expect(panel.queryByRole("button", { name: kk.lps.sourceEvidence.recordDecision })).toBeNull();
+    expect(calls.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
+  });
+
   it.each(["operator", "observer", "manufacturer"] as const)("does not request internal evidence for %s", async role => {
     const calls = stubLps(role);
     renderRoute("/lps", { routes, locale: "en" });
@@ -112,7 +129,7 @@ describe("LPS import evidence and append-only resolutions", () => {
       const revision = 11 - index;
       return stored(revision, "Decision " + revision, revision === 1 ? null : lpsId(400 + revision - 1));
     });
-    const calls = stubLps("director", {
+    const calls = stubLps("expert", {
       ["GET " + detailPath]: { body: entry },
       ["GET " + evidencePath]: url => evidence(url, pagination(url).offset ? [source(secondRow, "import-b.xlsx", 19)]
         : Array.from({ length: 10 }, (_, index) => source(index === 0 ? firstRow : lpsId(210 + index), "import-a.xlsx", index + 2)), 11),
@@ -282,7 +299,7 @@ describe("LPS import evidence and append-only resolutions", () => {
     let release!: () => void;
     let aborted!: AbortSignal;
     let reads = 0;
-    stubLps("director", {
+    stubLps("expert", {
       ["GET " + detailPath]: { body: entry },
       ["GET " + evidencePath]: (url, init) => {
         reads++;
@@ -310,7 +327,7 @@ describe("LPS import evidence and append-only resolutions", () => {
     let complete!: () => void;
     let writeSignal!: AbortSignal;
     let writes = 0;
-    stubLps("director", {
+    stubLps("expert", {
       ["GET " + detailPath]: { body: entry },
       ["GET " + evidencePath]: url => evidence(url, [source(firstRow, "Private original.xlsx")]),
       ["GET " + historyPath(firstRow)]: url => history(url, []),
@@ -348,7 +365,7 @@ describe("LPS import evidence and append-only resolutions", () => {
   it("does not latch a late decision refusal after the user closes its evidence panel", async () => {
     let complete!: () => void;
     let signal!: AbortSignal;
-    stubLps("director", {
+    stubLps("expert", {
       ["GET " + detailPath]: { body: entry },
       ["GET " + evidencePath]: url => evidence(url, [source()]),
       ["GET " + historyPath(firstRow)]: url => history(url, []),
