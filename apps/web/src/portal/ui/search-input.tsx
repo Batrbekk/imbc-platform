@@ -1,4 +1,42 @@
+import { useLayoutEffect, useRef, useState } from "react";
+
 import { Icon } from "./icon";
+
+/**
+ * P2-17 (wave 2, 04.12.2026): ширина поля поиска, при которой подсказка видна целиком, — ширина строки шрифтом поля и
+ * то, что поле отнимает у текста (значок слева, отступы, кнопка очистки). Меряется в документе, без canvas; там, где
+ * раскладки нет (jsdom), — 0, и ширина остаётся по стилю.
+ */
+export function usePlaceholderFit(placeholder: string) {
+  const input = useRef<HTMLInputElement>(null);
+  const [fit, setFit] = useState(0);
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    let live = true;
+    const measure = () => {
+      if (!live || !field.isConnected) return;
+      const style = getComputedStyle(field);
+      const probe = document.createElement("span");
+      probe.textContent = placeholder;
+      probe.setAttribute("aria-hidden", "true");
+      probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;left:-9999px;top:0";
+      probe.style.font = style.font;
+      probe.style.letterSpacing = style.letterSpacing;
+      document.body.append(probe);
+      const text = probe.getBoundingClientRect().width;
+      probe.remove();
+      const overhead = field.offsetWidth - (field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+      setFit(text > 0 ? Math.ceil(text + overhead + 1) : 0);
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    return () => {
+      live = false;
+    };
+  }, [placeholder]);
+  return { input, style: fit ? { minWidth: `min(${fit}px, 100%)` } : undefined };
+}
 
 /** `F.search`: поле поиска; `data-final-search` прототипа не нужен (значение и изменения — через props). */
 export function SearchInput({
@@ -13,13 +51,16 @@ export function SearchInput({
   /** Дополнительный класс корня (шторка фильтров добавляет `mobile-filter-search`). */
   className?: string;
 }) {
+  // P2-17: поле не уже подсказки — на любом языке она видна целиком (не шире контейнера).
+  const fit = usePlaceholderFit(placeholder);
   return (
-    <div className={`toolbar-search relative w-full sm:w-[280px]${className ? ` ${className}` : ""}`}>
+    <div className={`toolbar-search relative w-full sm:w-[280px]${className ? ` ${className}` : ""}`} style={fit.style}>
       <Icon
         name="magnifying-glass"
         className="text-[16px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
       />
       <input
+        ref={fit.input}
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
