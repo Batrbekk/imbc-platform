@@ -474,6 +474,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   for(const actor of ['expert','operator','observer','director'] as const)
     expect((await http.get('/api/v1/catalog/search?register=unpublished',actor)).status).toBe(403);
  });
+ it('P2-09 «Показать неактивные» выключен: профиль без статуса обновления во внутреннем реестре остаётся, unresponsive уходит', async () => {
+  const before=(await pool.query<{update_status:string|null}>('select update_status from manufacturer_profile where id=$1',[draft.profile])).rows[0]!.update_status;
+  await pool.query('update manufacturer_profile set update_status=null where id=$1',[draft.profile]);
+  try{
+   for(const actor of ['administrator','director'] as const){
+    const off=await http.get('/api/v1/catalog/search?updateStatus=active,outdated&pageSize=100',actor);
+    expect(off.status).toBe(200);
+    expect(((await off.json()) as {items:{profileId:string}[]}).items.map(row=>row.profileId)).toContain(draft.profile);
+    const gone=await http.get('/api/v1/catalog/search?updateStatus=unresponsive&pageSize=100',actor);
+    expect(((await gone.json()) as {items:{profileId:string}[]}).items.map(row=>row.profileId)).not.toContain(draft.profile);
+   }
+  }finally{
+   await pool.query('update manufacturer_profile set update_status=$2 where id=$1',[draft.profile,before]);
+  }
+ });
  it('N01 restricted runtime cannot inject raw map/card values',async()=>{await expect(app.query("update catalog_visible set card='{}' where profile_id=$1",[g.profile])).rejects.toMatchObject({code:'42501'});await expect(app.query('delete from catalog_projection_section where profile_id=$1',[g.profile])).rejects.toMatchObject({code:'42501'});});
  const waitFor=async(predicate:()=>Promise<boolean>)=>{for(let i=0;i<150;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,10));}throw new Error('Causal barrier not reached');};
  const deferred=()=>{let resolve!:()=>void;const promise=new Promise<void>(r=>{resolve=r;});return {promise,resolve};};

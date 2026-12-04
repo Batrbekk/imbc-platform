@@ -4,7 +4,7 @@ import { useTranslations } from "use-intl";
 import type { CatalogueFilters } from "@/lib/catalog-params";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
-import { cooperationOf } from "./catalogue-filters";
+import { cooperationOf, legacyUpdateStatus } from "./catalogue-filters";
 
 /** `label: значение` для каждого заданного расширенного ключа — `title` кнопки «Ещё фильтры» (`catalogueMoreButton`). */
 export function useAdvancedSummary(filters: CatalogueFilters): string {
@@ -41,7 +41,8 @@ export function useAdvancedSummary(filters: CatalogueFilters): string {
     if (filters.verifiedTo) parts.push(line(t("verifiedTo"), format.date(filters.verifiedTo)));
   }
   if (filters.adata) parts.push(line(portal("adata"), portal(filters.adata === "yes" ? "adataYes" : "adataNo")));
-  if (filters.updateStatus.length)
+  // P2-09: положение «Показать неактивные» — не дополнительный фильтр; в сводке только набор старой ссылки.
+  if (legacyUpdateStatus(filters.updateStatus))
     parts.push(line(t("updateStatus"), filters.updateStatus.map((value) => status(value)).join(", ")));
   return parts.join(", ");
 }

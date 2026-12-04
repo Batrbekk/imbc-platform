@@ -5172,6 +5172,7 @@
       "more": "More Filters",
       "less": "Hide Filters",
       "advancedGroup": "Advanced Filters",
+      "otherConditions": "Other Selection Criteria",
       "tnvedPrefix": "HS Code Prefix",
       "kpvedPrefix": "Product Classification Code Prefix",
       "codePlaceholder": "Enter the start of the code",

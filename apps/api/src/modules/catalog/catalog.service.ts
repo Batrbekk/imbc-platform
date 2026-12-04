@@ -204,7 +204,9 @@ export class CatalogService {
       );
     }
     if (f.unifiedRegister !== undefined) where.push(eq(t.unifiedRegister, f.unifiedRegister));
-    if (f.updateStatus?.length) where.push(inArray(sql`${mode==='public'?currentUpdate():t.updateStatus}`, f.updateStatus));
+    // P2-09: «Показать неактивные» выключен — `active,outdated`. Профиль без статуса обновления (ещё не опубликован, виден
+    // только ролям IMBC во внутреннем реестре) не неактивен: как в публичной проекции (`currentUpdate`), он считается active.
+    if (f.updateStatus?.length) where.push(inArray(sql`${mode==='public'?currentUpdate():mode==='internal'?sql`coalesce(${t.updateStatus},'active')`:t.updateStatus}`, f.updateStatus));
     // «Проверка Adata» (delta v1.4, решение владельца 30.11.2026): опубликованный экспертом отчёт DD той же компании и БИН —
     // та же проекция, которую читатель открывает в профиле. Каталог до v2 этой таблицы не знает.
     if (f.adata) {

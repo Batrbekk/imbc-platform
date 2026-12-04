@@ -1,11 +1,13 @@
-// «Ещё фильтры» каталога OP-02: `catalogueAdvanced` (shared-views.js:3114-3145) и поля API, которых нет в прототипе
-// (ОКЭД, численность «от», границы дат, флажок истёкших сертификатов, точное сотрудничество, актуальность) — в том же оформлении.
+// «Ещё фильтры» каталога OP-02: `catalogueAdvanced` (shared-views.js:3114-3145) — только поля прототипа (CAT-01, wave 2
+// дизайнера 04.12.2026). Поля API без аналога в прототипе (ОКЭД, численность «от», границы дат проверки, флажок истёкших
+// сертификатов, точное сотрудничество, актуальность) из панели убраны; сервер их принимает, и условие из старой ссылки или
+// подписки видно чипом «Другие условия выборки» (`catalogueExtraSummary` прототипа) и снимается им.
 // Панель всегда в разметке: закрытая — `inert` и `aria-hidden`, как `catalogueMore` прототипа (OPR-02, OPR-03).
-import { CATALOG_PRIVATE_WORK, UPDATE_STATUSES } from "@imbc/contracts";
+import { CATALOG_PRIVATE_WORK } from "@imbc/contracts";
 import { type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
 
-import { Checkbox } from "@/components/ui/checkbox";
+import type { CatalogueFilters } from "@/lib/catalog-params";
 import { buttonClass } from "@/portal/ui/button";
 import { inputClass } from "@/portal/ui/field";
 import { Filter } from "@/portal/ui/filter";
@@ -13,13 +15,14 @@ import { FilterChoice } from "@/portal/ui/filter-choice";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
-import { advancedCount, cooperationOf, EMPTY_ADVANCED, worksWithFor } from "./catalogue-filters";
+import { Icon } from "@/portal/ui/icon";
+
+import {
+  advancedCount, ALL_UPDATE_STATUSES, catalogueInactiveShown, cooperationOf, EMPTY_ADVANCED, legacyUpdateStatus, worksWithFor,
+} from "./catalogue-filters";
 import type { CatalogueSearch } from "./use-catalogue-search";
 import type { Writer } from "./catalogue-toolbar";
-import { useDictionaryFilter } from "./use-dictionary-filter";
 import { blurOnWheel } from "@/portal/ui/form-grid-class";
-
-const WORKS_WITH = ["0", "1", "2", "3"] as const;
 
 /** `field` прототипа: подпись, элемент и строка ошибки поля (`data-advanced-error`). */
 function AdvancedField({ id, label, error = "", children }: { id?: string; label: string; error?: string; children: ReactNode }) {
@@ -91,6 +94,48 @@ export function AdataChoice({ value, write, idle = false }: { value: CatalogueSe
   );
 }
 
+type ExtraCondition = { id: string; label: string; clear: Partial<CatalogueFilters> };
+
+/**
+ * Условия выборки без поля в панели (CAT-01): ключи сервера из старой ссылки или подписки. Каждое — отдельный чип,
+ * снимает только своё условие; переключатель «Показать неактивные» при снятии актуальности сохраняет положение (P2-09).
+ */
+function useExtraConditions(filters: CatalogueFilters, canFilterCooperation: boolean): ExtraCondition[] {
+  const t = useTranslations("portal.catalogue");
+  const filterText = useTranslations("catalog.filters");
+  const status = useTranslations("catalog.status");
+  const format = usePortalFormat();
+  const chip = (label: string, value: string) => t("selectionChip", { label, value });
+  const items: ExtraCondition[] = [];
+  for (const code of filters.oked)
+    items.push({ id: `oked:${code}`, label: chip(filterText("oked"), code), clear: { oked: filters.oked.filter((item) => item !== code) } });
+  const cooperation = cooperationOf(filters.worksWith);
+  if (filters.worksWith.length && (!canFilterCooperation || cooperation === ""))
+    items.push({
+      id: "worksWith",
+      label: cooperation === "has" || cooperation === "no"
+        ? chip(t("cooperation"), t(cooperation === "has" ? "cooperationHas" : "cooperationNo"))
+        : chip(filterText("worksWith"), filters.worksWith.map((count) => filterText("worksWithValue", { count: format.number(Number(count)) })).join(", ")),
+      clear: { worksWith: [] },
+    });
+  if (filters.headcountMin !== null)
+    items.push({ id: "headcountMin", label: chip(filterText("headcountMin"), format.number(filters.headcountMin)), clear: { headcountMin: null } });
+  if (filters.verifiedFrom !== filters.verifiedTo) {
+    if (filters.verifiedFrom)
+      items.push({ id: "verifiedFrom", label: chip(filterText("verifiedFrom"), format.date(filters.verifiedFrom)), clear: { verifiedFrom: "" } });
+    if (filters.verifiedTo)
+      items.push({ id: "verifiedTo", label: chip(filterText("verifiedTo"), format.date(filters.verifiedTo)), clear: { verifiedTo: "" } });
+  }
+  if (filters.certAnyStatus) items.push({ id: "certAnyStatus", label: filterText("certAnyStatus"), clear: { certAnyStatus: null } });
+  if (legacyUpdateStatus(filters.updateStatus))
+    items.push({
+      id: "updateStatus",
+      label: chip(filterText("updateStatus"), filters.updateStatus.map((value) => status(value)).join(", ")),
+      clear: { updateStatus: catalogueInactiveShown(filters.updateStatus) ? [...ALL_UPDATE_STATUSES] : [] },
+    });
+  return items;
+}
+
 /** `write`/`writeText` — запись фильтров через сеанс шторки (на компьютере — обычная запись в адрес). */
 export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperation = true, write: set, writeText: setText }: {
   search: CatalogueSearch; open: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; write: Writer; writeText: Writer;
@@ -98,16 +143,8 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
   const t = useTranslations("portal.catalogue");
   const small = useSmallScreen();
   const activity = useTranslations("privateWork");
-  const filterText = useTranslations("catalog.filters");
-  const status = useTranslations("catalog.status");
-  const format = usePortalFormat();
-  const { filters, shown, requestAuthority } = search;
-  const oked = useDictionaryFilter({
-    authority: requestAuthority,
-    kind: "oked",
-    selected: filters.oked,
-    enabled: open || filters.oked.length > 0,
-  });
+  const { filters, shown } = search;
+  const extra = useExtraConditions(filters, canFilterCooperation);
   const cooperation = cooperationOf(filters.worksWith);
   const unified = filters.unifiedRegister === null ? "any" : filters.unifiedRegister ? "in" : "no";
   const verifiedOn = filters.verifiedFrom === filters.verifiedTo ? filters.verifiedFrom : "";
@@ -120,9 +157,20 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
     <div id="catalogue-advanced-collapse" className="catalogue-advanced-collapse" data-open={String(open)} aria-hidden={!open} inert={!open}>
       <div className="catalogue-advanced-clip">
         <div id="catalogue-advanced-panel" className="catalogue-advanced-panel" role="group" aria-label={t("advancedGroup")}>
-          {/* P2-06: the API fields below the design's own (OKED, work, cooperation count, update status) have their label
-              above; an idle trigger says «Все» instead of repeating a long label («Сотрудничество с крупными операторами»
-              was cut to «…с крупными оп...» at 1440 px). The design's own fields keep the field name, as in the prototype. */}
+          {extra.length > 0 && (
+            <div className="catalogue-extra-summary" data-catalogue-extra-summary="">
+              <span className="catalogue-extra-heading">{t("otherConditions")}</span>
+              <div className="catalogue-extra-values">
+                {extra.map((item) => (
+                  <button key={item.id} type="button" className="catalogue-extra-condition" data-fa="catalogue-clear-extra" data-fv={item.id}
+                    title={item.label} aria-label={t("removeChip", { label: item.label })} onClick={() => set(item.clear)}>
+                    <span>{item.label}</span>
+                    <Icon name="x" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="catalogue-advanced-grid">
             <AdvancedField id="catalogue-tnved-prefix" label={t("tnvedPrefix")}>
               <input
@@ -198,77 +246,12 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
                 <AdataChoice value={filters.adata} write={set} idle />
               </AdvancedField>
             )}
-            {/* Ниже — поля API, которых нет в прототипе, в том же оформлении. */}
+            {/* «Работа с компанией» (`showWorkFilter` прототипа): только у Оператора с собственными заметками и отметками. */}
             {canReadWork && <AdvancedField id="catalogue-work-filter" label={activity("section")}>
                 <Filter id="catalogue|work" triggerId="catalogue-work-filter" label={activity("section")} idleText={t("adataAny")} value={filters.work}
                   options={CATALOG_PRIVATE_WORK.map(value => ({value, label: activity(`title.${value === "notes" ? "note" : value === "visits" ? "visit" : value}`)}))}
                   onChange={values => set({work: CATALOG_PRIVATE_WORK.filter(kind => values.includes(kind))})} />
             </AdvancedField>}
-            <AdvancedField label={filterText("oked")}>
-              <div id="catalogue-oked-filter">
-                <Filter
-                  id="catalogue|oked"
-                  idleText={t("adataAny")}
-                  label={filterText("oked")}
-                  options={oked.options}
-                  value={filters.oked}
-                  onChange={(values) => set({ oked: values.map(String) })}
-                  query={oked.query}
-                  status={oked.status}
-                />
-              </div>
-            </AdvancedField>
-            <HeadcountField
-              id="catalogue-headcount-min"
-              label={filterText("headcountMin")}
-              placeholder={t("headcountMaxPlaceholder")}
-              value={filters.headcountMin}
-              stamp={shown}
-              onCommit={(headcountMin) => setText({ headcountMin })}
-            />
-            {dateField("catalogue-verified-from", filterText("verifiedFrom"), filters.verifiedFrom, (verifiedFrom) => set({ verifiedFrom }))}
-            {dateField("catalogue-verified-to", filterText("verifiedTo"), filters.verifiedTo, (verifiedTo) => set({ verifiedTo }))}
-            <AdvancedField label={filterText("worksWith")}>
-              <div id="catalogue-works-with-filter">
-                <Filter
-                  id="catalogue|worksWith"
-                  idleText={t("adataAny")}
-                  label={filterText("worksWith")}
-                  options={WORKS_WITH.map((value) => ({ value, label: filterText("worksWithValue", { count: format.number(Number(value)) }) }))}
-                  value={filters.worksWith}
-                  onChange={(values) => set({ worksWith: WORKS_WITH.filter((value) => values.includes(value)) })}
-                />
-              </div>
-            </AdvancedField>
-            <AdvancedField label={filterText("updateStatus")}>
-              <div id="catalogue-update-status-filter">
-                <Filter
-                  id="catalogue|updateStatus"
-                  idleText={t("adataAny")}
-                  label={filterText("updateStatus")}
-                  options={UPDATE_STATUSES.map((value) => ({ value, label: status(value) }))}
-                  value={filters.updateStatus}
-                  onChange={(values) => {
-                    // Все три статуса — то же, что «без ограничения» (как у переключателя «Показать неактивные»).
-                    const chosen = UPDATE_STATUSES.filter((value) => values.includes(value));
-                    set({ updateStatus: chosen.length === UPDATE_STATUSES.length ? [] : chosen });
-                  }}
-                />
-              </div>
-            </AdvancedField>
-            {/* Флажок shadcn/ui на строке полей: по высоте элемента управления, подпись через отступ (не `> label` поля). */}
-            <div className="catalogue-advanced-field flex items-end">
-              <div className="flex min-h-(--control-height) items-center gap-2">
-                <Checkbox
-                  id="catalogue-cert-any-status"
-                  checked={filters.certAnyStatus === true}
-                  onCheckedChange={(checked) => set({ certAnyStatus: checked ? true : null })}
-                />
-                <label htmlFor="catalogue-cert-any-status" className="cursor-pointer text-[13px] leading-snug text-slate-800">
-                  {filterText("certAnyStatus")}
-                </label>
-              </div>
-            </div>
           </div>
           <div className="catalogue-advanced-footer">
             {advancedCount(filters) > 0 ? (
@@ -277,7 +260,8 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
                 className={`catalogue-advanced-reset ${buttonClass()}`}
                 data-fa="catalogue-reset-advanced"
                 data-fv=""
-                onClick={() => set(EMPTY_ADVANCED)}
+                // Положение «Показать неактивные» — не дополнительный фильтр: сброс снимает только набор старой ссылки (P2-09).
+                onClick={() => set({ ...EMPTY_ADVANCED, updateStatus: catalogueInactiveShown(filters.updateStatus) ? [...ALL_UPDATE_STATUSES] : [] })}
               >
                 <span>{t("resetAdvanced")}</span>
               </button>

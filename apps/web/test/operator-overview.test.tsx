@@ -41,7 +41,7 @@ describe("operator overview OP-01", () => {
     const api = stubApi({
       "GET /api/auth/me": { body: OPERATOR },
       "GET /api/v1/dashboard/overview": { body: OVERVIEW },
-      "GET /api/v1/dashboard/overview?region=KZ-ATY&lang=en": { body: { ...OVERVIEW, total: 3, byRegion: [{ region: "KZ-ATY", count: 3 }] } },
+      "GET /api/v1/dashboard/overview?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en": { body: { ...OVERVIEW, total: 3, byRegion: [{ region: "KZ-ATY", count: 3 }] } },
     });
     const { user } = renderRoute("/dashboard", { locale: "en" });
     const map = await screen.findByRole("group", { name: en.portal.overview.map });
@@ -50,7 +50,7 @@ describe("operator overview OP-01", () => {
     await user.click(atyrau);
     expect((await screen.findByRole("link", { name: "Show selection (3)" })).getAttribute("href")).toBe("/catalog?region=KZ-ATY");
     await waitFor(() => expect(api.mock.calls.some(([url, request]) =>
-      String(url) === "/api/v1/dashboard/overview?region=KZ-ATY&lang=en" &&
+      String(url) === "/api/v1/dashboard/overview?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en" &&
       new Headers(request?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER) === catalogDownloadContext(OPERATOR.user),
     )).toBe(true));
     expect(within(screen.getByRole("group", { name: en.portal.overview.map })).getByRole("button", { name: "Astana: 4" }).getAttribute("aria-pressed")).toBe("false");
@@ -64,20 +64,22 @@ describe("operator overview OP-01", () => {
       "GET /api/v1/dashboard/overview?lang=en": { body: OVERVIEW },
       "GET /api/v1/dashboard/overview?updateStatus=active%2Coutdated&lang=en": { body: { ...OVERVIEW, total: 6 } },
       "GET /api/v1/dashboard/overview?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en": { body: { ...OVERVIEW, total: 3 } },
+      "GET /api/v1/dashboard/overview?region=KZ-ATY&lang=en": { body: { ...OVERVIEW, total: 3 } },
     });
     const { user } = renderRoute("/dashboard", { locale: "en" });
-    const toggle = await screen.findByRole("switch", { name: en.portal.overview.inactive });
-    await user.click(toggle);
-    await screen.findByRole("link", { name: "Show selection (6)" });
-    expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("100.0%");
+    // P2-09: off by default — the share's denominator is the active companies only (6).
+    await waitFor(() => expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("100.0%"));
     const map = screen.getByRole("group", { name: en.portal.overview.map });
     await user.click(within(map).getByRole("button", { name: "Atyrau Region: 3" }));
     await screen.findByRole("link", { name: "Show selection (3)" });
     expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("50.0%");
+    // On — the whole permitted base (7) is the denominator.
+    await user.click(screen.getByRole("switch", { name: en.portal.overview.inactive }));
+    await waitFor(() => expect(document.querySelector("#kpi-catalogue-share")?.textContent).toBe("42.9%"));
   });
 
-  it("P2-09: the inactive switch reflects its value in position, colour and aria-checked, and keeps it across a reload", async () => {
-    stubApi({
+  it("P2-09: the inactive switch is off by default, reflects its value in position, colour and aria-checked, and keeps it across a reload", async () => {
+    const api = stubApi({
       "GET /api/auth/me": { body: OPERATOR },
       "GET /api/v1/dashboard/overview?lang=en": { body: OVERVIEW },
       "GET /api/v1/dashboard/overview?updateStatus=active%2Coutdated&lang=en": { body: { ...OVERVIEW, total: 6 } },
@@ -85,25 +87,31 @@ describe("operator overview OP-01", () => {
     const { user, router } = renderRoute("/dashboard", { locale: "en" });
     const toggle = await screen.findByRole("switch", { name: en.portal.overview.inactive });
     const thumb = () => document.getElementById("toggle-inactive-thumb")!.className;
-    // Default (delta v1.4, OPR-01): on — right, primary colour, no parameter in the address.
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(toggle.className).toContain("bg-primary");
-    expect(thumb()).toContain("translate-x-[18px]");
-    expect(router.state.location.search).toBe("");
-    await user.click(toggle);
-    await screen.findByRole("link", { name: "Show selection (6)" });
+    const overviews = () => api.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/v1/dashboard/overview"));
+    // Default (owner's decision 05.12.2026, as the prototype): off — left, grey, no parameter; active companies only.
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(toggle.className).toContain("bg-slate-300");
     expect(thumb()).toContain("translate-x-[3px]");
-    expect(new URLSearchParams(router.state.location.search).get("updateStatus")).toBe("active,outdated");
+    expect(router.state.location.search).toBe("");
+    await waitFor(() => expect(overviews()).toContain("/api/v1/dashboard/overview?updateStatus=active%2Coutdated&lang=en"));
+    expect(screen.getByRole("link", { name: en.portal.overview.catalogue }).getAttribute("href")).toBe("/catalog");
+    await user.click(toggle);
+    await screen.findByRole("link", { name: "Show selection (7)" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.className).toContain("bg-primary");
+    expect(thumb()).toContain("translate-x-[18px]");
+    expect(new URLSearchParams(router.state.location.search).get("updateStatus")).toBe("active,outdated,unresponsive");
+    // The catalogue opens with the switch on as well.
+    expect(screen.getByRole("link", { name: "Show selection (7)" }).getAttribute("href")).toBe("/catalog?updateStatus=active%2Coutdated%2Cunresponsive");
     cleanup();
-    // A reload of the same address starts with the switch off and the matching selection.
-    renderRoute("/dashboard?updateStatus=active%2Coutdated", { locale: "en" });
+    // A reload of the same address starts with the switch on and the whole base; switching off returns to the active ones.
+    renderRoute("/dashboard?updateStatus=active%2Coutdated%2Cunresponsive", { locale: "en" });
     const again = await screen.findByRole("switch", { name: en.portal.overview.inactive });
-    expect(again.getAttribute("aria-checked")).toBe("false");
-    await screen.findByRole("link", { name: "Show selection (6)" });
+    expect(again.getAttribute("aria-checked")).toBe("true");
+    await screen.findByRole("link", { name: "Show selection (7)" });
     await user.click(again);
-    await waitFor(() => expect(again.getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(again.getAttribute("aria-checked")).toBe("false"));
+    await screen.findByRole("link", { name: en.portal.overview.catalogue });
   });
 
   it("does not infer the import state from zero published participants; the catalogue honours explicit unloaded metadata", async () => {
@@ -148,7 +156,7 @@ describe("operator overview OP-01", () => {
     await user.click(within(roster).getByRole("link", { name: en.portal.overview.agar.status.under_assessment }));
     const chip = await screen.findByRole("button", { name: /AGAR · 2026 · Under assessment/ });
     await waitFor(() => expect(api.mock.calls.some(([url]) =>
-      String(url) === "/api/v1/catalog/search?agarYear=2026&agarStatus=under_assessment&pageSize=20",
+      String(url) === "/api/v1/catalog/search?agarYear=2026&agarStatus=under_assessment&updateStatus=active,outdated&pageSize=20",
     )).toBe(true));
     expect(router.state.location.search).toBe("?agarYear=2026&agarStatus=under_assessment");
     // P1-07: the AGAR selection is a regular search, so a subscription can save it as well (OPR-15).

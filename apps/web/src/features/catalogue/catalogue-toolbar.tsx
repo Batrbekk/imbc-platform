@@ -20,7 +20,7 @@ import { useFormat } from "@/i18n/format";
 
 import { AdataChoice, CatalogueAdvanced } from "./catalogue-advanced";
 import { CatalogueChips } from "./catalogue-chips";
-import { advancedCount, catalogueFilterCount, EMPTY_FILTERS, inactiveShown, toggleInactive } from "./catalogue-filters";
+import { advancedCount, catalogueFilterCount, catalogueInactiveShown, EMPTY_FILTERS, toggleCatalogueInactive } from "./catalogue-filters";
 import type { CatalogueLabels } from "./catalogue-labels";
 import { useAdvancedSummary } from "./use-advanced-summary";
 import { type CatalogueSearch, loadCatalog } from "./use-catalogue-search";
@@ -51,10 +51,12 @@ type Session = { snapshot: CatalogueFilters; dirty: boolean };
 
 export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
-export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, canFilterCooperation, canFilterPublication, canFilterProfileStatus, view, onViewChange }: {
+export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, canFilterCooperation, canFilterPublication, canFilterProfileStatus, showProfileStatusChips = canFilterProfileStatus, view, onViewChange }: {
   search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadAgarSummary?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; canFilterPublication?: boolean;
-  /** REV-04: «Статус профиля» прототипа (`moderation`) — роли IMBC, читающие все профили. */
+  /** REV-04: «Статус профиля» прототипа (`moderation`) — роли IMBC, читающие все профили; у ГД поля нет (CAT-01, wave 2). */
   canFilterProfileStatus?: boolean;
+  /** Чипы «Статуса профиля» из старой ссылки: условие сервера остаётся видимым и снимается и без поля (CAT-01). */
+  showProfileStatusChips?: boolean;
   view: CatalogueView; onViewChange: (view: CatalogueView) => void;
 }) {
   const t = useTranslations("portal.catalogue");
@@ -64,10 +66,11 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
   // «Проверка Adata» на телефоне — в самой шторке, вне «Ещё фильтры» (`catalogueAdvanced` прототипа).
   const small = useSmallScreen();
   const { filters, set, setText } = search;
-  // Панель открыта, если в адресе есть расширенный ключ (кроме актуальности: её пишет и переключатель списка) — при входе и
-  // когда ключ появляется позже (Назад, ссылка внутри приложения); пока пользователь не закрыл её в этом визите.
-  const keyed = advancedCount({ ...filters, updateStatus: [] }) > 0;
-  const [open, setOpen] = useState(keyed || advancedCount(filters) > 0);
+  // Панель открыта, если в адресе есть расширенный ключ (актуальность — только набор старой ссылки, не положение
+  // переключателя списка, P2-09) — при входе и когда ключ появляется позже (Назад, ссылка внутри приложения); пока
+  // пользователь не закрыл её в этом визите.
+  const keyed = advancedCount(filters) > 0;
+  const [open, setOpen] = useState(keyed);
   const [wasKeyed, setWasKeyed] = useState(keyed);
   const [closedByUser, setClosedByUser] = useState(false);
   if (keyed !== wasKeyed) {
@@ -145,10 +148,10 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
           data-fa="catalogue-inactive"
           data-fv=""
           role="switch"
-          aria-checked={inactiveShown(filters.updateStatus)}
+          aria-checked={catalogueInactiveShown(filters.updateStatus)}
           aria-label={t("inactive")}
           className="catalogue-switch"
-          onClick={() => write({ updateStatus: toggleInactive(filters.updateStatus, !inactiveShown(filters.updateStatus)) })}
+          onClick={() => write({ updateStatus: toggleCatalogueInactive(filters.updateStatus, !catalogueInactiveShown(filters.updateStatus)) })}
         >
           <span className="catalogue-switch-thumb" />
         </button>
@@ -314,7 +317,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
           </>
         )}
       </MobileFilterDrawer>
-      {canFilterProfileStatus && filters.profileStatus.length > 0 && (
+      {showProfileStatusChips && filters.profileStatus.length > 0 && (
         <div className="catalogue-selection-chips" data-catalogue-profile-status="">
           {filters.profileStatus.map((value) => (
             <button key={value} type="button" className="catalogue-extra-condition"

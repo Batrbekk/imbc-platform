@@ -118,7 +118,7 @@ describe("operator design interactions", () => {
       "GET /api/auth/me": { body: OPERATOR },
       "GET /api/v1/dictionaries/commodity_type/choices":{body:{items:[],total:0,page:1,pageSize:100}},
       "GET /api/v1/dashboard/overview": { body: OVERVIEW },
-      "GET /api/v1/dashboard/overview?region=KZ-ATY&lang=en": {
+      "GET /api/v1/dashboard/overview?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en": {
         body: {
           ...OVERVIEW,
           production: {
@@ -165,7 +165,7 @@ describe("operator design interactions", () => {
     const directory=[first,second,zero,{...second,code:"B-04",label:"Dictionary only"}];
     stubApi({"GET /api/auth/me":{body:OPERATOR},
       "GET /api/v1/dashboard/overview":{body:{...OVERVIEW,production:{...OVERVIEW.production,types:[first,second,zero]}}},
-      "GET /api/v1/dashboard/overview?region=KZ-ATY&lang=en":{body:{...OVERVIEW,production:{...OVERVIEW.production,types:[{...second,count:6},{...first,count:2}]}}},
+      "GET /api/v1/dashboard/overview?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en":{body:{...OVERVIEW,production:{...OVERVIEW.production,types:[{...second,count:6},{...first,count:2}]}}},
       "GET /api/v1/dictionaries/commodity_type/choices":{body:dirPage(directory)}});
     const {user}=renderRoute("/dashboard",{locale:"en"});const map=await screen.findByRole("group",{name:en.portal.overview.map});
     await user.click(within(map).getByRole("button",{name:"Atyrau Region: 3"}));await user.click(await screen.findByRole("button",{name:/All types/i}));return user;

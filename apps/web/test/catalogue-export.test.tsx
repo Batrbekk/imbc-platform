@@ -321,23 +321,18 @@ describe("предпросмотр выгрузки (OPR-14, GEN-08)", () => {
 describe("кнопки шапки по ролям (GEN-08)", () => {
   // Права проверяет сервер; интерфейс только прячет недоступное.
   // Директор и наблюдатель — как в прототипе: действий в шапке нет (`canExport`/`canSubscribe` = false, `rbac.js`).
+  // CAT-01 (wave 2 дизайнера 04.12.2026): «Скопировать ссылку» в шапке нет ни у одной роли.
   it.each([
-    ["operator", "operator", true, true, true],
-    ["expert", "imbc", true, false, true],
-    ["director", "imbc", false, false, false],
-    ["observer", "observer", false, false, false],
-  ] as const)("%s (%s): «Выгрузить» %s, «Создать подписку» %s, «Скопировать ссылку» %s", async (role, type, exporting, subscribing, linking) => {
+    ["operator", "operator", true, true],
+    ["expert", "imbc", true, false],
+    ["director", "imbc", false, false],
+    ["observer", "observer", false, false],
+  ] as const)("%s (%s): «Выгрузить» %s, «Создать подписку» %s, «Скопировать ссылку» нет", async (role, type, exporting, subscribing) => {
     stubApi({ "GET /api/auth/me": { body: me(role, type) }, "GET /api/v1/catalog/search": emptySearch });
     renderRoute("/catalog", { locale: "en" });
 
     await screen.findByText(portal.emptyTitle);
-    const copy = screen.queryByRole("button", { name: portal.copyLink });
-    expect(copy !== null).toBe(linking);
-    // Ссылка копируется кнопкой набора; на телефоне её прячет `data-mobile-desktop-only`, как все кнопки шапки прототипа.
-    if (copy) {
-      expect(copy.classList.contains("button")).toBe(true);
-      expect(copy.hasAttribute("data-mobile-desktop-only")).toBe(true);
-    }
+    expect(screen.queryByRole("button", { name: portal.copyLink })).toBeNull();
     expect(screen.queryByRole("button", { name: portal.export }) !== null).toBe(exporting);
     expect(screen.queryByRole("button", { name: portal.subscribe }) !== null).toBe(subscribing);
     // Ссылки «Подписки» в шапке нет ни у кого: переход — в меню Оператора.
@@ -355,14 +350,14 @@ describe("кнопки шапки по ролям (GEN-08)", () => {
     expect(posts(api, previewApi)).toHaveLength(0);
   });
 
-  it("порядок действий шапки: ссылка, подписка, выгрузка", async () => {
+  it("порядок действий шапки: подписка, выгрузка (CAT-01: без «Скопировать ссылку»)", async () => {
     stubApi({ "GET /api/auth/me": { body: me("operator") }, "GET /api/v1/catalog/search": emptySearch });
     renderRoute("/catalog", { locale: "en" });
 
     await screen.findByRole("button", { name: portal.export });
     const actions = document.querySelector('section[data-screen="OP-02"] .page-header')!;
     const names = [...actions.querySelectorAll("button")].map((button) => button.textContent);
-    expect(names).toEqual([portal.copyLink, portal.subscribe, portal.export]);
+    expect(names).toEqual([portal.subscribe, portal.export]);
     const subscribe = screen.getByRole("button", { name: portal.subscribe });
     expect(subscribe.getAttribute("data-fa")).toBe("catalogue-subscribe");
     expect(subscribe.hasAttribute("data-mobile-desktop-only")).toBe(true);

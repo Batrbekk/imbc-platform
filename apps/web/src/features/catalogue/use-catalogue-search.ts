@@ -11,6 +11,8 @@ import { type CatalogueFilters, catalogParsers, serializeCatalog } from "@/lib/c
 import { keepPreviousWithin } from "@/lib/keep-previous";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
+import { withActivityDefault } from "./catalogue-filters";
+
 /** Фильтры из записанного адреса страницы — теми же парсерами, что у полей. */
 export const loadCatalog = createLoader(catalogParsers);
 
@@ -34,6 +36,8 @@ export type CatalogueSearch = {
   query: string;
   /** Адрес, который видит пользователь, включая текст, набранный меньше 350 мс назад. */
   shown: string;
+  /** Выборка показанного адреса в формате API (с актуальностью по умолчанию, P2-09): начальные условия новой подписки. */
+  selection: string;
   valid: boolean;
   pageSize: 10 | 20 | 50 | 100;
   result: UseQueryResult<CatalogPage | InternalCatalogPage>;
@@ -62,7 +66,8 @@ export function useCatalogueSearch({ identity, proof, authority }: {
   const pageSize = filters.pageSize ?? defaultSize;
   // Запрос — из записанного адреса целиком, включая размер страницы: оптимистичное состояние nuqs
   // не даёт промежуточного запроса «?page=3&pageSize=50».
-  const query = serializeCatalog({ ...loaded, pageSize: loaded.pageSize ?? defaultSize });
+  // P2-09: без «Показать неактивные» в адресе запрос берёт только активные и устаревшие (`withActivityDefault`).
+  const query = serializeCatalog(withActivityDefault({ ...loaded, pageSize: loaded.pageSize ?? defaultSize }));
   const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
   const requestAuthority = { identity, proof };
 
@@ -85,7 +90,7 @@ export function useCatalogueSearch({ identity, proof, authority }: {
   const settled =
     authority &&
     valid &&
-    serializeCatalog({ ...filters, pageSize }) === query &&
+    serializeCatalog(withActivityDefault({ ...filters, pageSize })) === query &&
     result.isSuccess &&
     result.fetchStatus === "idle" &&
     !result.isPlaceholderData;
@@ -111,6 +116,7 @@ export function useCatalogueSearch({ identity, proof, authority }: {
       ),
     query,
     shown,
+    selection: serializeCatalog(withActivityDefault(filters)),
     valid,
     pageSize,
     result,

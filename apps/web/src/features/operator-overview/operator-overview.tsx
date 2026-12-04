@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/compone
 import { CommodityTypesPanel } from "./commodity-types-panel";
 import { type CatalogAuthority, currentAuthority, readCatalog, useCatalogSessionInvalidated, useSessionSettled } from "@/features/catalog-downloads/session-proof";
 import { useFormat } from "@/i18n/format";
+import { ALL_UPDATE_STATUSES, catalogueInactiveShown } from "@/features/catalogue/catalogue-filters";
 import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
 import { isRefreshing, keepPreviousWithin } from "@/lib/keep-previous";
 import { meKey, useMe } from "@/lib/session";
@@ -35,14 +36,15 @@ type Criteria = {
   assessment: ImbcAssessmentBand[];
   includeInactive: boolean;
 };
-const EMPTY: Criteria = { region: [], group: [], type: [], assessment: [], includeInactive: true };
+const EMPTY: Criteria = { region: [], group: [], type: [], assessment: [], includeInactive: false };
 /**
- * P2-09: «Показать неактивные» lives in the address, in the catalogue's format (OPR-05, delta v1.4): on by default and
- * without a parameter; off writes `updateStatus=active,outdated`. A reload or a new sign-in to the same address keeps it.
+ * P2-09 (owner's decision 05.12.2026, as the prototype's `state.showInactive = false`): «Показать неактивные» lives in the
+ * address, in the catalogue's format (OPR-05, `catalogue-filters.ts`): off by default and without a parameter — only active
+ * and outdated companies (`updateStatus=active,outdated` goes to the API); on writes all three statuses and the API gets
+ * no restriction. A reload or a new sign-in to the same address keeps it; an older `updateStatus=active,outdated` is off.
  * Owner's remarks 03.12.2026: region, group and type live there too, in the catalogue's keys, so Back, a copied link and a
  * return from another tab show the same overview.
  */
-const ACTIVE_ONLY = "active,outdated";
 const OVERVIEW_KEYS = ["region", "group", "type", "assessment", "updateStatus"] as const;
 /** The catalogue's parsers (`catalog-params.ts`): an unknown group or a malformed list is dropped, as in the catalogue. */
 const fromAddress = (params: URLSearchParams): Criteria => ({
@@ -50,13 +52,13 @@ const fromAddress = (params: URLSearchParams): Criteria => ({
   group: catalogParsers.group.parseServerSide(params.get("group") ?? undefined),
   type: catalogParsers.type.parseServerSide(params.get("type") ?? undefined),
   assessment: catalogParsers.assessment.parseServerSide(params.get("assessment") ?? undefined),
-  includeInactive: params.get("updateStatus") !== ACTIVE_ONLY,
+  includeInactive: catalogueInactiveShown(catalogParsers.updateStatus.parseServerSide(params.get("updateStatus") ?? undefined)),
 });
 /** Other keys of the address stay; the four overview keys are rewritten in the catalogue's format. */
 const withCriteria = (params: URLSearchParams, value: Criteria) => {
   const next = new URLSearchParams(params);
   for (const key of OVERVIEW_KEYS) next.delete(key);
-  for (const [key, item] of new URLSearchParams(queryFor(value))) next.set(key, item);
+  for (const [key, item] of new URLSearchParams(addressFor(value))) next.set(key, item);
   return next;
 };
 /**
@@ -70,8 +72,13 @@ const remembered = (client: QueryClient) => {
   if (!accounts) lastAddress.set(client, accounts = new Map());
   return accounts;
 };
+/** The API request: off — active and outdated only, on — every status (no parameter, one cache entry with the base). */
 const queryFor = (s: Criteria) => serializeCatalog({
   region: s.region, group: s.group, type: s.type, assessment: s.assessment, updateStatus: s.includeInactive ? [] : ["active", "outdated"],
+});
+/** The address and the catalogue links: off is the default (no parameter), on — all three statuses (P2-09). */
+const addressFor = (s: Criteria) => serializeCatalog({
+  region: s.region, group: s.group, type: s.type, assessment: s.assessment, updateStatus: s.includeInactive ? ALL_UPDATE_STATUSES : [],
 });
 const toggle = <T,>(items: T[], item: T) => items.includes(item) ? items.filter((v) => v !== item) : [...items, item];
 const isGroup = (value: string): value is CommodityGroup => COMMODITY_GROUPS.some((group) => group === value);
@@ -207,7 +214,8 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
       setParams((current) => withCriteria(current, fromAddress(new URLSearchParams(saved))), { replace: true, preventScrollReset: true });
   }, [client, identity, params, setParams]);
   const query = queryFor(criteria);
-  useEffect(() => { if (restored.current) remembered(client).set(identity, query); }, [client, identity, query]);
+  const address = addressFor(criteria);
+  useEffect(() => { if (restored.current) remembered(client).set(identity, address); }, [client, identity, address]);
   const [expandedRegions,setExpandedRegions]=useState(false);
   const [typesOpen, setTypesOpen] = useState(false);
   const snapshot = useRef<Criteria | null>(null);
@@ -262,9 +270,9 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
     const params = new URLSearchParams(filter); if (role === "director" || role === "expert" || role === "administrator") params.set("register", "published");
     return params.size ? "?" + params.toString() : "";
   };
-  const href = (role === "administrator" ? "/admin/catalog" : "/catalog") + drilldown(query);
-  const catalogLink = <Link className={`section-nav-btn${mobile ? " mobile-overview-catalogue" : ""}`} id="op01-catalogue-btn" to={href} data-selection-active={!!query}>
-    <span>{query && selected ? t("filtered", { total: fmt.number(selected.total) }) : t("catalogue")}</span>
+  const href = (role === "administrator" ? "/admin/catalog" : "/catalog") + drilldown(address);
+  const catalogLink = <Link className={`section-nav-btn${mobile ? " mobile-overview-catalogue" : ""}`} id="op01-catalogue-btn" to={href} data-selection-active={!!address}>
+    <span>{address && selected ? t("filtered", { total: fmt.number(selected.total) }) : t("catalogue")}</span>
     <Icon name="arrow-right" className="text-[15px]" />
   </Link>;
 
@@ -298,7 +306,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
           value={criteria.group} onChange={(values) => update((value) => withGroups(value, values.map(String).filter(isGroup)))} />
         <Filter id="op01-type" label={t("type")} options={typeChoices.map(({ code, label }) => ({ value: code, label }))}
           value={criteria.type} onChange={(values) => patch({ type: values.map(String) })} />
-        {!!query && !mobile && <button id="op01-reset-btn" type="button" className="filter-reset filter-reset-static" onClick={() => set(EMPTY)}>
+        {!!address && !mobile && <button id="op01-reset-btn" type="button" className="filter-reset filter-reset-static" onClick={() => set(EMPTY)}>
           <Icon name="x" className="text-[14px]" /><span>{t("reset")}</span>
         </button>}
       </div>
@@ -319,7 +327,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const highlightGroups = criteria.group.length ? criteria.group
     : [...new Set(criteria.type.map((code) => typeGroup.get(code)).filter((group): group is CommodityGroup => !!group))];
   return overviewFrame(t("title"), t("subtitle"), <>
-    <MobileFilterDrawer scope="overview" desktopPanelClass="" count={criteria.region.length + criteria.group.length + criteria.type.length + criteria.assessment.length + Number(!criteria.includeInactive)}
+    <MobileFilterDrawer scope="overview" desktopPanelClass="" count={criteria.region.length + criteria.group.length + criteria.type.length + criteria.assessment.length + Number(criteria.includeInactive)}
       search={mobile ? catalogLink : null} rowClassName="mobile-overview-actions" panelProps={{ className: "overview-filter-panel" }}
       onOpen={() => { snapshot.current = criteria; }} onApply={() => { snapshot.current = null; }}
       onCancel={() => { if (snapshot.current) set(snapshot.current); snapshot.current = null; }}
@@ -327,7 +335,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
     {failed ? <ErrorState title={common("error")} onRetry={() => void failed.refetch()} /> :
       !selected || !regional.data || !population.data ? <OverviewSkeleton /> : (
         <Refreshing busy={refreshing} className="space-y-5" data-overview-content="">
-          <OverviewKpis data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(query)} />
+          <OverviewKpis data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(address)} />
           <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4 items-stretch">
             {!mobile && (
               <section className="imbc-card p-5 flex flex-col">
@@ -355,14 +363,14 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
           <CommodityTypes all={allTypes} rows={(highlightGroups.length || criteria.type.length) && context.data ? context.data.production.types : selected.production.types}
             chosen={criteria.type} groups={criteria.group} toggle={toggleType} preview={preview.type} open={typesOpen} setOpen={setTypesOpen}
             measured={context.isPlaceholderData ? undefined : context.data?.production.types}
-            error={context.isError?<ErrorState title={common("error")} onRetry={()=>void context.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(queryFor({...criteria,type:types}))); else patch({type:types}); }} />
+            error={context.isError?<ErrorState title={common("error")} onRetry={()=>void context.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(addressFor({...criteria,type:types}))); else patch({type:types}); }} />
           {(banded.data ?? selected).assessment && <AssessmentBands data={(banded.data ?? selected).assessment!} total={(banded.data ?? selected).total}
             chosen={criteria.assessment} toggle={canBand ? toggleBand : undefined} preview={preview.band}
             error={banded.isError ? <ErrorState title={common("error")} onRetry={() => void banded.refetch()} /> : null} />}
           {all.agar && <AgarOverview data={all.agar} publishedRegister={role==="director"||role==="expert"||role==="administrator"} publishedOnly={role==="observer"} />}
           {role === "director" ? <DirectorSummary authority={authority} ready={ready} /> : null}
           {role === "operator" ? <OperationalSummary /> : null}
-          <RegistrySummary data={selected} query={drilldown(query)} />
+          <RegistrySummary data={selected} query={drilldown(address)} />
         </Refreshing>
       )}
   </>, mobile ? undefined : catalogLink, mobile, lead, sme("section"));
