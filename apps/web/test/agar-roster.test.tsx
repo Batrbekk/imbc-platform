@@ -72,7 +72,7 @@ describe("AGAR/CDP register (IMBC-23/24)", () => {
     expect(link.getAttribute("href")).toBe(`/imbc/profiles/${id(1)}/agar-cdp`);
     expect(within(table).getByText("990000000001")).toBeTruthy();
     expect(within(table).getAllByText("04.12.2026")).toHaveLength(3);
-    expect(within(table).getByText("Not in the operators' catalogue")).toBeTruthy();
+    expect(within(table).getByText("Not visible to operators in the registry")).toBeTruthy();
     const url = new URL(String(calls.mock.calls.find(([u]) => String(u).includes(endpoint))![0]), window.location.origin);
     expect(Object.fromEntries(url.searchParams)).toEqual({ limit: "20", offset: "0" });
   });

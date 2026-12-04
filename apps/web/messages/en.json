@@ -4283,7 +4283,7 @@
     "bin": "BIN",
     "records": "Product records",
     "updated": "Changed",
-    "notCatalogued": "Not in the operators' catalogue",
+    "notCatalogued": "Not visible to operators in the registry",
     "open": "AGAR/CDP records of {company}",
     "empty": "No participants for {year}",
     "emptyHint": "The programme roster for this year has not been loaded yet.",
