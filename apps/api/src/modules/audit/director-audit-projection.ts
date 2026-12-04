@@ -56,8 +56,8 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
     external_sync: 'requested run',
     e_ondiris: 'scope.accepted',
     // MIG-09/10, owner's decision 01.12.2026: one event per run of test-publish-imported and of import-enrich
-    // (including its retype and lps-regions subcommands, designer's audit 02.12.2026).
-    migration: 'access applied imbc_acceptance import_enriched import_retyped invite lps_regions_filled pdf_attached pdf_map_staged resolved sme_seal staged test_publication_applied test_publication_reverted',
+    // (including its retype, lps-regions and agar-roster subcommands, designer's audit 02.12.2026, SME comment 03.12.2026).
+    migration: 'access agar_roster_imported applied imbc_acceptance import_enriched import_retyped invite lps_regions_filled pdf_attached pdf_map_staged resolved sme_seal staged test_publication_applied test_publication_reverted',
     pull_api: 'issued manage revoked use',
   }),
   administration: group({
