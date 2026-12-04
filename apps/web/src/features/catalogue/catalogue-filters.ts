@@ -79,6 +79,7 @@ export const EMPTY_FILTERS = {
   verifiedTo: "",
   updateStatus: [],
   adata: null,
+  assessment: [],
 } satisfies Record<Exclude<keyof CatalogueFilters, "q" | "sort" | "page" | "pageSize">, unknown>;
 
 /** «Сбросить доп. фильтры»: только ключи, которые прячет «Ещё фильтры». */

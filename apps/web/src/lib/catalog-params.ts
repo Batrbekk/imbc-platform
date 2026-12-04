@@ -1,4 +1,4 @@
-import { AGAR_PROGRAM_STATUSES, CATALOG_PRIVATE_WORK, CATALOG_PROFILE_STATUSES, COMMODITY_GROUPS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
+import { AGAR_PROGRAM_STATUSES, CATALOG_PRIVATE_WORK, CATALOG_PROFILE_STATUSES, COMMODITY_GROUPS, IMBC_ASSESSMENT_BAND_KEYS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
 import {
   createSerializer,
   type inferParserType,
@@ -47,6 +47,8 @@ export const catalogParsers = {
   updateStatus: parseAsArrayOf(parseAsStringLiteral(UPDATE_STATUSES)).withDefault([]),
   // «Проверка Adata» прототипа (`catalogueAdata`): есть ли опубликованный отчёт DD; решение владельца 30.11.2026 (delta v1.4).
   adata: parseAsStringLiteral(["yes", "no"] as const),
+  // «Оценка IMBC» (B12 от 03.12.2026): диапазон оценки из «Обзора»; отбирать по нему могут только роли IMBC (сервер — 403).
+  assessment: parseAsArrayOf(parseAsStringLiteral(IMBC_ASSESSMENT_BAND_KEYS)).withDefault([]),
   sort: parseAsStringLiteral(["name", "verified_at", "region"] as const).withDefault("name"),
   page: parseAsInteger.withDefault(1),
   // Размер страницы выбирает пользователь (OPR-06); без умолчания: 20 на компьютере и 10 на телефоне подставляет страница,
