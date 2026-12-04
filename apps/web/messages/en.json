@@ -5404,7 +5404,8 @@
       "awaitInvite": "Activate your account using the invitation link",
       "checking": "Checking…",
       "saving": "Saving…",
-      "logout": "Sign out"
+      "logout": "Sign out",
+      "support": "Trouble signing in?"
     }
   },
   "portalInquiries": {

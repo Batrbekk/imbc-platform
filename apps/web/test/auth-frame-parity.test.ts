@@ -21,6 +21,8 @@ const themeFrame = repository("infrastructure/keycloak/identity/src/login/frame.
 const appPanel = repository("apps/web/src/portal/auth/auth-panel.tsx");
 const appBrand = repository("apps/web/src/portal/ui/brand.tsx");
 const themeBrand = repository("infrastructure/keycloak/identity/src/login/brand.tsx");
+const appSupport = repository("apps/web/src/portal/auth/support.ts");
+const themeSupport = repository("infrastructure/keycloak/identity/src/login/support.ts");
 
 /**
  * Разметка рамки `<main>…</main>` без выражений: компоненты — только имя (`<AuthLanguage />`), значения
@@ -63,6 +65,21 @@ function panelMarkup(source: string) {
     .replace(/=\{[^{}]*\}/g, "={…}")
     // Тексты: `{t("loginTitle")}` приложения и `{t.panelTitle}` темы — одно и то же место; сверка строк — ниже.
     .replace(/\{(?:t\([^)]*\)|t\.\w+|t\[\w+\]|brandCaption\(logoAlt\))\}/g, "{text}")
+    .replace(/\s+/g, " ")
+    .replace(/>\s+</g, "><")
+    .replace(/>\s+\{/g, ">{")
+    .replace(/\}\s+</g, "}<")
+    .trim();
+}
+
+/** Разметка `<p className="auth-support">…</p>` строки поддержки; текст `{t("support")}` / `{t.support}` — `{text}`. */
+function supportMarkup(source: string) {
+  const start = source.indexOf('<p className="auth-support">');
+  const end = source.indexOf("</p>", start);
+  expect(start, "нет p.auth-support").toBeGreaterThan(-1);
+  return source
+    .slice(start, end + "</p>".length)
+    .replace(/\{(?:t\([^)]*\)|t\.\w+)\}/g, "{text}")
     .replace(/\s+/g, " ")
     .replace(/>\s+</g, "><")
     .replace(/>\s+\{/g, ">{")
@@ -126,6 +143,7 @@ const SHARED_KEYS = [
   "weak",
   "medium",
   "strong",
+  "support",
 ] as const;
 
 describe("рамка экранов входа", () => {
@@ -141,7 +159,9 @@ describe("рамка экранов входа", () => {
     expect(app).toContain(
       '<span className="shell-brand auth-brand" role="img" aria-label={…}><BrandMark /><BrandWordmark /></span>',
     );
-    expect(app).toContain('<div className="auth-content" data-auth-view={…}>{children}</div></div><AuthPanel /></section>');
+    expect(app).toContain(
+      '<div className="auth-content" data-auth-view={…}>{children}</div><AuthSupport /></div><AuthPanel /></section>',
+    );
     expect(frameMarkup(themeFrame)).toBe(app);
     // Логотип NFR-15 — один и тот же компонент (файлы знака в теме — копии, их сверяет
     // scripts/identity-theme-styles.test.mjs); заглушка прототипа assets/brand.svg больше не подключается.
@@ -171,6 +191,19 @@ describe("рамка экранов входа", () => {
     expect(brandCode(themeBrand)).toBe(brandCode(appBrand));
     expect(appBrand).toMatch(/from "@\/assets\/brand\/imbc-mark\.svg\?raw";/);
     expect(themeBrand).toMatch(/from "\.\.\/brand\/imbc-mark\.svg\?raw";/);
+  });
+
+  it("строка поддержки внизу рабочей зоны — та же разметка и один адрес у SPA и темы (support.ts — копия)", () => {
+    const app = supportMarkup(appFrame);
+    expect(app).toBe(
+      '<p className="auth-support"><span>{text}</span>{" "}<a className="auth-support-link" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></p>',
+    );
+    expect(supportMarkup(themeFrame)).toBe(app);
+    expect(appFrame).toMatch(/import \{ SUPPORT_EMAIL \} from "\.\/support";/);
+    expect(themeFrame).toMatch(/import \{ SUPPORT_EMAIL \} from "\.\/support";/);
+    // Адрес задаётся в одном файле: тема (свой контекст сборки Docker) держит его побайтную копию.
+    expect(themeSupport).toBe(appSupport);
+    expect(appSupport).toMatch(/^export const SUPPORT_EMAIL = "[^"@\s]+@[^"@\s]+";$/m);
   });
 
   it("обе рамки ставят body[data-auth] на время показа и снимают при уходе (show/hide прототипа)", () => {
