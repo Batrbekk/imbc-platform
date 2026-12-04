@@ -232,6 +232,12 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
       .filter(([k, v]) => k !== "sort" && !(k === "productTier3" && v === true) && v !== null && v !== "" && !(Array.isArray(v) && !v.length))
       .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => [k, String(x)]));
     if (f.productTier3 === true && !(Array.isArray(f.tier) && f.tier.includes("tier_3"))) tokens.unshift(["tier", "tier_3"]);
+    // P1-07: год и статус AGAR — одна грань «Программа AGAR», как в форме подписки.
+    if (f.agarYear !== undefined && f.agarYear !== null)
+      return [
+        ...tokens.filter(([k]) => k !== "agarYear" && k !== "agarStatus"),
+        ["agar", typeof f.agarStatus === "string" ? f.agarStatus : "all"],
+      ];
     return tokens;
   };
   // P1-07: значения без подписи с сервера (Tier, группа, Adata, сотрудничество, своя работа, даты) — подписью интерфейса,
@@ -241,6 +247,9 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     if (k === "group") return cat("groupValue", { group: v });
     if (k === "adata" && (v === "yes" || v === "no")) return cat(v === "yes" ? "adataYes" : "adataNo");
     if (k === "agarStatus" && ["under_assessment", "recommendations_issued", "in_implementation", "ceased"].includes(v)) return t(v);
+    if (k === "agar" && ["under_assessment", "recommendations_issued", "in_implementation", "ceased"].includes(v))
+      return t("agarChip", { status: t(v) });
+    if (k === "agar" && v === "all") return t("agarAll");
     if (k === "updateStatus" && ["active", "outdated", "unresponsive"].includes(v)) return fresh(v);
     if (k === "work" && ["cooperation", "visits", "notes"].includes(v))
       return activity("title." + (v === "notes" ? "note" : v === "visits" ? "visit" : v));

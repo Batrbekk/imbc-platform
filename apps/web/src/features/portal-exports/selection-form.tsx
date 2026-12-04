@@ -4,6 +4,7 @@ import {
   PROFILE_TIERS,
   UPDATE_STATUSES,
   catalogFilterSchema,
+  catalogOverviewSchema,
   createExportSubscriptionSchema,
   catalogDownloadContext,
   type PortalExportSelection,
@@ -28,7 +29,6 @@ import { FilterChoice } from "@/portal/ui/filter-choice";
 import { Panel } from "@/portal/ui/panel";
 import { inactiveShown, toggleInactive } from "@/features/catalogue/catalogue-filters";
 import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
-import { blurOnWheel } from "@/portal/ui/form-grid-class";
 import { Filter } from "@/portal/ui/filter";
 import { Icon } from "@/portal/ui/icon";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
@@ -151,6 +151,30 @@ export function ExportSelectionForm({
       return next;
     });
   const oked = useDictionaryFilter({ authority, kind: "oked", selected: selection.oked ?? [], enabled: visible });
+  // P1-07: the year of the AGAR programme is the roster year of the overview (`agar.year`, OPR-31…34), the same one the
+  // overview drilldown puts into the catalogue. A saved selection keeps its own year. No roster for the role — no facet.
+  const roster = useQuery({
+    queryKey: ["export-agar-year", authority.identity, authority.proof, locale],
+    gcTime: 0,
+    retry: false,
+    enabled: visible && selection.agarYear === undefined,
+    queryFn: async ({ signal }) =>
+      catalogOverviewSchema.parse(
+        await readCatalog(client, authority, "/v1/dashboard/overview?" + new URLSearchParams({ lang: locale }), signal),
+      ).agar?.year ?? null,
+  });
+  const agarYear = selection.agarYear ?? roster.data ?? undefined;
+  const setAgar = (value: string) =>
+    setSelection((s) => {
+      const next = { ...s };
+      delete next.agarStatus;
+      if (!value || agarYear === undefined) delete next.agarYear;
+      else {
+        next.agarYear = agarYear;
+        if (value !== "all") next.agarStatus = value as (typeof AGAR_PROGRAM_STATUSES)[number];
+      }
+      return next;
+    });
   const dict = async (kind: string, signal: AbortSignal) => {
     const rows: DictionaryChoicesPage["items"] = [];
     for (let n = 1; ; n++) {
@@ -315,7 +339,13 @@ export function ExportSelectionForm({
       });
     }
   }
-  for (const key of ["q", ...fieldKeys, ...boolKeys, "productTier3", "agarYear", "agarStatus", "adata"] as const) {
+  if (selection.agarYear !== undefined)
+    chips.push({
+      key: "agar",
+      label: selection.agarStatus ? t("agarChip", { status: t(selection.agarStatus) }) : t("agarAll"),
+      clear: () => setAgar(""),
+    });
+  for (const key of ["q", ...fieldKeys, ...boolKeys, "productTier3", "adata"] as const) {
     const value = selection[key];
     // Tier 3 продукции входит в чип «Уровень: Tier 3»; отдельно показывается только явное «нет».
     if (value === undefined || value === "" || (key === "productTier3" && value === true)) continue;
@@ -323,13 +353,8 @@ export function ExportSelectionForm({
       typeof value === "boolean"
         ? t(value ? "yes" : "no")
         : typeof value === "number"
-          ? // Год программы AGAR — не количество: без разделителя разрядов («2026», не «2,026»).
-            key === "agarYear"
-            ? String(value)
-            : fmt.number(value)
-          : key === "agarStatus"
-            ? cat("agarStatuses." + value)
-            : key === "adata"
+          ? fmt.number(value)
+          : key === "adata"
               ? cat(value === "yes" ? "adataYes" : "adataNo")
             : key.startsWith("verified") || key === "certValidUntil"
               ? fmt.date(value)
@@ -341,7 +366,6 @@ export function ExportSelectionForm({
         setSelection((draft) => {
           const next = { ...draft };
           delete next[key];
-          if (key === "agarYear") delete next.agarStatus;
           return next;
         }),
     });
@@ -468,6 +492,27 @@ export function ExportSelectionForm({
                   />
                 </div>
               ))}
+              {/* P1-07 (ретест 04.12.2026): «Программа AGAR» — одна грань среди основных, как `subKeys` прототипа. Условие —
+                  общий контракт каталога: год программы (agarYear) и, если выбран, статус участника (agarStatus). */}
+              {agarYear !== undefined ? (
+                <div className="subscription-draft-facet">
+                  <span id={prefix + "-label-agar"} className="subscription-draft-label block text-[13px] font-medium text-slate-800 mb-1.5">
+                    {t("agar")}
+                  </span>
+                  <FilterChoice
+                    id={prefix + "-agar"}
+                    label={t("agar")}
+                    value={selection.agarYear === undefined ? "" : (selection.agarStatus ?? "all")}
+                    options={[
+                      { value: "", label: cat("unifiedAny") },
+                      { value: "all", label: t("agarAll") },
+                      ...AGAR_PROGRAM_STATUSES.map((v) => ({ value: v, label: t(v) })),
+                    ]}
+                    onChange={setAgar}
+                    idleText={cat("unifiedAny")}
+                  />
+                </div>
+              ) : null}
             </div>
             <div className="flex items-center gap-2 text-[13px] text-slate-700">
               <Checkbox
@@ -533,42 +578,7 @@ export function ExportSelectionForm({
                     />
                   </div>
                 ))}
-                {/* P1-07: AGAR и «Проверка Adata» — в разовой выгрузке и в подписке, как в поиске каталога. */}
-                <label className="block min-w-0">
-                  <span className={labelCss}>{t("agarYear")}</span>
-                  <input
-                    className={css}
-                    id={prefix + "-agarYear"}
-                    type="number"
-                    onWheel={blurOnWheel}
-                    min={2000}
-                    max={9999}
-                    value={selection.agarYear ?? ""}
-                    onChange={(e) =>
-                      setSelection((s) => {
-                        const next = { ...s };
-                        if (e.target.value) next.agarYear = Number(e.target.value);
-                        else {
-                          delete next.agarYear;
-                          delete next.agarStatus;
-                        }
-                        return next;
-                      })
-                    }
-                  />
-                </label>
-                {/* Статус AGAR недоступен без года: отключённая группа выключает кнопку выбора. */}
-                <fieldset disabled={!selection.agarYear} className="subscription-draft-facet min-w-0 disabled:opacity-60">
-                  <span className={labelCss}>{t("agarStatus")}</span>
-                  <FilterChoice
-                    id={prefix + "-agarStatus"}
-                    label={t("agarStatus")}
-                    value={selection.agarStatus ?? ""}
-                    options={[{ value: "", label: t("all") }, ...AGAR_PROGRAM_STATUSES.map((v) => ({ value: v, label: t(v) }))]}
-                    onChange={(v) => set("agarStatus", v)}
-                    idleText={t("all")}
-                  />
-                </fieldset>
+                {/* P1-07: «Проверка Adata» — в разовой выгрузке и в подписке, как в поиске каталога. */}
                 <div className="subscription-draft-facet min-w-0">
                   <span className={labelCss}>{t("adata")}</span>
                   <FilterChoice
