@@ -57,7 +57,7 @@
     "NOT-09": {
       "subject": "Your subscription export is ready",
       "lines": [
-        "Your manufacturer catalog export is ready.",
+        "Your IMBC company registry export is ready.",
         "Sign in to IMBC to download it: {link}",
         "The file is available for 90 days."
       ]
