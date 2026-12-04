@@ -49,6 +49,7 @@ export * from './site-survey-receipt.js';
 export * from './agar-cdp.js';
 export * from './agar-requests.js';
 export * from './agar-cdp-products.js';
+export * from './agar-roster.js';
 export * from './operator-notes.js';
 
 export * from './operator-visits.js';

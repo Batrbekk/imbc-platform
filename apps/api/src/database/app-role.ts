@@ -47,7 +47,8 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
     if (agarRoster.rows[0]?.exists) {
       // The programme owner imports the approved roster; the runtime can read only public rollup inputs.
       await client.query(`REVOKE ALL PRIVILEGES ON agar_program_participant FROM ${name}`);
-      await client.query(`GRANT SELECT (program_year,profile_id,status) ON agar_program_participant TO ${name}`);
+      // IMBC-23/24 (0120): the AGAR/CDP register shows when a participant's status changed; source_reference stays owner-only.
+      await client.query(`GRANT SELECT (program_year,profile_id,status,updated_at) ON agar_program_participant TO ${name}`);
     }
     if ((await client.query("select to_regclass('public.operator_relation_entries') is not null installed")).rows[0]?.installed) {
       await client.query(`REVOKE UPDATE,DELETE ON operator_company_relations, operator_relation_operations FROM ${name}`);
