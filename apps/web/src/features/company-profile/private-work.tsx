@@ -54,9 +54,19 @@ export function WorkProvider({
     origin.run(() => query.refetch({ throwOnError: true, cancelRefetch: false })),
   );
   const data = query.isError ? undefined : query.data;
+  // P1-05 / OPR-19/20: the own mark counts at once, so the profile's «N из 3» is refreshed from the server right after
+  // a change (the reload reads the same function). The card itself is patched in place: a refetch of the page would
+  // unmount this section.
   const changed = async () => {
     select(null);
     await query.refetch();
+    try {
+      const count = await client.majorCount();
+      cache.setQueriesData<unknown>({ queryKey: ["company", profile] }, (old: unknown) =>
+        old && typeof old === "object" && "worksWithCount" in old ? { ...old, worksWithCount: count } : old);
+    } catch {
+      // The count stays as loaded; the next visit of the page reads it again.
+    }
   };
   return (
     <WorkContext.Provider
@@ -248,24 +258,13 @@ export function WorkHistory() {
           <State />
         ) : (
           <>
+            {/* P1-05 (owner's decision 05.12.2026): no IMBC pre-moderation — the own mark counts at once, so the card has
+                no «Решение IMBC», «Запрошено» or «Подтверждённая отметка IMBC» (prototype `profileWork`). */}
             {k === "cooperation" ? (
-              <>
-                <div className="profile-work-current">
-                  <span className="text-xs text-slate-500">{t("current")}</span>
-                  <Status value={w.data.cooperation} />
-                </div>
-                {w.data.review ? (
-                  <div className="profile-work-meta space-y-1" data-cooperation-review={w.data.review.decision}>
-                    <p>
-                      {t("stamp")}: <strong>{t(w.data.review.decision)}</strong>
-                    </p>
-                    <p>
-                      {t("request")}: {t(w.data.review.requested ? "yes" : "no")} · {t("official")}:{" "}
-                      {t(w.data.review.confirmed === true ? "yes" : w.data.review.confirmed === false ? "no" : "unset")}
-                    </p>
-                  </div>
-                ) : null}
-              </>
+              <div className="profile-work-current">
+                <span className="text-xs text-slate-500">{t("current")}</span>
+                <Status value={w.data.cooperation} />
+              </div>
             ) : null}
             {rows.length ? (
               rows.map((r) => <Record key={r.id} r={r} />)

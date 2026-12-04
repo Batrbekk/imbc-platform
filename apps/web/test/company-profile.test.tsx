@@ -629,8 +629,31 @@ describe("OP-03: private organization work in the actual company profile", () =>
     stubApi({...privateFixtures,"GET /api/auth/me":{body:me("operator")},[`GET ${API}`]:{body:operatorCard()},[`GET ${work}`]:()=>Response.json({cooperation:null,legacyPending:false,review:null,items:entries,counts:{cooperation:0,visit:0,note:entries.length}}),[`PATCH ${work}/${uuid(66)}`]:(u,init)=>{const data=JSON.parse(String(init?.body));calls.push({url:u.pathname,data});const n={...entries[0]!,text:data.text,version:2,updatedAt:"2026-01-03T08:00:00Z"};entries[0]=n;return Response.json(n);}});
     const {user}=renderRoute(`/companies/${ID}?tab=work`,{locale:'en'});const own=(await screen.findByText('Synthetic owner note')).closest('[data-work-record]') as HTMLElement;await user.click(within(own).getByRole('button',{name:en.privateWork.edit}));const panel=await screen.findByRole('dialog');expect(within(panel).getByRole('heading',{name:en.privateWork.editTitle.note})).toBeTruthy();const box=within(panel).getByRole('textbox') as HTMLTextAreaElement;expect(box.value).toBe('Synthetic owner note');await user.clear(box);await user.type(box,'Corrected owner note');await user.click(within(panel).getByRole('button',{name:'Save'}));await screen.findByText('Corrected owner note');expect(calls).toEqual([{url:`${work}/${uuid(66)}`,data:{kind:'note',text:'Corrected owner note',attachmentIds:[],expectedVersion:1}}]);expect(screen.queryByText('Synthetic owner note')).toBeNull();expect(screen.getByText('Synthetic colleague note')).toBeTruthy();const after=screen.getByText('Corrected owner note').closest('[data-work-record]')!;expect(after.querySelector('.profile-work-author-me')).toBeTruthy();expect(after.querySelector('.profile-work-edited')).toBeTruthy();
   });
-  it("separates the operator’s requested withdrawal from IMBC’s still-confirmed status", async()=>{
-    stubApi({...privateFixtures,"GET /api/auth/me":{body:me('operator')},[`GET ${API}`]:{body:operatorCard()},[`GET ${work}`]:{body:{cooperation:false,legacyPending:true,review:{requested:false,confirmed:true,decision:'waiting'},items:[],counts:{cooperation:0,visit:0,note:0}}}});renderRoute(`/companies/${ID}`,{locale:'en'});await screen.findByText('Awaiting IMBC review');const stamp=document.querySelector('[data-cooperation-review="waiting"]');expect(stamp?.textContent).toContain('Requested status: Not working together');expect(stamp?.textContent).toContain('Status confirmed by IMBC: Working together');
+  // P1-05 (owner's decision 05.12.2026, instead of the IMBC pre-moderation of 29.11.2026): the own mark counts at once,
+  // so the card has no «Решение IMBC», «Запрошено» or «Подтверждённая отметка IMBC» even if an earlier review is returned.
+  it("shows the own cooperation status without an IMBC decision stage, and the private visibility captions", async()=>{
+    stubApi({...privateFixtures,"GET /api/auth/me":{body:me('operator')},[`GET ${API}`]:{body:operatorCard()},[`GET ${work}`]:{body:{cooperation:false,legacyPending:true,review:{requested:false,confirmed:true,decision:'waiting'},items:[],counts:{cooperation:0,visit:0,note:0}}}});renderRoute(`/companies/${ID}?tab=work`,{locale:'en'});
+    await screen.findByText(en.privateWork.banner);
+    expect(document.querySelector('[data-cooperation-review]')).toBeNull();
+    for(const gone of ['Awaiting IMBC review','IMBC decision','Requested status','Status confirmed by IMBC'])expect(screen.queryByText(gone,{exact:false})).toBeNull();
+    await waitFor(()=>expect(document.querySelector('.profile-work-current')?.textContent).toContain(en.privateWork.no));
+    expect(screen.getByText(en.privateWork.audiencePrivate)).toBeTruthy();expect(screen.getByText(en.privateWork.desc.note)).toBeTruthy();
+  });
+  it("refreshes the public «N из 3» at once after the own mark is saved (OPR-19/20)", async()=>{
+    let count=1;const entries:unknown[]=[];
+    stubApi({...privateFixtures,"GET /api/auth/me":{body:me('operator')},[`GET ${API}`]:{body:operatorCard({worksWithCount:1})},
+      [`GET ${work}`]:()=>Response.json({cooperation:entries.length?true:null,legacyPending:false,review:null,items:entries,counts:{cooperation:entries.length,visit:0,note:0}}),
+      [`POST ${work}`]:()=>{const n={...entry(70,true),kind:'cooperation',cooperation:true,text:''};entries.unshift(n);count=2;return Response.json(n,{status:201});},
+      [`GET /api/v1/profiles/${ID}/operator-cooperation`]:()=>Response.json({profileId:ID,organizationName:'Synthetic operator',confirmedMajorCount:count,mark:null})});
+    const {user}=renderRoute(`/companies/${ID}?tab=work`,{locale:'en'});
+    await screen.findByText(en.privateWork.banner);
+    await waitFor(()=>expect(document.querySelector('[data-work-section="cooperation"] button')).toBeTruthy());
+    const card=document.querySelector('[data-work-section="cooperation"]') as HTMLElement;
+    await user.click(await within(card).findByRole('button',{name:en.privateWork.add.cooperation}));
+    const panel=await screen.findByRole('dialog');await user.click(within(panel).getByRole('radio',{name:en.privateWork.yes}));
+    await user.click(within(panel).getByRole('button',{name:en.privateWork.save}));
+    await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(()=>expect(document.body.textContent).toContain(en.company.worksWithValue.replace('{count}','2')));
   });
   it("saves from the actual profile editor and keeps the same operation key after an unknown response",async()=>{
     const entries=[entry(66,true)], calls:{key:string|null;context:string|null;data:unknown}[]=[];
@@ -667,10 +690,9 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
     expect(links()).toEqual([[en.smeField.recordAction, `/imbc/profiles/${ID}/inspections/new`]]);
     expect(within(block()!).getByRole("button", { name: en.smeTier.title })).toBeTruthy();
     const records = Array.from(block()!.querySelectorAll(".sme-panel-links > a")).map((a) => [a.textContent, a.getAttribute("href")]);
+    // P1-05 (05.12.2026): operator notes and visits are the operator organisation's only — no links for IMBC.
     expect(records).toEqual([
-      [en.operatorNotes.title, `/companies/${ID}/operator-activity?kind=note`],
       [en.operatorCooperation.title, `/imbc/profiles/${ID}/operator-cooperation`],
-      [en.operatorVisits.title, `/companies/${ID}/operator-activity?kind=visit`],
       [en.diligence.open, `/imbc/profiles/${ID}/due-diligence`],
       [en.siteSurvey.openSurveys, `/imbc/profiles/${ID}/site-surveys`],
       [en.imbcRecords.open, `/imbc/profiles/${ID}/records`],
@@ -691,15 +713,15 @@ describe("«Работа с компанией» по ролям (GEN-08)", () =
       row.querySelector("[data-director-count]")?.textContent ?? null,
       row.querySelector("a")?.getAttribute("href") ?? row.querySelector(".kv-value")?.textContent,
     ]);
-    // Числа визитов и заметок (RM 28.11: ГД «читает сводные показатели»), ссылка «Открыть» остаётся.
+    // Числа визитов и заметок (RM 28.11: ГД «читает сводные показатели»). P1-05 (05.12.2026): самих записей ГД не
+    // читает — ссылки «Открыть» нет.
     await waitFor(() => expect(rows()).toEqual([
       [d.majorOperators, null, `/imbc/profiles/${ID}/operator-cooperation`],
-      [d.visits, "3", `/companies/${ID}/operator-activity?kind=visit`],
-      [d.notes, "0", `/companies/${ID}/operator-activity?kind=note`],
+      [d.visits, "3", "3"],
+      [d.notes, "0", "0"],
       [d.pending, null, d.pending],
     ]));
-    for (const row of Array.from(section.querySelectorAll("[data-director-count]")))
-      expect(row.parentElement?.querySelector("a")?.textContent).toBe(d.open);
+    expect(section.querySelector('a[href*="operator-activity"]')).toBeNull();
     const summary = (vi.mocked(fetch).mock.calls as [unknown, RequestInit | undefined][]).find(([url]) => String(url).endsWith("/operator-activity/summary"));
     expect(new Headers(summary?.[1]?.headers).get("x-imbc-work-context")).toBeTruthy();
     const internal = section.querySelector("[data-director-internal-links]") as HTMLElement;

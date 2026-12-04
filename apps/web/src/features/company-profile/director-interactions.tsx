@@ -1,6 +1,6 @@
 import { can, catalogDownloadContext, staffWorkSummarySchema, type Role } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { useFormat } from "@/i18n/format";
@@ -16,7 +16,8 @@ import { Kv, ProfileCard } from "./profile-card";
  * операторов», «Визиты операторов», «Заметки операторов» и «Правки на проверке». Число визитов и заметок — сводный
  * показатель (матрица ролей 28.11: ГД «читает сводные показатели»): отдельный запрос
  * `GET /v1/profiles/:id/operator-activity/summary` считает записи раздела оператора «Работа с компанией» (с перенесёнными
- * из прежних страниц, миграция 0107), без текста и без события аудита. Сами записи директор читает по ссылке «Открыть» (OPR-22, IMBC-04). Прежние внутренние страницы IMBC (проверка благонадёжности, обследования, записи, AGAR/CDP — ТЗ
+ * из прежних страниц, миграция 0107), без текста и без события аудита. Сами записи видны только организации оператора
+ * (P1-05, решение владельца 05.12.2026), поэтому ссылки «Открыть» нет. Прежние внутренние страницы IMBC (проверка благонадёжности, обследования, записи, AGAR/CDP — ТЗ
  * IMBC-04…09, IMBC-15, IMBC-22) в макете не показаны: они собраны тихой строкой под разделом. Права решает сервер (GEN-08).
  */
 export function DirectorInteractions({
@@ -33,17 +34,17 @@ export function DirectorInteractions({
   const records = useTranslations("imbcRecords");
   const agar = useTranslations("agarCdp");
   const format = useFormat();
-  const origin = useLocation();
   const id = company.profileId;
   const from = `/companies/${id}`;
-  const companyState = { from, companyFrom: (origin.state as { from?: unknown } | null)?.from };
   const imbc = can(role, "imbc_records.read") !== null;
-  const notesVisible = can(role, "operator_notes.read") !== null;
+  // P1-05 (owner's decision 05.12.2026): the director reads only the counts of operator visits and notes (roles-matrix
+  // 28.11 «сводные показатели»); the records themselves stay with the operator's own organisation, so there is no link.
+  const counts = role === "director" && imbc;
   const actor = useMe().data?.user;
   const identity = actor ? catalogDownloadContext(actor) : null;
   const summary = useQuery({
     queryKey: ["staff-operator-activity-summary", identity, id],
-    enabled: !!identity && (imbc || notesVisible),
+    enabled: !!identity && counts,
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) =>
@@ -54,19 +55,11 @@ export function DirectorInteractions({
         }),
       ),
   });
-  // Число из сводки; пока она загружается или недоступна — «—», ссылка «Открыть» остаётся.
-  const counted = (value: number | null | undefined, to: string, state?: unknown) => (
-    <span className="inline-flex items-center gap-3">
-      <span className="tabular-nums" data-director-count="">
-        {value === null || value === undefined ? "—" : format.number(value)}
-      </span>
-      {open(to, t("open"), state)}
+  // Число из сводки; пока она загружается или недоступна — «—».
+  const counted = (value: number | null | undefined) => (
+    <span className="tabular-nums" data-director-count="">
+      {value === null || value === undefined ? "—" : format.number(value)}
     </span>
-  );
-  const open = (to: string, label: string, state: unknown = { from }) => (
-    <Link className={linkClass} to={to} state={state}>
-      {label}
-    </Link>
   );
   const internal = imbc
     ? [
@@ -88,14 +81,8 @@ export function DirectorInteractions({
             <span className="tabular-nums">{format.number(company.worksWithCount)}</span>
           )}
         </Kv>
-        {imbc ? (
-          <Kv label={t("visits")}>
-            {counted(summary.data?.visits, `/companies/${id}/operator-activity?kind=visit`, companyState)}
-          </Kv>
-        ) : null}
-        {notesVisible ? (
-          <Kv label={t("notes")}>{counted(summary.data?.notes, `/companies/${id}/operator-activity?kind=note`, companyState)}</Kv>
-        ) : null}
+        {counts ? <Kv label={t("visits")}>{counted(summary.data?.visits)}</Kv> : null}
+        {counts ? <Kv label={t("notes")}>{counted(summary.data?.notes)}</Kv> : null}
         {company.pendingChanges ? (
           <Kv label={t("pending")}>
             <Badge label={t("pending")} tone="warning" />

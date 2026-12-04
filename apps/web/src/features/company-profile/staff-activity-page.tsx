@@ -23,12 +23,16 @@ const DECISION_TONE: Record<"waiting" | "validated" | "rejected", BadgeTone> = {
   rejected: "danger",
 };
 
-/** The kinds an IMBC reader may open: notes by `operator_notes.read`, visits by the IMBC visit review (IMBC-04). */
+/**
+ * The kinds an IMBC reader may open. P1-05 (owner's decision 05.12.2026, instead of OPR-22 «visible to SME and director»
+ * of 30.11.2026): operator notes and visits are visible to the operator's own organisation only — no IMBC role opens
+ * them, so the page shows «unavailable» and the server refuses the API (GEN-08).
+ */
 function readable(user: Me["user"]): Kind[] {
   if (user.organizationType !== "imbc" || (user.role !== "expert" && user.role !== "director")) return [];
   return [
     ...(can(user.role, "operator_notes.read") !== null ? (["note"] as const) : []),
-    ...(can(user.role, "imbc_records.read") !== null ? (["visit"] as const) : []),
+    ...(can(user.role, "operator_notes.read") !== null && can(user.role, "imbc_records.read") !== null ? (["visit"] as const) : []),
   ];
 }
 

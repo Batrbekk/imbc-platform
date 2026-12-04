@@ -64,7 +64,6 @@ export function TaskDrawer({
   const t = useTranslations("smeTasks"),
     common = useTranslations("common"),
     review = useTranslations("reviewWorkflow"),
-    visits = useTranslations("operatorVisits"),
     survey = useTranslations("siteSurvey"),
     cooperation = useTranslations("operatorCooperation"),
     location = useLocation(),
@@ -263,12 +262,11 @@ export function TaskDrawer({
               {[
                 ...(client.canReadRecords ? [
                   ["due-diligence", review("openDiligence")], ["site-surveys", survey("openSurveys")],
-                  ["operator-visits", visits("title")],
+                  // P1-05 (05.12.2026): operator visits are visible to the operator's own organisation only.
                 ] : []),
                 ...(client.canReadCooperation ? [["operator-cooperation", cooperation("title")]] : []),
               ].map(([segment,label]) => <Link className="sme-link" key={segment} state={origin}
-                to={segment === "operator-visits" ? `/companies/${r.profileId}/operator-activity?kind=visit`
-                  : `/imbc/profiles/${r.profileId}/${segment}`}>{label}</Link>)}
+                to={`/imbc/profiles/${r.profileId}/${segment}`}>{label}</Link>)}
             </div>
           ) : null}
         </>

@@ -1,4 +1,4 @@
-import type { Role } from "@imbc/contracts";
+import { roleHome, type Role } from "@imbc/contracts";
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { meKey, type Me } from "@/lib/session";
@@ -34,9 +34,13 @@ const fixture = (role: Role, overrides: Record<string, ApiReply> = {}) =>
 afterEach(() => vi.restoreAllMocks());
 
 describe('historical request reconciliation is a staff-only, read-only surface',()=>{
+  it('P1-02: the IMBC General Director gets no reconciliation and the API is not asked',async()=>{
+    const mock=fixture('director',{});const{router}=renderRoute('/imbc/requests/reconciliation',{locale:'en'});await waitFor(()=>expect(router.state.location.pathname).toBe(roleHome('director')));expect(mock.mock.calls.some(([u])=>String(u).includes('request-reconciliation'))).toBe(false);
+  });
   const original={id:R,subject:'Historical unresolved subject',message:'Captured historical text',created_at:T,reply:'Captured historical answer'},read={items:[{sourceTable:'imbc_requests',sourceId:R,sourceHash:'a'.repeat(64),sourceRevision:'073fe16c097293c17474002438a35b0e6116c1f1',issueCodes:['timestamp_invalid'],imbcRequestId:null,operatorRequestId:null,original}],total:1,offset:0,limit:25};
   it.each(['en','ru','kk']as const)('preserves captured history and explains issue in %s',async locale=>{
-    const mock=fixture('director',{'GET /api/v1/imbc/request-reconciliation':{body:read}});renderRoute('/imbc/requests/reconciliation',{locale});await screen.findByText('Captured historical text');expect(screen.getByText(texts[locale].issues.timestamp_invalid)).toBeTruthy();expect(screen.queryByRole('textbox')).toBeNull();expect(mock.mock.calls.every(([,i])=>!i?.method||i.method==='GET')).toBe(true);
+    // P1-02 (05.12.2026): the director has no earlier register; the SME keeps the reconciliation.
+    const mock=fixture('expert',{'GET /api/v1/imbc/request-reconciliation':{body:read}});renderRoute('/imbc/requests/reconciliation',{locale});await screen.findByText('Captured historical text');expect(screen.getByText(texts[locale].issues.timestamp_invalid)).toBeTruthy();expect(screen.queryByRole('textbox')).toBeNull();expect(mock.mock.calls.every(([,i])=>!i?.method||i.method==='GET')).toBe(true);
   });
   it('a terminal history refusal remains hidden through a later transient response',async()=>{
     let failure=0;fixture('expert',{'GET /api/v1/imbc/request-reconciliation':()=>failure===0?Response.json(read):problem(failure,failure===403?'forbidden':'busy')});const{user,queryClient}=renderRoute('/imbc/requests/reconciliation',{locale:'en'});await screen.findByText('Captured historical text');failure=403;await act(async()=>{await queryClient.refetchQueries({queryKey:['request-reconciliation']});});await screen.findByText(en.operatorRequests.errors.forbidden);failure=503;await user.click(screen.getByRole('button',{name:en.operatorRequests.reload}));expect(screen.queryByText('Captured historical text')).toBeNull();expect(screen.getByText(en.operatorRequests.errors.forbidden)).toBeTruthy();

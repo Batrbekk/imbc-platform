@@ -9,7 +9,7 @@ function MailboxRoute({
 }) {
   const [params] = useSearchParams(),
     location = useLocation();
-  // IMBC-18 / NOT-32: the IMBC General Director reads the SME mailbox without writing; the earlier register is gone.
+  // P1-02 (owner's decision 05.12.2026): the staff mailbox is the SME's; the IMBC General Director has none.
   const role = audience === "staff" ? "expert" : audience;
   // Owner's decision 30.11.2026 (delta v1.4): «Прежние обращения» are gone. The earlier requests are threads of the
   // mailbox (bridged by migration 0065, visible to their participants), so `?archive=1` opens the mailbox.

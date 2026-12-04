@@ -125,8 +125,11 @@ export function destinationFor(role: Role, saved: unknown): string {
   if (pathname === '/lps/operator') return role === 'operator' && can(role, 'lps.read', 'g_lps') ? target : home;
   if (role === 'operator' && (pathname === '/lps' || /^\/lps\/companies(?:\/|$)/.test(pathname))) return home;
   if (/^\/companies\/[^/]+\/operator-notes$/.test(pathname) && !can(role, 'operator_notes.read', 'd_operator')) return home;
-  // Owner's decision 30.11.2026 (delta v1.4): operator records of a company for the IMBC specialist and General Director.
-  if (/^\/companies\/[^/]+\/operator-activity$/.test(pathname) && role !== 'expert' && role !== 'director') return home;
+  // P1-05 (owner's decision 05.12.2026, instead of 30.11.2026): operator notes and visits are for the operator's own
+  // organisation only, so no role opens the IMBC page of operator records.
+  if (/^\/companies\/[^/]+\/operator-activity$/.test(pathname)) return home;
+  // P1-02 (owner's decision 05.12.2026): the IMBC General Director has no requests register and no correspondence.
+  if ((pathname === '/imbc/requests' || pathname.startsWith('/imbc/requests/')) && role === 'director') return home;
   // GEN-13: the observer's open projects are a separate route, never a grant to staff or operator subroutes.
   if (role === 'observer' && pathname === '/lps') return can(role, 'lps.read_open_projects', 'g_lps') ? target : home;
   if ((pathname === '/lps/audit' || pathname.startsWith('/lps/audit/')) && (role === 'operator' || !can(role, 'lps.read', 'g_lps'))) return home;

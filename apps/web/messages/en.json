@@ -5568,8 +5568,8 @@
   },
   "privateWork": {
     "section": "Company activity",
-    "audience": "Your organisation and IMBC",
-    "audiencePrivate": "Your organisation and IMBC",
+    "audience": "Operators Only",
+    "audiencePrivate": "Operators Only, Private",
     "quickTitle": "Your organisation’s activity",
     "yes": "Working together",
     "no": "Not working together",
@@ -5581,7 +5581,7 @@
     "edited": "edited {date}",
     "delete": "Delete entry",
     "edit": "Edit entry",
-    "banner": "Your organisation and IMBC can see your notes. Your organisation and IMBC SMEs can see visits and their files. Cooperation comments stay within your organisation; the registry shows only the total.",
+    "banner": "Only your organization can see this note",
     "current": "Current status",
     "unavailable": "Could not load your organisation’s records.",
     "retry": "Retry",
@@ -5594,7 +5594,7 @@
     "deleteHint": "This entry will be removed from the company history.",
     "bin": "BIN",
     "visitDate": "Visit date",
-    "noteHint": "Your organisation and IMBC can see this note.",
+    "noteHint": "Only your organization can see this note",
     "comment": "Comment",
     "visitPlaceholder": "Meeting or audit results",
     "coopPlaceholder": "Reason for the change or details of the cooperation",
@@ -5634,7 +5634,7 @@
     "desc": {
       "cooperation": "Your organisation’s relationship with this manufacturer and its history",
       "visit": "Site audits and meetings at the production facility",
-      "note": "Working notes visible to your organisation and IMBC"
+      "note": "Work notes visible only to your organization"
     },
     "add": {
       "cooperation": "Change status",
@@ -5661,13 +5661,6 @@
       "visit": "Record visit",
       "note": "Add note"
     },
-    "official": "Status confirmed by IMBC",
-    "stamp": "IMBC decision",
-    "waiting": "Awaiting IMBC review",
-    "validated": "Confirmed by IMBC",
-    "rejected": "Declined by IMBC",
-    "request": "Requested status",
-    "reviewHint": "Only a confirmed status counts towards the public total. Notes, files and comments stay within your organisation.",
     "irreversible": "This action cannot be undone"
   },
   "portalHelp": {

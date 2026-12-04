@@ -47,11 +47,24 @@ const portalInquiryRules = (['operator','manufacturer','expert'] as const).flatM
   (['inquiry.read','inquiry.write'] as const).map(action => ({
     role, action, dataClass: policyDefaultClass(role,action), condition: role === 'expert' ? 'none' : 'own_organisation', effect: 'allow',
   } satisfies PolicyRuleDefinition)));
-// IMBC-18 / NOT-32: the IMBC General Director reads every inquiry exactly as the SME does. No write row exists:
-// creating, replying, attachments and personal read marks are refused (SQL migration 0110).
+// IMBC-18 / NOT-32: from 01.12.2026 the IMBC General Director read every inquiry as the SME (SQL migration 0110).
+// P1-02, owner's decision 05.12.2026 (designer's wave 2): the director has no requests register and no correspondence,
+// only the overview numbers and the audit. The row is no longer released; the migrator deletes it (NFR-06: deleting a
+// `policy_rule` row is safe for the previous application, which then refuses the director as well).
 export const DIRECTOR_INQUIRY_READ_RULE = Object.freeze({
   role: 'director', action: 'inquiry.read', dataClass: 'c_imbc', condition: 'none', effect: 'allow',
 } satisfies PolicyRuleDefinition);
+/**
+ * Owner's decision 05.12.2026 (designer's wave 2), withdrawn from the release and kept in the historical stage sets below:
+ * - P1-02: the director reads neither the earlier requests register nor its replies (`imbc_request.read`,
+ *   `operator_request.read`); the overview keeps the counts (`dashboard.director_summary`);
+ * - P1-05 (instead of OPR-22 «visible to SME and director», 30.11.2026): operator notes and visits are visible to the
+ *   operator's own organisation only — neither the SME nor the director reads them (`operator_notes.read`).
+ */
+export const WAVE2_RETIRED_STAFF_RULES: readonly PolicyRuleDefinition[] = Object.freeze([
+  ...allow('expert', 'none', ['operator_notes.read']),
+  ...allow('director', 'none', ['operator_notes.read', 'imbc_request.read', 'operator_request.read']),
+].map((rule) => Object.freeze(rule)));
 
 /**
  * «Оценка IMBC» (просьба IMBC 03.12.2026, B12; решение команды 05.12.2026) — одно место прав:
@@ -72,7 +85,6 @@ export const isImbcAssessmentRule = (rule: PolicyRuleDefinition) => rule.action.
 export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
   [
     ...portalInquiryRules,
-    DIRECTOR_INQUIRY_READ_RULE,
     ...IMBC_ASSESSMENT_POLICY_RULES,
     ...allow('expert', 'none', ['forecast.publish']),
     ...allow('observer','none',['lps.read_open_projects']),
@@ -106,7 +118,6 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
       'works_with.read_who',
       'catalog.search',
       'catalog.export',
-      'operator_notes.read',
       'imbc_request.answer',
       'imbc_request.read',
       'operator_request.read',
@@ -155,9 +166,6 @@ export const RELEASE_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.free
       'catalog.search',
       'dashboard.read',
       'catalog.export',
-      'operator_notes.read',
-      'imbc_request.read',
-      'operator_request.read',
       'audit.read',
       'tier.read',
       'tier.read_products',
@@ -196,7 +204,7 @@ const redesignedAdminReads: ReadonlySet<string> = new Set([
   'catalog.search','dashboard.read','profile.read','external_checks.read','tier.read','tier.read_products','focal_point.read',
 ]);
 export const PRE_ADMIN_PORTAL_POLICY_RULES: readonly PolicyRuleDefinition[] = Object.freeze(
-  RELEASE_POLICY_RULES.filter(rule => rule.action !== 'forecast.publish' && rule.action !== 'external_sync.run' && rule !== DIRECTOR_INQUIRY_READ_RULE && !isImbcAssessmentRule(rule) &&
+  [...RELEASE_POLICY_RULES, ...WAVE2_RETIRED_STAFF_RULES].filter(rule => rule.action !== 'forecast.publish' && rule.action !== 'external_sync.run' && rule !== DIRECTOR_INQUIRY_READ_RULE && !isImbcAssessmentRule(rule) &&
     !(rule.role === 'administrator' && redesignedAdminReads.has(rule.action)))
     .map(rule => rule.role === 'administrator' && rule.action === 'audit.read'
       ? Object.freeze({ ...rule, condition: 'account_events' as const }) : rule),

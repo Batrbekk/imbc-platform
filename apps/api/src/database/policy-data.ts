@@ -15,7 +15,8 @@ export async function applyReleasePolicyRules(client: pg.PoolClient): Promise<vo
   const published = existence.rows[0].expertpublisher ? byStage : byStage.filter(r => r.action !== 'forecast.publish');
   // Owner decision 30.11.2026: the administrator's company sync needs the `admin_sync` attempt trigger of 0107.
   const synced = existence.rows[0].adminsync ? published : published.filter(r => r.action !== 'external_sync.run');
-  // IMBC-18 / NOT-32: the director's read-only inquiry row needs the SQL functions of 0110.
+  // IMBC-18 / NOT-32: the director's read-only inquiry row needed the SQL functions of 0110. P1-02 (owner's decision
+  // 05.12.2026): the release no longer carries the row, so this filter keeps nothing back; the row is deleted below.
   const inquiry = existence.rows[0].directorinquiry ? synced : synced.filter(r => policyRuleKey(r) !== policyRuleKey(DIRECTOR_INQUIRY_READ_RULE));
   // «Оценка IMBC» (B12 от 03.12.2026): права на оценку — вместе с её таблицей и видом 0122.
   const release = existence.rows[0].assessment ? inquiry : inquiry.filter(r => !isImbcAssessmentRule(r));

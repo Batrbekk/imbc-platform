@@ -41,7 +41,8 @@ export function DirectorSummary({ authority, ready = true }: { authority: Catalo
     <article className="imbc-card p-4 space-y-3 min-w-0" data-executive-metric={key}>
       <div className="flex items-start justify-between gap-2">
         <h3 className="font-heading font-semibold text-slate-900">
-          {/* IMBC-18: the prototype tile opens the read-only inquiry correspondence (owner's decision 01.12.2026). */}
+          {/* P1-02 (owner's decision 05.12.2026, designer's wave 2): the director has no inquiry register or correspondence;
+              the tile keeps the counts and opens the audit of the inquiry events. */}
           {to ? (
             <Link to={to} className="hover:underline" data-executive-link={key}>
               {t(title)}
@@ -103,7 +104,7 @@ export function DirectorSummary({ authority, ready = true }: { authority: Catalo
                 ["waiting", data.inquiries.waiting],
                 ["replied", data.inquiries.replied],
               ],
-              "/imbc/requests",
+              "/admin/audit?categories=inquiries",
             )}
             {stat(
               "surveys",
