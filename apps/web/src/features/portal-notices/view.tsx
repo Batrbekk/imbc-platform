@@ -43,7 +43,8 @@ const TITLED=new Set(["exportReady","subscription","news","forecast","standard"]
 /** Ключ заголовка (`portalNotices.…`) — как `notificationMatrix` прототипа для роли получателя. */
 function titleKey(n:Pick<NoticeFeedItem,"event"|"kind"|"subject">,role:Role):string{
  switch(n.event){
-  case "incoming":return "titles."+(role==="manufacturer"?(n.subject==="IMBC"?"imbcMessage":"operatorRequest"):role==="expert"?"imbcRequest":"imbcMessage");
+  // N7: анонимный запрос Оператора приходит Производителю без `subject` (0094, OPR-28) — «Новый анонимный запрос».
+  case "incoming":return "titles."+(role==="manufacturer"?(n.subject==="IMBC"?"imbcMessage":n.subject?"operatorRequest":"anonymousRequest"):role==="expert"?"imbcRequest":"imbcMessage");
   case "reply":return "titles."+(role==="operator"?"reply":role==="expert"?"followed":n.subject==="IMBC"?"imbcMessage":"requestMessage");
   case "diligence":return "titles."+(role==="expert"?"diligenceRequest":"diligenceReady");
   case "review":return "titles."+(n.kind==="changes"?"changesReview":"profileReview");
@@ -61,7 +62,7 @@ function titleKey(n:Pick<NoticeFeedItem,"event"|"kind"|"subject">,role:Role):str
 /** Все заголовки, которыми событие может показаться роли: по ним поиск находит события на любой странице. */
 function titleKeys(event:NoticeEvent,role:Role):string[]{
  const kinds:Record<string,(string|null)[]>={standard:["str","ktre",null],review:["profile","changes"],assignment:["site_inspection","agar_assessment","due_diligence",null],reviewResult:["verified","returned","changes"],freshness:["quarter_notice","second_notice","unresponsive_notice"],account:[...Object.keys(ACCOUNT_TITLES),null]};
- const subjects=event==="incoming"||event==="reply"?["IMBC",null]:[null];
+ const subjects=event==="incoming"||event==="reply"?["IMBC","operator",null]:[null];
  return [...new Set((kinds[event]??[null]).flatMap(kind=>subjects.map(subject=>titleKey({event,kind,subject},role))))];
 }
 function useNoticeText(role:Role){

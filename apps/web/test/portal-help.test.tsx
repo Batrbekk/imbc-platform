@@ -70,7 +70,7 @@ describe("Role help", () => {
       "GET /api/v1/admin/help": { body: { items: [], supportEmail: null, contactVersion: 0 } },
     });
     const { user } = renderRoute("/admin/content/help", { locale: "en" });
-    await user.click(await screen.findByRole("button", { name: "Add article" }));
+    await user.click(await screen.findByRole("button", { name: "Add" }));
     const d = await screen.findByRole("dialog");
     // 01.12.2026: статус — чипы-переключатели прототипа (`editorial-check`), а не нативный select.
     await user.type(within(d).getByRole("textbox", { name: "Title *" }), "New title");
@@ -82,6 +82,6 @@ describe("Role help", () => {
   it("keeps the admin registry read-only on the approved phone layout",async()=>{
     mockSmallScreen(true);stubApi({"GET /api/auth/me":{body:actor("administrator")},"GET /api/v1/admin/help":{body:{items:[],supportEmail:null,contactVersion:0}}});
     renderRoute("/admin/content/help",{locale:"en"});await screen.findByRole("heading",{name:"Help Centre"});
-    expect(screen.queryByRole("button",{name:"Add article"})).toBeNull();expect(screen.queryByRole("button",{name:"Edit"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Add"})).toBeNull();expect(screen.queryByRole("button",{name:"Edit"})).toBeNull();
   });
 });

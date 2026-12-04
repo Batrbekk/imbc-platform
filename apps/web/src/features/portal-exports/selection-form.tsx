@@ -353,7 +353,7 @@ export function ExportSelectionForm({
     <Panel
       open={visible}
       subscription
-      title={t(mode)}
+      title={t(mode === "edit" ? "editTitle" : mode)}
       kind={once ? "report-export" : mode === "edit" ? "subscription-edit" : "subscription-create"}
       icon={once ? "download-simple" : mode === "edit" ? "pencil-simple" : "calendar-plus"}
       onClose={close}
@@ -397,7 +397,7 @@ export function ExportSelectionForm({
               onChange={(e) => setName(e.target.value)}
               aria-invalid={reported && !name.trim()}
             />
-            {reported && !name.trim() && <p role="alert" className="text-xs text-red-700 mt-1">{t("nameRequired")}</p>}
+            {reported && !name.trim() && <p role="alert" className="text-xs text-red-700 mt-1">{t(once ? "nameRequired" : "subNameRequired")}</p>}
           </div>
           {!once && (
             <div>

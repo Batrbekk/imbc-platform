@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
 import { AuthCard } from "@/portal/auth/auth-card";
+import { useMe } from "@/lib/session";
 import { AuthExit } from "@/portal/auth/auth-exit";
 
 import { VerifyForm } from "./verify-form";
@@ -15,8 +16,10 @@ import { VerifyForm } from "./verify-form";
 export function VerifyPage() {
   const [params] = useSearchParams();
   const t = useTranslations("verify");
+  // Пояснение `auth.twoFactorHint` прототипа называет адрес, на который ушёл код; пока сеанс не прочитан, его нет.
+  const email = useMe().data?.user.email;
   return (
-    <AuthCard title={t("title")} hint={t("hint")} lead={<AuthExit changeAccount />}>
+    <AuthCard title={t("title")} hint={email ? t("hint", { email }) : undefined} lead={<AuthExit changeAccount />}>
       <PageTitle title={t("title")} />
       <VerifyForm returnTo={safeReturnTo(params.get("returnTo"))} />
     </AuthCard>

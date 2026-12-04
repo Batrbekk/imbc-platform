@@ -405,7 +405,7 @@ export function ProductsForm({
             count={value.products.length}
             errors={errors}
             disabled={disabled}
-            columns={[t("productName"), t("site"), t("tnVed"), t("capacity")]}
+            columns={[t("productName"), t("siteShort"), t("tnVedShort"), t("capacityShort")]}
             editLabel={kind==="registry"?t("link"):undefined}
             describe={title}
             cells={(row, index) => {

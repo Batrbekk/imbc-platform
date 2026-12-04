@@ -178,7 +178,11 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
       >
         <span>
           {cooldown.seconds > 0
-            ? t(developmentCode ? "developmentResendIn" : "resendIn", { seconds: format.number(cooldown.seconds) })
+            ? t(developmentCode ? "developmentResendIn" : "resendIn", {
+                seconds: format.number(cooldown.seconds),
+                // `{time}` таймера `auth.twoFactorCountdown` прототипа — минуты и секунды (0:45).
+                time: `${Math.floor(cooldown.seconds / 60)}:${String(cooldown.seconds % 60).padStart(2, "0")}`,
+              })
             : t(developmentCode ? "developmentResend" : "resend")}
         </span>
       </button>

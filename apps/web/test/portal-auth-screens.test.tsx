@@ -101,7 +101,7 @@ describe("/auth/verify — код из письма", () => {
     verifyApi();
     renderRoute("/auth/verify?returnTo=%2Fcatalog", { locale: "ru" });
     await screen.findByText(ru.verify.sent);
-    const card = expectCard(ru.verify.title, { hint: ru.verify.hint });
+    const card = expectCard(ru.verify.title, { hint: ru.verify.hint.replace("{email}", "operator@operator.local") });
     expect(card.querySelector("a.auth-back")).toBeNull();
     expect(q(".auth-content").querySelector(":scope > .auth-single > a.auth-back")).toBeNull();
 
@@ -124,7 +124,7 @@ describe("/auth/verify — код из письма", () => {
 
     const resend = card.querySelector<HTMLButtonElement>("button.button.button--secondary")!;
     expect(resend.type).toBe("button");
-    expect(resend.textContent).toContain(ru.verify.resendIn.replace("{seconds}", "60"));
+    expect(resend.textContent).toContain(ru.verify.resendIn.replace("{time}", "1:00"));
     expect(resend.disabled).toBe(true);
   });
 
