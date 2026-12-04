@@ -3,6 +3,7 @@ import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { ProblemException } from '../../common/problem.js';
 import type { Database } from '../../database/database.module.js';
 import { selectedTierSql } from '../profiles/profile-tier.js';
+import { projectionGuard } from './projection-guard.js';
 
 /** Neither row membership nor filtered totals may reveal Tier 3 or the AGAR roster to a reader without its policy. */
 export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products, unpublished = false, profileStatus = false, diligence = false) {
@@ -30,8 +31,8 @@ export const lacksPublishedRegion=(profile:SQLWrapper)=>sql`not exists(select fr
 
 /** Current qualification is both in the public projection and in the exact verified producer graph. */
 // «Tier 3: N» на обзоре (прототип metrics.tier3) — продукция Tier 3 или уровень компании Tier 3, выбранный экспертом.
-export const hasCurrentTier3 = (profile: SQLWrapper) => sql<boolean>`(
-  catalog_projection_current_cached(${profile}) and ${hasExpectedTier3Product(profile)})`;
+export const hasCurrentTier3 = (profile: SQLWrapper, projectionCache = true) => sql<boolean>`(
+  ${projectionGuard(profile, projectionCache)} and ${hasExpectedTier3Product(profile)})`;
 /** The Tier 3 product half of `hasCurrentTier3`, for a profile already checked by `catalog_projection_current` in this snapshot. */
 const hasExpectedTier3Product = (profile: SQLWrapper) => sql<boolean>`exists (
     select 1 from catalog_tier3_product t

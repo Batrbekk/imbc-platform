@@ -37,6 +37,7 @@ import { readCurrentCatalogTier3Products } from '../agar-cdp/agar-cdp-tier3.js';
 import { privateWorkSelection, privateWorkTenant } from './catalog-private-work.js';
 import { catalogSnapshot } from './catalog-reader.js';
 import { catalogInternalCte } from './catalog-internal-query.js';
+import { projectionGuard } from './projection-guard.js';
 import { catalogLegalFormAvailable, catalogV2Available, readCatalogSection, readCatalogVerifiedSections } from './catalog-company-projector.js';
 import { profileCandidateRevisions } from '../profiles/profile-candidate.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -127,7 +128,7 @@ export class CatalogService {
   }
 
   /** Между фильтрами — AND, внутри одного фильтра — OR (OPR-04). */
-  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent', workOwner:string|null=null, manualTier=true): SQL[] {
+  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent', workOwner:string|null=null, manualTier=true, projectionCache=true): SQL[] {
     const where: SQL[] = [];
     if (f.register === 'unpublished' && mode === 'internal') where.push(sql`not catalog_visible.published`);
     // REV-04: «Статус профиля» (право проверяет вызывающий: assertOverviewFiltersAllowed). Во внутренней выборке — её
@@ -180,12 +181,12 @@ export class CatalogService {
       const level = mode==='public' ? publicTier(manualTier) : t.tier;
       // Pre-0095 enums contain only two labels; a saved Tier 3 filter cannot match those companies.
       const tier = inArray(mode==='legacy' || !manualTier ? sql`${level}::text` : sql`${level}`, f.tier);
-      where.push(tier3Either ? sql`(${tier} or ${hasCurrentTier3(t.profileId)})` : tier);
+      where.push(tier3Either ? sql`(${tier} or ${hasCurrentTier3(t.profileId, projectionCache)})` : tier);
     }
-    if (f.productTier3 !== undefined && !tier3Either) where.push(eq(hasCurrentTier3(t.profileId),f.productTier3));
+    if (f.productTier3 !== undefined && !tier3Either) where.push(eq(hasCurrentTier3(t.profileId, projectionCache),f.productTier3));
     if (f.agarYear !== undefined) {
       const status=f.agarStatus?sql`and a.status=${f.agarStatus}`:sql``;
-      where.push(sql`catalog_projection_current_cached(${t.profileId}) and exists (
+      where.push(sql`${projectionGuard(t.profileId, projectionCache)} and exists (
         select 1 from agar_program_participant a where a.profile_id=${t.profileId}
           and a.program_year=${f.agarYear} ${status}
       )`);
