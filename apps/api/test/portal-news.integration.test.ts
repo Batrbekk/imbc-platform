@@ -226,6 +226,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         .parse(await (await req('observer', 'news?category=company&language=ru')).json())
         .items.find((n) => n.id === rows[0]!.id);
       expect(ruItem?.title).toBe('Новый проект по локализации: Fixture LPS — published register item');
+      // P2-02 (0124): the stored kk texts use «Жергіліктендіру»; an item kept with the 0068 heading is still automatic.
+      const stored = (await pool.query("select title_i18n->>'kk' title,body_i18n->>'kk' body from portal_news_item where id=$1", [rows[0]!.id])).rows[0];
+      expect(stored).toEqual({ title: 'Жергіліктендіру жобасы жарияланды', body: 'Жергіліктендіру тізіліміне жоба қосылды.' });
+      const kkTitle = async () => portalNewsList.parse(await (await req('observer', 'news?category=company&language=kk')).json())
+        .items.find((n) => n.id === rows[0]!.id)?.title;
+      expect(await kkTitle()).toBe('Жаңа жергіліктендіру жобасы: Fixture LPS — published register item');
+      await pool.query("update portal_news_item set title_i18n=title_i18n||'{\"kk\":\"Оқшаулау жобасы жарияланды\"}'::jsonb where id=$1", [rows[0]!.id]);
+      expect(await kkTitle()).toBe('Жаңа жергіліктендіру жобасы: Fixture LPS — published register item');
+      await pool.query("update portal_news_item set title_i18n=title_i18n||'{\"kk\":\"Жергіліктендіру жобасы жарияланды\"}'::jsonb where id=$1", [rows[0]!.id]);
       expect(JSON.stringify(rows)).not.toContain('confidential-review-comment');
       // An edited heading is the editor's: it is shown as stored.
       await pool.query("update portal_news_item set title_i18n=title_i18n||'{\"en\":\"Edited heading\"}'::jsonb where id=$1", [rows[0]!.id]);

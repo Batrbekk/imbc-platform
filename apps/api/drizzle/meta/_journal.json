@@ -869,6 +869,13 @@
       "when": 1796011061317,
       "tag": "0123_registry_wording",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1796011062317,
+      "tag": "0124_lps_kk_wording",
+      "breakpoints": true
     }
   ]
 }
