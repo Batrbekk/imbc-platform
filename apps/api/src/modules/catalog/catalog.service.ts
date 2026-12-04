@@ -417,15 +417,16 @@ export class CatalogService {
   }
 
   private async dashboardV2(f:CatalogFilter,actor?:AuthUser):Promise<Dashboard>;
-  private async dashboardV2(f:CatalogFilter,actor:AuthUser,overview:true,lang?:Locale,sme?:boolean):Promise<CatalogOverview>;
-  private async dashboardV2(f:CatalogFilter,actor?:AuthUser,overview=false,lang?:Locale,sme=false):Promise<Dashboard|CatalogOverview>{
+  private async dashboardV2(f:CatalogFilter,actor:AuthUser,overview:true,lang?:Locale,sme?:boolean,omitRoster?:boolean):Promise<CatalogOverview>;
+  private async dashboardV2(f:CatalogFilter,actor?:AuthUser,overview=false,lang?:Locale,sme=false,omitRoster=false):Promise<Dashboard|CatalogOverview>{
     if(!actor)throw new ProblemException(401,'unauthenticated','Требуется вход');
     return catalogSnapshot(this.db,this.audit,actor,sme?'catalog.search':'dashboard.read',sme?'/v1/sme/catalog-overview':overview?'/v1/dashboard/overview':'/v1/dashboard',async(tx,auth)=>{
       if(sme&&(actor.role!=='expert'||actor.organizationType!=='imbc'||!auth?.policy.can(actor.role,'review.take')))throw new ProblemException(403,'forbidden','Нет доступа.');
       const canReadProducts=!!auth?.policy.can(actor.role,'tier.read_products','a_register');
       const canReadAgar=canReadProducts || (overview && actor.role==='observer' && auth?.scope==='visible' && auth.policy.can(actor.role,'catalog.search','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible');
       assertOverviewFiltersAllowed(f,canReadProducts,canReadAgar);
-      const conditions=[...this.buildConditions(f,'public','same-product',privateWorkTenant(f,actor,auth?.policy)),sql`catalog_projection_current(${t.profileId})`],where=and(...conditions)!;
+      const criteria=this.buildConditions(f,'public','same-product',privateWorkTenant(f,actor,auth?.policy));
+      const conditions=[...criteria,sql`catalog_projection_current(${t.profileId})`],where=and(...conditions)!;
       // OPR-31…34: the filter and the projection guard run once; both aggregates below read exactly this set in the same
       // repeatable-read snapshot instead of re-evaluating `catalog_projection_current` for every row of every statement.
       const ids=(await tx.execute<{ids:string[]}>(sql`select coalesce(array_agg(profile_id),'{}') as ids from catalog_visible where ${where}`)).rows[0]!.ids;
@@ -442,7 +443,10 @@ export class CatalogService {
         from matched`)).rows[0]!;
       const base={...result,generatedAt:new Date().toISOString()};
       return overview
-        ? catalogOverviewSchema.parse({...base,...await overviewFacts(tx,matchedSet,f,lang ?? (actor.locale === 'ru' || actor.locale === 'en' ? actor.locale : 'kk'),canReadProducts,canReadAgar)})
+        ? catalogOverviewSchema.parse({...base,...await overviewFacts(tx,matchedSet,f,lang ?? (actor.locale === 'ru' || actor.locale === 'en' ? actor.locale : 'kk'),canReadProducts,canReadAgar,
+          // The AGAR summary does not depend on the filters: without criteria `ids` is the whole current catalogue of this
+          // snapshot and the roster reuses it instead of running the projection guard for each participant again.
+          omitRoster?'omit':criteria.length?undefined:sql`c.profile_id=any(${sql.param(ids)}::uuid[])`)})
         : dashboardSchema.parse(base);
     });
   }
@@ -479,13 +483,13 @@ export class CatalogService {
       return catalogCommodityTypesSchema.parse({codes:rows.map(row=>row.code)});
     });
   }
-  async smeOverview(f:CatalogFilter,actor:AuthUser,lang?:Locale):Promise<CatalogOverview> {
-    return this.dashboardV2(f,actor,true,lang,true);
+  async smeOverview(f:CatalogFilter,actor:AuthUser,lang?:Locale,omitRoster=false):Promise<CatalogOverview> {
+    return this.dashboardV2(f,actor,true,lang,true,omitRoster);
   }
-  async overview(f:CatalogFilter,actor:AuthUser,lang?:Locale):Promise<CatalogOverview> {
+  async overview(f:CatalogFilter,actor:AuthUser,lang?:Locale,omitRoster=false):Promise<CatalogOverview> {
     if(!await catalogV2Available(this.db))
       throw new ProblemException(503,'busy','Обзор временно недоступен');
-    return this.dashboardV2(f,actor,true,lang);
+    return this.dashboardV2(f,actor,true,lang,false,omitRoster);
   }
 
   async dashboard(f?:CatalogFilter,actor?:AuthUser): Promise<Dashboard> {

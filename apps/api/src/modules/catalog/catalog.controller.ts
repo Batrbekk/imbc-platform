@@ -1,4 +1,4 @@
-import { CATALOG_AGAR_ROSTER_HEADER, CATALOG_DOWNLOAD_CONTEXT_HEADER, LOCALES, catalogFilterSchema } from '@imbc/contracts';
+import { CATALOG_AGAR_ROSTER_HEADER, CATALOG_DOWNLOAD_CONTEXT_HEADER, CATALOG_OVERVIEW_ROSTER_HEADER, LOCALES, catalogFilterSchema } from '@imbc/contracts';
 import { Controller, Get, Header, Headers, Inject, Param, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -57,19 +57,24 @@ export class CatalogController {
     return this.catalog.directorSummary(auth,typeof cookie==='string'?cookie:undefined);
   }
 
+  // OPR-31…34: `x-imbc-overview-roster: omit` — the client already shows the filter-independent AGAR summary.
   @Get('sme/catalog-overview')
+  @Header('Vary',CATALOG_OVERVIEW_ROSTER_HEADER)
   @Can('review.take')
-  smeOverview(@Query() query:Record<string,unknown>,@Auth() auth:AuthContext,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?:string){
+  smeOverview(@Query() query:Record<string,unknown>,@Auth() auth:AuthContext,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?:string,
+    @Headers(CATALOG_OVERVIEW_ROSTER_HEADER) roster?:string){
     requireCatalogContext(auth,expected);
-    return this.catalog.smeOverview(parseOrThrow(catalogFilterSchema,query),auth.user,parseOrThrow(z.enum(LOCALES).optional(),query.lang));
+    return this.catalog.smeOverview(parseOrThrow(catalogFilterSchema,query),auth.user,parseOrThrow(z.enum(LOCALES).optional(),query.lang),roster==='omit');
   }
 
   @Get('dashboard/overview')
+  @Header('Vary',CATALOG_OVERVIEW_ROSTER_HEADER)
   @Can('dashboard.read')
   overview(@Query() query:Record<string,unknown>,@Auth() auth:AuthContext,
-    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
+    @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string,
+    @Headers(CATALOG_OVERVIEW_ROSTER_HEADER) roster?: string) {
     requireCatalogContext(auth, expected);
-    return this.catalog.overview(parseOrThrow(catalogFilterSchema,query),auth.user,parseOrThrow(z.enum(LOCALES).optional(),query.lang));
+    return this.catalog.overview(parseOrThrow(catalogFilterSchema,query),auth.user,parseOrThrow(z.enum(LOCALES).optional(),query.lang),roster==='omit');
   }
 
   @Get('dashboard')

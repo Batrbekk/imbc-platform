@@ -85,6 +85,10 @@ describe("overview after the owner's remarks of 03.12.2026", () => {
     expect(document.querySelector("[data-overview-content]")?.getAttribute("aria-busy")).toBe("true");
     expect(screen.queryByText(en.common.loading)).toBeNull();
     expect(document.querySelector("[data-overview-skeleton]")).toBeNull();
+    // The AGAR summary comes with the nationwide answer only; a filtered read asks the server to skip it.
+    const roster = (url: string) => new Headers(api.mock.calls.find(([called]) => String(called) === url)?.[1]?.headers).get("x-imbc-overview-roster");
+    expect(roster("/api/v1/dashboard/overview?lang=en")).toBeNull();
+    expect(roster("/api/v1/dashboard/overview?region=KZ-ATY&lang=en")).toBe("omit");
     await act(async () => reply!(Response.json(page(3))));
     await waitFor(() => expect(document.querySelector("#kpi-manufacturers")?.textContent).toBe("3"));
     expect(document.querySelector("[data-overview-content]")?.hasAttribute("aria-busy")).toBe(false);

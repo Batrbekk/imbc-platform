@@ -4,6 +4,8 @@ import { legalFormFieldSchema } from './legal-form.js';
 
 /** OP-01: opt-in response metadata for clients with the new strict catalogue schema. */
 export const CATALOG_AGAR_ROSTER_HEADER = 'x-imbc-agar-roster';
+/** OPR-31…34: the overview omits its filter-independent AGAR summary (`agar`) when this header is `omit`. */
+export const CATALOG_OVERVIEW_ROSTER_HEADER = 'x-imbc-overview-roster';
 /** OPR-04: are the group and type selected on a single product or anywhere on the same producer? */
 export const catalogProductMatchSchema = z.enum(['independent','same-product']);
 export type CatalogProductMatch = z.infer<typeof catalogProductMatchSchema>;

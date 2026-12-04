@@ -1,4 +1,4 @@
-import { can, catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup } from "@imbc/contracts";
+import { can, CATALOG_OVERVIEW_ROSTER_HEADER, catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup } from "@imbc/contracts";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -128,10 +128,14 @@ export function PortalOverview() {
   return <OverviewWorkspace key={identity} role={role} authority={{ identity, proof }} />;
 }
 
-/** The published projection changes rarely: a return within a minute reads the cache only, later it rereads in the background. */
-const OVERVIEW_FRESH_MS = 60_000;
+/**
+ * The published projection changes on publications only: a return within five minutes reads the cache, later it rereads
+ * in the background. Each overview read is a full projection check on the server (stand 04.12.2026: 0,2–1,4 s), so the
+ * cache also keeps rereads from competing with the reads the user is waiting for.
+ */
+const OVERVIEW_FRESH_MS = 5 * 60_000;
 /** Selections already seen survive a visit to another tab. */
-const OVERVIEW_KEEP_MS = 10 * 60_000;
+const OVERVIEW_KEEP_MS = 15 * 60_000;
 
 /**
  * One overview read. The key holds the account (`identity`), not the Me revision: a recheck of the same account does
@@ -143,7 +147,9 @@ function overviewOptions(client: QueryClient, identity: string, role: OverviewRo
   return queryOptions({
     queryKey: ["catalog", identity, "overview", role, query, locale],
     queryFn: async ({ signal }) => {
-      const value = catalogOverviewSchema.parse(await readCatalog(client, currentAuthority(client, identity), `/v1/${role==="expert"?"sme/catalog-overview":"dashboard/overview"}?${params}`, signal));
+      // The AGAR summary does not depend on the filters: it comes with the nationwide answer only (OPR-31…34).
+      const value = catalogOverviewSchema.parse(await readCatalog(client, currentAuthority(client, identity), `/v1/${role==="expert"?"sme/catalog-overview":"dashboard/overview"}?${params}`, signal,
+        query ? { headers: { [CATALOG_OVERVIEW_ROSTER_HEADER]: "omit" } } : undefined));
       if (role !== "observer") return value;
       const { tier3Manufacturers: privateTierCount, ...visible } = value;
       void privateTierCount;
@@ -218,17 +224,21 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const toggleRegion = (code: string) => update((value) => ({ ...value, region: toggle(value.region, code) }));
   const toggleGroup = (group: CommodityGroup) => update((value) => withGroups(value, toggle(value.group, group)));
   const toggleType = (type: string) => update((value) => ({ ...value, type: toggle(value.type, type) }));
-  // Hover or focus prefetches the next selection, so a click usually finds its answer in the cache.
+  // A pointer resting on a choice (or focus) prefetches its selection, so a click usually finds the answer in the cache.
+  // At most one prefetch at a time and only the main answer: on the stand every overview read is a full projection
+  // check, and parallel reads slowed the one the user waits for (04.12.2026).
   const intent = useRef<number | undefined>(undefined);
+  const prefetching = useRef(false);
   useEffect(() => () => window.clearTimeout(intent.current), []);
   const prefetch = (next: (current: Criteria) => Criteria) => {
     window.clearTimeout(intent.current);
     if (!ready) return;
     intent.current = window.setTimeout(() => {
-      const target = next(criteria);
-      for (const q of new Set([queryFor(target), queryFor({ ...target, region: [] }), queryFor({ ...target, group: [], type: [] })]))
-        void client.prefetchQuery(overviewOptions(client, identity, role, q, locale));
-    }, 120);
+      const q = queryFor(next(criteria));
+      if (prefetching.current || !q) return;
+      prefetching.current = true;
+      void client.prefetchQuery(overviewOptions(client, identity, role, q, locale)).finally(() => { prefetching.current = false; });
+    }, 250);
   };
   const preview = {
     region: (code: string) => prefetch((value) => ({ ...value, region: toggle(value.region, code) })),
@@ -333,7 +343,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
             chosen={criteria.type} groups={criteria.group} toggle={toggleType} preview={preview.type} open={typesOpen} setOpen={setTypesOpen}
             measured={context.isPlaceholderData ? undefined : context.data?.production.types}
             error={context.isError?<ErrorState title={common("error")} onRetry={()=>void context.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(queryFor({...criteria,type:types}))); else patch({type:types}); }} />
-          {selected.agar && <AgarOverview data={selected.agar} publishedRegister={role==="director"||role==="expert"||role==="administrator"} publishedOnly={role==="observer"} />}
+          {all.agar && <AgarOverview data={all.agar} publishedRegister={role==="director"||role==="expert"||role==="administrator"} publishedOnly={role==="observer"} />}
           {role === "director" ? <DirectorSummary authority={authority} ready={ready} /> : null}
           {role === "operator" ? <OperationalSummary /> : null}
           <RegistrySummary data={selected} query={drilldown(query)} />

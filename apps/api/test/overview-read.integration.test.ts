@@ -79,6 +79,10 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
     await pool.query(`insert into dictionary_entry(dictionary_id,code,parent_entry_id)
       select d.id,'overview_unused',(select e.id from dictionary_entry e join dictionary g on g.id=e.dictionary_id and g.code='commodity_group' where e.code='B')
       from dictionary d where d.code='commodity_type'`);
+    // AGAR roster (owner's remarks 03.12.2026, stand 04.12): every published profile took part in two programme years.
+    await pool.query(`insert into agar_program_participant(program_year,profile_id,status)
+      select y,profile_id,'under_assessment' from catalog_visible,
+        (values (extract(year from current_timestamp at time zone 'Asia/Almaty')::int),(extract(year from current_timestamp at time zone 'Asia/Almaty')::int-1)) v(y)`);
     const db = drizzle(pool, { schema, casing: 'snake_case' }) as unknown as Database;
     catalog = new CatalogService(db, {} as never, new AuditService(db));
   });
@@ -90,8 +94,10 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
   it('evaluates catalog_projection_current once per published profile and returns the complete overview', async () => {
     const nationwide = await guardCalls((service) => service.overview(filter(), actors.operator, 'en'));
     timings.nationwide = nationwide.milliseconds;
-    // Before 03.12.2026 the guard ran in the totals, in the production aggregate and in the Tier 3 count: 3 × PROFILES.
+    // Before 03.12.2026 the guard ran in the totals, in the production aggregate and in the Tier 3 count (3 × PROFILES),
+    // and once more for every roster row (2 × PROFILES). The roster now reuses the nationwide set of the same snapshot.
     expect(nationwide.calls).toBe(PROFILES);
+    expect(nationwide.value.agar).toEqual({ year: expect.any(Number), total: PROFILES, counts: { under_assessment: PROFILES, recommendations_issued: 0, in_implementation: 0, ceased: 0 } });
     expect(nationwide.value).toMatchObject({
       total: PROFILES,
       byRegion: [{ region: 'submit_region', count: PROFILES }],
@@ -103,12 +109,20 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
 
     const grouped = await guardCalls((service) => service.overview(filter({ group: 'A' }), actors.operator, 'en'));
     timings.groupA = grouped.milliseconds;
-    expect(grouped.calls).toBe(PROFILES);
+    // A filtered answer still carries the same roster (API contract), with one guard per distinct participant profile.
+    expect(grouped.calls).toBe(2 * PROFILES);
     expect(grouped.value.total).toBe(PROFILES);
+    expect(grouped.value.agar).toEqual(nationwide.value.agar);
+    // The web already shows the roster from the nationwide answer and asks a filtered overview without it.
+    const lean = await guardCalls((service) => service.overview(filter({ group: 'A' }), actors.operator, 'en', true));
+    timings.groupALean = lean.milliseconds;
+    expect(lean.calls).toBe(PROFILES);
+    expect(lean.value.agar).toBeUndefined();
+    expect(lean.value.total).toBe(PROFILES);
     // A filter that no profile matches never reaches the guard more than once per candidate row and answers zeros.
     const empty = await guardCalls((service) => service.overview(filter({ group: 'B' }), actors.operator, 'en'));
     timings.groupB = empty.milliseconds;
-    expect(empty.calls).toBeLessThanOrEqual(PROFILES);
+    expect(empty.calls).toBeLessThanOrEqual(2 * PROFILES);
     expect(empty.value).toMatchObject({ total: 0, byRegion: [], production: { products: 0, groups: [], types: [] } });
     // The observer projection is read the same way, without the private Tier 3 count.
     const observed = await guardCalls((service) => service.overview(filter(), actors.observer, 'en'));

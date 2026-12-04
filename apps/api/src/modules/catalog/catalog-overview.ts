@@ -55,7 +55,13 @@ export async function requestedAgarRoster(tx: Database, year: number) {
  */
 // Owner's remarks 03.12.2026, item 7: a retired dictionary value is not a type of the overview (its chart and choices);
 // its positions still count in the product and group totals.
-export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean, canReadAgar = canReadProducts) {
+/**
+ * `roster`: `'omit'` — the caller already holds the filter-independent AGAR summary (the web takes it from the nationwide
+ * answer, header `x-imbc-overview-roster: omit`); an SQL predicate — the exact current catalogue of this snapshot
+ * (the unfiltered `matched` set), so the roster needs no projection guard of its own; `undefined` — the guard runs
+ * once per distinct participant profile (`offset 0` keeps the planner from pushing it below the `distinct`).
+ */
+export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean, canReadAgar = canReadProducts, roster?: 'omit' | SQL) {
   const [production] = (await tx.execute<{ products: number; groups: unknown; types: unknown; tier3Manufacturers?: number }>(sql`
     with matched as materialized (
       select profile_id, organization_id from catalog_visible where ${matched}
@@ -86,15 +92,21 @@ export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter
     `)).rows;
   if (!production) throw new Error('Missing overview aggregate');
   const { tier3Manufacturers, ...facts } = production;
-  if (!canReadAgar) return { production: facts, ...(canReadProducts ? {tier3Manufacturers} : {}) };
+  if (!canReadAgar || roster === 'omit') return { production: facts, ...(canReadProducts ? {tier3Manufacturers} : {}) };
   // This denominator is the visible annual roster, independent of the temporary dashboard filters.
   // Draft/withdrawn profiles must not affect the year, the public aggregate or the catalogue drill-down.
   const [agar] = (await tx.execute(sql`
-    with visible as materialized (
-      select a.program_year,a.status from agar_program_participant a
-      join catalog_visible c on c.profile_id=a.profile_id and catalog_projection_current(c.profile_id)
+    with candidates as materialized (
+      select a.program_year,a.status,a.profile_id from agar_program_participant a
+      join catalog_visible c on c.profile_id=a.profile_id
       where ${f.agarYear !== undefined ? sql`a.program_year=${f.agarYear}`
         : sql`a.program_year<=extract(year from current_timestamp at time zone 'Asia/Almaty')::integer`}
+        ${roster ? sql`and ${roster}` : sql``}
+    ), current_profiles as materialized (
+      ${roster ? sql`select distinct profile_id from candidates`
+        : sql`select profile_id from (select distinct profile_id from candidates offset 0) d where catalog_projection_current(d.profile_id)`}
+    ), visible as materialized (
+      select c.program_year,c.status from candidates c join current_profiles p on p.profile_id=c.profile_id
     ), cohort as (
       select coalesce(${f.agarYear ?? null}::int,max(program_year),extract(year from current_timestamp at time zone 'Asia/Almaty')::integer) as year
       from visible
