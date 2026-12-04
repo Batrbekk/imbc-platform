@@ -130,7 +130,8 @@ describe("B: shared published overview / director metrics", () => {
       const selected = { ...numbers, total: 3, byRegion: [{ region: "KZ-ATY", count: 3 }], unknownRegionCount: 0 };
       const api = stubApi({
         ...body(role),
-        ["GET " + base + "?region=KZ-ATY&lang=en"]: { body: selected },
+        // P2-09: «Показать неактивные» по умолчанию выключен — выборка региона идёт с активными и устаревшими.
+        ["GET " + base + "?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en"]: { body: selected },
         "GET /api/v1/catalog/search": {
           body: {
             contractVersion: 2,

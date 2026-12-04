@@ -77,7 +77,8 @@ describe("дашборд (OPR-32, OPR-35)", () => {
     expect(await screen.findByRole("heading", { name: en.portal.catalogue.title })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/catalog");
     expect(router.state.location.search).toBe("?tier=tier_2");
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?tier=tier_2&pageSize=20"]));
+    // P2-09: без «Показать неактивные» в адресе каталог ищет активные и устаревшие.
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?tier=tier_2&updateStatus=active,outdated&pageSize=20"]));
     const search = api.mock.calls.find(([url]) => String(url).startsWith("/api/v1/catalog/search"));
     expect(new Headers(search?.[1]?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(catalogDownloadContext(OBSERVER.user));
     const tier = screen.getByRole("button", {
@@ -107,20 +108,22 @@ describe("дашборд (OPR-32, OPR-35)", () => {
   });
 
   it("не рисует счётчики до получения разрешённой проекции", async () => {
-    let reply: ((response: Response) => void) | undefined;
+    // P2-09: общая сводка и выборка активных — два запроса; ответы задерживаются оба.
+    const replies: ((response: Response) => void)[] = [];
+    const reply = (response: () => Response) => { for (const resolve of replies.splice(0)) resolve(response()); };
     stubApi({
       "GET /api/auth/me": { body: OBSERVER },
       "GET /api/v1/dashboard/overview": () =>
         new Promise<Response>((resolve) => {
-          reply = resolve;
+          replies.push(resolve);
         }) as unknown as Response,
     });
     renderRoute("/dashboard");
 
     expect(await screen.findByRole("heading", { name: kk.portal.overview.title })).toBeTruthy();
-    await waitFor(() => expect(reply).toBeDefined());
+    await waitFor(() => expect(replies).toHaveLength(2));
     expect(document.querySelector("#op01-kpi-grid")).toBeNull();
-    reply!(Response.json(OVERVIEW));
+    reply(() => Response.json(OVERVIEW));
     await waitFor(() => expect(document.querySelector("#kpi-manufacturers")?.textContent?.replace(/\s/g, "")).toBe("1234"));
     expect(screen.getByText(kk.dashboard.tier1)).toBeTruthy();
   });
