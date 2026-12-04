@@ -7,7 +7,7 @@ import { Icon } from "./icon";
  * то, что поле отнимает у текста (значок слева, отступы, кнопка очистки). Меряется в документе, без canvas; там, где
  * раскладки нет (jsdom), — 0, и ширина остаётся по стилю.
  */
-export function usePlaceholderFit(placeholder: string) {
+function usePlaceholderFit(placeholder: string) {
   const input = useRef<HTMLInputElement>(null);
   const [fit, setFit] = useState(0);
   useLayoutEffect(() => {
@@ -35,7 +35,7 @@ export function usePlaceholderFit(placeholder: string) {
       live = false;
     };
   }, [placeholder]);
-  return { input, style: fit ? { minWidth: `min(${fit}px, 100%)` } : undefined };
+  return [input, fit ? { minWidth: `min(${fit}px, 100%)` } : undefined] as const;
 }
 
 /** `F.search`: поле поиска; `data-final-search` прототипа не нужен (значение и изменения — через props). */
@@ -52,15 +52,15 @@ export function SearchInput({
   className?: string;
 }) {
   // P2-17: поле не уже подсказки — на любом языке она видна целиком (не шире контейнера).
-  const fit = usePlaceholderFit(placeholder);
+  const [input, fitStyle] = usePlaceholderFit(placeholder);
   return (
-    <div className={`toolbar-search relative w-full sm:w-[280px]${className ? ` ${className}` : ""}`} style={fit.style}>
+    <div className={`toolbar-search relative w-full sm:w-[280px]${className ? ` ${className}` : ""}`} style={fitStyle}>
       <Icon
         name="magnifying-glass"
         className="text-[16px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
       />
       <input
-        ref={fit.input}
+        ref={input}
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
