@@ -97,11 +97,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('GEN-08/10 authoritative release
         expect((await http.get('/api/v1/policy-probe/lps', role)).status, role).toBe(
           ['expert', 'administrator', 'operator', 'director'].includes(role) ? 200 : 403,
         );
+        // P1-01 (owner decision 05.12.2026): the director no longer has lps.edit — its write is a denial too.
         expect((await http.send('POST', '/api/v1/policy-probe/lps', role, {})).status, role).toBe(
-          ['expert', 'administrator', 'director'].includes(role) ? 201 : 403,
+          ['expert', 'administrator'].includes(role) ? 201 : 403,
         );
       }
-      expect(http.audit.record).toHaveBeenCalledTimes(5);
+      expect(http.audit.record).toHaveBeenCalledTimes(6);
       expect(http.audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ outcome: 'denied', action: 'lps.edit' }),
       );
