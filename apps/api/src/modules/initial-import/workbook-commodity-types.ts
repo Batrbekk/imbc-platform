@@ -36,7 +36,7 @@ export const WORKBOOK_TYPES: readonly WorkbookType[] = [
   {
     code: 'electrical',
     group: 'A',
-    names: { kk: 'Электр техникалық жабдықтар', ru: 'Электротехническое оборудование', en: 'Electrical' },
+    names: { kk: 'Электртехникалық жабдықтар', ru: 'Электротехническое оборудование', en: 'Electrical' },
     aliases: ['Electrical equipment'],
   },
   {
@@ -103,8 +103,8 @@ export const WORKBOOK_TYPES: readonly WorkbookType[] = [
     code: 'safety_firefighting_equipment',
     group: 'C',
     names: {
-      kk: 'Қауіпсіздік және өрт сөндіру құралдары',
-      ru: 'Средства безопасности и пожаротушения',
+      kk: 'Қауіпсіздік және өрт сөндіру жабдықтары',
+      ru: 'Оборудование безопасности и пожаротушения',
       en: 'Safety & firefighting equipment',
     },
   },
@@ -126,7 +126,7 @@ export const WORKBOOK_TYPES: readonly WorkbookType[] = [
     code: 'material_handling_equipment',
     group: 'C',
     names: {
-      kk: 'Жүк көтергіш-тасымалдау және тиеу-түсіру жабдықтары',
+      kk: 'Жүк көтеру-тасымалдау және тиеу-түсіру жабдықтары',
       ru: 'Подъёмно-транспортное и погрузочно-разгрузочное оборудование',
       en: 'Materials & Product Handling Equipment',
     },
@@ -135,7 +135,7 @@ export const WORKBOOK_TYPES: readonly WorkbookType[] = [
   {
     code: 'steel_metal_materials',
     group: 'D',
-    names: { kk: 'Болат және металл прокаты', ru: 'Сталь и металлопрокат', en: 'Steel / Metal materials' },
+    names: { kk: 'Болат және металл өнімдері', ru: 'Сталь и металлопродукция', en: 'Steel / Metal materials' },
   },
   {
     code: 'compressors_expanders_blowers',

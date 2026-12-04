@@ -1,5 +1,5 @@
 ﻿Группа;Код;Название в книге (en);Русский;Казахский;Примечание
-A;electrical;Electrical;Электротехническое оборудование;Электр техникалық жабдықтар;
+A;electrical;Electrical;Электротехническое оборудование;Электртехникалық жабдықтар;
 A;generators_power_sources;Generators, power sources;Генераторы и источники питания;Генераторлар және қуат көздері;
 A;instrumentation;Instrumentation;Контрольно-измерительные приборы и автоматика;Бақылау-өлшеу аспаптары және автоматика;
 A;valves;Valves;Трубопроводная арматура;Құбыр арматурасы;существующий вид справочника
@@ -11,13 +11,13 @@ B;pumps_seals;Pumps & Seals;Насосы и уплотнения;Сорғыла�
 C;chemicals_oils_paints;Chemical / Oils / Paints;Химическая продукция, масла и лакокрасочные материалы;Химиялық өнімдер, майлар және лак-бояу материалдары;
 C;heat_exchangers_air_coolers;Heat Exchangers & Air coolers;Теплообменники и аппараты воздушного охлаждения;Жылу алмастырғыштар және ауамен салқындату аппараттары;
 C;insulation_materials;Insulation materials;Изоляционные материалы;Оқшаулағыш материалдар;
-C;material_handling_equipment;Materials & Product Handling Equipment;Подъёмно-транспортное и погрузочно-разгрузочное оборудование;Жүк көтергіш-тасымалдау және тиеу-түсіру жабдықтары;
-C;safety_firefighting_equipment;Safety & firefighting equipment;Средства безопасности и пожаротушения;Қауіпсіздік және өрт сөндіру құралдары;
+C;material_handling_equipment;Materials & Product Handling Equipment;Подъёмно-транспортное и погрузочно-разгрузочное оборудование;Жүк көтеру-тасымалдау және тиеу-түсіру жабдықтары;
+C;safety_firefighting_equipment;Safety & firefighting equipment;Оборудование безопасности и пожаротушения;Қауіпсіздік және өрт сөндіру жабдықтары;
 D;compressors_expanders_blowers;Compressors / Expanders / Blowers and Accessories;Компрессоры, детандеры, воздуходувки и комплектующие;Компрессорлар, детандерлер, үрлегіштер және керек-жарақтар;
 D;drivers_accessories;Drivers and Accessories;Приводы и комплектующие;Жетектер және керек-жарақтар;
 D;non_metal_bearings_seals;Non-metal Bearings & Seals;Неметаллические подшипники и уплотнения;Металл емес мойынтіректер және тығыздағыштар;
 D;rubber_products;Rubber products;Резинотехнические изделия;Резеңке-техникалық бұйымдар;
-D;steel_metal_materials;Steel / Metal materials;Сталь и металлопрокат;Болат және металл прокаты;
+D;steel_metal_materials;Steel / Metal materials;Сталь и металлопродукция;Болат және металл өнімдері;
 D;workshop_equipment_handtools;Workshop equipment and Handtools;Цеховое оборудование и ручной инструмент;Цех жабдықтары және қол құралдары;
 E;drilling_wellhead_equipment;Drilling & Wellhead Equipment;Буровое и устьевое оборудование;Бұрғылау және ұңғыма сағасы жабдықтары;
 E;heaters_furnaces_boilers;Heaters / Furnaces / Boilers;Нагреватели, печи и котлы;Қыздырғыштар, пештер және қазандар;

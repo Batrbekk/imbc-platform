@@ -485,7 +485,7 @@ describe.skipIf(!databaseUrl)('import-enrich retype и lps-regions (MIG-09/10, M
       ).rows;
       expect(names).toEqual([
         { language: 'en', name: 'Electrical' },
-        { language: 'kk', name: 'Электр техникалық жабдықтар' },
+        { language: 'kk', name: 'Электртехникалық жабдықтар' },
         { language: 'ru', name: 'Электротехническое оборудование' },
       ]);
       expect(
