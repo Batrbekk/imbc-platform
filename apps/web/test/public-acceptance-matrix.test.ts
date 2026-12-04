@@ -43,6 +43,8 @@ describe("Независимая карта публичной приёмки (G
     expect(source("expert", "/lps")).toBe("/api/v1/lps/entries");
     expect(source("expert", "/imbc/forecast/publication")).toBe("/api/v1/imbc/forecast/editions");
     expect(source("administrator", "/admin/nda")).toBe("/api/v1/admin/nda/documents");
+    // P1-10: the administrator's forecast import reads its own route, not the SME's.
+    expect(source("administrator", "/admin/content/forecast")).toBe("/api/v1/admin/forecast/editions");
   });
   it("не засчитывает обычную выдачу вместо архива в каталоге администратора", () => {
     const row = publicCabinetPlan("administrator", true).find(r => r.path === "/admin/catalog")!;

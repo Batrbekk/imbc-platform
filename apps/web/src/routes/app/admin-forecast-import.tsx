@@ -2,6 +2,7 @@ import {Field,inputClass} from '@/portal/ui/field';
 import {Disclosure} from '@/portal/ui/disclosure';
 import {Icon} from '@/portal/ui/icon';
 import {ForecastAdminHome,ForecastEditionDesk} from '@/features/forecast/edition-admin';
+import {useForecastRoutes} from '@/features/forecast/publication-session';
 import {StaffForecastPage} from './manufacturer-forecast';
 import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
 
@@ -33,7 +34,6 @@ import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
 
-const endpoint = "/v1/imbc/forecast/intake";
 export type ForecastAdminScope = { expectedAccountId: string; expectedOrganizationId: string };
 type Source = { workbook: File; aliases: ForecastIntakeAliases; horizonEndYear: number };
 type Review = { source: Source; data: ForecastIntakeReview; references?: ForecastBookReferences };
@@ -45,8 +45,10 @@ export function AdminForecastImportPage() {
   const t=useTranslations("forecastAdmin"), c=useTranslations("adminContent"), small=useSmallScreen();
   const [openedFor,openFor]=useState<string|null>(null);
   const me = useMe({ revalidateSensitiveView: true });
+  const routes = useForecastRoutes();
   const user = me.isError ? null : me.data?.user;
-  const scope = user?.role === "expert" && user.organizationType === "imbc"
+  // P1-10: the SME on `/imbc/forecast/publication`, the IMBC administrator in «Контент» → «Прогноз спроса».
+  const scope = user?.role === routes.role && user.organizationType === "imbc"
     ? { expectedAccountId: user.id, expectedOrganizationId: user.organizationId } : null;
   const currentScope = scope && !small ? scope.expectedAccountId + ":" + scope.expectedOrganizationId : null;
   const opening = openedFor !== null && openedFor === currentScope;
@@ -79,6 +81,7 @@ function multipart(source: Source, scope: ForecastAdminScope, extra: Record<stri
 export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { portalClose?:()=>void; scope: ForecastAdminScope; refresh: () => Promise<unknown>; checkingIdentity: boolean }) {
   const t = useTranslations("forecastAdmin");
   const p = useTranslations("portalForecastEditions");
+  const routes = useForecastRoutes(), endpoint = routes.api + "/intake";
   const fmt=useFormat();
   const u=useTranslations("portal.ui");
   const [title,setTitle]=useState(""),[notes,setNotes]=useState("");
@@ -298,7 +301,7 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
        {preview&&<><details className="pub-columns"><summary>{p('recognized')} ({fmt.number((preview.hasGroup?9:8)+(preview.book?1:0))})</summary><ul>{(preview.hasGroup?['group' as const,...headerKeys]:headerKeys).map(k=><li key={k}>{column(k)}</li>)}{preview.book&&<li>{p('fpal')}</li>}</ul></details><h3 className="section-title">{p('preview')}</h3><div className="pub-preview"><table className="data-table"><thead><tr>{previewKeys.map(k=><th scope="col" key={k}>{column(k)}</th>)}</tr></thead><tbody>{preview.rows.map((r,i)=><tr key={i}>{previewKeys.map(k=><td key={k}>{r[k]??'—'}</td>)}</tr>)}</tbody></table></div></>}
        <details className="pub-columns"><summary>{t('approvedLabels')}</summary><IntakeSummary data={review.data}/></details>
        <label className="flex items-start gap-2"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged}/>{t('attestation')}</label></>}
-     {staged&&<><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose} actionsTarget={publishSlot}/><Link to={'/imbc/forecast/publication/'+staged.versionId}>{p('review')}</Link></>}
+     {staged&&<><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose} actionsTarget={publishSlot}/><Link to={routes.pages+'/'+staged.versionId}>{p('review')}</Link></>}
      {busy&&<p role="status">{t('loading')}</p>}{problem&&<p className="pub-error" role="alert">{problem}</p>}
      </div></Panel>;
   }
@@ -306,7 +309,7 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
     <Card>
       <CardHeader><CardTitle>{t("draftSaved")}</CardTitle><CardDescription>{t("draftNotPublished")}</CardDescription></CardHeader>
       <CardContent className="flex flex-wrap gap-2">
-        <Link className={cn(buttonVariants())} to={`/imbc/forecast/publication/${staged.versionId}`}>{t("openDraft")}</Link>
+        <Link className={cn(buttonVariants())} to={`${routes.pages}/${staged.versionId}`}>{t("openDraft")}</Link>
         <Button variant="outline" onClick={() => setStaged(undefined)}>{t("another")}</Button>
       </CardContent>
     </Card>
@@ -368,6 +371,7 @@ function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdm
   const t = useTranslations("forecastAdmin");
   const format = useFormat();
   const small=useSmallScreen();
+  const routes = useForecastRoutes();
   const [pages, setPages] = useState<string[]>([]);
   const before = pages.at(-1);
   const versions = useQuery({
@@ -376,7 +380,7 @@ function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdm
     refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always",
     queryFn: async ({ signal }) => {
       const search = new URLSearchParams({ ...scope, ...(before ? { before } : {}) });
-      const page = forecastAdminVersionsSchema.parse(await api<unknown>(`/v1/imbc/forecast/versions?${search}`, { signal }));
+      const page = forecastAdminVersionsSchema.parse(await api<unknown>(`${routes.api}/versions?${search}`, { signal }));
       if (!matchingScope(scope, page.reviewer)) throw new Error("scope");
       return page;
     },
@@ -393,7 +397,7 @@ function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdm
           : unauthorized ? <Status>{t("forbidden")}</Status>
           : versions.isError || !versions.data ? <Status>{t("failed")} <Button variant="outline" onClick={() => void versions.refetch()}>{t("retry")}</Button></Status>
           : <>
-            {versions.data.rows.length && small ? <div className="imbc-card" data-cabinet-result="admin-forecast-versions"><MobileCardList label={t('savedEditions')}>{versions.data.rows.map(r=><MobileRowCard key={r.id} title={t('viewEdition',{year:String(r.horizonEndYear),date:format.dateTime(r.importedAt)})} open={{to:'/imbc/forecast/publication/'+r.id,fa:'pub-history-view',fv:r.id}} fields={[{label:t('editionState'),value:t('versionStates.'+r.state)},{label:t('sourceRows'),value:format.number(r.sourceRows)}]}/>)}</MobileCardList></div> : versions.data.rows.length ? <Table data-cabinet-result="admin-forecast-versions" aria-label={t("savedEditions")}>
+            {versions.data.rows.length && small ? <div className="imbc-card" data-cabinet-result="admin-forecast-versions"><MobileCardList label={t('savedEditions')}>{versions.data.rows.map(r=><MobileRowCard key={r.id} title={t('viewEdition',{year:String(r.horizonEndYear),date:format.dateTime(r.importedAt)})} open={{to:routes.pages+'/'+r.id,fa:'pub-history-view',fv:r.id}} fields={[{label:t('editionState'),value:t('versionStates.'+r.state)},{label:t('sourceRows'),value:format.number(r.sourceRows)}]}/>)}</MobileCardList></div> : versions.data.rows.length ? <Table data-cabinet-result="admin-forecast-versions" aria-label={t("savedEditions")}>
               <TableHeader><TableRow>
                 {(["horizon", "editionState", "importedAt", "sourceRows", "editionActions"] as const)
                   .map(key => <TableHead scope="col" key={key}>{t(key)}</TableHead>)}
@@ -402,7 +406,7 @@ function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdm
                 <TableRow key={entry.id}>
                   <TableCell>{entry.horizonEndYear}</TableCell><TableCell>{t(`versionStates.${entry.state}`)}</TableCell>
                   <TableCell>{format.dateTime(entry.importedAt)}</TableCell><TableCell>{format.number(entry.sourceRows)}</TableCell>
-                  <TableCell><Link to={`/imbc/forecast/publication/${entry.id}`} className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+                  <TableCell><Link to={`${routes.pages}/${entry.id}`} className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
                     aria-label={t("viewEdition", { year: String(entry.horizonEndYear), date: format.dateTime(entry.importedAt) })}>{t("openEdition")}</Link></TableCell>
                 </TableRow>
               ))}</TableBody>

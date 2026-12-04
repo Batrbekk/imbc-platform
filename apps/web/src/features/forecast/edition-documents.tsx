@@ -8,7 +8,7 @@ import { Button, GhostButton } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { api } from "@/lib/api";
 import { readProtectedPage } from "@/features/technical-requirements/page-image";
-import {fh,polling,type ForecastScope} from "./publication-session";
+import {fh,polling,useForecastRoutes,type ForecastScope} from "./publication-session";
 import { useForecastDocuments } from "./forecast-documents";
 export type { ForecastScope } from "./publication-session";
 function Bitmap({ src, label, scale, page }: { src: string; label: string; scale: number; page: number }) {
@@ -76,6 +76,7 @@ export function PdfPanel({
   admin: boolean;
   close: () => void;
 }) {
+  const routes = useForecastRoutes();
   const t = useTranslations("portalForecastEditions"),
     ui = useTranslations("portal.ui"),
     fmt = useFormat(),
@@ -83,7 +84,7 @@ export function PdfPanel({
     [scale, setScale] = useState(100);
   const zoom: TechnicalRequirementsZoom = scale <= 100 ? "fit" : scale <= 150 ? "large" : "detail";
   const path = admin
-    ? `/api/v1/imbc/forecast/editions/${target}/commodities/${item.commodityId}/page`
+    ? `/api${routes.api}/editions/${target}/commodities/${item.commodityId}/page`
     : `/api/v1/forecast/commodity-documents/${target}/${item.commodityId}/page`;
   const q = useQuery({
     queryKey: ["portal-forecast-page", scope, target, item.commodityId, admin, page, zoom],

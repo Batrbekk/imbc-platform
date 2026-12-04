@@ -146,6 +146,9 @@ export const routes: RouteObject[] = [
           { path: "admin/content/help", handle: { title: "portalHelp.centre" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-help/editor"), m=>m.HelpEditor) },
           { path: "news", handle: { title: "portalNews.title" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-news/feed"), m=>m.NewsPage) },
           { path: "admin/forecast", element: <Navigate to="/" replace /> },
+          // P1-10 (решение владельца 05.12.2026): импорт прогноза Администратора в «Контенте».
+          { path: "admin/content/forecast", handle: { title: "adminContent.forecast" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/forecast/admin-content"), m=>m.AdminContentForecastPage) },
+          { path: "admin/content/forecast/:versionId", handle: { title: "forecastAdmin.versionTitle" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/forecast/admin-content"), m=>m.AdminContentForecastVersionPage) },
           { path: "admin/content/news", handle: { title: "portalNews.manager" } satisfies AppRouteHandle, lazy: lazyPage(() => import("@/features/portal-news/editorial"), m=>m.NewsEditorialPage) },
           {
             path: "imbc/forecast/publication",

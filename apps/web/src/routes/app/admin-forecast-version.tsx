@@ -25,6 +25,7 @@ import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { ForecastCorrection, type ForecastCorrectionDraft } from "@/routes/app/admin-forecast-correction";
 import type { ForecastAdminScope } from "@/routes/app/admin-forecast-import";
+import { useForecastRoutes } from "@/features/forecast/publication-session";
 
 const pageSize = 25;
 const privateRead = { retry: false, gcTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
@@ -44,15 +45,16 @@ export function AdminForecastVersionPage() {
   const t = useTranslations("forecastAdmin");
   const versionId = forecastVersionIdSchema.safeParse(useParams().versionId);
   const me = useMe({ revalidateSensitiveView: true });
+  const routes = useForecastRoutes();
   const user = !me.isError ? me.data?.user : undefined;
   return (
     <section className="min-w-0 space-y-4 print:hidden">
       <PageTitle title={t("versionTitle")} />
       <header className="flex flex-wrap items-start justify-between gap-2">
         <h1 className="font-heading text-2xl font-semibold">{t("versionTitle")}</h1>
-        <Link to="/imbc/forecast/publication" className={cn(buttonVariants({ variant: "outline" }))}>{t("backToImport")}</Link>
+        <Link to={routes.pages} className={cn(buttonVariants({ variant: "outline" }))}>{t("backToImport")}</Link>
       </header>
-      {user?.role === "expert" && user.organizationType === "imbc" && versionId.success ? (
+      {user?.role === routes.role && user.organizationType === "imbc" && versionId.success ? (
         <VersionReview key={JSON.stringify([user.id, user.organizationId, versionId.data])}
           docs={!!me.data?.portalForecastDocuments} scope={{ expectedAccountId: user.id, expectedOrganizationId: user.organizationId }}
           versionId={versionId.data} refreshIdentity={me.refetch} checkingIdentity={me.fetchStatus !== "idle"} />
@@ -70,7 +72,7 @@ function VersionReview({ versionId, scope, refreshIdentity, checkingIdentity,doc
   const format = useFormat();
   const small=useSmallScreen();
   const ids = useId();
-  const endpoint = `/v1/imbc/forecast/versions/${versionId}`;
+  const endpoint = `${useForecastRoutes().api}/versions/${versionId}`;
   const queryKey = ["forecast-admin-version", scope.expectedAccountId, scope.expectedOrganizationId, versionId];
   const [kind, setKind] = useState<"eligible" | "issues">("issues");
   const [cursors, setCursors] = useState<number[]>([1]);
