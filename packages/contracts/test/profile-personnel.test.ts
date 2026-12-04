@@ -70,6 +70,21 @@ describe('MAN-17–20 personnel draft contracts', () => {
       );
   });
 
+  it('MFR-01 / P2-10: non-citizens above the total (citizens below zero) are refused by name; equal is allowed', () => {
+    // Total 10: the form writes citizens = total − non-citizens.
+    const over = personnelWriteSchema.safeParse({ ...complete(), citizenCount: 10 - 11 });
+    expect(over.success).toBe(false);
+    if (!over.success)
+      expect(over.error.issues).toContainEqual(
+        expect.objectContaining({ path: ['citizenCount'], message: 'noncitizen_exceeds_total' }),
+      );
+    expect(personnelWriteSchema.parse({ ...complete(), citizenCount: 10 - 10 }).citizenCount).toBe(0);
+    expect(personnelWriteSchema.parse({ ...complete(), citizenCount: 10 - 0 }).citizenCount).toBe(10);
+    // Still refused without a known total, and residency stays independent of citizenship.
+    expect(personnelWriteSchema.safeParse({ ...draft(), citizenCount: -1 }).success).toBe(false);
+    expect(personnelWriteSchema.parse({ ...complete(), citizenCount: 3, nonresidentCount: 7 })).toMatchObject({ citizenCount: 3, nonresidentCount: 7 });
+  });
+
   it('rejects writable totals, residency scores, source values and arbitrary additional fields', () => {
     for (const extra of [{ totalHeadcount: 10 }, { residencyScore: 100 }, { adataHeadcount: 10 }, { confirmed: true }])
       expect(personnelWriteSchema.safeParse({ ...complete(), ...extra }).success).toBe(false);

@@ -4,7 +4,9 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ProfileReferencePicker } from "@/features/profile/reference-picker";
 import en from "../messages/en.json";
+import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
+const messages = { en, kk, ru };
 import { stubApi, type ApiReply } from "./support/api";
 import { MANUFACTURER, mainSection, overview, ownProfile, uuid } from "./support/profile-fixtures";
 import { renderRoute } from "./support/render";
@@ -73,16 +75,42 @@ describe("additional profile editors", () => {
     await user.type(await screen.findByRole("spinbutton", { name: en.profilePersonnel.managersCount }), "4");
     await user.type(screen.getByRole("spinbutton", { name: en.profilePersonnel.engineersCount }), "5");
     await user.type(screen.getByRole("spinbutton", { name: en.profilePersonnel.productionWorkersCount }), "6");
-    const citizens=screen.getByRole("spinbutton",{name:en.profilePersonnel.citizenCount});
-    const share=screen.getByLabelText(en.profilePersonnel.citizenSharePct);
-    expect(share.textContent).toBe("—");
-    await user.type(citizens,"0");expect(share.textContent).toContain("0%");
-    await user.clear(citizens);await user.type(citizens,"9");expect(share.textContent).toContain("60%");
-    expect((screen.getByRole("textbox", { name: en.profilePersonnel.totalHeadcount }) as HTMLTextAreaElement).value).toBe("15");
+    // MFR-01 / P2-10 (wave 2): the manufacturer enters non-citizens, as in the prototype; citizens = total − non-citizens.
+    const foreign = screen.getByRole("spinbutton", { name: en.profilePersonnel.nonCitizenCount });
+    const share = screen.getByRole("textbox", { name: en.profilePersonnel.citizenSharePct }) as HTMLInputElement;
+    expect(share.value).toBe("—");
+    await user.type(foreign, "15"); expect(share.value).toContain("0%");
+    await user.clear(foreign); await user.type(foreign, "6"); expect(share.value).toContain("60%");
+    expect((screen.getByRole("textbox", { name: en.profilePersonnel.totalHeadcount }) as HTMLInputElement).value).toBe("15");
+    // Residency (MAN-18) stays its own field.
+    expect(screen.getByRole("spinbutton", { name: en.profileView.nonResidents })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
     expect(api.writes[0].data).toEqual({ ...emptyPersonnel.editable, managersCount: 4, engineersCount: 5, productionWorkersCount: 6, citizenCount:9 });
     expect(api.writes[0].data).not.toHaveProperty("totalHeadcount");
     expect(api.writes[0].data).not.toHaveProperty("citizenSharePct");
+  });
+
+  it("MFR-01: more non-citizens than staff shows a localized error under the field; equal is allowed; categories keep the entered non-citizens", async () => {
+    for (const locale of ["ru", "kk", "en"] as const) {
+      const m = messages[locale];
+      sectionApi("personnel", { ...emptyPersonnel, editable: { ...emptyPersonnel.editable, managersCount: 1, engineersCount: 2, productionWorkersCount: 3, citizenCount: 4, nonresidentCount: 1 }, totalHeadcount: 6 });
+      const view = renderRoute("/profile/personnel", { locale });
+      const foreign = await screen.findByRole("spinbutton", { name: m.profilePersonnel.nonCitizenCount });
+      // Stored citizens 4 of 6 → 2 non-citizens; residency is shown unchanged.
+      expect((foreign as HTMLInputElement).value).toBe("2");
+      expect((screen.getByRole("spinbutton", { name: m.profileView.nonResidents }) as HTMLInputElement).value).toBe("1");
+      await view.user.clear(foreign); await view.user.type(foreign, "7");
+      expect(await screen.findByText(m.profileEditor.errors.noncitizen_exceeds_total)).toBeTruthy();
+      expect(foreign.getAttribute("aria-invalid")).toBe("true");
+      await view.user.clear(foreign); await view.user.type(foreign, "6");
+      expect(screen.queryByText(m.profileEditor.errors.noncitizen_exceeds_total)).toBeNull();
+      // A bigger category keeps 6 non-citizens: citizens follow the total.
+      const managers = screen.getByRole("spinbutton", { name: m.profilePersonnel.managersCount });
+      await view.user.clear(managers); await view.user.type(managers, "5");
+      expect((foreign as HTMLInputElement).value).toBe("6");
+      expect((screen.getByRole("textbox", { name: m.profilePersonnel.totalHeadcount }) as HTMLInputElement).value).toBe("10");
+      cleanup();
+    }
   });
 
   it("documents honor the dictionary custom-name flag and save only editable fields", async () => {

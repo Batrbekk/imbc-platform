@@ -251,6 +251,29 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(options.slice(1)).toEqual(["Акмолинская область", "Алматы", "Павлодарская область"]);
   });
 
+  it.each(["rejected", "working"] as const)(
+    "MFR-01 (wave 2): a profile returned for revision (%s section) keeps «Email для входа» read-only in the legal card",
+    async (revisionState) => {
+      const initial = mainSection({ profileStatus: "returned", revisionState });
+      stubApi({
+        "GET /api/auth/me": { body: MANUFACTURER },
+        "GET /api/v1/profiles/own": { body: ownProfile({ status: "returned", tier: null }) },
+        "GET /api/v1/profiles/own/sections": { body: overview({ profileStatus: "returned" }) },
+        "GET /api/v1/profiles/own/submission": {
+          body: { profileId: ownProfile().profileId, profileStatus: "returned", activeAssignmentId: null, hasUnsubmittedChanges: false },
+        },
+        "GET /api/v1/profiles/own/sections/main_information": { body: initial },
+        "GET /api/v1/dictionaries/region/choices": { body: regionChoices },
+      });
+      renderRoute("/profile/main-information", { locale: "ru" });
+      const legal = await screen.findByRole("region", { name: ru.profileView.legal });
+      expect(within(legal).getByText(ru.profileView.loginEmail)).toBeTruthy();
+      expect(within(legal).getByText(initial.data.loginEmail!)).toBeTruthy();
+      expect(within(legal).getByText(ru.profileView.loginHint)).toBeTruthy();
+      expect(within(legal).queryAllByRole("textbox")).toHaveLength(0);
+    },
+  );
+
   it.each([
     ["en", en],
     ["ru", ru],
