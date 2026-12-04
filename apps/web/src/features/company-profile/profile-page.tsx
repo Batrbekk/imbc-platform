@@ -25,6 +25,7 @@ import { Badge } from "@/portal/ui/badge";
 import { WorkProvider, WorkQuick, WorkHistory } from "./private-work";
 import { CURRENT_REVISIONS_ID, InternalSelectedSections } from "./internal-selected-sections";
 import { ProfileAbout } from "./profile-about";
+import { ProfileAssessment } from "./profile-assessment";
 import { ProfileContacts } from "./profile-contacts";
 import { documentItems, internalProfileName, isProfileTab, PROFILE_TABS, OPERATOR_PROFILE_TABS, SME_PROFILE_TABS, DIRECTOR_PROFILE_TABS, profileRights, profileView,
   unpublishedCard } from "./profile-data";
@@ -141,6 +142,7 @@ function ProfileFrame({
             {/* IMBC-11, REV-07: видны ли компания операторам — и положительный ответ, не только причина скрытия. */}
             {key === "about" && internal ? <div className="mb-4 empty:hidden"><CatalogVisibilityNotice profileId={company.profileId} /></div> : null}
             {key === "about" ? <ProfileAbout company={company} view={view} cooperation={!unpublished}
+              assessment={internal && session && can(session.user.role, "imbc_assessment.read") !== null ? <ProfileAssessment profileId={company.profileId} /> : null}
               work={ownWork ? <WorkQuick go={() => spy.scrollTo("work")} /> : null} /> : null}
             {key === "work" ? <WorkHistory /> : null}
             {key === "history" && sme && session ? <InspectionHistory key={catalogDownloadContext(session.user)} me={session} profileId={company.profileId} active={spy.active===key||tab===key}/> : null}

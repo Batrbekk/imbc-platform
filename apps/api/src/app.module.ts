@@ -148,6 +148,7 @@ import {
   OwnSiteSurveyRequestsController,
   SiteSurveyRequestsController,
 } from './modules/site-survey/site-survey.controller.js';
+import { ImbcAssessmentController } from './modules/site-survey/survey-assessment.controller.js';
 import { SiteSurveyService } from './modules/site-survey/site-survey.service.js';
 import { SiteSurveyRequestsService } from './modules/site-survey/site-survey-requests.service.js';
 import { SiteSurveyPublicationService } from './modules/site-survey/site-survey-publication.service.js';
@@ -259,6 +260,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     StaffTechnicalRequirementsController,
     DiligenceRunController,
     SiteSurveyController,
+    ImbcAssessmentController,
     OwnSiteSurveyRequestsController,
     SiteSurveyRequestsController,
     SiteSurveyUploadController,

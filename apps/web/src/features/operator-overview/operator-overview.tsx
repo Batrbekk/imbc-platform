@@ -1,4 +1,4 @@
-import { can, CATALOG_OVERVIEW_ROSTER_HEADER, catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup } from "@imbc/contracts";
+import { can, CATALOG_OVERVIEW_ROSTER_HEADER, catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup, type ImbcAssessmentBand } from "@imbc/contracts";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -23,6 +23,7 @@ import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { OperationalSummary } from "./operational-summary";
 import { DirectorSummary } from "./director-summary";
 import { AgarOverview } from "./agar-overview";
+import { AssessmentBands } from "./assessment-bands";
 import { MapLegend, MapStage, type RegionCount, RegionsList } from "./overview-map";
 import { REGIONS } from "./region-codes";
 
@@ -30,9 +31,11 @@ type Criteria = {
   region: string[];
   group: CommodityGroup[];
   type: string[];
+  /** «Оценка IMBC» (B12 от 03.12.2026): диапазоны; выбирать их могут только роли с `imbc_assessment.filter`. */
+  assessment: ImbcAssessmentBand[];
   includeInactive: boolean;
 };
-const EMPTY: Criteria = { region: [], group: [], type: [], includeInactive: true };
+const EMPTY: Criteria = { region: [], group: [], type: [], assessment: [], includeInactive: true };
 /**
  * P2-09: «Показать неактивные» lives in the address, in the catalogue's format (OPR-05, delta v1.4): on by default and
  * without a parameter; off writes `updateStatus=active,outdated`. A reload or a new sign-in to the same address keeps it.
@@ -40,12 +43,13 @@ const EMPTY: Criteria = { region: [], group: [], type: [], includeInactive: true
  * return from another tab show the same overview.
  */
 const ACTIVE_ONLY = "active,outdated";
-const OVERVIEW_KEYS = ["region", "group", "type", "updateStatus"] as const;
+const OVERVIEW_KEYS = ["region", "group", "type", "assessment", "updateStatus"] as const;
 /** The catalogue's parsers (`catalog-params.ts`): an unknown group or a malformed list is dropped, as in the catalogue. */
 const fromAddress = (params: URLSearchParams): Criteria => ({
   region: catalogParsers.region.parseServerSide(params.get("region") ?? undefined),
   group: catalogParsers.group.parseServerSide(params.get("group") ?? undefined),
   type: catalogParsers.type.parseServerSide(params.get("type") ?? undefined),
+  assessment: catalogParsers.assessment.parseServerSide(params.get("assessment") ?? undefined),
   includeInactive: params.get("updateStatus") !== ACTIVE_ONLY,
 });
 /** Other keys of the address stay; the four overview keys are rewritten in the catalogue's format. */
@@ -67,7 +71,7 @@ const remembered = (client: QueryClient) => {
   return accounts;
 };
 const queryFor = (s: Criteria) => serializeCatalog({
-  region: s.region, group: s.group, type: s.type, updateStatus: s.includeInactive ? [] : ["active", "outdated"],
+  region: s.region, group: s.group, type: s.type, assessment: s.assessment, updateStatus: s.includeInactive ? [] : ["active", "outdated"],
 });
 const toggle = <T,>(items: T[], item: T) => items.includes(item) ? items.filter((v) => v !== item) : [...items, item];
 const isGroup = (value: string): value is CommodityGroup => COMMODITY_GROUPS.some((group) => group === value);
@@ -182,7 +186,11 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   // Optimistic selection (owner's remarks 03.12.2026): a click is drawn in the same frame, before the router has written
   // the address and long before any answer. The draft applies only while the address is still the one it was made from.
   const [draft, setDraft] = useState<{ from: string; value: Criteria } | null>(null);
-  const criteria = draft && draft.from === params.toString() ? draft.value : fromAddress(params);
+  const addressed = draft && draft.from === params.toString() ? draft.value : fromAddress(params);
+  // B12: the band cross-filter reveals who has which assessment — IMBC roles only (one place: `imbc_assessment.filter`).
+  // Another role ignores a band in a copied address instead of asking the server for a refused selection.
+  const canBand = can(role, "imbc_assessment.filter") !== null;
+  const criteria = canBand ? addressed : { ...addressed, assessment: [] };
   const update = (change: (current: Criteria) => Criteria) => {
     const next = change(criteria);
     setDraft({ from: params.toString(), value: next });
@@ -213,6 +221,9 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   // Types of the current region and activity, without the group and type conditions: the top types highlight the chosen
   // group or types among them (Power BI cross-highlight, screen-23), and the all-types panel counts every type.
   const context = useOverview(identity, role, queryFor({ ...criteria, group: [], type: [] }), ready);
+  // The assessment bands of the same selection without the band condition: a chosen band keeps the others' counts.
+  // Without a chosen band this is the main query (one cache entry, no extra request).
+  const banded = useOverview(identity, role, queryFor({ ...criteria, assessment: [] }), ready);
   const selected = results.data;
   const all = base.data;
   const patch = (diff: Partial<Criteria>) => update((value) => ({ ...value, ...diff }));
@@ -224,6 +235,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const toggleRegion = (code: string) => update((value) => ({ ...value, region: toggle(value.region, code) }));
   const toggleGroup = (group: CommodityGroup) => update((value) => withGroups(value, toggle(value.group, group)));
   const toggleType = (type: string) => update((value) => ({ ...value, type: toggle(value.type, type) }));
+  const toggleBand = (band: ImbcAssessmentBand) => update((value) => ({ ...value, assessment: toggle(value.assessment, band) }));
   // A pointer resting on a choice (or focus) prefetches its selection, so a click usually finds the answer in the cache.
   // At most one prefetch at a time and only the main answer: on the stand every overview read is a full projection
   // check, and parallel reads slowed the one the user waits for (04.12.2026).
@@ -244,6 +256,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
     region: (code: string) => prefetch((value) => ({ ...value, region: toggle(value.region, code) })),
     group: (group: CommodityGroup) => prefetch((value) => withGroups(value, toggle(value.group, group))),
     type: (code: string) => prefetch((value) => ({ ...value, type: toggle(value.type, code) })),
+    band: (band: ImbcAssessmentBand) => prefetch((value) => ({ ...value, assessment: toggle(value.assessment, band) })),
   };
   const drilldown = (filter: string) => {
     const params = new URLSearchParams(filter); if (role === "director" || role === "expert" || role === "administrator") params.set("register", "published");
@@ -301,12 +314,12 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
 
   const unlocated = selected?.unknownRegionCount !== undefined && selected.unknownRegionCount > 0 ? <p id="op01-unknown-region" className="text-[11px] text-slate-500 mt-3">{t("regionUnspecified",{count:fmt.number(selected.unknownRegionCount)})}</p> : null;
   const failed = [results, regional, population].find((result) => result.isError);
-  const refreshing = [results, regional, population, context].some(isRefreshing);
+  const refreshing = [results, regional, population, context, banded].some(isRefreshing);
   // Owner's remarks 03.12.2026 (item 6): a chosen group highlights its types; a chosen type highlights its group.
   const highlightGroups = criteria.group.length ? criteria.group
     : [...new Set(criteria.type.map((code) => typeGroup.get(code)).filter((group): group is CommodityGroup => !!group))];
   return overviewFrame(t("title"), t("subtitle"), <>
-    <MobileFilterDrawer scope="overview" desktopPanelClass="" count={criteria.region.length + criteria.group.length + criteria.type.length + Number(!criteria.includeInactive)}
+    <MobileFilterDrawer scope="overview" desktopPanelClass="" count={criteria.region.length + criteria.group.length + criteria.type.length + criteria.assessment.length + Number(!criteria.includeInactive)}
       search={mobile ? catalogLink : null} rowClassName="mobile-overview-actions" panelProps={{ className: "overview-filter-panel" }}
       onOpen={() => { snapshot.current = criteria; }} onApply={() => { snapshot.current = null; }}
       onCancel={() => { if (snapshot.current) set(snapshot.current); snapshot.current = null; }}
@@ -343,6 +356,9 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
             chosen={criteria.type} groups={criteria.group} toggle={toggleType} preview={preview.type} open={typesOpen} setOpen={setTypesOpen}
             measured={context.isPlaceholderData ? undefined : context.data?.production.types}
             error={context.isError?<ErrorState title={common("error")} onRetry={()=>void context.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(queryFor({...criteria,type:types}))); else patch({type:types}); }} />
+          {(banded.data ?? selected).assessment && <AssessmentBands data={(banded.data ?? selected).assessment!} total={(banded.data ?? selected).total}
+            chosen={criteria.assessment} toggle={canBand ? toggleBand : undefined} preview={preview.band}
+            error={banded.isError ? <ErrorState title={common("error")} onRetry={() => void banded.refetch()} /> : null} />}
           {all.agar && <AgarOverview data={all.agar} publishedRegister={role==="director"||role==="expert"||role==="administrator"} publishedOnly={role==="observer"} />}
           {role === "director" ? <DirectorSummary authority={authority} ready={ready} /> : null}
           {role === "operator" ? <OperationalSummary /> : null}

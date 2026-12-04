@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { siteSurveyRecordViewSchema, surveySitePinSchema } from './site-survey.js';
+import { imbcAssessmentPercentSchema } from './imbc-assessment.js';
 const id = z.uuid();
 const day = z.iso.date().refine((v) => v.slice(0, 4) !== '0000');
 export const surveySiteOptionSchema = surveySitePinSchema.extend({
@@ -19,6 +20,8 @@ const visitFields = {
     .refine((v) => !/[\u0000\uD800-\uDFFF]/u.test(v))
     .nullable(),
   reportFileId: id.nullable(),
+  /** «Оценка IMBC, %» (B12 от 03.12.2026): необязательна; пишет только SME своей записью обследования. */
+  assessmentPercent: imbcAssessmentPercentSchema.nullable().optional(),
 };
 const visitObject = z.strictObject(visitFields);
 const validVisit = (v: z.infer<typeof visitObject>, ctx: z.RefinementCtx) => {
@@ -41,6 +44,8 @@ export const smeSurveyFieldViewSchema = z.strictObject({
   resultSite: surveySiteOptionSchema.nullable(),
   sites: z.array(surveySiteOptionSchema),
   result: siteSurveyRecordViewSchema.nullable(),
+  /** Оценка IMBC, записанная с этим результатом; у прежнего сервера ключа нет. */
+  assessmentPercent: z.number().min(0).max(100).nullable().optional(),
 });
 export type SurveySitePin = z.infer<typeof surveySitePinSchema>;
 export type SurveySiteOption = z.infer<typeof surveySiteOptionSchema>;

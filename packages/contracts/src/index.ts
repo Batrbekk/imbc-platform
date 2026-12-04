@@ -40,6 +40,7 @@ export * from './portal-forecast-editions.js';
 export * from './lps.js';
 export * from './diligence.js';
 export * from './site-survey.js';
+export * from './imbc-assessment.js';
 
 export * from './imbc-records.js';
 

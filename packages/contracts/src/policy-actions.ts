@@ -56,6 +56,10 @@ export const POLICY_ACTIONS = [
   'lps.read_open_projects',
   // Решение владельца 30.11.2026 (delta v1.4): администратор запускает синхронизацию Adata и e-Ondiris одной компании.
   'external_sync.run',
+  // «Оценка IMBC» (B12 от 03.12.2026): запись SME, отдельный процент компании, отбор «Обзора» по диапазону.
+  'imbc_assessment.write',
+  'imbc_assessment.read',
+  'imbc_assessment.filter',
 ] as const;
 export type PolicyAction = (typeof POLICY_ACTIONS)[number];
 export type PolicyScope = 'own' | 'visible' | 'all' | 'after_nda' | 'account_events';
@@ -127,6 +131,9 @@ export const POLICY_ACTION_CLASS: Readonly<Record<PolicyAction, PolicyDataClass>
   'lps.dashboard': 'g_lps',
   'lps.read_open_projects':'g_lps',
   'external_sync.run': 'e_administration',
+  'imbc_assessment.write': 'c_imbc',
+  'imbc_assessment.read': 'c_imbc',
+  'imbc_assessment.filter': 'a_register',
 };
 
 // OPR-20 / GEN-08: one URL serves three distinct party projections. Legacy action defaults remain unchanged.

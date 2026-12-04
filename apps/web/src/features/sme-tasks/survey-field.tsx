@@ -12,6 +12,7 @@ import { Icon } from "@/portal/ui/icon";
 import { Badge } from "@/portal/ui/badge";
 import { Property } from "@/portal/ui/property";
 import { Field, inputClass } from "@/portal/ui/field";
+import { NumberInput } from "@/portal/ui/form-grid";
 import { Choice } from "@/portal/ui/choice";
 import { useSmallScreen, SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 import { useSmeActor, useSmeClient } from "./client";
@@ -55,11 +56,12 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
     [limited, limit] = useState(false),
     [expires, setExpiry] = useState(""),
     [note, setNote] = useState(""),
+    [score, setScore] = useState(""),
     [file, setFile] = useState<string | null>(null),
     [uploading, upload] = useState(false),
     [bad, block] = useState(false),
     [saving, save] = useState(false),
-    [failure, fail] = useState<"invalid" | "error" | "signedRequired" | "visitFuture" | null>(null),
+    [failure, fail] = useState<"invalid" | "error" | "signedRequired" | "visitFuture" | "assessmentInvalid" | null>(null),
     [denied, deny] = useState(false);
   const intent = useRef<{ key: string; payload: string } | null>(null),
     inFlight = useRef(false);
@@ -127,6 +129,12 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
       fail("invalid");
       return;
     }
+    // «Оценка IMBC, %» (B12 от 03.12.2026): необязательна; целое или с одной десятой, запятая или точка.
+    const scoreText = score.trim().replace(",", ".");
+    if (scoreText && (!/^\d{1,3}(\.\d)?$/.test(scoreText) || Number(scoreText) > 100)) {
+      fail("assessmentInvalid");
+      return;
+    }
     const fields = {
       site: { siteId: site.siteId, revisionId: site.revisionId },
       visitStartedOn: date,
@@ -135,6 +143,7 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
       expiresOn: limited ? expires || null : null,
       comment: note.trim() || null,
       reportFileId: file,
+      ...(scoreText ? { assessmentPercent: Number(scoreText) } : {}),
     };
     const parsed = smePlannedSurveyInputSchema.safeParse(fields);
     if (!parsed.success || (limited && !expires)) {
@@ -212,6 +221,13 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
                 <div className="field-review-card-body">
                   {v.resultSite ? <p>{siteName(v.resultSite) || t("unknown")}</p> : null}
                   <SurveyRecord record={v.result} />
+                  {v.assessmentPercent != null && (
+                    <Property label={t("assessment")}>
+                      <span className="tabular-nums" data-survey-assessment="">
+                        {t("assessmentValue", { value: f.decimal(String(v.assessmentPercent)) })}
+                      </span>
+                    </Property>
+                  )}
                 </div>
               )}
             </section>
@@ -254,18 +270,34 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
                     ) : (
                       <p>{t("noSites")}</p>
                     ))}
-                  <Field label={t("visit") + " *"} id="fr-visit">
-                    <input
-                      className={inputClass}
-                      id="fr-visit"
-                      aria-label={t("visit")}
-                      type="date"
-                      max={value?.today}
-                      required
-                      value={date}
-                      onChange={(e) => setDate(e.currentTarget.value)}
-                    />
-                  </Field>
+                  <div className="field-review-pair">
+                    <Field label={t("visit") + " *"} id="fr-visit">
+                      <input
+                        className={inputClass}
+                        id="fr-visit"
+                        aria-label={t("visit")}
+                        type="date"
+                        max={value?.today}
+                        required
+                        value={date}
+                        onChange={(e) => setDate(e.currentTarget.value)}
+                      />
+                    </Field>
+                    <Field label={t("assessment")} id="fr-assessment" hint={t("assessmentHint")}>
+                      <NumberInput
+                        id="fr-assessment"
+                        type="text"
+                        inputMode="decimal"
+                        suffix="%"
+                        aria-label={t("assessment")}
+                        aria-invalid={failure === "assessmentInvalid" || undefined}
+                        maxLength={5}
+                        placeholder="0–100"
+                        value={score}
+                        onChange={(e) => setScore(e.currentTarget.value)}
+                      />
+                    </Field>
+                  </div>
                   <div className="field-review-pair">
                     <Field id="fr-result" label={t("outcome") + " *"}>
                       <Choice

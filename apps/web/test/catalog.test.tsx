@@ -670,6 +670,7 @@ const SAMPLES: Record<keyof typeof catalogParsers, string> = {
   verifiedTo: "2026-12-31",
   updateStatus: "active,outdated",
   adata: "yes",
+  assessment: "20-40,80-100",
   sort: "verified_at",
   page: "2",
   pageSize: "50",

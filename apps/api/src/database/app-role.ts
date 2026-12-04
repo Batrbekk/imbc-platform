@@ -50,6 +50,10 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       // IMBC-23/24 (0120): the AGAR/CDP register shows when a participant's status changed; source_reference stays owner-only.
       await client.query(`GRANT SELECT (program_year,profile_id,status,updated_at) ON agar_program_participant TO ${name}`);
     }
+    // «Оценка IMBC» (0122): приложение только добавляет запись SME к его обследованию; исправлять и удалять оценки и
+    // загружать историческую из книги аналитика может только владелец таблицы (import-enrich assessment).
+    if ((await client.query("select to_regclass('public.imbc_assessment') is not null installed")).rows[0]?.installed)
+      await client.query(`REVOKE UPDATE, DELETE ON imbc_assessment FROM ${name}`);
     if ((await client.query("select to_regclass('public.operator_relation_entries') is not null installed")).rows[0]?.installed) {
       await client.query(`REVOKE UPDATE,DELETE ON operator_company_relations, operator_relation_operations FROM ${name}`);
       await client.query(`REVOKE UPDATE,DELETE ON operator_relation_entries, operator_relation_files FROM ${name}`);

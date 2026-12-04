@@ -59,6 +59,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
 }) {
   const t = useTranslations("portal.catalogue");
   const registry = useTranslations("adminRegistry");
+  const overview = useTranslations("portal.overview");
   const format = useFormat();
   // «Проверка Adata» на телефоне — в самой шторке, вне «Ещё фильтры» (`catalogueAdvanced` прототипа).
   const small = useSmallScreen();
@@ -322,6 +323,19 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
               {t(`profileStatuses.${value}`)}<Icon name="x" />
             </button>
           ))}
+        </div>
+      )}
+      {filters.assessment.length > 0 && (
+        <div className="catalogue-selection-chips" data-catalogue-assessment="">
+          {filters.assessment.map((band) => {
+            const label = t("assessmentChip", { band: overview("assessmentBand", { from: format.number(Number(band.split("-")[0])), to: format.number(Number(band.split("-")[1])) }) });
+            return (
+              <button key={band} type="button" className="catalogue-extra-condition" aria-label={t("removeChip", { label })}
+                onClick={() => write({ assessment: filters.assessment.filter((item) => item !== band) })}>
+                {label}<Icon name="x" />
+              </button>
+            );
+          })}
         </div>
       )}
       {filters.register === "published" && (

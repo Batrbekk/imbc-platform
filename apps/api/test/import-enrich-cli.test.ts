@@ -42,11 +42,12 @@ describe('import-enrich: разбор режима', () => {
 // SME comment 03.12.2026: `agar-roster` (AGAR/CDP participants from column AF).
 describe('import-enrich: подкоманды retype, lps-regions и agar-roster', () => {
   it('принимает ровно «подкоманда plan|apply», без подкоманды — прежний import-enrich', () => {
-    expect(IMPORT_ENRICH_SUBCOMMANDS).toEqual(['retype', 'lps-regions', 'agar-roster']);
+    // B12 от 03.12.2026: `assessment` — историческая «Оценка IMBC» из книги аналитика.
+    expect(IMPORT_ENRICH_SUBCOMMANDS).toEqual(['retype', 'lps-regions', 'agar-roster', 'assessment']);
     for (const command of IMPORT_ENRICH_SUBCOMMANDS)
       for (const mode of IMPORT_ENRICH_MODES)
         expect(parseImportEnrichCommand([command, mode])).toEqual(
-          command === 'agar-roster' ? { command, mode, flags: {} } : { command, mode },
+          command === 'agar-roster' || command === 'assessment' ? { command, mode, flags: {} } : { command, mode },
         );
     for (const mode of IMPORT_ENRICH_MODES)
       expect(parseImportEnrichCommand([mode])).toEqual({ command: 'enrich', mode });
@@ -68,6 +69,8 @@ describe('import-enrich: подкоманды retype, lps-regions и agar-roster
       ['agar-roster', 'revert'],
       ['agar-roster', 'PLAN'],
       ['agar_roster', 'plan'],
+      ['assessment'],
+      ['assessment', 'PLAN'],
     ])
       expect(() => parseImportEnrichCommand(args)).toThrow(IMPORT_ENRICH_USAGE);
   });
