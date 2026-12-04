@@ -12,5 +12,8 @@ export async function applyCatalogGrants(client:pg.PoolClient,role:string):Promi
   if((await client.query("select to_regprocedure('public.catalog_projection_current_cached(uuid)') is not null as present")).rows[0]?.present){
     await client.query(`REVOKE ALL ON catalog_projection_input_version,catalog_projection_epoch,catalog_projection_check FROM ${name}`);
     await client.query(`GRANT EXECUTE ON FUNCTION catalog_projection_current_cached(uuid) TO ${name}`);
+    // Release step, as the owner: a guard body changed since the last reset discards every stored result; the same
+    // bodies under new pg_proc rows (restore) are recorded again. Until then the reader runs the full check (fail-closed).
+    await client.query('select catalog_projection_cache_sync()');
   }
 }
