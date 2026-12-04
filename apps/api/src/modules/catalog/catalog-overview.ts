@@ -31,11 +31,13 @@ export const lacksPublishedRegion=(profile:SQLWrapper)=>sql`not exists(select fr
 /** Current qualification is both in the public projection and in the exact verified producer graph. */
 // «Tier 3: N» на обзоре (прототип metrics.tier3) — продукция Tier 3 или уровень компании Tier 3, выбранный экспертом.
 export const hasCurrentTier3 = (profile: SQLWrapper) => sql<boolean>`(
-  catalog_projection_current(${profile}) and exists (
+  catalog_projection_current(${profile}) and ${hasExpectedTier3Product(profile)})`;
+/** The Tier 3 product half of `hasCurrentTier3`, for a profile already checked by `catalog_projection_current` in this snapshot. */
+const hasExpectedTier3Product = (profile: SQLWrapper) => sql<boolean>`exists (
     select 1 from catalog_tier3_product t
     join lateral agar_cdp_expected_tier3(t.profile_id) e on e.product_line_identity_id=t.product_line_identity_id
     where t.profile_id=${profile}
-  ))`;
+  )`;
 
 /** Presence uses only published profiles; additional catalogue filters must not turn a loaded year into a missing one. */
 export async function requestedAgarRoster(tx: Database, year: number) {
@@ -46,12 +48,20 @@ export async function requestedAgarRoster(tx: Database, year: number) {
   return { year, loaded: rows[0]!.loaded };
 }
 
-export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean, canReadAgar = canReadProducts) {
+/**
+ * `matched` selects the request's profiles from `catalog_visible`. Callers pass the set they have already checked with
+ * `catalog_projection_current` in the same repeatable-read snapshot (`dashboardV2`), so the guard is not evaluated again
+ * for every row here (OPR-31…34: one evaluation per profile and request).
+ */
+// Owner's remarks 03.12.2026, item 7: a retired dictionary value is not a type of the overview (its chart and choices);
+// its positions still count in the product and group totals.
+export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean, canReadAgar = canReadProducts) {
   const [production] = (await tx.execute<{ products: number; groups: unknown; types: unknown; tier3Manufacturers?: number }>(sql`
     with matched as materialized (
-      select profile_id, organization_id from catalog_visible where ${where}
+      select profile_id, organization_id from catalog_visible where ${matched}
     ), lines as materialized (
-      select m.profile_id, e.code, g.code as "group", coalesce(primary_label.name, russian_label.name, e.code) as label
+      select m.profile_id, e.code, g.code as "group", coalesce(primary_label.name, russian_label.name, e.code) as label,
+        e.retired_at is not null as retired
       from matched m
       join profile_section s on s.profile_id=m.profile_id and s.organization_id=m.organization_id and s.kind='products'
       join section_revision r on r.id=s.verified_revision_id and r.profile_section_id=s.id
@@ -71,8 +81,8 @@ export async function overviewFacts(tx: Database, where: SQL, f: CatalogFilter, 
       (select coalesce(jsonb_agg(g order by g."group"),'[]'::jsonb)
         from(select "group",count(*)::int as count from lines where "group" is not null group by "group") g) as groups,
       (select coalesce(jsonb_agg(t order by t.count desc,t.code),'[]'::jsonb)
-        from(select code,"group",label,count(distinct profile_id)::int as count from lines where code is not null group by code,"group",label) t) as types
-      ${canReadProducts? sql`,(select count(*)::int from matched m where ${hasCurrentTier3(sql`m.profile_id`)} or ${selectedTierSql(sql`m.profile_id`)}='tier_3') as "tier3Manufacturers"`:sql``}
+        from(select code,"group",label,count(distinct profile_id)::int as count from lines where code is not null and not retired group by code,"group",label) t) as types
+      ${canReadProducts? sql`,(select count(*)::int from matched m where ${hasExpectedTier3Product(sql`m.profile_id`)} or ${selectedTierSql(sql`m.profile_id`)}='tier_3') as "tier3Manufacturers"`:sql``}
     `)).rows;
   if (!production) throw new Error('Missing overview aggregate');
   const { tier3Manufacturers, ...facts } = production;

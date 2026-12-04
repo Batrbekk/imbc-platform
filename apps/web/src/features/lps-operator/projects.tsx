@@ -1,4 +1,6 @@
 import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectDetails, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
+import { Refreshing } from "@/portal/ui/refreshing";
+import { SkeletonTable } from "@/portal/ui/skeleton";
 import { Fragment, type ReactNode, type MouseEvent, type CSSProperties, useEffect, useEffectEvent, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -11,7 +13,7 @@ import { initials } from "@/portal/ui/format";
 import { EmptyFiltered } from "@/portal/ui/empty-state";
 import { Filter } from "@/portal/ui/filter";
 import { Icon } from "@/portal/ui/icon";
-import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
+import { MobileCardList, MobileCardSkeleton, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { PAGE_SIZES } from "@/portal/ui/table-layout";
 import { SortGlyph } from "@/portal/ui/data-table";
@@ -214,9 +216,10 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusin
   </>}</MobileFilterDrawer>;
 }
 
-export function LocalizationProjects({ query, items, total, overview, facets, pending, cards, change, clear, open, error, hideBusinessDate=false, headerActions, navigation, rowActions }: {
+export function LocalizationProjects({ query, items, total, overview, facets, pending, busy=false, cards, change, clear, open, error, hideBusinessDate=false, headerActions, navigation, rowActions }: {
   query: LpsProjectQuery; items: ProjectDisplay[]; total?: number; overview:ProjectFigures|null; facets:ProjectFigures|null;
-  pending:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
+  /** First answer missing: skeleton. `busy` — a new selection is loading over the shown rows (owner's remarks 03.12.2026). */
+  pending:boolean; busy?:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
   open:(id:string,trigger:HTMLElement)=>void; error:ReactNode; hideBusinessDate?:boolean; headerActions?:ReactNode;
   /** Вкладки раздела под заголовком (у администратора — «Производители / Локализация» каталога, прототип). */
   navigation?:ReactNode;
@@ -259,8 +262,8 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
     {error}
     {overview&&facets&&total!==undefined&&<ProjectOverview overview={overview} facets={facets} total={total} query={query} change={change} clear={clear}/>}
     <ProjectFilters query={query} facets={facets} change={change} clear={clear} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>
-    <div className="imbc-card overflow-hidden"><div id="op04-data-container">
-      {pending&&<p className="p-4 text-sm text-slate-600" role="status">{legacy("loading")}</p>}
+    <Refreshing busy={busy} dim className="imbc-card overflow-hidden"><div id="op04-data-container">
+      {pending&&(isMobile?<MobileCardSkeleton cards={3}/>:<SkeletonTable rows={6} columns={visibleColumns.length}/>)}
       {!pending&&!error&&!items.length&&<EmptyFiltered scope="op04" title={legacy("empty")} onReset={clear}/>}
       {!!items.length&&(isMobile?<div className="w-full overflow-x-auto" data-mobile-cards-viewport=""><MobileCardList label={t("title")}>{items.map(row=><MobileRowCard key={row.id}
         title={row.scopeDescription} open={{fa:"lps",fv:row.id,onClick:()=>{const trigger=document.querySelector<HTMLButtonElement>(`[data-card-key="lps:${row.id}"]`);if(trigger)open(row.id,trigger);}}}
@@ -285,7 +288,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
           {visibleColumns.map(column=><td className={tableCell[column]} key={column}>{field(row,column)}</td>)}<td className="row-actions-cell">{menu(row)}</td>
         </tr>)}</tbody></table></div>)}
       </div>{total!==undefined&&total>0&&<ProjectPagination query={query} total={total} change={change}/>}
-    </div>
+    </Refreshing>
   </section>;
 }
 

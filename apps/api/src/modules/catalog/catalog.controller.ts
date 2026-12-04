@@ -29,6 +29,14 @@ export class CatalogController {
     return auth.user ? this.catalog.search(normalized,auth.scope!,auth.user,rosterVersion==='1') : this.catalog.search(normalized,auth.scope!);
   }
 
+  /** OPR-02: commodity types offered by the visible catalogue — the choices of the catalogue, overview and selection filters. */
+  @Get('catalog/commodity-types')
+  @Can('catalog.search')
+  commodityTypes(@Auth() auth: AuthContext, @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
+    requireCatalogContext(auth, expected);
+    return this.catalog.commodityTypesInUse(auth.user);
+  }
+
   /**
    * Страница компании из каталога, только для чтения (OPR-09…12): строка проекции catalog_visible.
    * Профиль вне проекции — 404 для любой роли; focal point — только роли с focal_point.read (GEN-13).

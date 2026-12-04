@@ -1,21 +1,23 @@
 import { can, catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup } from "@imbc/contracts";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { useCommodityDirectory } from "./use-commodity-directory";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { CommodityTypesPanel } from "./commodity-types-panel";
-import { type CatalogAuthority, readCatalog, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
+import { type CatalogAuthority, currentAuthority, readCatalog, useCatalogSessionInvalidated, useSessionSettled } from "@/features/catalog-downloads/session-proof";
 import { useFormat } from "@/i18n/format";
-import { serializeCatalog } from "@/lib/catalog-params";
+import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
+import { isRefreshing, keepPreviousWithin } from "@/lib/keep-previous";
 import { meKey, useMe } from "@/lib/session";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Filter } from "@/portal/ui/filter";
 import { Icon } from "@/portal/ui/icon";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
+import { Refreshing } from "@/portal/ui/refreshing";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
 import { OperationalSummary } from "./operational-summary";
@@ -31,19 +33,39 @@ type Criteria = {
   includeInactive: boolean;
 };
 const EMPTY: Criteria = { region: [], group: [], type: [], includeInactive: true };
-type LocalCriteria = Omit<Criteria, "includeInactive">;
 /**
  * P2-09: «Показать неактивные» lives in the address, in the catalogue's format (OPR-05, delta v1.4): on by default and
  * without a parameter; off writes `updateStatus=active,outdated`. A reload or a new sign-in to the same address keeps it.
+ * Owner's remarks 03.12.2026: region, group and type live there too, in the catalogue's keys, so Back, a copied link and a
+ * return from another tab show the same overview.
  */
 const ACTIVE_ONLY = "active,outdated";
-function strip(value: Criteria): LocalCriteria;
-function strip(value: Partial<Criteria>): Partial<LocalCriteria>;
-function strip(value: Partial<Criteria>): Partial<LocalCriteria> {
-  const { includeInactive: ignored, ...rest } = value;
-  void ignored;
-  return rest;
-}
+const OVERVIEW_KEYS = ["region", "group", "type", "updateStatus"] as const;
+/** The catalogue's parsers (`catalog-params.ts`): an unknown group or a malformed list is dropped, as in the catalogue. */
+const fromAddress = (params: URLSearchParams): Criteria => ({
+  region: catalogParsers.region.parseServerSide(params.get("region") ?? undefined),
+  group: catalogParsers.group.parseServerSide(params.get("group") ?? undefined),
+  type: catalogParsers.type.parseServerSide(params.get("type") ?? undefined),
+  includeInactive: params.get("updateStatus") !== ACTIVE_ONLY,
+});
+/** Other keys of the address stay; the four overview keys are rewritten in the catalogue's format. */
+const withCriteria = (params: URLSearchParams, value: Criteria) => {
+  const next = new URLSearchParams(params);
+  for (const key of OVERVIEW_KEYS) next.delete(key);
+  for (const [key, item] of new URLSearchParams(queryFor(value))) next.set(key, item);
+  return next;
+};
+/**
+ * The last overview address of each account in this tab (memory only, not storage): the «Обзор» link has no query, so a
+ * return from another tab restores the selection. Kept per query client (sign-out clears it with the cache); a sign-in or
+ * sign-out is also a full page load and starts empty.
+ */
+const lastAddress = new WeakMap<QueryClient, Map<string, string>>();
+const remembered = (client: QueryClient) => {
+  let accounts = lastAddress.get(client);
+  if (!accounts) lastAddress.set(client, accounts = new Map());
+  return accounts;
+};
 const queryFor = (s: Criteria) => serializeCatalog({
   region: s.region, group: s.group, type: s.type, updateStatus: s.includeInactive ? [] : ["active", "outdated"],
 });
@@ -66,6 +88,22 @@ function overviewFrame(title: string, subtitle: string, children: ReactNode, cat
   );
 }
 
+/** First load: the overview's own cards in the portal skeleton (`F.skeletonCards`), not «Загрузка…». */
+function OverviewSkeleton() {
+  const t = useTranslations("portal.ui");
+  const line = <span className="skeleton skeleton-line" />;
+  return (
+    <div className="space-y-4" role="status" aria-label={t("loading")} aria-busy="true" data-overview-skeleton="">
+      <div className="overview-kpi-grid" aria-hidden="true">
+        {Array.from({ length: 6 }, (_, index) => <div key={index} className="kpi-card skeleton-card min-h-[116px]">{line}{line}{line}</div>)}
+      </div>
+      <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4" aria-hidden="true">
+        {Array.from({ length: 3 }, (_, index) => <div key={index} className="imbc-card skeleton-card min-h-[360px]">{line}{line}{line}{line}{line}</div>)}
+      </div>
+    </div>
+  );
+}
+
 // Delta v1.4: the administrator reads the same published analytics under the own overview (other `/catalog` links
 // of this screen lead to `/admin/catalog` through the role gate).
 type OverviewRole = "operator" | "observer" | "director" | "expert" | "administrator";
@@ -77,9 +115,9 @@ export function PortalOverview() {
   const invalidated = useCatalogSessionInvalidated(client);
   const session = me.data;
   if (me.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={() => void me.refetch()} />);
-  if (!session || !me.isSuccess || me.fetchStatus !== "idle" || invalidated) {
-    return overviewFrame(t("title"), t("subtitle"), <p role="status">{common("loading")}</p>);
-  }
+  // A refused or expired session closes the view. A routine recheck of the same account (each return to the tab)
+  // keeps the shown overview: its reads wait for the recheck instead of replacing the page with «Загрузка…».
+  if (!session || invalidated) return overviewFrame(t("title"), t("subtitle"), <OverviewSkeleton />);
   const role = session.user.role;
   if ((role !== "operator" && role !== "observer" && role !== "director") || session.user.organizationType !== (role === "director" ? "imbc" : role) || !can(role, "dashboard.read") ||
     !session.gates.mfa || !session.gates.responsibility || session.gates.initialNdaRequired) {
@@ -90,23 +128,37 @@ export function PortalOverview() {
   return <OverviewWorkspace key={identity} role={role} authority={{ identity, proof }} />;
 }
 
-function useOverview(authority: CatalogAuthority, role: OverviewRole, query: string, enabled = true) {
-  const client = useQueryClient();
-  const locale = useLocale();
+/** The published projection changes rarely: a return within a minute reads the cache only, later it rereads in the background. */
+const OVERVIEW_FRESH_MS = 60_000;
+/** Selections already seen survive a visit to another tab. */
+const OVERVIEW_KEEP_MS = 10 * 60_000;
+
+/**
+ * One overview read. The key holds the account (`identity`), not the Me revision: a recheck of the same account does
+ * not discard the cache. Each read still proves the current session (`readCatalog`): the count is taken when it starts.
+ */
+function overviewOptions(client: QueryClient, identity: string, role: OverviewRole, query: string, locale: string) {
   const params = new URLSearchParams(query);
   params.set("lang", locale);
-  return useQuery({
-    queryKey: ["catalog", authority.identity, authority.proof, "overview", query, locale],
+  return queryOptions({
+    queryKey: ["catalog", identity, "overview", role, query, locale],
     queryFn: async ({ signal }) => {
-      const value = catalogOverviewSchema.parse(await readCatalog(client, authority, `/v1/${role==="expert"?"sme/catalog-overview":"dashboard/overview"}?${params}`, signal));
+      const value = catalogOverviewSchema.parse(await readCatalog(client, currentAuthority(client, identity), `/v1/${role==="expert"?"sme/catalog-overview":"dashboard/overview"}?${params}`, signal));
       if (role !== "observer") return value;
       const { tier3Manufacturers: privateTierCount, ...visible } = value;
       void privateTierCount;
-      return visible;
+      return visible as CatalogOverview;
     },
-    enabled,
-    gcTime: 0,
+    staleTime: OVERVIEW_FRESH_MS,
+    gcTime: OVERVIEW_KEEP_MS,
   });
+}
+
+function useOverview(identity: string, role: OverviewRole, query: string, ready: boolean) {
+  const client = useQueryClient();
+  const locale = useLocale();
+  // Owner's remarks 03.12.2026: a new selection keeps the shown numbers until its answer (same account only).
+  return useQuery({ ...overviewOptions(client, identity, role, query, locale), enabled: ready, placeholderData: keepPreviousWithin(["catalog", identity, "overview", role]) });
 }
 
 export function OverviewWorkspace({ authority, role, lead }: { authority: CatalogAuthority; role: OverviewRole; lead?:ReactNode }) {
@@ -115,54 +167,74 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const t = useTranslations("portal.overview");
   const common = useTranslations("common");
   const fmt = useFormat();
+  const locale = useLocale();
+  const client = useQueryClient();
   const mobile = useSmallScreen();
-  const [local, setLocal] = useState<LocalCriteria>(strip(EMPTY));
+  const ready = useSessionSettled(client);
+  const { identity } = authority;
   const [params, setParams] = useSearchParams();
-  const includeInactive = params.get("updateStatus") !== ACTIVE_ONLY;
-  const criteria: Criteria = { ...local, includeInactive };
-  const writeInactive = (value: boolean) => {
-    if (value === includeInactive) return;
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (value) next.delete("updateStatus");
-      else next.set("updateStatus", ACTIVE_ONLY);
-      return next;
-    }, { replace: true, preventScrollReset: true });
+  // Optimistic selection (owner's remarks 03.12.2026): a click is drawn in the same frame, before the router has written
+  // the address and long before any answer. The draft applies only while the address is still the one it was made from.
+  const [draft, setDraft] = useState<{ from: string; value: Criteria } | null>(null);
+  const criteria = draft && draft.from === params.toString() ? draft.value : fromAddress(params);
+  const update = (change: (current: Criteria) => Criteria) => {
+    const next = change(criteria);
+    setDraft({ from: params.toString(), value: next });
+    setParams(withCriteria(params, next), { replace: true, preventScrollReset: true });
   };
-  const set = (next: Criteria) => {
-    setLocal(strip(next));
-    writeInactive(next.includeInactive);
-  };
+  const set = (next: Criteria) => update(() => next);
+  // The «Обзор» link carries no query: restore this account's last selection once, on arrival.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    const saved = remembered(client).get(identity);
+    if (saved && !OVERVIEW_KEYS.some((key) => params.has(key)))
+      setParams((current) => withCriteria(current, fromAddress(new URLSearchParams(saved))), { replace: true, preventScrollReset: true });
+  }, [client, identity, params, setParams]);
+  const query = queryFor(criteria);
+  useEffect(() => { if (restored.current) remembered(client).set(identity, query); }, [client, identity, query]);
   const [expandedRegions,setExpandedRegions]=useState(false);
   const [typesOpen, setTypesOpen] = useState(false);
   const snapshot = useRef<Criteria | null>(null);
-  const query = queryFor(criteria);
-  const base = useOverview(authority, role, "");
-  const directory = useCommodityDirectory(authority, Boolean(base.data));
-  const filtered = useOverview(authority, role, query, !!query);
-  const results = query ? filtered : base;
+  // Five fixed slots; equal queries share one cache entry and one request.
+  const base = useOverview(identity, role, "", ready);
+  const results = useOverview(identity, role, query, ready);
   // Each region bar compares the same group/type/activity criteria, independently of map selection.
-  const comparisonQuery = queryFor({ ...criteria, region: [] });
-  const comparison = useOverview(authority, role, comparisonQuery, comparisonQuery !== query && !!comparisonQuery);
+  const regional = useOverview(identity, role, queryFor({ ...criteria, region: [] }), ready);
   // The share denominator follows the activity toggle, keeping all regions and products.
-  const denominatorQuery = queryFor({ ...EMPTY, includeInactive: criteria.includeInactive });
-  const denominator = useOverview(authority, role, denominatorQuery, denominatorQuery !== query && denominatorQuery !== comparisonQuery && !!denominatorQuery);
-  const regional = !comparisonQuery ? base : comparisonQuery === query ? results : comparison;
-  const population = !denominatorQuery ? base : denominatorQuery === query ? results : denominatorQuery === comparisonQuery ? regional : denominator;
-  // The all-types panel removes just the type condition. Its bars still respect region, group and activity.
-  const typesQuery = queryFor({...criteria,type:[]});
-  const extraTypes = useOverview(authority, role,typesQuery,typesOpen && !["",query,comparisonQuery,denominatorQuery].includes(typesQuery));
-  const typeCounts = !typesQuery ? base : typesQuery===query ? results : typesQuery===comparisonQuery ? regional : typesQuery===denominatorQuery ? population : extraTypes;
+  const population = useOverview(identity, role, queryFor({ ...EMPTY, includeInactive: criteria.includeInactive }), ready);
+  // Types of the current region and activity, without the group and type conditions: the top types highlight the chosen
+  // group or types among them (Power BI cross-highlight, screen-23), and the all-types panel counts every type.
+  const context = useOverview(identity, role, queryFor({ ...criteria, group: [], type: [] }), ready);
   const selected = results.data;
   const all = base.data;
-  const patch = (diff: Partial<Criteria>) => {
-    if (diff.includeInactive !== undefined) writeInactive(diff.includeInactive);
-    const rest = strip(diff);
-    if (Object.keys(rest).length) setLocal((value) => ({ ...value, ...rest }));
+  const patch = (diff: Partial<Criteria>) => update((value) => ({ ...value, ...diff }));
+  const typeGroup = new Map(all?.production.types.map((row) => [row.code, row.group]));
+  // Item 5 of 03.12.2026: a type outside the chosen groups would match nothing; choosing a group drops such types.
+  const withGroups = (value: Criteria, group: CommodityGroup[]): Criteria => ({
+    ...value, group, type: group.length ? value.type.filter((code) => { const owner = typeGroup.get(code); return !!owner && group.includes(owner); }) : value.type,
+  });
+  const toggleRegion = (code: string) => update((value) => ({ ...value, region: toggle(value.region, code) }));
+  const toggleGroup = (group: CommodityGroup) => update((value) => withGroups(value, toggle(value.group, group)));
+  const toggleType = (type: string) => update((value) => ({ ...value, type: toggle(value.type, type) }));
+  // Hover or focus prefetches the next selection, so a click usually finds its answer in the cache.
+  const intent = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(intent.current), []);
+  const prefetch = (next: (current: Criteria) => Criteria) => {
+    window.clearTimeout(intent.current);
+    if (!ready) return;
+    intent.current = window.setTimeout(() => {
+      const target = next(criteria);
+      for (const q of new Set([queryFor(target), queryFor({ ...target, region: [] }), queryFor({ ...target, group: [], type: [] })]))
+        void client.prefetchQuery(overviewOptions(client, identity, role, q, locale));
+    }, 120);
   };
-  const toggleRegion = (code: string) => setLocal((value) => ({ ...value, region: toggle(value.region, code) }));
-  const toggleGroup = (group: CommodityGroup) => setLocal((value) => ({ ...value, group: toggle(value.group, group) }));
-  const toggleType = (type: string) => setLocal((value) => ({ ...value, type: toggle(value.type, type) }));
+  const preview = {
+    region: (code: string) => prefetch((value) => ({ ...value, region: toggle(value.region, code) })),
+    group: (group: CommodityGroup) => prefetch((value) => withGroups(value, toggle(value.group, group))),
+    type: (code: string) => prefetch((value) => ({ ...value, type: toggle(value.type, code) })),
+  };
   const drilldown = (filter: string) => {
     const params = new URLSearchParams(filter); if (role === "director" || role === "expert" || role === "administrator") params.set("register", "published");
     return params.size ? "?" + params.toString() : "";
@@ -174,7 +246,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   </Link>;
 
   if (!all && base.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={() => void base.refetch()} />,undefined,mobile,lead,sme("section"));
-  if (!all) return overviewFrame(t("title"), t("subtitle"), <p role="status">{common("loading")}</p>,undefined,mobile,lead,sme("section"));
+  if (!all) return overviewFrame(t("title"), t("subtitle"), <OverviewSkeleton />,undefined,mobile,lead,sme("section"));
 
   const regionName = (code: string) => {
     const id = Object.keys(REGIONS).find((key) => REGIONS[key]?.includes(code));
@@ -187,21 +259,21 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const regions: RegionCount[] = [...new Set([...geographicCodes,...observed])]
     .map((code) => ({ code, label: regionName(code), count: regionCounts.get(code) ?? 0 }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-  // Keep observed historical types in the selection even if they have since been retired.
-  const typesByCode = new Map(all.production.types.map(row=>[row.code,row]));
-  for(const entry of directory.data??[]) {
-    const previous=typesByCode.get(entry.code);
-    typesByCode.set(entry.code,{code:entry.code,label:entry.name,group:entry.parentCode&&isGroup(entry.parentCode)?entry.parentCode:previous?.group??null,count:previous?.count??0});
-  }
-  const allTypes=[...typesByCode.values()];
+  // Item 7 of 03.12.2026: choices are the types the visible catalogue offers (prototype `COMMODITY_TYPES` from the
+  // companies' products); the API leaves retired dictionary values out. A type from the address stays removable.
+  const typesByCode = new Map(all.production.types.map((row) => [row.code, row]));
+  for (const code of criteria.type) if (!typesByCode.has(code)) typesByCode.set(code, { code, label: code, group: null, count: 0 });
+  const allTypes = [...typesByCode.values()];
+  // Item 5: with a group chosen, the type filter offers that group's types (and keeps a chosen type to remove it).
+  const typeChoices = criteria.group.length ? allTypes.filter(({ code, group }) => (group && criteria.group.includes(group)) || criteria.type.includes(code)) : allTypes;
   const filters = (
     <div className="overview-filter-row">
       <div className="overview-filter-controls">
         <Filter id="op01-region" label={t("region")} options={regions.map(({ code, label }) => ({ value: code, label }))}
           value={criteria.region} onChange={(values) => patch({ region: values.map(String) })} />
         <Filter id="op01-group" label={t("group")} options={COMMODITY_GROUPS.map((value) => ({ value, label: `${t("groupName", { group: value })} · ${t(`groups.${value}`)}` }))}
-          value={criteria.group} onChange={(values) => patch({ group: values.map(String).filter(isGroup) })} />
-        <Filter id="op01-type" label={t("type")} options={allTypes.map(({ code, label }) => ({ value: code, label }))}
+          value={criteria.group} onChange={(values) => update((value) => withGroups(value, values.map(String).filter(isGroup)))} />
+        <Filter id="op01-type" label={t("type")} options={typeChoices.map(({ code, label }) => ({ value: code, label }))}
           value={criteria.type} onChange={(values) => patch({ type: values.map(String) })} />
         {!!query && !mobile && <button id="op01-reset-btn" type="button" className="filter-reset filter-reset-static" onClick={() => set(EMPTY)}>
           <Icon name="x" className="text-[14px]" /><span>{t("reset")}</span>
@@ -219,6 +291,10 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
 
   const unlocated = selected?.unknownRegionCount !== undefined && selected.unknownRegionCount > 0 ? <p id="op01-unknown-region" className="text-[11px] text-slate-500 mt-3">{t("regionUnspecified",{count:fmt.number(selected.unknownRegionCount)})}</p> : null;
   const failed = [results, regional, population].find((result) => result.isError);
+  const refreshing = [results, regional, population, context].some(isRefreshing);
+  // Owner's remarks 03.12.2026 (item 6): a chosen group highlights its types; a chosen type highlights its group.
+  const highlightGroups = criteria.group.length ? criteria.group
+    : [...new Set(criteria.type.map((code) => typeGroup.get(code)).filter((group): group is CommodityGroup => !!group))];
   return overviewFrame(t("title"), t("subtitle"), <>
     <MobileFilterDrawer scope="overview" desktopPanelClass="" count={criteria.region.length + criteria.group.length + criteria.type.length + Number(!criteria.includeInactive)}
       search={mobile ? catalogLink : null} rowClassName="mobile-overview-actions" panelProps={{ className: "overview-filter-panel" }}
@@ -226,14 +302,14 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
       onCancel={() => { if (snapshot.current) set(snapshot.current); snapshot.current = null; }}
       onReset={() => set(EMPTY)}>{() => filters}</MobileFilterDrawer>
     {failed ? <ErrorState title={common("error")} onRetry={() => void failed.refetch()} /> :
-      !selected || !regional.data || !population.data ? <p role="status">{common("loading")}</p> : (
-        <>
-          <OverviewKpis data={selected} all={population.data.total} coverage={criteria.region.map(regionName).join(", ") || t("nationwide")} query={drilldown(query)} />
+      !selected || !regional.data || !population.data ? <OverviewSkeleton /> : (
+        <Refreshing busy={refreshing} className="space-y-5" data-overview-content="">
+          <OverviewKpis data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(query)} />
           <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4 items-stretch">
             {!mobile && (
               <section className="imbc-card p-5 flex flex-col">
                 <div className="flex items-center justify-between gap-2 mb-3"><ChartHeading title={t("regionsTitle")} hint={t("regionsHint")} /></div>
-                <RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} />
+                <RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} preview={preview.region} />
                 {/* Regions overlap; only the server can count profiles with no published region. */}
                 {unlocated}
               </section>
@@ -246,20 +322,22 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
                 </span>}
               </div>
               {mobile?<div className="mobile-region-graphic" role="img" aria-label={t("map")}><MapStage rows={regions} total={population.data.total} selected={criteria.region} toggle={toggleRegion} mobile/></div>
-                :<MapStage rows={regions} total={population.data.total} selected={criteria.region} toggle={toggleRegion} mobile={false}/>}
+                :<MapStage rows={regions} total={population.data.total} selected={criteria.region} toggle={toggleRegion} preview={preview.region} mobile={false}/>}
               <MapLegend mobile={mobile} />
               {mobile&&<><p className="mobile-region-hint">{t("mobileRanking.hint")}</p><RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} collapsed={!expandedRegions}/>
                 {regions.length>5&&<button type="button" className="button button--secondary mobile-region-disclosure" aria-controls="region-bars-list" aria-expanded={expandedRegions} onClick={()=>setExpandedRegions(!expandedRegions)}><span>{t(expandedRegions?"mobileRanking.collapse":"mobileRanking.expand",{count:fmt.number(regions.length)})}</span><Icon name="caret-down"/></button>}{unlocated}</>}
             </section>
-            <CommodityGroups rows={selected.production.groups} total={selected.production.products} chosen={criteria.group} toggle={toggleGroup} />
+            <CommodityGroups rows={selected.production.groups} total={selected.production.products} chosen={criteria.group} implied={highlightGroups} toggle={toggleGroup} preview={preview.group} />
           </div>
-          <CommodityTypes all={allTypes} rows={selected.production.types} chosen={criteria.type}
-            toggle={toggleType} open={typesOpen} setOpen={setTypesOpen} measured={directory.data?typeCounts.data?.production.types:undefined} error={directory.isError?<ErrorState title={common("error")} onRetry={()=>void directory.refetch()}/>:typeCounts.isError?<ErrorState title={common("error")} onRetry={()=>void typeCounts.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(queryFor({...criteria,type:types}))); else patch({type:types}); }} />
+          <CommodityTypes all={allTypes} rows={(highlightGroups.length || criteria.type.length) && context.data ? context.data.production.types : selected.production.types}
+            chosen={criteria.type} groups={criteria.group} toggle={toggleType} preview={preview.type} open={typesOpen} setOpen={setTypesOpen}
+            measured={context.isPlaceholderData ? undefined : context.data?.production.types}
+            error={context.isError?<ErrorState title={common("error")} onRetry={()=>void context.refetch()}/>:null} apply={(types,catalogue)=>{ if(catalogue) void navigate("/catalog"+drilldown(queryFor({...criteria,type:types}))); else patch({type:types}); }} />
           {selected.agar && <AgarOverview data={selected.agar} publishedRegister={role==="director"||role==="expert"||role==="administrator"} publishedOnly={role==="observer"} />}
-          {role === "director" ? <DirectorSummary authority={authority} /> : null}
+          {role === "director" ? <DirectorSummary authority={authority} ready={ready} /> : null}
           {role === "operator" ? <OperationalSummary /> : null}
           <RegistrySummary data={selected} query={drilldown(query)} />
-        </>
+        </Refreshing>
       )}
   </>, mobile ? undefined : catalogLink, mobile, lead, sme("section"));
 }
@@ -303,7 +381,30 @@ function ChartHeading({ title, hint, children }: { title: string; hint: string; 
     <p className="text-xs text-slate-500 mt-0.5">{hint}</p>{children}</div>;
 }
 
-function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; all: number; coverage: string; query: string }) {
+/**
+ * Owner's remarks 03.12.2026, item 1: the coverage tile keeps the size of the other KPIs. One region — its name, cut with
+ * an ellipsis; several — «3 региона». The full list opens from the value (a button: mouse, Enter or Space; Escape closes).
+ */
+function CoverageValue({ regions }: { regions: string[] }) {
+  const t = useTranslations("portal.overview");
+  const fmt = useFormat();
+  if (!regions.length) return <span className="overview-coverage-text">{t("nationwide")}</span>;
+  const label = regions.length === 1 ? regions[0]! : t("coverageRegions", { count: regions.length, total: fmt.number(regions.length) });
+  return (
+    <Popover>
+      <PopoverTrigger className="overview-coverage-trigger" aria-label={t("coverageOpen", { names: regions.join(", ") })}>
+        <span className="overview-coverage-text">{label}</span>
+        <Icon name="caret-down" className="text-[14px] shrink-0" />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="overview-coverage-popover">
+        <PopoverTitle className="text-xs font-semibold text-slate-900">{t("coverageListTitle")}</PopoverTitle>
+        <ul className="overview-coverage-list">{regions.map((name) => <li key={name}>{name}</li>)}</ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; all: number; coverage: string[]; query: string }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
   const pct = all ? t("percent", { value: fmt.decimal((100 * data.total / all).toFixed(1)) }) : "—";
@@ -314,7 +415,7 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
     return `/catalog?${params}`;
   };
   const tiles = [
-    { id: "region-name", label: t("coverage"), value: coverage, caption: t("coverageShare", { share: pct }), icon: "map-pin" },
+    { id: "region-name", label: t("coverage"), value: <CoverageValue regions={coverage} />, caption: t("coverageShare", { share: pct }), icon: "map-pin" },
     { id: "manufacturers", label: t("manufacturers"), value: <Link to={"/catalog"+query} aria-label={t("manufacturers")}>{fmt.number(data.total)}</Link>, caption: t("currentSelection"), icon: "buildings" },
     { id: "listings", label: t("products"), value: fmt.number(data.production.products), caption: t("verified"), icon: "stack" },
     { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(COMMODITY_GROUPS.length) }), icon: "squares-four" },
@@ -333,7 +434,7 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
           <span className={`w-8 h-8 rounded-[8px] ${id==="listings"?"bg-violet-50 text-violet-600":id==="types"?"bg-sky-50 text-sky-600":id==="audited"?"bg-emerald-50 text-emerald-600":"bg-blue-50 text-primary"} flex items-center justify-center shrink-0`}><Icon name={icon} className="text-[17px]" /></span>
         </div>
         <div className="mt-2"><div id={`kpi-${id}`} data-cabinet-result={id==="manufacturers"?"dashboard-total":undefined} className={id === "region-name"
-          ? "font-heading text-[22px] font-bold text-primary tracking-tight leading-snug"
+          ? "overview-coverage font-heading text-[22px] font-bold text-primary tracking-tight leading-snug"
           : "kpi-number text-[32px] font-bold text-slate-900 tabular-nums leading-none tracking-tight"}>{value}</div>
           <div className="text-xs text-slate-500 mt-1.5">{caption}</div>
         </div>
@@ -342,9 +443,11 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
   );
 }
 
-function CommodityGroups({ rows, total, chosen, toggle: select }: {
+function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview }: {
   rows: CatalogOverview["production"]["groups"]; total: number; chosen: CommodityGroup[];
-  toggle: (value: CommodityGroup) => void;
+  /** Groups of the chosen types when no group is chosen (item 6: a type highlights its group). */
+  implied: CommodityGroup[];
+  toggle: (value: CommodityGroup) => void; preview: (value: CommodityGroup) => void;
 }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
@@ -367,8 +470,8 @@ function CommodityGroups({ rows, total, chosen, toggle: select }: {
               const len = count / total * circumference;
               const visible = Math.max(0, len - 3.2);
               return <circle key={group} data-group-click={group} className="donut-slice" cx="90" cy="90" r="66" fill="none"
-                stroke={GROUP_COLOR[group]} strokeWidth={chosen.includes(group) ? 23 : 19} strokeDasharray={`${visible} ${circumference - visible}`}
-                strokeDashoffset={-offset / total * circumference} onClick={() => select(group)} />;
+                stroke={GROUP_COLOR[group]} strokeWidth={implied.includes(group) ? 23 : 19} strokeDasharray={`${visible} ${circumference - visible}`}
+                strokeDashoffset={-offset / total * circumference} onClick={() => select(group)} onPointerEnter={() => preview(group)} />;
             })}
           </g>
         </svg>
@@ -379,11 +482,12 @@ function CommodityGroups({ rows, total, chosen, toggle: select }: {
       </div>
       <div id="donut-group-rows" className="space-y-1.5">
         {segments.map(({ group, count }) => {
-          const active = chosen.includes(group), caption = t(`groups.${group}`);
+          const active = chosen.includes(group), lit = implied.includes(group), caption = t(`groups.${group}`);
           const share = total ? Math.round(1000 * count / total) / 10 : 0;
           return (
-            <button type="button" key={group} aria-pressed={active} data-overview-group={group} onClick={() => select(group)}
-              data-group-click={group} className={`group-row-btn w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] border text-left transition-all cursor-pointer ${active ? "bg-primary-soft border-primary-border shadow-xs" : "bg-white border-slate-200/75 hover:bg-slate-50 hover:border-slate-300"}${chosen.length && !active ? " opacity-55 hover:opacity-100" : ""}`}>
+            <button type="button" key={group} aria-pressed={active} data-overview-group={group} data-highlighted={lit || undefined} onClick={() => select(group)}
+              onPointerEnter={() => preview(group)} onFocus={() => preview(group)}
+              data-group-click={group} className={`group-row-btn w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] border text-left transition-all cursor-pointer ${active ? "bg-primary-soft border-primary-border shadow-xs" : lit ? "bg-white border-primary-border" : "bg-white border-slate-200/75 hover:bg-slate-50 hover:border-slate-300"}${implied.length && !lit ? " opacity-55 hover:opacity-100" : ""}`}>
               <span className="flex items-center gap-2.5 min-w-0">
                 <span aria-hidden="true" className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${active ? "bg-primary border-primary text-white" : "bg-white border-slate-300"}`}>
                   {active && <Icon name="check" className="text-[10px]" />}
@@ -402,12 +506,21 @@ function CommodityGroups({ rows, total, chosen, toggle: select }: {
   );
 }
 
-function CommodityTypes({ all, rows, chosen, toggle: select, open, setOpen, measured, error, apply }: { open:boolean; setOpen:(open:boolean)=>void; measured:ProductType[]|undefined; error:ReactNode; all: ProductType[]; rows: ProductType[]; chosen: string[]; toggle: (value: string) => void; apply: (types:string[],catalogue:boolean) => void }) {
+/**
+ * Top commodity types. Owner's remarks 03.12.2026, item 6 (Power BI cross-highlight, screen-23; prototype
+ * `renderCommodityTypesGrid`): with a group chosen, the types of that group come first in full colour and the others are
+ * dimmed; with types chosen, those are marked and the rest dimmed. `rows` are counted without the group and type
+ * conditions, so a dimmed type keeps its real count for comparison.
+ */
+function CommodityTypes({ all, rows, chosen, groups, toggle: select, preview, open, setOpen, measured, error, apply }: { open:boolean; setOpen:(open:boolean)=>void; measured:ProductType[]|undefined; error:ReactNode; all: ProductType[]; rows: ProductType[]; chosen: string[]; groups: CommodityGroup[]; toggle: (value: string) => void; preview: (value: string) => void; apply: (types:string[],catalogue:boolean) => void }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
   const tally = new Map(measured?.map(row=>[row.code,row.count]));
-  const max = Math.max(1, ...rows.map(({ count }) => count));
-  const top = [...rows.slice(0, 8), ...all.filter(({ code }) => chosen.includes(code) && !rows.slice(0, 8).some((row) => row.code === code)).map((type) => ({ ...type, count: rows.find(({ code }) => code === type.code)?.count ?? 0 }))];
+  const inGroup = (group: CommodityGroup | null) => !groups.length || (!!group && groups.includes(group));
+  const ranked = groups.length ? [...rows.filter(({ group }) => inGroup(group)), ...rows.filter(({ group }) => !inGroup(group))] : rows;
+  const max = Math.max(1, ...ranked.map(({ count }) => count));
+  const first = ranked.slice(0, 8);
+  const top = [...first, ...all.filter(({ code }) => chosen.includes(code) && !first.some((row) => row.code === code)).map((type) => ({ ...type, count: rows.find(({ code }) => code === type.code)?.count ?? 0 }))];
   return (
     <section className="imbc-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -418,7 +531,9 @@ function CommodityTypes({ all, rows, chosen, toggle: select, open, setOpen, meas
       {top.length ? <div id="commodity-types-grid" className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2.5">
         {top.map(({ code, label, group, count }) => (
           <button key={code} data-type-bar={code} type="button" aria-pressed={chosen.includes(code)} onClick={() => select(code)}
-            className={`type-bar-row w-full text-left px-2.5 py-2 rounded-[8px] border transition-all cursor-pointer ${chosen.includes(code) ? "bg-primary-soft border-primary-border" : "bg-white border-transparent hover:bg-slate-50"}`}>
+            onPointerEnter={() => preview(code)} onFocus={() => preview(code)}
+            data-dimmed={(chosen.length ? !chosen.includes(code) : !inGroup(group)) || undefined}
+            className={`type-bar-row w-full text-left px-2.5 py-2 rounded-[8px] border transition-all cursor-pointer ${chosen.includes(code) ? "bg-primary-soft border-primary-border" : "bg-white border-transparent hover:bg-slate-50"}${(chosen.length ? !chosen.includes(code) : !inGroup(group)) ? " opacity-45 hover:opacity-95" : ""}`}>
             <span className="flex items-center justify-between gap-2 text-[13px] mb-1.5">
               <span className="flex items-center gap-2 min-w-0">
                 <span aria-hidden="true" className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 ${chosen.includes(code) ? "bg-primary border-primary text-white" : "bg-white border-slate-300"}`}>{chosen.includes(code) && <Icon name="check" className="text-[10px]"/>}</span>

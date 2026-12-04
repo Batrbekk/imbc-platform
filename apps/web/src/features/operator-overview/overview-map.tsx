@@ -12,9 +12,11 @@ import { REGIONS } from "./region-codes";
 const density = (count: number) => count > 100 ? 5 : count >= 76 ? 4 : count >= 51 ? 3 : count >= 26 ? 2 : 1;
 export type RegionCount = { code: string; label: string; count: number };
 
-type MapProps = { rows: RegionCount[]; selected: string[]; toggle: (code: string) => void; mobile: boolean };
+type MapProps = { rows: RegionCount[]; selected: string[]; toggle: (code: string) => void; mobile: boolean;
+  /** Hover or focus: prefetch the selection this click would make (owner's remarks 03.12.2026). */
+  preview?: (code: string) => void };
 
-export function MapStage({ rows, selected, toggle, mobile, total }: MapProps & { total: number }) {
+export function MapStage({ rows, selected, toggle, mobile, total, preview }: MapProps & { total: number }) {
   const t = useTranslations("portal.overview");
   const format = useFormat();
   const [hint,setHint]=useState<{id:string;name:string;count:number;x:number;y:number}|null>(null);
@@ -49,8 +51,8 @@ export function MapStage({ rows, selected, toggle, mobile, total }: MapProps & {
       props: mobile ? {} : { role: "button", tabIndex: 0, "aria-pressed": active,
         "aria-label": `${name}: ${format.number(count)}`, onClick: activate, onKeyDown: keyboard,
         "aria-describedby":hint?.id===id?"map-tooltip":undefined,
-        onPointerMove:(e:PointerEvent<SVGElement>)=>show(e,id,name,count),onPointerEnter:(e:PointerEvent<SVGElement>)=>show(e,id,name,count),onPointerLeave:()=>setHint(null),
-        onFocus:(e:FocusEvent<SVGElement>)=>show(e,id,name,count),onBlur:()=>setHint(null) },
+        onPointerMove:(e:PointerEvent<SVGElement>)=>show(e,id,name,count),onPointerEnter:(e:PointerEvent<SVGElement>)=>{show(e,id,name,count);if(code)preview?.(code);},onPointerLeave:()=>setHint(null),
+        onFocus:(e:FocusEvent<SVGElement>)=>{show(e,id,name,count);if(code)preview?.(code);},onBlur:()=>setHint(null) },
       opacity: selected.length && !active ? 0.5 : 1,
     };
   };
@@ -117,7 +119,7 @@ export function MapLegend({ mobile }: { mobile: boolean }) {
   );
 }
 
-export function RegionsList({ rows, selected, toggle, collapsed = false }: Omit<MapProps, "mobile"> & {collapsed?:boolean}) {
+export function RegionsList({ rows, selected, toggle, preview, collapsed = false }: Omit<MapProps, "mobile"> & {collapsed?:boolean}) {
   const format = useFormat();
   const max = Math.max(1, ...rows.map((row) => row.count));
   return (
@@ -127,7 +129,7 @@ export function RegionsList({ rows, selected, toggle, collapsed = false }: Omit<
         return (
           <button key={code} type="button" hidden={collapsed && index>=5 && !active} data-bar-region={code} aria-pressed={active}
             className={`region-bar-row w-full text-left px-2 py-1.5 rounded-[7px] transition-all cursor-pointer flex items-center gap-2 ${active ? "bg-primary-soft ring-1 ring-primary-border" : "hover:bg-slate-50"}${selected.length && !active ? " opacity-45 hover:opacity-95" : ""}`}
-            onClick={() => toggle(code)}>
+            onClick={() => toggle(code)} onPointerEnter={() => preview?.(code)} onFocus={() => preview?.(code)}>
             <span className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${active ? "bg-primary border-primary text-white" : "border-slate-300 bg-white"}`}>
               {active && <Icon name="check" className="text-[10px]" />}
             </span>

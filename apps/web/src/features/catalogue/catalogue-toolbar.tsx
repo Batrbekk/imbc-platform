@@ -1,7 +1,7 @@
 // Панель фильтров каталога OP-02: `F.views.op02` от `div.filter-panel[data-catalogue-toolbar]` до `catalogueSelectionChips()`
 // (shared-views.js:3217-3252). На телефоне (≤768 px) та же панель — нижняя шторка `MobileFilterDrawer` (NFR-14).
 // Один адрес — один запрос: ни одно значение не задано скрыто (OPR-05); состояние фильтров — адрес страницы.
-import { CATALOG_PROFILE_STATUSES, COMMODITY_GROUPS } from "@imbc/contracts";
+import { CATALOG_PROFILE_STATUSES, COMMODITY_GROUPS, type CommodityGroup } from "@imbc/contracts";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useTranslations } from "use-intl";
@@ -109,7 +109,14 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
   };
   const write: Writer = (patch) => set(patch, options());
   const writeText: Writer = (patch) => setText(patch, options());
-  const type = useDictionaryFilter({ authority: search.requestAuthority, kind: "commodity_type", selected: filters.type, enabled: true });
+  // Замечания IMBC 03.12.2026: виды выбранных групп (5), которые предлагает каталог (7); в неопубликованном регистре
+  // администратора — весь справочник.
+  const type = useDictionaryFilter({ authority: search.requestAuthority, kind: "commodity_type", selected: filters.type, enabled: true,
+    groups: filters.group, offered: filters.register !== "unpublished" });
+  /** Выбор группы снимает виды других групп: такое сочетание ничего не находит (замечание 5). */
+  const writeGroups = (group: CommodityGroup[]) => write({ group, type: group.length
+    ? filters.type.filter((code) => { const owner = type.groupOf(code); return owner === undefined || (!!owner && group.includes(owner as CommodityGroup)); })
+    : filters.type });
   const summary = useAdvancedSummary(filters);
   const extra = advancedCount(filters);
 
@@ -219,7 +226,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
                 label={t("group")}
                 options={groups}
                 value={filters.group}
-                onChange={(values) => write({ group: values.filter(isGroup) })}
+                onChange={(values) => writeGroups(values.filter(isGroup))}
               />
               <Filter
                 id="catalogue|type"

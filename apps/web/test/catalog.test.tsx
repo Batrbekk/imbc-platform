@@ -610,7 +610,7 @@ describe("заголовок и счётчик при неподтверждён
 
     stage = "changed";
     await act(async () => {
-      await queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "catalog" && queryKey[3] === "dictionary" && queryKey[4] === "region" });
+      await queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "catalog" && queryKey.includes("dictionary") && queryKey.includes("region") });
     });
     await waitFor(() => expect(screen.queryByText("1 company in the selection")).toBeNull());
     expect(screen.queryByRole("table")).toBeNull();

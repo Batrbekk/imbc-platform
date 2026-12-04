@@ -8,6 +8,7 @@ import { useLocation } from "react-router";
 
 import { type CatalogAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
 import { type CatalogueFilters, catalogParsers, serializeCatalog } from "@/lib/catalog-params";
+import { keepPreviousWithin } from "@/lib/keep-previous";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
 /** Фильтры из записанного адреса страницы — теми же парсерами, что у полей. */
@@ -69,8 +70,9 @@ export function useCatalogueSearch({ identity, proof, authority }: {
     queryKey: ["catalog", identity, proof, query],
     queryFn: ({ signal }) => readCatalog<CatalogPage | InternalCatalogPage>(client, requestAuthority, `/v1/catalog/search${query}`, signal,
       {headers:{[CATALOG_AGAR_ROSTER_HEADER]:"1"}}), // OP-01: pre-roster APIs safely ignore the header.
-    placeholderData: (previous, source) =>
-      source?.queryKey[1] === identity && source.queryKey[2] === proof ? previous : undefined,
+    // Owner's remarks 03.12.2026: a new filter, page or Me recheck of the same account keeps the shown rows (dimmed) until
+    // the answer. A new proof still rereads (the key holds it); export waits for that answer (`ready` excludes placeholders).
+    placeholderData: keepPreviousWithin(["catalog", identity]),
     enabled: authority && valid,
     gcTime: 0,
   });

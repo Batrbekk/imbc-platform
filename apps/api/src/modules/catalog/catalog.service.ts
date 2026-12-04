@@ -7,6 +7,8 @@ import {
   companyCardDataSchema,
   type Dashboard,
   type CatalogOverview,
+  type CatalogCommodityTypes,
+  catalogCommodityTypesSchema,
   type Locale,
   catalogOverviewSchema,
   dashboardSchema,
@@ -424,7 +426,11 @@ export class CatalogService {
       const canReadAgar=canReadProducts || (overview && actor.role==='observer' && auth?.scope==='visible' && auth.policy.can(actor.role,'catalog.search','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible');
       assertOverviewFiltersAllowed(f,canReadProducts,canReadAgar);
       const conditions=[...this.buildConditions(f,'public','same-product',privateWorkTenant(f,actor,auth?.policy)),sql`catalog_projection_current(${t.profileId})`],where=and(...conditions)!;
-      const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${where})
+      // OPR-31…34: the filter and the projection guard run once; both aggregates below read exactly this set in the same
+      // repeatable-read snapshot instead of re-evaluating `catalog_projection_current` for every row of every statement.
+      const ids=(await tx.execute<{ids:string[]}>(sql`select coalesce(array_agg(profile_id),'{}') as ids from catalog_visible where ${where}`)).rows[0]!.ids;
+      const matchedSet=sql`${t.profileId}=any(${sql.param(ids)}::uuid[])`;
+      const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${matchedSet})
         select count(*)::int as total,
         ${overview?sql`count(*) filter(where ${lacksPublishedRegion(sql`matched.profile_id`)})::int as "unknownRegionCount",`:sql`` }
         count(*) filter(where site_surveyed)::int as "siteSurveyed",count(*) filter(where unified_register)::int as "unifiedRegister",
@@ -436,7 +442,7 @@ export class CatalogService {
         from matched`)).rows[0]!;
       const base={...result,generatedAt:new Date().toISOString()};
       return overview
-        ? catalogOverviewSchema.parse({...base,...await overviewFacts(tx,where,f,lang ?? (actor.locale === 'ru' || actor.locale === 'en' ? actor.locale : 'kk'),canReadProducts,canReadAgar)})
+        ? catalogOverviewSchema.parse({...base,...await overviewFacts(tx,matchedSet,f,lang ?? (actor.locale === 'ru' || actor.locale === 'en' ? actor.locale : 'kk'),canReadProducts,canReadAgar)})
         : dashboardSchema.parse(base);
     });
   }
@@ -457,6 +463,20 @@ export class CatalogService {
         .then(r=>r.rows[0]?.v).catch(()=>{throw new ProblemException(503,'busy','Сводка временно недоступна');});
       if(!projection)throw new ProblemException(403,'forbidden','Нет прав на это действие');
       return directorSummarySchema.parse(projection);
+    });
+  }
+  /**
+   * OPR-02, delta v1.4: choices of the commodity type filters — active dictionary values that at least one current
+   * catalogue profile offers (prototype `unique(companies.flatMap(products.type))`). Read under the catalogue's own
+   * authority and snapshot; the guard runs only until the first current profile of each value.
+   */
+  async commodityTypesInUse(actor:AuthUser):Promise<CatalogCommodityTypes>{
+    return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/commodity-types',async tx=>{
+      // LATERAL … LIMIT 1, not EXISTS: the planner would turn EXISTS into a semi-join that checks every catalogue row.
+      const {rows}=await tx.execute<{code:string}>(sql`select e.code from dictionary_entry e join dictionary d on d.id=e.dictionary_id and d.code='commodity_type'
+        cross join lateral (select 1 from catalog_visible c where e.code=any(c.commodity_types) and catalog_projection_current(c.profile_id) limit 1) offered
+        where e.retired_at is null order by e.code`);
+      return catalogCommodityTypesSchema.parse({codes:rows.map(row=>row.code)});
     });
   }
   async smeOverview(f:CatalogFilter,actor:AuthUser,lang?:Locale):Promise<CatalogOverview> {

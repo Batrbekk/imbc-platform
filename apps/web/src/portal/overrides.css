@@ -504,3 +504,39 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
   color: var(--foreground);
   border-radius: 0;
 }
+
+/* Фоновое обновление (замечания IMBC 03.12.2026, общее правило портала, src/portal/ui/refreshing.tsx): прежнее
+   содержимое на месте, через 200 мс сверху появляется полоса 2 px, `data-refresh-dim` приглушает до 0,6. Разметка и высота
+   не меняются; быстрый ответ не мигает. */
+.refresh-region { position: relative; }
+.refresh-region > .refresh-bar {
+  position: absolute; inset-inline: 0; top: -8px; z-index: 5; height: 2px; overflow: hidden; border-radius: 2px;
+  background: var(--primary-soft); opacity: 0; pointer-events: none; animation: refresh-bar-show 0s linear 200ms forwards;
+}
+.refresh-region > .refresh-bar::before {
+  content: ""; position: absolute; inset-block: 0; width: 35%; border-radius: inherit; background: var(--primary);
+  animation: refresh-bar-run 1.1s ease-in-out infinite;
+}
+.refresh-region[data-refresh-dim] > :not(.refresh-bar) { transition: opacity 150ms ease; }
+.refresh-region[data-refresh-dim][data-refreshing] > :not(.refresh-bar) { opacity: 0.6; transition-delay: 200ms; }
+@keyframes refresh-bar-show { to { opacity: 1; } }
+@keyframes refresh-bar-run { from { left: -35%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .refresh-region > .refresh-bar::before { animation: none; width: 100%; opacity: 0.6; }
+}
+.skeleton-lines { display: grid; gap: 8px; padding-block: 4px; }
+
+/* «Выбранный охват» (замечание 1 от 03.12.2026): плитка размера остальных KPI — одна строка с многоточием вместо
+   переноса (components.css и mobile-dashboard.css давали `white-space: normal`); полный список — в поповере. */
+#view-op01 #kpi-region-name.overview-coverage { white-space: nowrap; overflow: hidden; min-width: 0; }
+.overview-coverage-text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-coverage-trigger {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer; border-radius: 4px;
+}
+.overview-coverage-trigger:hover .overview-coverage-text { text-decoration: underline; text-underline-offset: 3px; }
+.overview-coverage-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.overview-coverage-popover { width: 260px; max-height: 320px; overflow-y: auto; }
+.overview-coverage-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; color: var(--foreground); }
+/* Внутри карточки с overflow: hidden полоса — по верхнему краю самой карточки. */
+.refresh-region[data-refresh-dim] > .refresh-bar { top: 0; }

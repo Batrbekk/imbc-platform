@@ -22,6 +22,10 @@ import { CatalogueExportButton } from "./catalogue-export-dialog";
 import { useCatalogueLabels } from "./catalogue-labels";
 import { CatalogueMenuExtras, type CatalogueMenuItems } from "./catalogue-menu-context";
 import { CatalogueTable } from "./catalogue-table";
+import { MobileCardSkeleton } from "@/portal/ui/mobile-cards";
+import { SkeletonTable } from "@/portal/ui/skeleton";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
+
 import { CatalogueToolbar } from "./catalogue-toolbar";
 import { useCatalogueSearch } from "./use-catalogue-search";
 
@@ -64,6 +68,11 @@ export function EmbeddedCataloguePage(embedding: CatalogueEmbedding) {
   );
 }
 
+/** Первая загрузка и перепроверка сеанса: заготовки формы выдачи (NFR-14 — на телефоне карточки, без таблицы). */
+function ResultsSkeleton() {
+  return useSmallScreen() ? <MobileCardSkeleton cards={3} /> : <SkeletonTable rows={6} columns={8} />;
+}
+
 /** OP-02: гейты сеанса — как у прежнего `CatalogView`; результаты — в `CatalogueWorkspace` с ключом по владельцу. */
 export function CataloguePage() {
   const t = useTranslations("common");
@@ -74,7 +83,7 @@ export function CataloguePage() {
   if (me.error instanceof ApiError && [401, 403].includes(me.error.status))
     return <CatalogueFrame><p role="alert">{t("error")}</p></CatalogueFrame>;
   if (!session)
-    return <CatalogueFrame>{me.isError ? <p role="alert">{t("error")}</p> : <p role="status">{t("loading")}</p>}</CatalogueFrame>;
+    return <CatalogueFrame>{me.isError ? <p role="alert">{t("error")}</p> : <ResultsSkeleton />}</CatalogueFrame>;
   if (!session.gates.mfa || !session.gates.responsibility || session.gates.initialNdaRequired)
     return <CatalogueFrame><p role="alert">{t("error")}</p></CatalogueFrame>;
   const { role, organizationType } = session.user;
@@ -155,7 +164,10 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
     >
       {!authority && (sessionError ? (
         <ErrorState title={common("error")} onRetry={() => void refresh()} />
-      ) : <p role="status">{common("loading")}</p>)}
+      ) : (
+        // R11/R19: the toolbar and its drawer close while Me is rechecked; the frame keeps the table's shape meanwhile.
+        <ResultsSkeleton />
+      ))}
       {authority && <CatalogueToolbar canFilterPublication={role === "administrator"} canFilterProfileStatus={can(role, "catalog.search", "a_register") === "all"} canFilterCooperation={role !== "observer" && role !== "director"} canReadAgarSummary={role === "observer" || !!can(role, "tier.read_products", "a_register")} canReadWork={role === "operator" && can(role,"operator_notes.read","d_operator") === "own" && can(role,"operator_marks.write","d_operator") === "own"} search={search} labels={labels} canReadProductTier={!!can(role, "tier.read_products", "a_register")}
         view={view} onViewChange={(next) => void setView(next)} />}
       {authority && !valid && (

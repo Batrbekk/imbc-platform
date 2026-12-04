@@ -23,6 +23,8 @@ import { ExpertInquiryFilters, ExpertInquiryRows } from "./expert-list";
 import { Thread } from "./thread";
 import { RoleCompose } from "./role-compose";
 import { Compose } from "./compose";
+import { keepPreviousWithin } from "@/lib/keep-previous";
+import { Refreshing } from "@/portal/ui/refreshing";
 import { InquiryLifetime, allowed, defaults, query, transport, refused, columns, type FilterModel } from "./client";
 export type InboxRole = "operator" | "expert" | "manufacturer";
 const uuid = (x: string | null) =>
@@ -133,6 +135,8 @@ function Mailbox({
     staleTime: 0,
     gcTime: 0,
     retry: false,
+    // Owner's remarks 03.12.2026: a new filter or page keeps the shown rows of the same inbox until the answer.
+    placeholderData: keepPreviousWithin(base),
   });
   const terminal = blocked || refused(list.error);
   useEffect(() => {
@@ -348,6 +352,7 @@ function Mailbox({
           readOnly={readOnly}
         />
       ) : l ? (
+        <Refreshing busy={list.isPlaceholderData} dim>
         <InquiryRows
           list={l}
           f={f}
@@ -359,6 +364,7 @@ function Mailbox({
           isOperator={role === "operator"}
           isExpert={role === "expert"}
         />
+        </Refreshing>
       ) : !list.isError ? (
         <div aria-busy="true" role="status" aria-label={t("loading")}>
           {small ? <SkeletonCards /> : <SkeletonTable />}

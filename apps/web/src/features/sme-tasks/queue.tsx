@@ -6,6 +6,10 @@ import {
   type SmeTaskPage,
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousWithin } from "@/lib/keep-previous";
+import { MobileCardSkeleton } from "@/portal/ui/mobile-cards";
+import { Refreshing } from "@/portal/ui/refreshing";
+import { SkeletonTable } from "@/portal/ui/skeleton";
 import { useState, useRef, useLayoutEffect } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -312,6 +316,8 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
       queryKey: [...client.key, "list", paramString],
       queryFn: ({ signal }) => client.list(paramString, signal),
       gcTime: 0,
+      // Owner's remarks 03.12.2026: a new tab, filter or page keeps the shown tasks of the same expert until the answer.
+      placeholderData: keepPreviousWithin([...client.key, "list"]),
       retry: retryBusyRead,
       retryDelay: busyRetryDelay,
       refetchInterval: WORKFLOW_REFRESH_MS,
@@ -574,10 +580,11 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
         }}
       </MobileFilterDrawer>
       {failure ? <p role="alert">{t("saveError")}</p> : null}
+      <Refreshing busy={q.isPlaceholderData} dim>
       {q.isError ? (
         <ErrorState title={common("error")} onRetry={() => void q.refetch()} />
       ) : !page ? (
-        <p role="status">{common("loading")}</p>
+        small ? <MobileCardSkeleton cards={3} /> : <SkeletonTable rows={6} columns={5} />
       ) : page.items.length === 0 ? (
         <EmptyState title={t("empty")} />
       ) : small ? (
@@ -628,6 +635,7 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
           )}
         />
       )}
+      </Refreshing>
       {id && mappedSource.success ? (
         <TaskDrawer
           key={id + mappedSource.data + small}

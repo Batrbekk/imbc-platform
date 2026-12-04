@@ -159,17 +159,21 @@ describe("operator design interactions", () => {
   const second = {code:"B-02",label:"Seals",group:"B" as const,count:2};
   const dirPage = (types:typeof OVERVIEW.production.types) => ({items:types.map((r,i)=>({id:"00000000-0000-4000-8000-"+String(i+1).padStart(12,"0"),code:r.code,name:r.label,parentCode:r.group})),total:types.length,page:1,pageSize:100});
   async function openRanking(){
-    const directory=[first,second,{...second,code:"B-03",label:"Zero selections"}];
+    // Item 7 of 03.12.2026: choices are the types the visible catalogue offers (prototype `COMMODITY_TYPES` from the
+    // companies' products). B-03 has a product nationwide but none in the region; B-04 is only a dictionary value.
+    const zero={...second,code:"B-03",label:"Zero selections",count:1};
+    const directory=[first,second,zero,{...second,code:"B-04",label:"Dictionary only"}];
     stubApi({"GET /api/auth/me":{body:OPERATOR},
-      "GET /api/v1/dashboard/overview":{body:{...OVERVIEW,production:{...OVERVIEW.production,types:[first,second]}}},
+      "GET /api/v1/dashboard/overview":{body:{...OVERVIEW,production:{...OVERVIEW.production,types:[first,second,zero]}}},
       "GET /api/v1/dashboard/overview?region=KZ-ATY&lang=en":{body:{...OVERVIEW,production:{...OVERVIEW.production,types:[{...second,count:6},{...first,count:2}]}}},
       "GET /api/v1/dictionaries/commodity_type/choices":{body:dirPage(directory)}});
     const {user}=renderRoute("/dashboard",{locale:"en"});const map=await screen.findByRole("group",{name:en.portal.overview.map});
     await user.click(within(map).getByRole("button",{name:"Atyrau Region: 3"}));await user.click(await screen.findByRole("button",{name:/All types/i}));return user;
   }
-  it("ranks types by the selected region, not nationwide totals, and keeps approved zero-count choices",async()=>{
+  it("ranks types by the selected region, not nationwide totals, keeps catalogue types with zero in the region and omits dictionary-only values",async()=>{
     await openRanking();const choices=await screen.findAllByRole("checkbox");expect(choices.map(c=>c.dataset.fv)).toEqual(["B-02","A-01","B-03"]);
     expect(screen.getByRole("checkbox",{name:/Zero selections.*0$/})).toBeTruthy();
+    expect(screen.queryByRole("checkbox",{name:/Dictionary only/})).toBeNull();
   });
   it("preserves a commodity bar's absolute scale when searching or filtering its list",async()=>{
     const user=await openRanking();const bar=()=>screen.getByRole("checkbox",{name:/Sample valves/}).querySelector<HTMLElement>(".commodity-type-track > span")!.style.width;
