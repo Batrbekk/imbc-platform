@@ -193,7 +193,8 @@ export interface PublicRow {
 }
 /**
  * AUD-03: the director reads the whole journal, so both readers get the object's display name; the administrator's
- * row also adds the IP (delta v1.4). The director's IP and before/after stay closed until the owner decides.
+ * row also adds the IP (delta v1.4). P1-08 (owner's decision 05.12.2026, designer's wave 2): the director's event card
+ * (detail) also carries the IP and the sanitised before/after; the director's list and CSV stay without IP.
  */
 export function toEvent(r: PublicRow, admin = false): DirectorAuditEvent {
   const base = directorEvent(r), named = { ...base, object: { ...base.object, name: r.object_name ?? null } };
@@ -325,7 +326,7 @@ export function deniedRequest(stored: unknown): { before: null; after: Values | 
 }
 /** P1-08: the before/after of one subscription operation. The ledger keeps only the new state (`change`), so the
  * previous state is the one the operation leaves: a pause starts from an active subscription, a resumption from a
- * paused one. A deletion may start from either and records no previous state. */
+ * paused one. A deletion records the state, format and period it removed (wave 2; earlier rows have none). */
 function subscriptionSides(action: string, raw: Record<string, unknown>) {
   const settings = { format: raw.format, period: raw.period };
   switch (action) {
@@ -341,7 +342,8 @@ function subscriptionSides(action: string, raw: Record<string, unknown>) {
     case 'export_subscription.resumed':
       return { before: { state: 'paused' }, after: { state: 'active' } };
     case 'export_subscription.deleted':
-      return { before: null, after: { state: 'deleted' } };
+      // P1-08 (wave 2): the state before the deletion; nothing remains after it. Earlier rows recorded no previous state.
+      return { before: record(raw.before) ? raw.before : null, after: null };
     default:
       return null;
   }

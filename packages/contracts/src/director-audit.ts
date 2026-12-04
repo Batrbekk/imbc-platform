@@ -88,7 +88,7 @@ export const directorAuditEventSchema = z.strictObject({
   }),
   /** Design category (AUD-03, delta v1.4); optional so that an older API stays readable. */
   kind: z.enum(ADMIN_AUDIT_KINDS).optional(),
-  /** Administrator only (AUD-03, delta v1.4). */
+  /** Administrator in the list and the card; the director in the event card only (AUD-03, P1-08 of 05.12.2026). */
   ip: z.string().max(45).nullable().optional(),
 });
 /** A flat, sanitised copy of the stored before/after values (AUD-03): scalars only, no secrets. */
@@ -99,7 +99,7 @@ export const directorAuditDetailSchema = directorAuditEventSchema.extend({
   changes: z.array(
     z.strictObject({ field: code, before: z.string().max(96).nullable(), after: z.string().max(96).nullable() }),
   ),
-  /** Administrator only: «До» and «После» of the approved design (AUD-03, delta v1.4). */
+  /** «До» and «После» of the approved design: administrator and, since P1-08 (05.12.2026), director (AUD-03). */
   before: auditValues.nullable().optional(),
   after: auditValues.nullable().optional(),
 });

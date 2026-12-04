@@ -446,7 +446,8 @@
       "identifiers": "Оқиғада тек идентификаторлар сақталған.",
       "personEvents": "Осы пайдаланушының оқиғалары",
       "organizationEvents": "Осы ұйымның оқиғалары",
-      "objectEvents": "Осы нысанның оқиғалары"
+      "objectEvents": "Осы нысанның оқиғалары",
+      "ip": "IP мекенжайы"
     },
     "export": "CSV жүктеу",
     "exportError": "CSV файлын жүктеу мүмкін болмады.",
@@ -515,7 +516,11 @@
       "potential": "Әлеует",
       "localization_potential": "Жергіліктендіру әлеуеті",
       "format": "Пішім",
-      "period": "Кезеңділік"
+      "period": "Кезеңділік",
+      "version": "Нұсқа",
+      "nameChanged": "Атауы өзгертілді",
+      "filtersChanged": "Іріктеу өзгертілді",
+      "reason": "Себебі"
     },
     "unknownRole": "Рөлі белгісіз",
     "values": {
@@ -1102,14 +1107,14 @@
     "oked": "ЭҚЖЖ",
     "agarYear": "AGAR жылы",
     "agarStatus": "AGAR мәртебесі",
+    "agar": "AGAR бағдарламасы",
+    "agarAll": "AGAR қатысушыларының барлығы",
+    "agarChip": "AGAR, {status}",
     "productTier3": "Tier 3 өнімдері",
     "adata": "Adata тексеруі",
     "register": "Тізілім",
     "all": "Барлығы",
     "yes": "Иә",
-    "agar": "AGAR бағдарламасы",
-    "agarAll": "AGAR қатысушыларының барлығы",
-    "agarChip": "AGAR, {status}",
     "no": "Жоқ",
     "limits": "Тек таңдалған экспорт түрі қолдайтын шарттар қолжетімді.",
     "invalid": "Іріктеме параметрлерін тексеріңіз",

@@ -7,6 +7,7 @@ import {
   exportSubscriptionRunsSchema,
   exportSubscriptionSchema,
   exportSubscriptionStateSchema,
+  portalSubscriptionPageSchema,
 } from '@imbc/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -113,6 +114,9 @@ export class ExportSubscriptionsService {
   private mutate(actor: AuthUser, id: string, state: 'active' | 'paused' | 'deleted',
     expected: z.infer<typeof exportSubscriptionIdentitySchema>, ip: string | null) {
     return this.inScope(actor, ip, id, async tx => {
+      // P1-08 (AUD-01, AUD-03): a deletion keeps the previous state in `before` and leaves `after` empty. The row is read
+      // through the owner's own projection (the runtime has no SELECT on export_subscriptions), before the change locks it.
+      const was = state === 'deleted' ? await this.current(tx, actor, id, expected) : null;
       const { rows } = await tx.execute<{ result: unknown }>(sql`
         SELECT export_subscription_change(${actor.id}::uuid,${actor.organizationId}::uuid,${id}::uuid,${state},
           ${expected.expectedAccountId}::uuid,${expected.expectedOrganizationId}::uuid) AS result
@@ -120,10 +124,19 @@ export class ExportSubscriptionsService {
       const { item, changed } = mutationResult.parse(rows[0]?.result);
       if (changed) await this.audit.record({
         userId: actor.id, organizationId: actor.organizationId, action, objectType, objectId: id, ip,
-        diff: { change: state },
+        diff: state === 'deleted' && was
+          ? { change: state, before: { state: was.state, format: was.format, period: was.period } }
+          : { change: state },
       }, tx);
       return item;
     });
+  }
+
+  private async current(tx: Database, actor: AuthUser, id: string, expected: z.infer<typeof exportSubscriptionIdentitySchema>) {
+    const { rows } = await tx.execute<{ v: unknown }>(sql`
+      SELECT portal_export_workspace(${actor.id}::uuid,${actor.organizationId}::uuid,${expected.expectedAccountId}::uuid,
+        ${expected.expectedOrganizationId}::uuid,${JSON.stringify({ id, limit: 1 })}::jsonb) AS v`);
+    return portalSubscriptionPageSchema.parse(rows[0]?.v).items[0] ?? null;
   }
 
   runs(actor: AuthUser, id: string, input: unknown, ip: string | null) {

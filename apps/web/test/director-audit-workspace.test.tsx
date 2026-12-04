@@ -47,11 +47,12 @@ const routes = {
   "GET /api/auth/me": { body: actor },
   ["GET " + base]: { body: response },
   ["GET " + base + "/" + id]: {
-    body: { ...entry, changes: [{ field: "status", before: "pending", after: "completed" }] },
+    body: { ...entry, ip: "192.0.2.7", changes: [{ field: "status", before: "pending", after: "completed" }] },
   },
 };
 describe("Scoped director audit", () => {
-  it("shows server counts, the recorded identity and the approved detail with no IP, raw JSON or session fields", async () => {
+  // P1-08 (owner's decision 05.12.2026): the director's event card shows the IP; still no raw JSON or session fields.
+  it("shows server counts, the recorded identity and the approved detail with its IP, no raw JSON or session fields", async () => {
     const api = stubApi(routes),
       { user } = renderRoute("/admin/audit", { locale: "en" });
     await waitFor(() =>
@@ -62,7 +63,9 @@ describe("Scoped director audit", () => {
     await user.click(document.querySelector('[data-fa="director-audit-detail"]')!);
     const sheet = await screen.findByRole("dialog");
     expect(await within(sheet).findByText(entry.actor.userId)).toBeTruthy();
-    expect(within(sheet).queryByText(/IP Address|Session/i)).toBeNull();
+    expect(within(sheet).getByText("IP Address")).toBeTruthy();
+    expect(within(sheet).getByText("192.0.2.7")).toBeTruthy();
+    expect(within(sheet).queryByText(/Session/i)).toBeNull();
     expect(sheet.querySelector("pre")).toBeNull();
     expect(sheet.textContent).toContain("Completed");
     expect(
@@ -235,5 +238,27 @@ describe("Журнал директора по прототипу: подпис�
     const sort = document.getElementById("director-audit-sort")!;
     expect(sort.querySelector("svg.sort-glyph")?.getAttribute("data-direction")).toBe("desc");
     expect(sort.textContent).toBe("Newest First");
+  });
+});
+
+describe("P1-08: subscription operation in the director's card", () => {
+  it("shows the applicable «До» and «После» of a deletion: the previous state, nothing after", async () => {
+    const deleted = { ...entry, action: "export_subscription.deleted", category: "exports", object: { type: "export_subscription", id: lpsId(5) } };
+    stubApi({
+      "GET /api/auth/me": { body: actor },
+      ["GET " + base]: { body: { ...response, items: [deleted], facets: { ...response.facets, actions: [deleted.action], categories: ["exports"] } } },
+      ["GET " + base + "/" + id]: {
+        body: { ...deleted, ip: "192.0.2.8", changes: [], before: { state: "paused", format: "xlsx", period: "weekly" }, after: null },
+      },
+    });
+    const { user } = renderRoute("/admin/audit", { locale: "en" });
+    await waitFor(() => expect(document.querySelector('[data-fa="director-audit-detail"]')).toBeTruthy());
+    await user.click(document.querySelector('[data-fa="director-audit-detail"]')!);
+    const sheet = await screen.findByRole("dialog");
+    const before = await within(sheet).findByText((_, el) => el?.getAttribute("data-audit-side") === "before");
+    expect(before.textContent).toContain("Weekly");
+    expect(before.textContent).toContain("Paused");
+    expect(sheet.querySelector('[data-audit-side="after"]')?.textContent).toContain("—");
+    expect(within(sheet).getByText("192.0.2.8")).toBeTruthy();
   });
 });
