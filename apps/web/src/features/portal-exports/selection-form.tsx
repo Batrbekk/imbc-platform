@@ -137,7 +137,19 @@ export function ExportSelectionForm({
     kind: "commodity_type",
     selected: selection.type ?? [],
     enabled: visible,
+    // Замечания IMBC 03.12.2026 (5, 7): виды выбранных групп, которые предлагает каталог.
+    groups: selection.group ?? [],
+    offered: true,
   });
+  /** Выбор группы снимает виды других групп: такое сочетание ничего не находит (замечание 5 от 03.12.2026). */
+  const setGroups = (groups: string[]) =>
+    setSelection((s) => {
+      const next = { ...s } as PortalExportSelection & Record<string, unknown>;
+      if (groups.length) next.group = groups as PortalExportSelection["group"]; else delete next.group;
+      const kept = (s.type ?? []).filter((code) => { const owner = type.groupOf(code); return !groups.length || owner === undefined || (!!owner && groups.includes(owner)); });
+      if (kept.length) next.type = kept; else delete next.type;
+      return next;
+    });
   const oked = useDictionaryFilter({ authority, kind: "oked", selected: selection.oked ?? [], enabled: visible });
   const dict = async (kind: string, signal: AbortSignal) => {
     const rows: DictionaryChoicesPage["items"] = [];
@@ -452,7 +464,7 @@ export function ExportSelectionForm({
                     status={k === "type" ? type.status : undefined}
                     options={options(k)}
                     value={k === "tier" ? tierValue : (selection[k] ?? [])}
-                    onChange={(v) => (k === "tier" ? setTier(v as string[]) : set(k, v))}
+                    onChange={(v) => (k === "tier" ? setTier(v as string[]) : k === "group" ? setGroups(v.map(String)) : set(k, v))}
                   />
                 </div>
               ))}

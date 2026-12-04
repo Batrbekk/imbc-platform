@@ -11,6 +11,7 @@ import {
   type LpsEntryRead,
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousWithin } from "@/lib/keep-previous";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -149,6 +150,8 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
     queryKey: [...scope, "list", listParams],
     enabled: !verifying && allowed && !!query,
     gcTime: 0,
+    // Owner's remarks 03.12.2026: filters, sort and pages keep the shown rows until the answer (same proof and epoch).
+    placeholderData: keepPreviousWithin([...scope, "list"]),
     retry: false,
     queryFn: async ({ signal }) => {
       const value = await read(url + "?" + listParams, signal);
@@ -164,6 +167,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
     queryKey: [...scope, "graph", params],
     enabled: !verifying && allowed && !!query,
     gcTime: 0,
+    placeholderData: keepPreviousWithin([...scope, "graph"]),
     retry: false,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const value = await read(url + "/overview?" + params, signal);
@@ -254,6 +258,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
         overview={graph.data ?? null}
         facets={facets.data ?? null}
         pending={list.isPending || graph.isPending || facets.isPending}
+        busy={list.isPlaceholderData || graph.isPlaceholderData}
         cards={search.get("view") === "cards"}
         hideBusinessDate={observer}
         navigation={navigation}

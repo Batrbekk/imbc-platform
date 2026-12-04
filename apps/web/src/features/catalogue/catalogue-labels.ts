@@ -3,7 +3,7 @@ import { can, type Dashboard, type DictionaryChoicesPage, type Role } from "@imb
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale } from "use-intl";
 
-import { type CatalogAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
+import { type CatalogAuthority, currentAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
 import type { FilterOption } from "@/portal/ui/filter-state";
 
 export type CatalogueLabels = {
@@ -17,17 +17,19 @@ function useDictionary(authority: CatalogAuthority, code: "region" | "certificat
   const client = useQueryClient();
   const locale = useLocale();
   return useQuery({
-    queryKey: ["catalog", authority.identity, authority.proof, "dictionary", code, locale],
+    // Справочные подписи не зависят от ревизии Me: перепроверка сеанса (каждый возврат во вкладку) их не перечитывает и не
+    // стирает (замечания IMBC 03.12.2026). Чтение подтверждает текущий сеанс в момент запроса.
+    queryKey: ["catalog", authority.identity, "dictionary", code, locale],
     queryFn: ({ signal }) =>
       readCatalog<DictionaryChoicesPage>(
         client,
-        authority,
+        currentAuthority(client, authority.identity),
         `/v1/dictionaries/${code}/choices?${new URLSearchParams({ lang: locale, q: "", pageSize: "100" })}`,
         signal,
       ),
     select: (page): FilterOption[] => page.items.map((item) => ({ value: item.code, label: item.name })),
     enabled,
-    gcTime: 0,
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -41,11 +43,11 @@ export function useCatalogueLabels(authority: CatalogAuthority, role: Role, enab
   const regions = useDictionary(authority, "region", enabled);
   const certificates = useDictionary(authority, "certificate_type", enabled);
   const dashboard = useQuery({
-    queryKey: ["catalog", authority.identity, authority.proof, "regions"],
-    queryFn: ({ signal }) => readCatalog<Dashboard>(client, authority, "/v1/dashboard", signal),
+    queryKey: ["catalog", authority.identity, "regions"],
+    queryFn: ({ signal }) => readCatalog<Dashboard>(client, currentAuthority(client, authority.identity), "/v1/dashboard", signal),
     select: (d) => d.byRegion.map((r) => r.region).sort(),
     enabled: enabled && Boolean(can(role, "dashboard.read")),
-    gcTime: 0,
+    staleTime: 5 * 60_000,
   });
 
   const regionEntries = regions.isError ? [] : (regions.data ?? []);

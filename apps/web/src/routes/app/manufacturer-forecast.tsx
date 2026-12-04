@@ -1,4 +1,5 @@
 import {ReaderForecastDocuments} from '@/features/forecast/edition-documents';
+import { SkeletonTable } from "@/portal/ui/skeleton";
 import {
   can,
   currentNdaStateSchema,
@@ -207,6 +208,11 @@ function ForecastContent({
     ],
     queryFn: async ({ signal }) =>
       forecastWorkspacePageSchema.parse(await api<unknown>(`${forecastPath}?${query}`, { signal })),
+    // Owner's remarks 03.12.2026: a new filter or page keeps the shown rows until the answer — same account, path and
+    // access attempt only. A reread of the same selection (return to the tab) still waits as before.
+    placeholderData: (previous, source) =>
+      source && source.queryKey[1] === forecastPath && source.queryKey[2] === role && source.queryKey[3] === expected.expectedAccountId &&
+      source.queryKey[4] === expected.expectedOrganizationId && source.queryKey[6] === staffAccess.attempt ? previous : undefined,
   });
   const failure = code(forecast.error);
   const invalidScope = authorityError(forecast.error);
@@ -280,7 +286,7 @@ function ForecastContent({
     }
   }
 
-  if (checking || forecast.isFetching) return <p role="status">{t("loading")}</p>;
+  if (checking || (forecast.isFetching && !forecast.isPlaceholderData)) return <SkeletonTable rows={6} columns={6} />;
   if (manufacturer && failure === "profile_verification_required")
     return (
       <Status message={t("verification")}>

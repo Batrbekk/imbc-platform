@@ -11,6 +11,8 @@ import {
   type DirectorAuditEvent,
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousWithin } from "@/lib/keep-previous";
+import { Refreshing } from "@/portal/ui/refreshing";
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
@@ -129,6 +131,8 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
     queryKey: [...key, listQuery],
     enabled: !!query,
     gcTime: 0,
+    // Owner's remarks 03.12.2026: a new filter or page keeps the shown events (same proof) until the answer.
+    placeholderData: keepPreviousWithin(key),
     retry: false,
     queryFn: async ({ signal }) =>
       directorAuditPageSchema.parse(await readCatalog(client, authority, base + "?" + listQuery, signal)),
@@ -257,7 +261,7 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
           ) : !data ? (
             <SkeletonTable />
           ) : (
-            <Rows data={data} mobile={mobile} open={select} reset={resetAll} change={change} />
+            <Refreshing busy={list.isPlaceholderData} dim><Rows data={data} mobile={mobile} open={select} reset={resetAll} change={change} /></Refreshing>
           )}
         </>
       )}

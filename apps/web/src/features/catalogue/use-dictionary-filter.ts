@@ -1,11 +1,13 @@
 // Фильтр по справочнику с поиском на сервере (товарный вид, ОКЭД): варианты, состояние поиска и выбранные коды вне страницы выдачи (OPR-04).
 // Перенос прежнего `CatalogDictionaryPick` (выбор из справочника): запрос, задержка 250 мс, подписи состояний.
-import type { DictionaryChoicesPage } from "@imbc/contracts";
+import { catalogCommodityTypesSchema, type DictionaryChoicesPage } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
-import { type CatalogAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
+import { keepPreviousWithin } from "@/lib/keep-previous";
+
+import { type CatalogAuthority, currentAuthority, readCatalog, useSessionSettled } from "@/features/catalog-downloads/session-proof";
 import type { FilterOption } from "@/portal/ui/filter-state";
 
 export type DictionaryFilter = {
@@ -13,6 +15,8 @@ export type DictionaryFilter = {
   /** `undefined`, когда варианты загружены, поиск не нужен и список не обрезан. */
   status: string | undefined;
   query: { value: string; onChange: (query: string) => void };
+  /** Группа A–E уже встречавшегося товарного вида (`parentCode`), иначе `undefined`. */
+  groupOf: (code: string) => string | null | undefined;
 };
 
 /**
@@ -24,11 +28,20 @@ export function useDictionaryFilter({
   kind,
   selected,
   enabled,
+  groups = [],
+  offered = false,
 }: {
   authority: CatalogAuthority;
   kind: "commodity_type" | "oked";
   selected: readonly string[];
   enabled: boolean;
+  /** Замечание 5 от 03.12.2026: при выбранной группе A–E — только товарные виды этой группы. */
+  groups?: readonly string[];
+  /**
+   * Замечание 7 от 03.12.2026: только виды, которые предлагает видимый каталог (правило прототипа `unique(companies…type)`;
+   * выведенных значений справочника API не отдаёт). Не ответил — список справочника, как раньше.
+   */
+  offered?: boolean;
 }): DictionaryFilter {
   const t = useTranslations("catalog.filters");
   const locale = useLocale();
@@ -36,24 +49,44 @@ export function useDictionaryFilter({
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
   const [seen, setSeen] = useState<Record<string, string>>({});
+  const [parents, setParents] = useState<Record<string, string | null>>({});
+  const settled = useSessionSettled(client);
+  const catalogue = useQuery({
+    queryKey: ["catalog", authority.identity, "commodity-types"],
+    enabled: enabled && offered && kind === "commodity_type" && settled,
+    staleTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      new Set(catalogCommodityTypesSchema.parse(
+        await readCatalog(client, currentAuthority(client, authority.identity), "/v1/catalog/commodity-types", signal),
+      ).codes),
+  });
   useEffect(() => {
     const id = window.setTimeout(() => setTerm(search.trim()), 250);
     return () => window.clearTimeout(id);
   }, [search]);
   const choices = useQuery({
-    queryKey: ["catalog", authority.identity, authority.proof, "dictionary", kind, locale, term],
-    enabled,
-    gcTime: 0,
+    // Не зависит от ревизии Me (замечания IMBC 03.12.2026): новое слово поиска показывает прежние варианты до ответа.
+    queryKey: ["catalog", authority.identity, "dictionary", kind, locale, term],
+    enabled: enabled && settled,
+    staleTime: 5 * 60_000,
+    placeholderData: keepPreviousWithin(["catalog", authority.identity, "dictionary", kind, locale]),
     queryFn: ({ signal }) =>
       readCatalog<DictionaryChoicesPage>(
         client,
-        authority,
+        currentAuthority(client, authority.identity),
         `/v1/dictionaries/${kind}/choices?${new URLSearchParams({ lang: locale, q: term, pageSize: "100" })}`,
         signal,
       ),
   });
   const page = choices.isError ? undefined : choices.data;
-  const items = page?.items ?? [];
+  const used = catalogue.isSuccess ? catalogue.data : undefined;
+  const items = (page?.items ?? []).filter((item) =>
+    (!used || used.has(item.code)) && (!groups.length || (!!item.parentCode && groups.includes(item.parentCode))));
+  const unknownParents = (page?.items ?? []).filter((item) => !(item.code in parents));
+  if (unknownParents.length)
+    setParents({ ...parents, ...Object.fromEntries(unknownParents.map((item) => [item.code, item.parentCode ?? null])) });
   // Имена уже полученных кодов запоминаем: выбранный код остаётся подписанным и после смены поискового слова.
   const fresh = items.filter((item) => seen[`${locale}:${item.code}`] !== item.name);
   if (fresh.length)
@@ -73,5 +106,5 @@ export function useDictionaryFilter({
         : page && page.total > items.length
           ? t("choicesMore")
           : undefined;
-  return { options, status, query: { value: search, onChange: setSearch } };
+  return { options, status, query: { value: search, onChange: setSearch }, groupOf: (code) => parents[code] };
 }

@@ -8,6 +8,9 @@ import {
   type DirectorAuditPage,
 } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousWithin } from "@/lib/keep-previous";
+import { Refreshing } from "@/portal/ui/refreshing";
+import { SkeletonLines, SkeletonTable } from "@/portal/ui/skeleton";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
@@ -102,7 +105,6 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
   const csvLabels = useAuditCsvLabels();
   const t = useTranslations("directorAudit"),
     a = useTranslations("audit"),
-    common = useTranslations("common"),
     format = useFormat(),
     mobile = useSmallScreen(),
     client = useQueryClient(),
@@ -133,6 +135,8 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
     queryKey: [...scope, listQuery],
     enabled: !!query,
     gcTime: 0,
+    // Owner's remarks 03.12.2026: a new filter or page keeps the shown events (same proof) until the answer.
+    placeholderData: keepPreviousWithin(scope),
     retry: false,
     queryFn: async ({ signal }) =>
       directorAuditPageSchema.parse(await readCatalog(client, authority, base + "?" + listQuery, signal)),
@@ -262,9 +266,9 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
           {list.isError ? (
             failed(list.error, () => void list.refetch())
           ) : !data ? (
-            <p role="status">{common("loading")}</p>
+            <SkeletonTable />
           ) : (
-            <AuditRows data={data} mobile={mobile} open={select} reset={() => set({})} change={change} />
+            <Refreshing busy={list.isPlaceholderData} dim><AuditRows data={data} mobile={mobile} open={select} reset={() => set({})} change={change} /></Refreshing>
           )}
         </>
       )}
@@ -281,7 +285,7 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
             details.isError ? (
               failed(details.error, () => void details.refetch())
             ) : details.isPending ? (
-              <p role="status">{common("loading")}</p>
+              <SkeletonLines lines={4} />
             ) : null
           }
         />

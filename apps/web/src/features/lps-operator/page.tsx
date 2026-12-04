@@ -1,4 +1,5 @@
 import { can,LPS_OPERATOR_SORT_COLUMNS,type LpsOperatorEntry,type LpsOperatorQuery,type LpsOperatorDashboard,type LpsProject,type LpsOperatorProject,type LpsProjectOverview } from "@imbc/contracts";
+import { keepPreviousWithin } from "@/lib/keep-previous";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { useSearchParams } from "react-router";
@@ -52,8 +53,10 @@ export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
   const allowed=!!user&&user.role==='operator'&&user.organizationType==='operator'&&me.data!.gates.mfa&&me.data!.gates.responsibility&&!!can(user.role,'lps.read');
   const proof=`${scope}:${lifetime}:${epoch}`,parsed=readOperatorLpsParams(search,locale,projectMode,initialPhonePage),query=parsed.success?parsed.data:null;
   const enabled=allowed&&!me.isError&&!me.isFetching&&!!query,view=!projectMode&&search.get('view')==='dashboard'?'dashboard':'table';
-  const table=useQuery({queryKey:['lps-operator',proof,'entries',query],enabled:enabled&&view==='table',retry:false,gcTime:0,queryFn:({signal})=>api.entries(operatorLpsRequest(query!),signal)});
-  const dashboard=useQuery({queryKey:['lps-operator',proof,'dashboard',query&&operatorLpsRequest(query,true)],enabled:enabled&&(projectMode||view==='dashboard'),retry:false,gcTime:0,queryFn:({signal})=>api.dashboard(operatorLpsRequest(query!,true),signal)});
+  // Owner's remarks 03.12.2026: a new filter, sort or page keeps the shown rows and figures until the answer — only within
+  // the same proof (account, page lifetime and epoch); a refusal or a new epoch never inherits them.
+  const table=useQuery({queryKey:['lps-operator',proof,'entries',query],enabled:enabled&&view==='table',retry:false,gcTime:0,placeholderData:keepPreviousWithin(['lps-operator',proof,'entries']),queryFn:({signal})=>api.entries(operatorLpsRequest(query!),signal)});
+  const dashboard=useQuery({queryKey:['lps-operator',proof,'dashboard',query&&operatorLpsRequest(query,true)],enabled:enabled&&(projectMode||view==='dashboard'),retry:false,gcTime:0,placeholderData:keepPreviousWithin(['lps-operator',proof,'dashboard']),queryFn:({signal})=>api.dashboard(operatorLpsRequest(query!,true),signal)});
   const facets=useQuery({queryKey:['lps-operator',proof,'facets',locale],enabled,retry:false,gcTime:0,queryFn:({signal})=>api.dashboard(new URLSearchParams({locale}).toString(),signal)});
   const details=useQuery({queryKey:['lps-operator',proof,'detail',selected,locale],enabled:enabled&&!!selected,retry:false,gcTime:0,queryFn:({signal})=>api.entry(selected!,locale,signal)});
   const failed=[table,dashboard,facets,details].find(result=>result.isError&&terminal(result.error));
@@ -121,6 +124,7 @@ export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
     return <>{title}<LocalizationProjects
       query={query} items={projectItems} total={table.data?.total}
       overview={projectOverview} facets={projectFacets} pending={table.isPending||dashboard.isPending||facets.isPending}
+      busy={table.isPlaceholderData||dashboard.isPlaceholderData}
       cards={search.get('view')==='cards'} change={change} clear={()=>setSearch({})}
       open={(id,element)=>{trigger.current=element;setSelected(id);}} error={projectError?failure(projectError):null}
     />{selected&&<ProjectDetails row={terminalDetail} close={close} status={details.isError?failure(details.error):null}
