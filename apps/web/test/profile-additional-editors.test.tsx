@@ -243,12 +243,52 @@ it("TN VED pages retain a selected leading-zero code after another search, witho
   }) });
   const { user } = renderRoute("/", { locale: "en", routes: [{ path: "/", element: <Picker /> }] });
   await waitFor(() => expect((screen.getByRole("combobox", { name: "TN VED" }) as HTMLButtonElement).disabled).toBe(false));
-  await user.click(screen.getByRole("button", { name: en.profileRecords.next }));
+  // MFR-01 (wave 2): search and page controls live inside the choice popover, not next to the field.
+  expect(screen.queryByRole("textbox", { name: "Search: TN VED" })).toBeNull();
+  expect(screen.queryByRole("button", { name: en.profileRecords.next })).toBeNull();
+  await user.click(screen.getByRole("combobox", { name: "TN VED" }));
+  await user.click(await screen.findByRole("button", { name: en.profileRecords.next }));
   await waitFor(() => expect(requests.mock.calls.some(([url]) => String(url).includes("page=2"))).toBe(true));
-  await waitFor(() => expect((screen.getByRole("combobox", { name: "TN VED" }) as HTMLButtonElement).disabled).toBe(false));
-  await user.click(screen.getByRole("combobox", { name: "TN VED" })); await user.click(await screen.findByRole("option", { name: "0000000001 — First classification" }));
-  await user.type(screen.getByRole("textbox", { name: "Search: TN VED" }), "not found");
+  await user.click(await screen.findByRole("option", { name: "0000000001 — First classification" }));
+  expect(screen.getByRole("combobox", { name: "TN VED" }).textContent).toContain("0000000001");
+  await user.click(screen.getByRole("combobox", { name: "TN VED" }));
+  await user.type(await screen.findByRole("combobox", { name: "Search: TN VED" }), "not found");
   await waitFor(() => expect(requests.mock.calls.some(([url]) => String(url).includes("q=not+found"))).toBe(true));
+  expect(await screen.findByText(en.portal.ui.noResults)).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "TN VED" }).textContent).toContain("0000000001");
   expect(requests.mock.calls.length).toBeLessThan(10);
+});
+
+it("MFR-01: equipment type and main processes search inside their popover; a single page shows no page controls", async () => {
+  const type = uuid(610), process = uuid(611);
+  const equipment = (url: URL) => Response.json({ ...choices, total: url.searchParams.get("q") === "zz" ? 0 : 2,
+    items: url.searchParams.get("q") === "zz" ? [] : [{ id: type, code: "lathe", name: "Lathe", parentCode: null }, { id: uuid(612), code: "press", name: "Press", parentCode: null }] });
+  const requests = sectionApi("production", { editable: { areaSqm: null, workshopCount: null, utilisationPercent: null, processEntryIds: [], photoIds: [], equipment: [] },
+    photos: [], equipmentPhotos: [], selectedReferences: { processes: [], equipmentTypes: [] }, productChoices: [] }, {
+    "GET /api/v1/profiles/own/sections/production/choices": { body: [] },
+    "GET /api/v1/dictionaries/process/choices": { body: { ...choices, total: 1, items: [{ id: process, code: "welding", name: "Welding", parentCode: null }] } },
+    "GET /api/v1/dictionaries/equipment_type/choices": equipment,
+  }, { completeness: { percent: 100, missing: [] } });
+  const { user } = renderRoute("/profile/production", { locale: "en" });
+  const processes = await screen.findByRole("combobox", { name: en.profileRecords.addReference.replace("{label}", en.profileProduction.processes) });
+  expect(screen.queryByText(en.profileRecords.searchReference.replace("{label}", "").trim(), { exact: false })).toBeNull();
+  expect(screen.queryByRole("button", { name: en.profileRecords.next })).toBeNull();
+  await waitFor(() => expect((processes as HTMLButtonElement).disabled).toBe(false));
+  await user.click(processes);
+  await user.click(await screen.findByRole("option", { name: "welding — Welding" }));
+  expect(await screen.findByText("welding — Welding")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: en.profileProduction.add }));
+  const dialog = await screen.findByRole("dialog");
+  const picker = within(dialog).getByRole("combobox", { name: en.profileProduction.type });
+  expect(within(dialog).queryByRole("textbox", { name: en.profileRecords.searchReference.replace("{label}", en.profileProduction.type) })).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: en.profileRecords.previous })).toBeNull();
+  await waitFor(() => expect((picker as HTMLButtonElement).disabled).toBe(false));
+  await user.click(picker);
+  const search = await screen.findByRole("combobox", { name: en.profileRecords.searchReference.replace("{label}", en.profileProduction.type) });
+  await user.type(search, "zz");
+  expect(await screen.findByText(en.portal.ui.noResults)).toBeTruthy();
+  await user.clear(search);
+  await user.click(await screen.findByRole("option", { name: "lathe — Lathe" }));
+  expect(picker.textContent).toContain("lathe — Lathe");
+  expect(requests.requests.mock.calls.some(([url]) => String(url).includes("equipment_type/choices") && String(url).includes("q=zz"))).toBe(true);
 });
