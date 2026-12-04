@@ -306,6 +306,20 @@
     min-height: var(--control-mobile-height);
     text-align: start;
   }
+  /* P2-03, wave 2 (ретест 04.12.2026): вложения записей «Работы с компанией» и запросов вне панели переписки
+   * (Оператор, визиты), ссылки «Взаимодействий» и внутренних страниц IMBC в профиле (ГД), имя файла STR/KTRE в
+   * таблице эксперта, переход к переписке из Due Diligence и кнопки «Ответить»/«Открыть» обзора SME. */
+  .conversation-attachments :is(.conversation-file-action, button.conversation-file-name),
+  [data-director-interactions] a,
+  .cell-lines > button.text-link,
+  .portal-thread-link,
+  .sme-list .button {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--control-mobile-height);
+    min-height: var(--control-mobile-height);
+  }
+  [data-director-internal-links] { row-gap: 0; }
   [data-fa="news-profile"],
   .filter-reset,
   input[type="search"],
