@@ -42,9 +42,10 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
     const flushed = async () => {
       await measured.query('select pg_stat_force_next_flush()');
       await measured.query('select 1');
-      const { rows } = await pool.query<{ calls: string | null }>(
-        "select (select calls from pg_stat_user_functions where funcid='catalog_projection_current(uuid)'::regprocedure) as calls");
-      return Number(rows[0]!.calls ?? 0);
+      const { rows } = await pool.query<{ calls: string | null; cached: string | null }>(
+        `select (select calls from pg_stat_user_functions where funcid='catalog_projection_current(uuid)'::regprocedure) as calls,
+          (select calls from pg_stat_user_functions where funcid='catalog_projection_current_cached(uuid)'::regprocedure) as cached`);
+      return { full: Number(rows[0]!.calls ?? 0), cached: Number(rows[0]!.cached ?? 0) };
     };
     try {
       const service = new CatalogService(drizzle(measured, { schema, casing: 'snake_case' }) as unknown as Database, {} as never);
@@ -52,7 +53,9 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
       const started = performance.now();
       const value = await read(service);
       const milliseconds = performance.now() - started;
-      return { value, milliseconds, calls: (await flushed()) - before };
+      const after = await flushed();
+      // `calls` — full guard evaluations (graph of seven sections); `lookups` — reads through the 0121 cache.
+      return { value, milliseconds, calls: after.full - before.full, lookups: after.cached - before.cached };
     } finally {
       await measured.end();
     }
@@ -93,10 +96,18 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
 
   it('evaluates catalog_projection_current once per published profile and returns the complete overview', async () => {
     const nationwide = await guardCalls((service) => service.overview(filter(), actors.operator, 'en'));
-    timings.nationwide = nationwide.milliseconds;
+    timings.nationwideCold = nationwide.milliseconds;
     // Before 03.12.2026 the guard ran in the totals, in the production aggregate and in the Tier 3 count (3 × PROFILES),
-    // and once more for every roster row (2 × PROFILES). The roster now reuses the nationwide set of the same snapshot.
+    // and once more for every roster row (2 × PROFILES). The roster now reuses the nationwide set of the same snapshot,
+    // and a cold cache evaluates the full guard once per profile.
     expect(nationwide.calls).toBe(PROFILES);
+    expect(nationwide.lookups).toBe(PROFILES);
+    // 0121: the next read takes every result from the cache: no full guard at all.
+    const warm = await guardCalls((service) => service.overview(filter(), actors.operator, 'en'));
+    timings.nationwideWarm = warm.milliseconds;
+    expect(warm.calls).toBe(0);
+    expect(warm.lookups).toBe(PROFILES);
+    expect(warm.value).toEqual({ ...nationwide.value, generatedAt: warm.value.generatedAt });
     expect(nationwide.value.agar).toEqual({ year: expect.any(Number), total: PROFILES, counts: { under_assessment: PROFILES, recommendations_issued: 0, in_implementation: 0, ceased: 0 } });
     expect(nationwide.value).toMatchObject({
       total: PROFILES,
@@ -109,26 +120,33 @@ describe.skipIf(!databaseUrl)('overview read: one projection guard per profile, 
 
     const grouped = await guardCalls((service) => service.overview(filter({ group: 'A' }), actors.operator, 'en'));
     timings.groupA = grouped.milliseconds;
-    // A filtered answer still carries the same roster (API contract), with one guard per distinct participant profile.
-    expect(grouped.calls).toBe(2 * PROFILES);
+    // A filtered answer still carries the same roster (API contract), with one lookup per distinct participant profile.
+    expect(grouped.calls).toBe(0);
+    expect(grouped.lookups).toBe(2 * PROFILES);
     expect(grouped.value.total).toBe(PROFILES);
     expect(grouped.value.agar).toEqual(nationwide.value.agar);
     // The web already shows the roster from the nationwide answer and asks a filtered overview without it.
     const lean = await guardCalls((service) => service.overview(filter({ group: 'A' }), actors.operator, 'en', true));
     timings.groupALean = lean.milliseconds;
-    expect(lean.calls).toBe(PROFILES);
+    expect(lean.calls).toBe(0);
+    expect(lean.lookups).toBe(PROFILES);
     expect(lean.value.agar).toBeUndefined();
     expect(lean.value.total).toBe(PROFILES);
     // A filter that no profile matches never reaches the guard more than once per candidate row and answers zeros.
     const empty = await guardCalls((service) => service.overview(filter({ group: 'B' }), actors.operator, 'en'));
     timings.groupB = empty.milliseconds;
-    expect(empty.calls).toBeLessThanOrEqual(2 * PROFILES);
+    expect(empty.calls).toBe(0);
     expect(empty.value).toMatchObject({ total: 0, byRegion: [], production: { products: 0, groups: [], types: [] } });
     // The observer projection is read the same way, without the private Tier 3 count.
     const observed = await guardCalls((service) => service.overview(filter(), actors.observer, 'en'));
-    expect(observed.calls).toBe(PROFILES);
+    expect(observed.calls).toBe(0);
     expect(observed.value.total).toBe(PROFILES);
     expect(observed.value.tier3Manufacturers).toBeUndefined();
+    // A write to one manufacturer's inputs re-checks that manufacturer only.
+    await pool.query('update catalog_visible set refreshed_at=refreshed_at where profile_id=(select profile_id from catalog_visible order by profile_id limit 1)');
+    const touched = await guardCalls((service) => service.overview(filter(), actors.operator, 'en'));
+    expect(touched.calls).toBe(1);
+    expect(touched.value.total).toBe(PROFILES);
   });
 
   it('offers only commodity types of the visible catalogue, never unused or retired values, to catalogue readers', async () => {

@@ -140,7 +140,7 @@ export class CatalogPullService{
  search(authorization:string|undefined,f:CatalogFilter,ip:string|null=null){
   return this.read(authorization,pullRequest('/v1/pull/catalog',ip),async (tx,_organizationId,policy)=>{
    assertOverviewFiltersAllowed(f,!!policy.can('operator','tier.read_products','a_register'));
-   const where=and(...this.catalog.buildConditions(f,'public','independent'),sql`catalog_projection_current(catalog_visible.profile_id)`)!;
+   const where=and(...this.catalog.buildConditions(f,'public','independent'),sql`catalog_projection_current_cached(catalog_visible.profile_id)`)!;
    const total=(await tx.execute<{total:number}>(sql`select count(*)::int as total from catalog_visible where ${where}`)).rows[0]!.total;
    const ids=(await tx.execute<{id:string}>(sql`select profile_id as id from catalog_visible where ${where} order by ${sql.join(catalogOrder(f.sort,'public'),sql`, `)}
      limit ${f.pageSize} offset ${(f.page-1)*f.pageSize}`)).rows;

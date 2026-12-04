@@ -55,7 +55,7 @@ with chosen as (
  left join dictionary_entry legal_form on legal_form.id=m.legal_form_id
  left join chosen personnel on personnel.profile_id=p.id and personnel.organization_id=p.organization_id and personnel.kind='personnel'
  left join personnel n on n.section_revision_id=personnel.revision_id and n.organization_id=personnel.organization_id
- left join public.catalog_visible published on published.profile_id=p.id and published.organization_id=p.organization_id and catalog_projection_current(p.id)
+ left join public.catalog_visible published on published.profile_id=p.id and published.organization_id=p.organization_id and catalog_projection_current_cached(p.id)
  left join lateral(select array_agg(distinct e.code order by e.code) as codes from production_site s join dictionary_entry e on e.id=s.region_id
    where s.main_information_id=m.id and s.organization_id=m.organization_id and e.code<>'') regions on true
  ${capabilities.registryArchive ? sql`where not exists(select from public.admin_registry_state archive where archive.profile_id=p.id and archive.archived)` : sql``}

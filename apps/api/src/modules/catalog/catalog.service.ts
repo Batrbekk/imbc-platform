@@ -185,7 +185,7 @@ export class CatalogService {
     if (f.productTier3 !== undefined && !tier3Either) where.push(eq(hasCurrentTier3(t.profileId),f.productTier3));
     if (f.agarYear !== undefined) {
       const status=f.agarStatus?sql`and a.status=${f.agarStatus}`:sql``;
-      where.push(sql`catalog_projection_current(${t.profileId}) and exists (
+      where.push(sql`catalog_projection_current_cached(${t.profileId}) and exists (
         select 1 from agar_program_participant a where a.profile_id=${t.profileId}
           and a.program_year=${f.agarYear} ${status}
       )`);
@@ -244,7 +244,7 @@ export class CatalogService {
         }),total,page:f.page,pageSize:f.pageSize});
       }
       const conditions=this.buildConditions(f,v2?'public':'legacy',v2?'same-product':'independent',workOwner);
-      if(v2)conditions.push(sql`catalog_projection_current(${t.profileId})`);
+      if(v2)conditions.push(sql`catalog_projection_current_cached(${t.profileId})`);
       const where=conditions.length?and(...conditions):undefined;
       const totals=await tx.select({total:sql<number>`count(*)`.mapWith(Number)}).from(t).where(where);
       const rows=await tx.select({profileId:t.profileId,bin:t.bin,nameEn:t.nameEn,nameRu:t.nameRu,region:t.region,
@@ -281,7 +281,7 @@ export class CatalogService {
     });
   }
   async publicCompany(tx:Database,profileId:string,role:Role,actor?:AuthUser):Promise<CatalogPublicCompany>{
-    const coherent=(await tx.execute<{valid:boolean}>(sql`select catalog_projection_current(${profileId}) as valid`)).rows[0]?.valid;
+    const coherent=(await tx.execute<{valid:boolean}>(sql`select catalog_projection_current_cached(${profileId}) as valid`)).rows[0]?.valid;
     if(!coherent)throw new ProblemException(404,'not_found','Компания не найдена');
     const base=await this.companyFromSnapshot(tx,profileId,role,'current',actor);
     const found=(await tx.execute<{card:Record<string,unknown>;regions:string[];legalForm:string|null}>(sql`select card,array(select code from catalog_profile_facet f
@@ -331,7 +331,7 @@ export class CatalogService {
       if(kind==='main_information' && data && 'legalInformation' in data) legal=data.legalInformation;
       selectedSections.push({kind,revisionId:r?.revisionId??null,basis,state:r?.state??null,data});
     }
-    const visible=(await tx.execute<{visible:boolean}>(sql`select catalog_projection_current(${profileId}) as visible`)).rows[0]?.visible;
+    const visible=(await tx.execute<{visible:boolean}>(sql`select catalog_projection_current_cached(${profileId}) as visible`)).rows[0]?.visible;
     const {organizationName,...fields}=p;
     const {nameNormalized:_search,...names}=catalogCompanyNames(p.bin,organizationName,legal?.legalName,legal?.alternativeName,legal?.legalForm);
     return catalogInternalCompanySchema.parse({contractVersion:2,view:'internal',profileId,...fields,...names,profileRegisteredAt:new Date(p.profileRegisteredAt).toISOString(),
@@ -426,7 +426,7 @@ export class CatalogService {
       const canReadAgar=canReadProducts || (overview && actor.role==='observer' && auth?.scope==='visible' && auth.policy.can(actor.role,'catalog.search','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible');
       assertOverviewFiltersAllowed(f,canReadProducts,canReadAgar);
       const criteria=this.buildConditions(f,'public','same-product',privateWorkTenant(f,actor,auth?.policy));
-      const conditions=[...criteria,sql`catalog_projection_current(${t.profileId})`],where=and(...conditions)!;
+      const conditions=[...criteria,sql`catalog_projection_current_cached(${t.profileId})`],where=and(...conditions)!;
       // OPR-31…34: the filter and the projection guard run once; both aggregates below read exactly this set in the same
       // repeatable-read snapshot instead of re-evaluating `catalog_projection_current` for every row of every statement.
       const ids=(await tx.execute<{ids:string[]}>(sql`select coalesce(array_agg(profile_id),'{}') as ids from catalog_visible where ${where}`)).rows[0]!.ids;
@@ -478,7 +478,7 @@ export class CatalogService {
     return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/commodity-types',async tx=>{
       // LATERAL … LIMIT 1, not EXISTS: the planner would turn EXISTS into a semi-join that checks every catalogue row.
       const {rows}=await tx.execute<{code:string}>(sql`select e.code from dictionary_entry e join dictionary d on d.id=e.dictionary_id and d.code='commodity_type'
-        cross join lateral (select 1 from catalog_visible c where e.code=any(c.commodity_types) and catalog_projection_current(c.profile_id) limit 1) offered
+        cross join lateral (select 1 from catalog_visible c where e.code=any(c.commodity_types) and catalog_projection_current_cached(c.profile_id) limit 1) offered
         where e.retired_at is null order by e.code`);
       return catalogCommodityTypesSchema.parse({codes:rows.map(row=>row.code)});
     });
