@@ -103,6 +103,11 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
   // Последний ответ отправки: у этого входа кода нет (его запросил другой вход меньше минуты назад).
   const noCodeForThisSignIn =
     !send.isPending && !send.isError && send.data?.reason === "too_soon" && send.data.codeActive === false;
+  // P1-12 (wave 2, the first `HTTP 400` on otp/verify): a code typed before this sign-in holds one is refused with
+  // `otp_expired` — while the first send is still in flight (the fixed test code 000000 is typed at once), during a
+  // resend (the new code consumes the old one), or after a second sign-in within a minute (`codeActive: false`, the
+  // earlier e-mail belongs to the other sign-in). The form waits for a code of this sign-in instead of sending it.
+  const awaitingCode = send.isIdle || send.isPending || noCodeForThisSignIn;
   const sendMessage =
     send.error instanceof ApiError && send.error.status === 429
       ? t(developmentCode ? "developmentTooSoon" : "tooSoon")
@@ -150,7 +155,7 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (code.length === 6 && !verify.isPending) verify.mutate();
+          if (code.length === 6 && !verify.isPending && !awaitingCode) verify.mutate();
         }}
       >
         <AuthField
@@ -166,7 +171,7 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
         <AuthSubmit
           label={t("button")}
           pending={verify.isPending}
-          disabled={code.length !== 6 || errorCode === "otp_locked" || errorCode === "otp_expired"}
+          disabled={code.length !== 6 || awaitingCode || errorCode === "otp_locked" || errorCode === "otp_expired"}
         />
       </form>
       <button

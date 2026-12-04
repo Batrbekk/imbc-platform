@@ -355,10 +355,10 @@ describe("переходы по состоянию сеанса (AUTH-03, AUTH-1
     expect(sends).toBe(2);
   });
 
-  it("AUTH-03: второй вход меньше чем через минуту — код этого входа ещё не выдан, виден отсчёт; устаревший код назван так", async () => {
+  it("AUTH-03, P1-12: второй вход меньше чем через минуту — код этого входа ещё не выдан, виден отсчёт; код из прежнего письма не уходит на проверку (без HTTP 400)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      stubApi({
+      const api = stubApi({
         "GET /api/auth/me": { body: me({ mfa: false, responsibility: false }) },
         "POST /api/auth/otp/send": () => Response.json({ sent: false, reason: "too_soon", retryAfter: 42, codeActive: false }),
         "POST /api/auth/otp/verify": problem(400, "otp_expired"),
@@ -369,9 +369,13 @@ describe("переходы по состоянию сеанса (AUTH-03, AUTH-1
       expect((resend as HTMLButtonElement).disabled).toBe(true);
       await act(async () => vi.advanceTimersByTimeAsync(2000));
       expect(await screen.findByText(ru.verify.sentElsewhereWait.replace("{seconds}", "40"))).toBeTruthy();
+      // Wave 2 (P1-12): this used to send the earlier e-mail's code and show «Код устарел» after `400 otp_expired`;
+      // now the form waits for a code of this sign-in and sends nothing.
       await user.type(screen.getByRole("textbox", { name: ru.verify.codeLabel }), "123456");
-      await user.click(screen.getByRole("button", { name: ru.verify.button }));
-      expect(await screen.findByText(ru.verify.expired)).toBeTruthy();
+      const submit = screen.getByRole("button", { name: ru.verify.button }) as HTMLButtonElement;
+      expect(submit.disabled).toBe(true);
+      fireEvent.submit(submit.closest("form")!);
+      expect(api.mock.calls.some(([url]) => String(url).endsWith("/otp/verify"))).toBe(false);
       expect(ru.verify.expired).toBe("Код устарел, запросите новый.");
     } finally {
       vi.useRealTimers();
@@ -406,6 +410,49 @@ describe("переходы по состоянию сеанса (AUTH-03, AUTH-1
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("P1-12: код, введённый пока отправка в пути (первая или повторная), не уходит на проверку — первого HTTP 400 нет", async () => {
+    let release: (() => void) | undefined;
+    let sends = 0;
+    const api = stubApi({
+      "GET /api/auth/me": { body: { ...me({ mfa: false, responsibility: false }), otpDelivery: "development_code" } },
+      "POST /api/auth/otp/send": () => {
+        sends++;
+        return new Promise<Response>((resolve) => {
+          release = () =>
+            resolve(Response.json({ sent: false, reason: "development_code", retryAfter: 0, expiresAt: new Date().toISOString() }));
+        });
+      },
+      "POST /api/auth/otp/verify": () => Response.json({ ok: true, responsibility: false }),
+    });
+    const { user } = renderRoute("/auth/verify?returnTo=%2Fcatalog", { locale: "ru" });
+    const field = await screen.findByRole("textbox", { name: ru.verify.codeLabel });
+    await waitFor(() => expect(sends).toBe(1));
+    // The fixed test code is typed at once, before the code of this sign-in exists.
+    await user.type(field, "000000");
+    const submit = screen.getByRole("button", { name: ru.verify.button }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.submit(submit.closest("form")!);
+    const verifies = () => api.mock.calls.filter(([url]) => String(url).endsWith("/otp/verify")).length;
+    expect(verifies()).toBe(0);
+    await act(async () => release!());
+    // The issued code clears the field (as for every new code); the code of this sign-in is accepted for checking.
+    await waitFor(() => expect((field as HTMLInputElement).value).toBe(""));
+    await user.type(field, "000000");
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    // A resend in flight consumes the current code: the form waits again.
+    await user.click(screen.getByRole("button", { name: ru.verify.developmentResend }));
+    await waitFor(() => expect(sends).toBe(2));
+    await user.type(field, "000000");
+    expect(submit.disabled).toBe(true);
+    expect(verifies()).toBe(0);
+    await act(async () => release!());
+    await waitFor(() => expect((field as HTMLInputElement).value).toBe(""));
+    await user.type(field, "000000");
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    await user.click(submit);
+    await waitFor(() => expect(verifies()).toBe(1));
   });
 
   it("AUTH-03: тестовая учётка с действующим кодом этого входа (too_soon, codeActive) — подсказка «код 000000»", async () => {
