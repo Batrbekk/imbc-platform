@@ -7,11 +7,12 @@ import { useFormat } from "@/i18n/format";
 import { serializeCatalog } from "@/lib/catalog-params";
 import { Icon } from "@/portal/ui/icon";
 
+import { AGAR_STATUS_ORDER, AGAR_STATUS_TONE } from "./agar-status";
+
 type Roster = NonNullable<CatalogOverview["agar"]>;
 type Status = (typeof AGAR_PROGRAM_STATUSES)[number];
-// `IMBC_DATA.agarStatuses` прототипа: рекомендации, реализация, оценка, приостановлены (KPI, полоса, легенда, расшифровка).
-const ORDER: readonly Status[] = ["recommendations_issued", "in_implementation", "under_assessment", "ceased"];
-const TONE: Record<Status, string> = { under_assessment: "assessment", recommendations_issued: "recommended", in_implementation: "implementation", ceased: "ceased" };
+// Порядок и тон статусов — общие с реестром участников AGAR/CDP (agar-status.ts).
+const ORDER = AGAR_STATUS_ORDER, TONE = AGAR_STATUS_TONE;
 
 export function AgarOverview({ data, publishedRegister = false, publishedOnly = false }: { data: Roster; publishedRegister?: boolean; publishedOnly?: boolean }) {
   const t = useTranslations("portal.overview.agar");

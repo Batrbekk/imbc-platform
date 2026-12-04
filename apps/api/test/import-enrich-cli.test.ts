@@ -38,13 +38,16 @@ describe('import-enrich: разбор режима', () => {
   });
 });
 
-// Designer's audit 02.12.2026: `retype` (workbook commodity types) and `lps-regions` (LPS region), each plan or apply.
-describe('import-enrich: подкоманды retype и lps-regions', () => {
+// Designer's audit 02.12.2026: `retype` (workbook commodity types) and `lps-regions` (LPS region), each plan or apply;
+// SME comment 03.12.2026: `agar-roster` (AGAR/CDP participants from column AF).
+describe('import-enrich: подкоманды retype, lps-regions и agar-roster', () => {
   it('принимает ровно «подкоманда plan|apply», без подкоманды — прежний import-enrich', () => {
-    expect(IMPORT_ENRICH_SUBCOMMANDS).toEqual(['retype', 'lps-regions']);
+    expect(IMPORT_ENRICH_SUBCOMMANDS).toEqual(['retype', 'lps-regions', 'agar-roster']);
     for (const command of IMPORT_ENRICH_SUBCOMMANDS)
       for (const mode of IMPORT_ENRICH_MODES)
-        expect(parseImportEnrichCommand([command, mode])).toEqual({ command, mode });
+        expect(parseImportEnrichCommand([command, mode])).toEqual(
+          command === 'agar-roster' ? { command, mode, flags: {} } : { command, mode },
+        );
     for (const mode of IMPORT_ENRICH_MODES)
       expect(parseImportEnrichCommand([mode])).toEqual({ command: 'enrich', mode });
   });
@@ -61,6 +64,10 @@ describe('import-enrich: подкоманды retype и lps-regions', () => {
       ['lps_regions', 'apply'],
       ['lps-regions', 'apply', '--force'],
       ['plan', 'retype'],
+      ['agar-roster'],
+      ['agar-roster', 'revert'],
+      ['agar-roster', 'PLAN'],
+      ['agar_roster', 'plan'],
     ])
       expect(() => parseImportEnrichCommand(args)).toThrow(IMPORT_ENRICH_USAGE);
   });

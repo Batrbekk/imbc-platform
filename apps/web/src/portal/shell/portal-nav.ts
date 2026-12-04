@@ -59,6 +59,15 @@ const localization = (to: string, labelKey = "portal.shell.localization"): Entry
   to,
   show: (role) => role === "observer" ? !!can(role, "lps.read_open_projects", "g_lps") : role !== "administrator" && !!can(role, "lps.read"),
 });
+// Реестр участников AGAR/CDP (IMBC-23/24; комментарий Специалиста IMBC от 03.12.2026): после «Локализации», у ролей с
+// правом чтения записей AGAR/CDP — SME и ГД IMBC (imbc_records.read, GEN-08).
+const agarCdp: Entry = {
+  id: "agar-cdp",
+  labelKey: "portal.shell.agarCdp",
+  icon: "chart-line-up",
+  to: "/imbc/agar-cdp",
+  show: (role, ctx) => ctx.organizationType === "imbc" && !!can(role, "imbc_records.read", "c_imbc"),
+};
 const audit = (labelKey: string): Entry => ({
   id: "audit",
   labelKey,
@@ -92,7 +101,7 @@ const NAV: Record<Role, Entry[]> = {
     { id:"news", labelKey:"portal.shell.news", icon:"newspaper", to:"/news", show:(role,ctx)=>ctx.organizationType==="operator" && !!can(role,"news.read") },
   ],
   observer: [overview, manufacturers, localization("/lps")],
-  director: [overview, manufacturers, localization("/lps"), audit("portal.shell.audit")],
+  director: [overview, manufacturers, localization("/lps"), agarCdp, audit("portal.shell.audit")],
   manufacturer: [
     {id:"overview",labelKey:"portal.shell.overview",icon:"squares-four",to:"/manufacturer/overview",show:(role,ctx)=>role==="manufacturer" && ctx.organizationType==="manufacturer" && !!can(role,"profile.read")},
     {
@@ -139,6 +148,7 @@ const NAV: Record<Role, Entry[]> = {
     manufacturers,
     {id:"diligence",labelKey:"portal.shell.diligence",icon:"shield-check",to:"/imbc/due-diligence",active:["/imbc/due-diligence","/imbc/profiles/:profileId/due-diligence"],show:(role,ctx)=>role==="expert"&&ctx.organizationType==="imbc"&&!!can(role,"imbc_records.edit")},
     localization("/lps", "portal.shell.localizationShort"),
+    agarCdp,
     {
       id: "forecast",
       labelKey: "portal.shell.forecastAndStr",

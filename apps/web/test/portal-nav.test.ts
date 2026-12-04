@@ -46,6 +46,7 @@ const EXPECTED: Record<Role, [string, string][]> = {
     ["overview", "/dashboard"],
     ["manufacturers", "/catalog"],
     ["localization", "/lps"],
+    ["agar-cdp", "/imbc/agar-cdp"],
     ["audit", "/admin/audit"],
   ],
   manufacturer: [
@@ -62,6 +63,7 @@ const EXPECTED: Record<Role, [string, string][]> = {
     ["manufacturers", "/catalog"],
     ["diligence","/imbc/due-diligence"],
     ["localization", "/lps"],
+    ["agar-cdp", "/imbc/agar-cdp"],
     ["forecast", "/imbc/forecast"],
     ["requests", "/imbc/requests"],
   ],
@@ -99,6 +101,7 @@ describe("portalNav: меню роли по прототипу и матрице
       "portal.shell.manufacturers",
       "portal.shell.diligence",
       "portal.shell.localizationShort",
+      "portal.shell.agarCdp",
       "portal.shell.forecastAndStr",
       "portal.shell.requests",
     ]);
@@ -122,7 +125,13 @@ describe("portalNav: меню роли по прототипу и матрице
     vi.mocked(contracts.can).mockImplementation((role, action, dataClass) =>
       action === "audit.read" ? null : actual.can(role, action, dataClass),
     );
-    expect(nav("director").map((item) => item.id)).toEqual(["overview", "manufacturers", "localization"]);
+    expect(nav("director").map((item) => item.id)).toEqual(["overview", "manufacturers", "localization", "agar-cdp"]);
+    // Реестр AGAR/CDP (IMBC-23/24): без права чтения записей AGAR/CDP пункта нет ни у SME, ни у ГД.
+    vi.mocked(contracts.can).mockImplementation((role, action, dataClass) =>
+      action === "imbc_records.read" ? null : actual.can(role, action, dataClass),
+    );
+    expect(nav("director").map((item) => item.id)).not.toContain("agar-cdp");
+    expect(nav("expert").map((item) => item.id)).not.toContain("agar-cdp");
     // Наблюдателю доступны только отдельные открытые проекты.
     expect(actual.can("observer", "lps.read")).toBeNull();
     expect(nav("observer").map((item) => item.id)).toContain("localization");

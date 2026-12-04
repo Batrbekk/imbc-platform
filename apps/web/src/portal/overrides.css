@@ -540,3 +540,13 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 .overview-coverage-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; color: var(--foreground); }
 /* Внутри карточки с overflow: hidden полоса — по верхнему краю самой карточки. */
 .refresh-region[data-refresh-dim] > .refresh-bar { top: 0; }
+
+/* Реестр участников AGAR/CDP (IMBC-23/24, комментарий Специалиста IMBC 03.12.2026): плитки сводки — те же, что в блоке
+   AGAR «Обзора», но это кнопки фильтра статуса. Выбранная плитка — рамка цветом статуса, у «Все участники» — основным. */
+[data-screen="AGAR-REG"] .agar-kpis { margin-top: 0; }
+[data-screen="AGAR-REG"] button.agar-kpi { font: inherit; cursor: pointer; }
+[data-screen="AGAR-REG"] button.agar-kpi:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+[data-screen="AGAR-REG"] button.agar-kpi[aria-pressed="true"] {
+  border-color: var(--agar-fill, var(--primary));
+  box-shadow: inset 0 0 0 1px var(--agar-fill, var(--primary));
+}

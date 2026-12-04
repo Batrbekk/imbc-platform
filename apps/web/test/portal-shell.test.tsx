@@ -365,7 +365,7 @@ describe("оболочка портала", () => {
     expect(mobile.map((a) => [a.dataset.view, a.getAttribute("href"), a.className])).toEqual(
       desktopLinks().map((a) => [a.dataset.view, a.getAttribute("href"), a.className.replace("top-nav-tab nav-item", "mobile-nav-item")]),
     );
-    expect(mobile.map((a) => a.dataset.view)).toEqual(["overview", "manufacturers", "localization", "audit"]);
+    expect(mobile.map((a) => a.dataset.view)).toEqual(["overview", "manufacturers", "localization", "agar-cdp", "audit"]);
 
     await user.click(mobile[1]!);
     await waitFor(() => expect(router.state.location.pathname).toBe("/catalog"));
@@ -427,9 +427,10 @@ describe("оболочка портала", () => {
       kk.portal.shell.overview,
       kk.portal.shell.manufacturers,
       kk.portal.shell.localization,
+      kk.portal.shell.agarCdp,
       kk.portal.shell.audit,
     ]);
-    expect(byId("mobile-role-nav").querySelectorAll("a")).toHaveLength(4);
+    expect(byId("mobile-role-nav").querySelectorAll("a")).toHaveLength(5);
     expect(byId("current-role-badge").textContent).toBe(kk.portal.roles.director);
   });
 

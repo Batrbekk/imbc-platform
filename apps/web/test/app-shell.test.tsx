@@ -377,8 +377,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     const { router, user } = renderRoute("/reviews", { locale: "en" });
 
     await screen.findByRole("heading", { level: 1, name: en.smeTasks.queue });
-    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.overview,en.portal.shell.tasks, en.portal.shell.manufacturers, en.portal.shell.diligence, en.portal.shell.localizationShort, en.portal.shell.forecastAndStr, en.portal.shell.requests]);
-    expect(menuHrefs()).toEqual(["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence", "/lps", "/imbc/forecast", "/imbc/requests"]);
+    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.overview,en.portal.shell.tasks, en.portal.shell.manufacturers, en.portal.shell.diligence, en.portal.shell.localizationShort, en.portal.shell.agarCdp, en.portal.shell.forecastAndStr, en.portal.shell.requests]);
+    expect(menuHrefs()).toEqual(["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence", "/lps", "/imbc/agar-cdp", "/imbc/forecast", "/imbc/requests"]);
     expect(activeHrefs()).toEqual(["/reviews"]);
 
     await user.click(screen.getByRole("link", { name: en.portal.shell.manufacturers }));
@@ -503,8 +503,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     const expected: [Me["user"]["role"], string[]][] = [
       ["operator", ["/dashboard", "/catalog", "/lps/operator", "/operator/requests", "/catalog/subscriptions", "/news"]],
       ["observer", ["/dashboard", "/catalog", "/lps"]],
-      ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
-      ["expert", ["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence", "/lps", "/imbc/forecast", "/imbc/requests"]],
+      ["director", ["/dashboard", "/catalog", "/lps", "/imbc/agar-cdp", "/admin/audit"]],
+      ["expert", ["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence", "/lps", "/imbc/agar-cdp", "/imbc/forecast", "/imbc/requests"]],
       ["manufacturer", ["/manufacturer/overview", "/profile", "/manufacturer/requests"]],
       ["administrator", ["/admin/overview","/admin/accounts","/admin/catalog", "/lps", "/admin/content/news", "/admin/system", "/admin/audit"]],
     ];
@@ -512,8 +512,9 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     const PROTOTYPE: Record<Me["user"]["role"], string[]> = {
       operator: ["overview", "manufacturers", "localization", "requests", "subscriptions", "news"],
       observer: ["overview", "manufacturers", "localization"],
-      director: ["overview", "manufacturers", "localization", "audit"],
-      expert: ["overview","tasks", "manufacturers","diligence", "localization", "forecast", "requests"],
+      // IMBC-23/24 (SME comment 03.12.2026): «AGAR/CDP» after «Localization», beyond the prototype menu (delta v1.4).
+      director: ["overview", "manufacturers", "localization", "agar", "audit"],
+      expert: ["overview","tasks", "manufacturers","diligence", "localization", "agar", "forecast", "requests"],
       manufacturer: ["overview", "profile", "requests"],
       administrator: ["overview","users","catalog", "localization", "content", "system", "audit"],
     };
@@ -541,6 +542,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         content: role === "administrator" && organizationType === "imbc" && can(role, "forecast.manage", "f_forecast") && "/admin/content/news",
         system: can(role, "pull_api.manage") && "/admin/system",
         audit: organizationType === "imbc" && can(role, "audit.read", "e_administration") && "/admin/audit",
+        agar: organizationType === "imbc" && can(role, "imbc_records.read", "c_imbc") && "/imbc/agar-cdp",
       };
       const fromPolicy = PROTOTYPE[role].map((id) => route[id]).filter(Boolean);
       expect(fromPolicy, role).toEqual(hrefs);

@@ -136,6 +136,7 @@
       "test/portal-inquiry-file-unit.test.ts",
       "test/catalog-pdf.test.ts",
       "test/agar-roster-input.test.ts",
+      "test/agar-roster-workbook.test.ts",
       "test/forecast-workbook.test.ts",
       "test/accounts.http.test.ts",
       "test/activity-audit-denial.test.ts",
@@ -268,7 +269,8 @@
     "test_publish": [
       "test/test-publish-imported.integration.test.ts",
       "test/import-enrichment.integration.test.ts",
-      "test/import-retype.integration.test.ts"
+      "test/import-retype.integration.test.ts",
+      "test/agar-roster-registry.integration.test.ts"
     ],
     "overview_read": [
       "test/overview-read.integration.test.ts"

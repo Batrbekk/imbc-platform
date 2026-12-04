@@ -44,6 +44,8 @@ const standards = (r) =>
     result('technical-requirements-' + (r === 'manufacturer' ? 'manufacturer' : 'staff')),
   );
 const lpsEntry = v('/lps', 'lps/entries', result('lps-entries'));
+// IMBC-23/24: the AGAR/CDP participant register of the SME and the IMBC General Director.
+const agarRoster = v('/imbc/agar-cdp', 'imbc/agar-participants', screen('AGAR-REG') + '[data-roster-total]');
 const lpsDash = (p) => v(p, 'lps/dashboard', result('lps-dashboard'));
 const lpsCo = v('/lps/companies', 'lps/companies', result('lps-companies'));
 const reviews = (p, a) => v(p, a, result('reviews'));
@@ -103,6 +105,7 @@ const roleMenus = {
     dashboard('director'),
     catalog,
     lps('director'),
+    agarRoster,
     v('/admin/audit', 'audit/director/events', screen('GD-audit') + ' [data-audit-kpi="entries"]'),
   ],
   manufacturer: (expanded) => [
@@ -121,6 +124,7 @@ const roleMenus = {
     catalog,
     v('/imbc/due-diligence', 'portal-diligence/journal', screen('SME-04') + '[data-journal-total]'),
     lpsEntry,
+    agarRoster,
     forecast('expert'),
     inquiry(inbox('expert'), 'expert'),
   ],
