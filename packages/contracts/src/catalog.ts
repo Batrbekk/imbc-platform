@@ -231,6 +231,14 @@ export const catalogOverviewSchema = dashboardSchema.extend({
 });
 export type CatalogOverview = z.infer<typeof catalogOverviewSchema>;
 
+/**
+ * Commodity types offered by at least one current catalogue profile (OPR-02): filter choices follow the prototype rule
+ * `unique(companies.flatMap(products.type))` — a dictionary value without a published product is not a choice, and a
+ * retired dictionary value never is (DATA-04).
+ */
+export const catalogCommodityTypesSchema = z.object({ codes: z.array(z.string()) });
+export type CatalogCommodityTypes = z.infer<typeof catalogCommodityTypesSchema>;
+
 /** Сериализация фильтров в query string (для API-клиента и ссылок в письмах). */
 export function catalogFilterToSearchParams(filter: Partial<CatalogFilter>): URLSearchParams {
   const params = new URLSearchParams();

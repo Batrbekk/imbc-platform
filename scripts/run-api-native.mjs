@@ -690,6 +690,7 @@ export async function runNative(options = {}) {
           owner_rulings_30_11: "current",
           adata_snapshot: "current",
           test_publish: "current",
+          overview_read: "current",
           historical33_restore: "restore33",
           legacy31_no_reset: "seed31",
           captured_process: "process",
