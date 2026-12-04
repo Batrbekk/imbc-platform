@@ -1,4 +1,5 @@
 import type { CatalogSelectionCapabilities } from './catalog-internal-query.js';
+import { projectionCacheInstalledSql, projectionGuard } from './projection-guard.js';
 import { privateWorkTenant } from './catalog-private-work.js';
 import { assertOverviewFiltersAllowed } from './catalog-overview.js';
 import {catalogAuthorityStream} from './catalog-authority-stream.js';
@@ -42,9 +43,9 @@ export class CatalogDeliveryService{
    // inside this authority snapshot; neither an empty selection table nor revoked privileges are a fallback.
    const snapshot=(await tx.execute<CatalogSelectionCapabilities & { now: Date }>(sql`
      select current_timestamp as now, to_regclass('public.profile_tier_selection') is not null as "manualTier",
-       to_regclass('public.admin_registry_state') is not null as "registryArchive"`)).rows[0]!;
-   const conditions=this.catalog.buildConditions(filters,selection==='all'?'internal':'public',groupAndType,privateWorkTenant(filters,actor,policy),snapshot.manualTier);
-   if(selection==='visible')conditions.push(sql`catalog_projection_current_cached(catalog_visible.profile_id)`);
+       to_regclass('public.admin_registry_state') is not null as "registryArchive", ${projectionCacheInstalledSql} as "projectionCache"`)).rows[0]!;
+   const conditions=this.catalog.buildConditions(filters,selection==='all'?'internal':'public',groupAndType,privateWorkTenant(filters,actor,policy),snapshot.manualTier,snapshot.projectionCache);
+   if(selection==='visible')conditions.push(projectionGuard(sql`catalog_visible.profile_id`,snapshot.projectionCache));
    const where=conditions.length?and(...conditions)!:sql`true`;
    const result=await readCatalogExportRows(tx,selection,where,certificateToday(new Date(snapshot.now)),{
      focal:!!policy.can(actor.role,'focal_point.read','b_manufacturer'),tier3:!!policy.can(actor.role,'tier.read_products','a_register'),

@@ -3,6 +3,7 @@ import { legalFormPrefixPhrases } from '@imbc/contracts';
 import { sql, type SQL } from 'drizzle-orm';
 import { profileCandidateRevisionSql } from '../profiles/profile-candidate.js';
 import { effectiveTierSql } from '../profiles/profile-tier.js';
+import { projectionGuard } from './projection-guard.js';
 const escapeRegex = (value: string) => value.replace(/[.*+?^$()|[\]\\{}]/g, (c) => '\\' + c);
 const FORM_PREFIX = '^\\s*(' + legalFormPrefixPhrases().map(escapeRegex).join('|') + ')(\\s+|(?=["«“„]))';
 /**
@@ -11,8 +12,8 @@ const FORM_PREFIX = '^\\s*(' + legalFormPrefixPhrases().map(escapeRegex).join('|
  */
 export const companySortNameSql = (name: SQL) => sql`lower(btrim(regexp_replace(${name},${FORM_PREFIX},'','i'),${' "«»“”„'}))`;
 /** Bounded relational projection of the current producer graph, including incomplete profiles. No Class C rows. */
-export type CatalogSelectionCapabilities = { manualTier: boolean; registryArchive: boolean };
-export const currentCatalogCapabilities = { manualTier: true, registryArchive: true } satisfies CatalogSelectionCapabilities;
+export type CatalogSelectionCapabilities = { manualTier: boolean; registryArchive: boolean; projectionCache: boolean };
+export const currentCatalogCapabilities = { manualTier: true, registryArchive: true, projectionCache: true } satisfies CatalogSelectionCapabilities;
 export function catalogInternalCte(capabilities: CatalogSelectionCapabilities = currentCatalogCapabilities){return sql`
 with chosen as (
  select s.profile_id,s.organization_id,s.kind,r.id as revision_id from profile_section s
@@ -55,7 +56,7 @@ with chosen as (
  left join dictionary_entry legal_form on legal_form.id=m.legal_form_id
  left join chosen personnel on personnel.profile_id=p.id and personnel.organization_id=p.organization_id and personnel.kind='personnel'
  left join personnel n on n.section_revision_id=personnel.revision_id and n.organization_id=personnel.organization_id
- left join public.catalog_visible published on published.profile_id=p.id and published.organization_id=p.organization_id and catalog_projection_current_cached(p.id)
+ left join public.catalog_visible published on published.profile_id=p.id and published.organization_id=p.organization_id and ${projectionGuard(sql`p.id`, capabilities.projectionCache)}
  left join lateral(select array_agg(distinct e.code order by e.code) as codes from production_site s join dictionary_entry e on e.id=s.region_id
    where s.main_information_id=m.id and s.organization_id=m.organization_id and e.code<>'') regions on true
  ${capabilities.registryArchive ? sql`where not exists(select from public.admin_registry_state archive where archive.profile_id=p.id and archive.archived)` : sql``}

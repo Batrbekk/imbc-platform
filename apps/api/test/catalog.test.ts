@@ -75,4 +75,13 @@ describe('условия фильтров каталога (OPR-02, OPR-04)', ()
     expect(conditions({ tier: 'tier_2', productTier3: 'true' })).toHaveLength(2);
     expect(conditions({ productTier3: 'false' })).toHaveLength(1);
   });
+
+  it('NFR-06: без миграции 0121 (подписки во время обновления) условия используют полную проверку проекции', () => {
+    const query = catalogFilterSchema.parse({ tier: 'tier_3', productTier3: 'true', agarYear: '2026' });
+    const render = (cache: boolean) => service.buildConditions(query, 'public', 'independent', null, true, cache)
+      .map((c) => new PgDialect().sqlToQuery(c).sql).join(' ');
+    expect(render(true)).toContain('catalog_projection_current_cached(');
+    expect(render(false)).not.toContain('catalog_projection_current_cached(');
+    expect(render(false).match(/catalog_projection_current\(/g)).toHaveLength(2);
+  });
 });
