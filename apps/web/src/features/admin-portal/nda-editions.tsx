@@ -377,8 +377,10 @@ function DocumentWindow({
         await api("/v1/admin/nda/versions/" + target.legacy, { signal, headers: headers(scope) }),
       );
       if (value.versionNumber !== target.legacy) throw Error("NDA version mismatch");
-      // The single text of an earlier version is the Russian one (0088 publishes `texts->>'ru'` into it).
-      return { texts: { ru: value.body, kk: "", en: "" }, notes: "", requireReacceptance: false };
+      // P2-19 (wave 2): a version published before the editions has one text, and every language reads that same
+      // text (`localizedNdaText` falls back to `body` without an edition). The copy keeps the full text in RU, KK
+      // and EN, so each field matches what v1 shows in that language; the administrator then edits the translations.
+      return { texts: { ru: value.body, kk: value.body, en: value.body }, notes: "", requireReacceptance: false };
     },
   });
   const q = useQuery({
