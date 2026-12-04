@@ -95,6 +95,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
     common = useTranslations("common"),
     ui = useTranslations("portal.ui"),
     states = useTranslations("agarCdp.statuses"),
+    field = useTranslations("smeField"),
     locale = useLocale(),
     small = useSmallScreen();
   const [offset, setOffset] = useState(0),
@@ -233,20 +234,36 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
                   <Badge label={t(surveyState.label)} tone={surveyState.tone} />
                 </div>
                 <p className="section-subtitle">{t("development.surveyHint")}</p>
-                {latest && (
-                  <div className={"mfr-dev-survey-date" + (outcome ? " grid gap-3 sm:grid-cols-2" : "")}>
-                    {outcome && (
-                      <Property label={t("development.surveyPrevious")}>
-                        <time className="tabular-nums" dateTime={outcome.visitStartedOn}>
-                          {f.date(outcome.visitStartedOn)}
-                        </time>
-                      </Property>
-                    )}
+                {/* P1-11 (wave 2): an open request shows only when it was sent; a closed one — the visit date of its
+                    result and, for a positive result, its validity («Срок действия», prototype SmeFieldReview), with no
+                    «Запрос отправлен» left over. */}
+                {latest && !outcome && (
+                  <div className="mfr-dev-survey-date">
                     <Property label={t("development.sent")}>
                       <time className="tabular-nums" dateTime={latest.requestedAt}>
                         {f.date(latest.requestedAt)}
                       </time>
                     </Property>
+                  </div>
+                )}
+                {outcome && (
+                  <div className={"mfr-dev-survey-date" + (outcome.result === "yes" ? " grid gap-3 sm:grid-cols-2" : "")}>
+                    <Property label={t("development.surveyPrevious")}>
+                      <time className="tabular-nums" dateTime={outcome.visitStartedOn}>
+                        {f.date(outcome.visitStartedOn)}
+                      </time>
+                    </Property>
+                    {outcome.result === "yes" && outcome.expiresOn !== undefined && (
+                      <Property label={field("validity")}>
+                        {outcome.expiresOn === null ? (
+                          field("indefinite")
+                        ) : (
+                          <time className="tabular-nums" dateTime={outcome.expiresOn}>
+                            {f.date(outcome.expiresOn)}
+                          </time>
+                        )}
+                      </Property>
+                    )}
                   </div>
                 )}
                 {(!latest || outcome) && (

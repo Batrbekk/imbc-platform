@@ -457,6 +457,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const old = smeSurveyFieldViewSchema.parse(await (await call('expert', oldPath)).json());
       expect(old.requestedSite).toBeNull();
       expect(old.resultSite).toEqual(site);
+      // P1-11 (wave 2): «Развитие» reads the validity of a positive result (no end date here); a negative result has none.
+      const closed = await rs.ownList(g.actor, g.profile, { offset: '0', limit: '10' }, null);
+      expect(closed.items.map((x) => x.outcome?.result)).toEqual(['yes', 'no']);
+      expect(closed.items[0]!.outcome).toMatchObject({ result: 'yes', visitStartedOn: today, expiresOn: null });
+      expect(closed.items[1]!.outcome?.expiresOn ?? null).toBeNull();
+      expect(JSON.stringify(closed)).not.toContain(signed.reportFileId);
     });
     it('records a planned visit without a request, preserves its actual site after publication and never offers it to close another task', async () => {
       const g = await seedSubmissionProfile(pool);

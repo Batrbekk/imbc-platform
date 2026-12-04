@@ -201,12 +201,18 @@ export const siteSurveyRequestListSchema = z.strictObject({
 export type SiteSurveyRequestList = z.infer<typeof siteSurveyRequestListSchema>;
 /**
  * P1-11: the manufacturer's own request with the outcome the SME closed it with (IMBC-20, prototype «Развитие»):
- * only the result and the visit dates; the report, its expiry, the comment and the author stay with IMBC.
+ * the result, the visit dates and (wave 2) the validity of a positive result; the report, the comment and the author
+ * stay with IMBC.
  */
 export const siteSurveyRequestOutcomeSchema = z.strictObject({
   result: z.enum(SITE_SURVEY_RESULTS),
   visitStartedOn: day,
   visitEndedOn: day.nullable(),
+  /**
+   * P1-11 (wave 2): how long a positive result counts («Срок действия», prototype SmeFieldReview `validity`);
+   * null — without an end date. Absent for a negative result and from an API before wave 2.
+   */
+  expiresOn: day.nullable().optional(),
   completedAt: siteSurveyTimestampSchema,
 });
 export const siteSurveyOwnRequestSchema = siteSurveyRequestReadSchema.extend({
