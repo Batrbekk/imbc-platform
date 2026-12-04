@@ -227,7 +227,7 @@ try {
           pair[side] = { geometry, file: f };
           if (side === 'candidate') {
             if (width > 768) {
-              await forecast.locator('thead th').nth(4).getByRole('button').click();
+              await forecast.locator('thead th[data-column="Total_Estimated_until_2031"]').getByRole('button').click();
               await forecast.locator('thead th[aria-sort="ascending"]').waitFor();
               const first = forecast.locator('tbody tr').first();
               if (!(await first.innerText()).includes('Module 12')) throw Error('full sort');

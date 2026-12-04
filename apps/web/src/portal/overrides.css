@@ -257,6 +257,35 @@
 .forecast-table th[data-column="Total_Estimated_until_2031"] .sort-header-button > span { text-align: end; }
 .forecast-table [data-column="Total_Estimated_until_2031"] { font-variant-numeric: tabular-nums; }
 .forecast-table .row-actions-cell { padding-inline-end: var(--space-4); }
+/* Решение IMBC 04.12.2026: the forecast table shows every column of the book (book-columns.ts). It is wider than the
+ * card on a narrower screen, so it scrolls inside the card, not the page; the first column and «Действия» stay in place.
+ * Separate borders: with collapsed borders a sticky cell leaves its row line behind. Long texts are three lines with
+ * the full value in `title` and in the item panel; headings keep the weight of the other headings. */
+.forecast-table-scroll { width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.forecast-table { border-collapse: separate; border-spacing: 0; }
+.forecast-table th[data-column] { font-weight: 500; }
+.forecast-table th { vertical-align: bottom; }
+.forecast-table .forecast-plain-heading { display: block; padding-block: 2px; }
+/* `numeric` columns of book-columns.ts: tabular figures on the right, the heading above them. */
+.forecast-table :is(th, td)[data-align="number"] { text-align: end; font-variant-numeric: tabular-nums; }
+.forecast-table th[data-align="number"] .sort-header-button { justify-content: flex-end; }
+.forecast-table th[data-align="number"] .sort-header-button > span { text-align: end; }
+.forecast-table :is(th, td):is(.forecast-pin-start, .row-actions-cell) { position: sticky; z-index: 1; background: var(--card); }
+.forecast-table th:is(.forecast-pin-start, .row-actions-cell),
+.forecast-table tbody tr:hover > :is(.forecast-pin-start, .row-actions-cell) { background: var(--surface-muted); }
+.forecast-table .forecast-pin-start { inset-inline-start: 0; }
+.forecast-table .row-actions-cell { inset-inline-end: 0; }
+/* The divider of a pinned column shows only while columns are hidden under it (`useScrollEdges` in grid.tsx). */
+.forecast-table-scroll[data-hidden-start] .forecast-pin-start { box-shadow: inset -1px 0 0 var(--border), 6px 0 8px -6px rgb(15 23 42 / 0.18); }
+.forecast-table-scroll[data-hidden-end] .row-actions-cell { box-shadow: inset 1px 0 0 var(--border), -6px 0 8px -6px rgb(15 23 42 / 0.18); }
+/* The forecast item panel lists every book field as label/value rows; the panel body already has the inner padding. */
+.forecast-detail-fields { margin: 0; }
+.forecast-detail-fields .kv-row { grid-template-columns: minmax(120px, 35%) minmax(0, 1fr); align-items: baseline; padding-inline: 0; }
+/* Phone: label above value over the full width, as the profile rows (mobile.css puts both in the first column). */
+@media (max-width: 580px) {
+  .forecast-detail-fields .kv-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); }
+}
+.forecast-clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 /* P2-03 (QA 02.12.2026), ux-patterns «Языки и мобильный режим»: on a phone every target is at least 44 × 44 px.
  * Controls grow to the size; text links inside a line (map attribution, e-mail and phone) get a 44 px tall hit area
  * from padding that the negative margin takes back, so the line and its neighbours do not move. */
