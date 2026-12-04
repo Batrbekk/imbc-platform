@@ -758,7 +758,7 @@ describe("опубликованная карточка и внутренние 
     open("administrator", distinctEditions().card);
     const internal = await screen.findByRole("region", {name: "Current profile revisions"});
     const about = screen.getByRole("region", {name: company.tab.about});
-    expect(screen.getByRole("heading", {name: "Published catalogue profile"})).toBeTruthy();
+    expect(screen.getByRole("heading", {name: "Published registry profile"})).toBeTruthy();
     expect(screen.getByRole("link", {name: "Current profile revisions"}).getAttribute("href")).toBe("#" + internal.id);
     expect(within(about).getByText(publishedAddress)).toBeTruthy();
     expect(within(about).queryByText(pendingAddress)).toBeNull();

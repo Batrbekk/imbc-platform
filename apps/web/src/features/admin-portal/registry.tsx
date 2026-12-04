@@ -5,7 +5,7 @@
 import {adminRegistryPage,adminRegistryReceipt,CATALOG_DOWNLOAD_CONTEXT_HEADER,can,catalogDownloadContext,type AdminRegistryRow} from '@imbc/contracts';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useEffect,useEffectEvent,useState} from 'react';
-import {useSearchParams} from 'react-router';
+import {Navigate,useSearchParams} from 'react-router';
 import {useTranslations} from 'use-intl';
 import {PageTitle} from '@/components/app/page-title';
 import {SessionStatus} from '@/components/auth/session-status';
@@ -22,9 +22,7 @@ import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
 import {Pagination} from '@/portal/ui/pagination';
 import {Panel} from '@/portal/ui/panel';
 import {RowMenu} from '@/portal/ui/row-menu';
-import {Tabs} from '@/portal/ui/tabs';
 import {useSmallScreen} from '@/portal/ui/use-small-screen';
-import {AdministratorProjects} from '@/features/role-projects/page';
 import {CompanySyncPanel,type CompanySyncTarget} from './company-sync';
 
 export function AdminRegistry(){
@@ -39,24 +37,20 @@ export function AdminRegistry(){
 }
 
 type Intent={row:AdminRegistryRow;key:string};
-function CatalogTabs({current}:{current:'manufacturers'|'localization'}){
- const t=useTranslations('adminRegistry'),[,setSearch]=useSearchParams();
- return <Tabs scope={t('title')} items={[['manufacturers',t('manufacturers')],['localization',t('localization')]]} current={current} onChange={v=>{if(v!==current)setSearch(v==='localization'?{tab:v}:{},{replace:false});}}/>;
-}
 
 function Registry({authority,catalogue}:{authority:CatalogAuthority;catalogue:boolean}){
  const t=useTranslations('adminRegistry'),client=useQueryClient(),[search]=useSearchParams(),small=useSmallScreen();
- const tab=search.get('tab')==='localization'?'localization':'manufacturers';
  const [intent,setIntent]=useState<Intent|null>(null),[lookup,setLookup]=useState<{profileId:string;bin:string|null;name:string}|null>(null),[sync,setSync]=useState<CompanySyncTarget|null>(null);
  const [wasSmall,setWasSmall]=useState(small);if(wasSmall!==small){setWasSmall(small);setIntent(null);setLookup(null);setSync(null);}
  const canSync=can('administrator','external_sync.run')!==null;
  const refresh=()=>client.invalidateQueries({predicate:q=>q.queryKey[0]==='catalog'});
- if(tab==='localization')return <AdministratorProjects navigation={<CatalogTabs current="localization"/>}/>;
+ // Замечание IMBC 03.12.2026: проекты по локализации — свой пункт меню «Локализация» (/lps); прежняя вкладка ведёт туда.
+ if(search.get('tab')==='localization')return <Navigate to="/lps" replace/>;
  const confirm=!small&&intent?<Confirm key={intent.key} intent={intent} authority={authority} dismiss={()=>setIntent(null)} refresh={refresh}/>:null;
  const resolving=lookup&&!intent?<ResolveRow key={lookup.profileId} target={lookup} authority={authority} found={row=>{setLookup(null);setIntent({row,key:crypto.randomUUID()});}} cancel={()=>setLookup(null)}/>:null;
- if(!catalogue)return <section data-screen="ADM-03" className="space-y-5"><PageTitle title={t('title')}/><CatalogTabs current="manufacturers"/><Archived authority={authority} restore={row=>setIntent({row,key:crypto.randomUUID()})}/>{confirm}</section>;
+ if(!catalogue)return <section data-screen="ADM-03" className="space-y-5"><PageTitle title={t('title')}/><Archived authority={authority} restore={row=>setIntent({row,key:crypto.randomUUID()})}/>{confirm}</section>;
  return <>
-  <EmbeddedCataloguePage tabs={<CatalogTabs current="manufacturers"/>}
+  <EmbeddedCataloguePage
    menuExtras={(row,isSmall)=>isSmall?[]:[...(canSync?[{id:'company-sync',label:t('syncCompany'),icon:'arrows-clockwise',onSelect:()=>setSync({profileId:row.profileId,name:row.nameRu})}]:[]),{id:'company-toggle',label:t('archiveCompany'),icon:'power',danger:true,onSelect:()=>setLookup({profileId:row.profileId,bin:row.bin??null,name:row.nameRu})}]}
    after={<Archived authority={authority} restore={row=>setIntent({row,key:crypto.randomUUID()})}/>}/>
   {resolving}{confirm}

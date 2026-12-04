@@ -72,7 +72,7 @@ const labels = {
   quantity: ['Саны', 'Количество', 'Quantity'],
   equipmentProducts: ['Өнім', 'Продукция', 'Products'],
   group: ['Тауар тобы', 'Товарная группа', 'Commodity group'],
-  category: ['Тауар түрі', 'Товарный вид', 'Product type'],
+  category: ['Тауар түрі', 'Тип товара', 'Commodity type'],
   tnved: ['СЭҚ ТН', 'ТН ВЭД', 'TN VED'],
   kpved: ['ЭҚТ ӨЖ', 'КПВЭД', 'KPVED'],
   capacity: ['Өндірістік қуат', 'Мощность', 'Production capacity'],
