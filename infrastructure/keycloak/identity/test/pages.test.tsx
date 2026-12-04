@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { KcContext } from "../src/login/KcContext";
 import KcPage from "../src/login/KcPage";
 import { copy, type Locale } from "../src/login/translations";
+import { SUPPORT_EMAIL } from "../src/login/support";
 import { createPreviewContext } from "../src/preview";
 
 /*
@@ -132,6 +133,11 @@ describe("страницы сервиса идентификации", () => {
         expect(Object.values(copy[locale])).toContain(headings[0]!.textContent);
         expect(document.documentElement.lang).toBe(locale);
         expect(document.body.dataset.auth).toBeTruthy();
+        // Строка поддержки внизу рабочей зоны — на каждой странице, на языке страницы, ссылка mailto.
+        const support = container.querySelector("section#auth-screen > .auth-work > .auth-support");
+        expect(support?.querySelector("span")?.textContent).toBe(copy[locale].support);
+        const mail = support?.querySelector<HTMLAnchorElement>("a.auth-support-link");
+        expect([mail?.getAttribute("href"), mail?.textContent]).toEqual([`mailto:${SUPPORT_EMAIL}`, SUPPORT_EMAIL]);
       });
     }
   }

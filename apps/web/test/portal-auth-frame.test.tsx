@@ -1,5 +1,5 @@
 // Рамка и общие части экранов входа по утверждённому дизайну (js/auth.js прототипа).
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -7,6 +7,7 @@ import { AuthLayout } from "@/routes/auth/layout";
 import { AuthCard } from "@/portal/auth/auth-card";
 import { AuthField } from "@/portal/auth/auth-field";
 import { AuthFrame } from "@/portal/auth/auth-frame";
+import { SUPPORT_EMAIL } from "@/portal/auth/support";
 import { AuthAgree, AuthDetails, AuthError, AuthLink, AuthRecord, AuthSubmit } from "@/portal/auth/auth-parts";
 
 import en from "../messages/en.json";
@@ -37,7 +38,7 @@ describe("AuthFrame", () => {
     // Рабочая зона — первой в DOM (форма читается раньше панели), колонки расставляет auth-layout.css.
     expect(Array.from(section.children).map((c) => c.tagName + "." + classes(c))).toEqual(["DIV.auth-work", "ASIDE.auth-panel"]);
     const work = section.querySelector(":scope > .auth-work")!;
-    expect(Array.from(work.children).map((c) => classes(c))).toEqual(["auth-bar", "auth-content"]);
+    expect(Array.from(work.children).map((c) => classes(c))).toEqual(["auth-bar", "auth-content", "auth-support"]);
     const inner = work.querySelector(":scope > .auth-bar > .auth-bar-inner")!;
     const brand = inner.children[0]!;
     expect(brand.tagName).toBe("SPAN");
@@ -56,6 +57,23 @@ describe("AuthFrame", () => {
     expect(content.getAttribute("data-auth-view")).toBe("login");
     expect(content.querySelector("#child")).toBeTruthy();
     expect(document.getElementById("portal-header")).toBeNull();
+  });
+
+  it("строка поддержки внизу рабочей зоны: текст на kk, ru и en, адрес — ссылка mailto из support.ts", () => {
+    for (const [locale, messages] of [
+      ["kk", kk],
+      ["ru", ru],
+      ["en", en],
+    ] as const) {
+      renderRoute("/", { locale, routes: frame("login") });
+      const support = q(".auth-work > p.auth-support");
+      expect(support.querySelector("span")!.textContent).toBe(messages.portal.auth.support);
+      const link = support.querySelector<HTMLAnchorElement>("a.auth-support-link")!;
+      expect([link.getAttribute("href"), link.textContent]).toEqual([`mailto:${SUPPORT_EMAIL}`, SUPPORT_EMAIL]);
+      expect(support.textContent).toBe(`${messages.portal.auth.support} ${SUPPORT_EMAIL}`);
+      cleanup();
+    }
+    expect(SUPPORT_EMAIL).toBe("support@imbc.kz");
   });
 
   it("body[data-auth] ставится, обновляется при смене экрана и снимается при размонтировании (show/hide)", async () => {

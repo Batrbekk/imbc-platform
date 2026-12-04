@@ -94,6 +94,14 @@ test('логотип IMBC темы — побайтные копии apps/web/sr
   }
 });
 
+test('адрес поддержки темы — побайтная копия apps/web/src/portal/auth/support.ts (одна правка адреса)', () => {
+  const source = readFileSync(join(root, 'apps/web/src/portal/auth/support.ts'));
+  const copy = join(theme, 'src/login/support.ts');
+  assert.ok(existsSync(copy), 'нет src/login/support.ts');
+  assert.ok(source.equals(readFileSync(copy)), 'src/login/support.ts отличается от apps/web/src/portal/auth/support.ts: обновите копию (cp -p)');
+  assert.match(source.toString('utf8'), /^export const SUPPORT_EMAIL = "[^"@\s]+@[^"@\s]+";$/m, 'SUPPORT_EMAIL — один адрес');
+});
+
 test('src/portal/portal.css импортирует копии в порядке прототипа и больше ничего не содержит', () => {
   const path = join(themePortal, 'portal.css');
   assert.ok(existsSync(path), 'нет src/portal/portal.css');

@@ -88,7 +88,7 @@ export const WORKBOOK_TYPES: readonly WorkbookType[] = [
   {
     code: 'atms',
     group: 'B',
-    names: { kk: 'Автоматтар мен терминалдар (ATM)', ru: 'Автоматы и терминалы (ATM)', en: 'ATMs' },
+    names: { kk: 'Сауда және төлем терминалдары', ru: 'Торговые и платёжные терминалы', en: 'ATMs' },
   },
   {
     code: 'chemicals_oils_paints',

@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BrandMark, BrandWordmark } from "./brand";
 import type { KcContext } from "./KcContext";
 import { Icon } from "./parts";
+import { SUPPORT_EMAIL } from "./support";
 import { languageOrder, languages, type Copy, type Locale } from "./translations";
 
 /**
  * Рамка страниц сервиса идентификации (NFR-15, редизайн 03.12.2026) — та же разметка, что AuthFrame приложения
  * (apps/web/src/portal/auth/auth-frame.tsx; сверяет apps/web/test/auth-frame-parity.test.ts): от 1024 px слева
  * тёмная панель IMBC, справа форма; уже — шапка 56 px с логотипом и языком (src/portal/auth-layout.css).
- * `body[data-auth]` (его ждёт auth.css) ставится на время показа.
+ * Внизу рабочей зоны — строка поддержки (`AuthSupport`). `body[data-auth]` (его ждёт auth.css) ставится на время показа.
  */
 export function AuthFrame(props: { view: string; kc: KcContext; t: Copy; locale: Locale; children: ReactNode }) {
   const { view, kc, t, locale, children } = props;
@@ -35,6 +36,7 @@ export function AuthFrame(props: { view: string; kc: KcContext; t: Copy; locale:
           <div className="auth-content" data-auth-view={view}>
             {children}
           </div>
+          <AuthSupport t={t} />
         </div>
         <AuthPanel t={t} />
       </section>
@@ -42,6 +44,20 @@ export function AuthFrame(props: { view: string; kc: KcContext; t: Copy; locale:
   );
 }
 
+/**
+ * Строка поддержки внизу рабочей зоны — AuthSupport приложения: «Проблемы со входом?» и ссылка mailto на адрес
+ * из `support.ts` (побайтная копия apps/web/src/portal/auth/support.ts).
+ */
+export function AuthSupport({ t }: { t: Copy }) {
+  return (
+    <p className="auth-support">
+      <span>{t.support}</span>{" "}
+      <a className="auth-support-link" href={`mailto:${SUPPORT_EMAIL}`}>
+        {SUPPORT_EMAIL}
+      </a>
+    </p>
+  );
+}
 
 /** Подпись под логотипом — название организации из logoAlt без «IMBC — » (как brandCaption приложения). */
 function brandCaption(logoAlt: string) {
