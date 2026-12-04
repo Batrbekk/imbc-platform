@@ -103,7 +103,7 @@ export function useDictionaryFilter({
       ? t("choicesLoading")
       : !items.length
         ? t("choicesEmpty")
-        : page && page.total > items.length
+        : page && page.total > page.items.length
           ? t("choicesMore")
           : undefined;
   return { options, status, query: { value: search, onChange: setSearch }, groupOf: (code) => parents[code] };
