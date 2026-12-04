@@ -45,9 +45,13 @@ export function RoleProjectsPage() {
     invalid = useCatalogSessionInvalidated(client),
     [search] = useSearchParams(),
     t = useTranslations("lpsOperator");
-  if (!me.data || me.isError || invalid || (me.isFetching && me.data.user.role !== "director"))
+  // The director's and the administrator's register keeps its form during a same-session check (`verifying`).
+  if (!me.data || me.isError || invalid || (me.isFetching && me.data.user.role !== "director" && me.data.user.role !== "administrator"))
     return <SessionStatus error={me.isError || invalid} retry={() => void me.refetch()} />;
   const { user, gates } = me.data;
+  // Замечание IMBC 03.12.2026: у Администратора «Локализация» — пункт меню с тем же реестром проектов, что у ГД и SME;
+  // архив реестра (`?archive=1`) — как у них.
+  if (user.role === "administrator") return search.get("archive") === "1" ? <LpsPage /> : <AdministratorProjects />;
   // SME «Проекты по локализации» (prototype `localization`): the expert works in the same register as the director.
   if (user.role !== "director" && user.role !== "observer" && user.role !== "expert") return <LpsPage />;
   const staffRole = user.role === "observer" ? null : user.role;
@@ -74,10 +78,11 @@ function DirectorWorkspace({ role, authority, verifying }: { role: "director" | 
 }
 
 /**
- * ADM-03, вкладка «Каталог → Локализация» администратора: тот же реестр проектов прототипа, что у директора
- * (`workspace.renderLps`), с вкладками каталога под заголовком; добавление и правка — редактор записи LPS.
+ * ADM-03, «Локализация» администратора (пункт меню по замечанию IMBC 03.12.2026, прежде вкладка «Каталога»): тот же
+ * реестр проектов прототипа, что у директора (`workspace.renderLps`); добавление, правка и удаление — редактор записи LPS.
+ * Сервер разрешает их по lps.edit администратора (policy.ts), маршрут чтения — /v1/lps/administrator/projects.
  */
-export function AdministratorProjects({ navigation }: { navigation: ReactNode }) {
+export function AdministratorProjects({ navigation }: { navigation?: ReactNode }) {
   const me = useMe({ revalidateSensitiveView: true }),
     client = useQueryClient(),
     invalid = useCatalogSessionInvalidated(client),
@@ -93,7 +98,7 @@ export function AdministratorProjects({ navigation }: { navigation: ReactNode })
     </LpsStaffBoundary>
   );
 }
-function AdministratorWorkspace({ authority, verifying, navigation }: { authority: CatalogAuthority; verifying: boolean; navigation: ReactNode }) {
+function AdministratorWorkspace({ authority, verifying, navigation }: { authority: CatalogAuthority; verifying: boolean; navigation?: ReactNode }) {
   const staff = useLpsAuthority();
   return <Workspace role="administrator" authority={authority} staff={staff} verifying={verifying} navigation={navigation} />;
 }
@@ -106,7 +111,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
     p = useTranslations("lpsProjects"),
     l = useTranslations("lps"),
     client = useQueryClient();
-  const [address, setAddress] = useSearchParams(),
+  const [search, setSearch] = useSearchParams(),
     mobile = useSmallScreen(),
     trigger = useRef<HTMLElement | null>(null);
   const [selected, select] = useState<string | null>(null),
@@ -118,15 +123,6 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState(""),
     [epoch, next] = useState(0);
-  // У администратора реестр — вкладка каталога (`?tab=localization`): этот ключ не фильтр, он сохраняется в адресе.
-  const tab = role === "administrator" ? address.get("tab") : null;
-  const search = new URLSearchParams(address);
-  if (role === "administrator") search.delete("tab");
-  const setSearch = (next: URLSearchParams | Record<string, string>) => {
-    const value = new URLSearchParams(next);
-    if (tab) value.set("tab", tab);
-    setAddress(value);
-  };
   const observer = role === "observer",
     parsed = readOperatorLpsParams(search, locale, true, mobile);
   // The observer URL is itself a strict public query: no filter, ordering or date on a hidden value.

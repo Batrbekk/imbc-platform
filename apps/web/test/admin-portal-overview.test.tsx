@@ -35,7 +35,8 @@ it('deactivates a company from the shared catalogue with the displayed registry 
  ['PUT /api/v1/admin/portal/manufacturers/'+id]:(_p,init)=>{writes.push(JSON.parse(String(init?.body)));archived=true;return Response.json({id,archived:true,version:1});}});
  renderRoute('/admin/catalog',{locale:'en'});
  expect(await screen.findByRole('link',{name})).toBeTruthy();
- expect(screen.getByRole('tab',{name:'Manufacturers'}).getAttribute('aria-selected')).toBe('true');
+ // IMBC remark 03.12.2026: «Localization» left the catalogue for its own menu item, so the catalogue has no tabs.
+ expect(screen.queryByRole('tab',{name:'Localization'})).toBeNull();
  fireEvent.click(await screen.findByRole('button',{name:/Actions.*Synthetic Components|Synthetic Components.*actions/i}));
  fireEvent.click(await screen.findByRole('menuitem',{name:'Deactivate company'}));
  expect(writes).toEqual([]);

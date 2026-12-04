@@ -191,12 +191,13 @@ describe("Phase B localization projects", () => {
     expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
     expect(within(drawer).getByRole("button", { name: en.lps.delete })).toBeTruthy();
   });
-  it("ADM-03: the administrator's “Catalogue → Localization” is the same project register with the catalogue tabs, internal details and management", async () => {
+  it("ADM-03, IMBC remark 03.12.2026: the administrator's own «Localization» menu item opens the same project register with internal details and management", async () => {
     const api = setup("administrator"),
-      { user } = renderRoute("/admin/catalog?tab=localization", { locale: "en" });
+      { user } = renderRoute("/lps", { locale: "en" });
     const table = await screen.findByRole("table");
     expect(screen.getByRole("heading", { level: 1, name: en.lpsProjects.title })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: en.adminRegistry.localization }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("link", { name: en.portal.shell.localizationShort }).getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByRole("tab", { name: en.adminRegistry.localization })).toBeNull();
     expect(screen.getByRole("button", { name: en.lpsProjects.addProject })).toBeTruthy();
     expect(api.mock.calls.some(([url]) => String(url).startsWith("/api/v1/lps/administrator/projects"))).toBe(true);
     expect(api.mock.calls.some(([url]) => String(url).startsWith("/api/v1/lps/director/"))).toBe(false);
@@ -204,6 +205,13 @@ describe("Phase B localization projects", () => {
     const drawer = await screen.findByRole("dialog", { name: publicCompany });
     expect(await within(drawer).findByText("Private fixture note")).toBeTruthy();
     expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
+  });
+  it("the former “Catalogue → Localization” address leads the administrator to the register", async () => {
+    setup("administrator");
+    const { router } = renderRoute("/admin/catalog?tab=localization", { locale: "en" });
+    await screen.findByRole("table");
+    expect(router.state.location.pathname).toBe("/lps");
+    expect(screen.getByRole("button", { name: en.lpsProjects.addProject })).toBeTruthy();
   });
   it("keeps a director's selections and text across a same-session refresh", async () => {
     let release: (() => void) | undefined;
@@ -253,7 +261,7 @@ describe("Phase B localization projects", () => {
     await screen.findByRole("heading", { name: en.lps.companies });
     expect(screen.queryByRole("button", { name: en.lps.newCompany })).toBeNull();
   });
-  it("completes a director's create → edit → delete through the staff service, refreshing the public-shaped register each time", async () => {
+  it.each(["director", "administrator"] as const)("completes a %s's create → edit → delete through the staff service, refreshing the public-shaped register each time", async (role) => {
     const { rowNumber: _, ...original } = LPS_ENTRY;
     void _;
     let exists = false,
@@ -283,10 +291,10 @@ describe("Phase B localization projects", () => {
         log.push(method);
         return Response.json(staff());
       };
-    setup("director", {
-      ["GET " + base("director")]: () =>
+    setup(role, {
+      ["GET " + base(role)]: () =>
         Response.json({ items: exists ? [scoped()] : [], total: Number(exists), offset: 0, limit: 20 }),
-      ["GET " + base("director") + "/" + open.id]: () => Response.json(scoped()),
+      ["GET " + base(role) + "/" + open.id]: () => Response.json(scoped()),
       ["GET /api/v1/lps/entries/" + open.id]: () => Response.json(staff()),
       "POST /api/v1/lps/entries": save("POST"),
       ["PUT /api/v1/lps/entries/" + open.id]: save("PUT"),

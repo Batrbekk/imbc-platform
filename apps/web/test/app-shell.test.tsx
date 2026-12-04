@@ -305,13 +305,13 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(screen.queryByRole("link", { name: kk.portal.shell.users })).toBeNull();
   });
 
-  it("меню администратора: шесть разделов; на /admin/accounts активен только «Пользователи»", async () => {
+  it("меню администратора: семь разделов, «Локализация» — отдельным пунктом (замечание IMBC 03.12.2026); на /admin/accounts активен только «Пользователи»", async () => {
     stubWorkspace(me("administrator"));
     const { router, user } = renderRoute("/admin/accounts", { locale: "en" });
 
     await screen.findByRole("heading", { level: 1, name: en.adminUsers.title });
-    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.overview,en.portal.shell.users,en.portal.shell.catalog,en.portal.shell.content,en.portal.shell.systemApi,en.portal.shell.auditLog]);
-    expect(menuHrefs()).toEqual(["/admin/overview","/admin/accounts","/admin/catalog","/admin/content/news","/admin/system","/admin/audit"]);
+    expect(menu().map((link) => link.textContent)).toEqual([en.portal.shell.overview,en.portal.shell.users,en.portal.shell.catalog,en.portal.shell.localizationShort,en.portal.shell.content,en.portal.shell.systemApi,en.portal.shell.auditLog]);
+    expect(menuHrefs()).toEqual(["/admin/overview","/admin/accounts","/admin/catalog","/lps","/admin/content/news","/admin/system","/admin/audit"]);
     expect(activeHrefs()).toEqual(["/admin/accounts"]);
 
     // «Мой профиль» (аккаунт) по-прежнему открыт администратору — из меню аккаунта; пунктов роли на нём не подсвечено.
@@ -497,7 +497,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       ["director", ["/dashboard", "/catalog", "/lps", "/admin/audit"]],
       ["expert", ["/imbc/overview", "/reviews", "/catalog", "/imbc/due-diligence", "/lps", "/imbc/forecast", "/imbc/requests"]],
       ["manufacturer", ["/manufacturer/overview", "/profile", "/manufacturer/requests"]],
-      ["administrator", ["/admin/overview","/admin/accounts","/admin/catalog", "/admin/content/news", "/admin/system", "/admin/audit"]],
+      ["administrator", ["/admin/overview","/admin/accounts","/admin/catalog", "/lps", "/admin/content/news", "/admin/system", "/admin/audit"]],
     ];
     expect(expected.map(([role]) => role).sort()).toEqual([...ROLES].sort());
     const PROTOTYPE: Record<Me["user"]["role"], string[]> = {
@@ -506,7 +506,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
       director: ["overview", "manufacturers", "localization", "audit"],
       expert: ["overview","tasks", "manufacturers","diligence", "localization", "forecast", "requests"],
       manufacturer: ["overview", "profile", "requests"],
-      administrator: ["overview","users","catalog", "content", "system", "audit"],
+      administrator: ["overview","users","catalog", "localization", "content", "system", "audit"],
     };
     for (const [role, hrefs] of expected) {
       const organizationType = me(role).user.organizationType;
@@ -515,7 +515,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
         overview: role==="administrator"?can(role,"accounts.manage")&&"/admin/overview":role==="expert"?can(role,"review.take")&&"/imbc/overview":role==="manufacturer"? can(role,"profile.read") && "/manufacturer/overview":can(role, "dashboard.read") && "/dashboard",
         tasks: can(role, "review.take") && "/reviews",
         manufacturers: can(role, "catalog.search") && "/catalog",
-        localization: role === "observer" ? can(role, "lps.read_open_projects", "g_lps") && "/lps" : role !== "administrator" && can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
+        localization: role === "observer" ? can(role, "lps.read_open_projects", "g_lps") && "/lps" : can(role, "lps.read") && (role === "operator" ? "/lps/operator" : "/lps"),
         requests:
           role === "operator" ? can(role, "imbc_request.read", "d_operator") && "/operator/requests"
           : role === "manufacturer" ? can(role, "operator_request.read", "b_manufacturer") && "/manufacturer/requests"

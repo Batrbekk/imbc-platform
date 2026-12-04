@@ -231,6 +231,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect(Object.keys(await body(await roleProjects.get('/api/v1/lps/observer/projects/overview','observer')) as object).sort())
       .toEqual(['totalEntries','statuses','regions','commodityTypes','potentialByStatus','portfolio'].sort());
   });
+  // IMBC remark 03.12.2026 (ADM-03, LPS-03): «Localization» is the administrator's own menu item over the same register as
+  // the SME and the general director. It uses the existing lps.read / lps.edit rows; no policy action was added.
+  it('administrator reads, creates, edits and deletes projects from its own grid; other roles keep their rights',async()=>{
+    const ag='/api/v1/lps/administrator/projects',input={companyId:first.company.id,scopeDescription:'Administrator project',statusId:refs.planning,plannedLaunch:'2028',commodityTypeIds:[refs.A1],locations:[{city:'Admin city',regionId:refs.R1}]};
+    const ids=async()=>lpsProjectListSchema.parse(await body(await roleProjects.get(ag,'administrator'))).items.map(item=>item.id);
+    const created=lpsEntryReadSchema.parse(await body(await staff.send('POST','/api/v1/lps/entries','administrator',input)));
+    expect(await ids()).toContain(created.id);
+    await body(await staff.send('PUT','/api/v1/lps/entries/'+created.id,'administrator',{...write(created),scopeDescription:'Administrator project, revised'}));
+    expect(await body(await roleProjects.get(ag+'/'+created.id,'administrator'))).toMatchObject({id:created.id,scopeDescription:'Administrator project, revised'});
+    for(const role of ['operator','observer','manufacturer'] as const){
+      expect((await staff.send('POST','/api/v1/lps/entries',role,input)).status,role).toBe(403);
+      expect((await staff.send('PUT','/api/v1/lps/entries/'+created.id,role,{...write(created),scopeDescription:'Refused'})).status,role).toBe(403);
+      expect((await staff.send('DELETE','/api/v1/lps/entries/'+created.id,role)).status,role).toBe(403);
+      expect((await roleProjects.get(ag,role)).status,role).toBe(403);
+    }
+    for(const role of ['director','expert'] as const){
+      const own=lpsEntryReadSchema.parse(await body(await staff.send('POST','/api/v1/lps/entries',role,{...input,scopeDescription:'Project by '+role})));
+      expect((await staff.send('DELETE','/api/v1/lps/entries/'+own.id,role)).status,role).toBe(204);
+    }
+    expect((await staff.send('DELETE','/api/v1/lps/entries/'+created.id,'administrator')).status).toBe(204);
+    expect(await ids()).not.toContain(created.id);
+  });
   it('M-6 denies a catalogue-free LPS editor both lookup and profile assignment, including create; staff can search by BIN',async()=>{
     // Delta v1.4 (owner decision 30.11.2026): the administrator now reads the catalogue. The M-6 rule is kept for a
     // catalogue-free editor, so this disposable database revokes the administrator's catalogue row for the case.

@@ -67,6 +67,8 @@ const EXPECTED: Record<Role, [string, string][]> = {
   ],
   administrator: [
     ["overview","/admin/overview"],["users","/admin/accounts"],["catalog","/admin/catalog"],
+    // Замечание IMBC 03.12.2026: проекты по локализации — свой пункт меню Администратора (ADM-03, LPS-03).
+    ["localization", "/lps"],
     ["content", "/admin/content/news"],
     ["system", "/admin/system"],
     ["audit", "/admin/audit"],
@@ -102,6 +104,7 @@ describe("portalNav: меню роли по прототипу и матрице
     ]);
     expect(nav("administrator").map((item) => [item.labelKey, item.icon])).toEqual([
       ["portal.shell.overview","squares-four"],["portal.shell.users", "users"],["portal.shell.catalog","buildings"],
+      ["portal.shell.localizationShort", "globe-hemisphere-east"],
       ["portal.shell.content", "books"],
       ["portal.shell.systemApi", "gear"],
       ["portal.shell.auditLog", "clipboard-text"],
@@ -161,5 +164,23 @@ describe("portalNav: меню роли по прототипу и матрице
     expect(isNavActive(localization, "/lps")).toBe(true);
     expect(isNavActive(localization, "/lps/companies")).toBe(true);
     expect(isNavActive(localization, "/lps/audit")).toBe(false);
+    // Администратор: «Локализация» подсвечена на реестре проектов и его компаниях, «Реестр компаний» — нет.
+    const admin = nav("administrator"),
+      adminLocalization = admin.find((item) => item.id === "localization")!,
+      registry = admin.find((item) => item.id === "catalog")!;
+    expect(isNavActive(adminLocalization, "/lps")).toBe(true);
+    expect(isNavActive(adminLocalization, "/lps/companies")).toBe(true);
+    expect(isNavActive(adminLocalization, "/lps/audit")).toBe(false);
+    expect(isNavActive(registry, "/lps")).toBe(false);
+    expect(isNavActive(registry, "/admin/catalog")).toBe(true);
+  });
+
+  it("Администратор: пункт «Локализация» только при праве lps.read и только для организации IMBC", () => {
+    expect(nav("administrator").map((item) => item.id)).toContain("localization");
+    expect(portalNav("administrator", { profilePublished: true, organizationType: "operator" }).map((item) => item.id)).not.toContain("localization");
+    vi.mocked(contracts.can).mockImplementation((role, action, dataClass) =>
+      action === "lps.read" ? null : actual.can(role, action, dataClass),
+    );
+    expect(nav("administrator").map((item) => item.id)).not.toContain("localization");
   });
 });
