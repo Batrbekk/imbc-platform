@@ -1,4 +1,4 @@
-import { lpsEvidenceQuerySchema, lpsOperatorEvidencePageSchema, lpsOperatorProjectSchema, lpsProjectQuerySchema, lpsProjectOverviewQuerySchema, lpsProjectOverviewSchema, lpsProjectSchema, lpsProjectListSchema, type LpsProjectOverviewQuery, lpsOperatorDashboardQuerySchema, lpsOperatorDashboardSchema, lpsOperatorEntrySchema, lpsOperatorListSchema, lpsOperatorQuerySchema, lpsUuidSchema, type LpsOperatorFilters } from '@imbc/contracts';
+import { lpsProjectQuerySchema, lpsProjectOverviewQuerySchema, lpsProjectOverviewSchema, lpsProjectSchema, lpsProjectListSchema, type LpsProjectOverviewQuery, lpsOperatorDashboardQuerySchema, lpsOperatorDashboardSchema, lpsOperatorEntrySchema, lpsOperatorListSchema, lpsOperatorQuerySchema, lpsUuidSchema, type LpsOperatorFilters } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -10,8 +10,7 @@ import { PG_POOL, type Database } from '../../database/database.module.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { LPS_AUDIT_ROUTES, type LpsAuditRoute } from './lps-audit-routes.js';
 import { lpsOperatorCounts, lpsOperatorPage, lpsOperatorReferences, publicOperatorReference } from './lps-operator-query.js';
-import { readLpsPortfolio, readLpsProjectDetails, readLpsProjectOverview, readLpsProjects } from './lps-projects-read.js';
-import { listLpsEvidence } from './lps-evidence.js';
+import { readLpsProjectOverview, readLpsProjects } from './lps-projects-read.js';
 import { readLpsOperatorEntries } from './lps-operator-read.js';
 
 type Context={actor:AuthUser;ip:string|null};
@@ -23,7 +22,9 @@ const logger=new Logger('LpsOperator');
 export class LpsOperatorService {
   constructor(@Inject(PG_POOL) private readonly pool:pg.Pool,private readonly audit:AuditService){}
   private async run<T>(c:Context,action:'lps.read'|'lps.dashboard',route:LpsAuditRoute,work:(tx:Database)=>Promise<T>,reader:LpsProjectReader='operator'){
-    try{return await actorTransaction(this.pool,this.audit,c.actor,{action,route,ip:c.ip},async tx=>{
+    // ADM-02: one page reads the list, the overview and the filter facets at once. They held the actor row FOR NO KEY
+    // UPDATE and queued behind each other past lock_timeout (2 s) — a floating 503 `busy`. Reads now share the row.
+    try{return await actorTransaction(this.pool,this.audit,c.actor,{action,route,ip:c.ip,read:true},async tx=>{
       const actor=(await tx.execute<{role:string;organizationId:string;type:string}>(sql`select a.role,a.organization_id "organizationId",o.type
         from user_accounts a join organizations o on o.id=a.organization_id where a.id=${c.actor.id} and a.state='active' for share of o`)).rows[0];
       if(!actor||actor.role!==reader||actor.role!==c.actor.role||actor.organizationId!==c.actor.organizationId||actor.type!==(reader==='operator'?'operator':'imbc')||c.actor.organizationType!==actor.type) throw new OperatorScopeDenied();
@@ -82,27 +83,18 @@ export class LpsOperatorService {
     return this.run(c,'lps.read',{operator:LPS_AUDIT_ROUTES.operatorProject,director:LPS_AUDIT_ROUTES.directorProject,expert:LPS_AUDIT_ROUTES.expertProject,administrator:LPS_AUDIT_ROUTES.administratorProject}[reader],async tx=>{
       const row=(await readLpsProjects(tx,[id],locale,await this.canLinkCatalog(tx,reader))).get(id);
       if(!row)throw notFound();
-      // Owner decision 30.11.2026 (delta v1.4, instead of LPS-09): the operator's card carries every field of the record;
-      // IMBC staff read the same record through the staff register.
-      if(reader==='operator'){const details=await readLpsProjectDetails(tx,id,locale);if(!details)throw notFound();return lpsOperatorProjectSchema.parse({...row,details});}
+      // P0-01 (owner decision 05.12.2026, instead of 30.11.2026): every reader, the operator included, gets the open
+      // project projection only. No investment, contacts, comment, locations or source workbook rows; IMBC staff read the
+      // full record through the staff register (`/api/v1/lps/entries/:id`).
       return lpsProjectSchema.parse(row);
     },reader);
-  }
-  /** The project's attachments for the operator: original source rows and the accepted import plan, read only. */
-  projectEvidence(c:Context,rawId:unknown,rawQuery:unknown) {
-    const id=lpsUuidSchema.parse(rawId),query=lpsEvidenceQuerySchema.parse(rawQuery);
-    return this.run(c,'lps.read',LPS_AUDIT_ROUTES.operatorProjectEvidence,async tx=>{
-      const page=await listLpsEvidence(tx,this.audit,c,id,query);
-      return lpsOperatorEvidencePageSchema.parse({...page,items:page.items.map(({currentResolution:_imbc,...row})=>row)});
-    });
   }
   projectOverview(c:Context,rawQuery:unknown,reader:LpsProjectReader='operator') {
     const query=lpsProjectOverviewQuerySchema.parse(rawQuery);
     return this.run(c,'lps.dashboard',{operator:LPS_AUDIT_ROUTES.operatorProjectOverview,director:LPS_AUDIT_ROUTES.directorProjectOverview,expert:LPS_AUDIT_ROUTES.expertProjectOverview,administrator:LPS_AUDIT_ROUTES.administratorProjectOverview}[reader],async tx=>{
       await this.filterReferences(tx,query);
       const counts=await this.dashboardData(tx,{...query,statusIds:[],potentials:[]},query.locale);
-      const portfolio=await readLpsPortfolio(tx,query,reader);
-      return lpsProjectOverviewSchema.parse({...counts,...await readLpsProjectOverview(tx,query),...(portfolio?{portfolio}:{})});
+      return lpsProjectOverviewSchema.parse({...counts,...await readLpsProjectOverview(tx,query)});
     },reader);
   }
 }

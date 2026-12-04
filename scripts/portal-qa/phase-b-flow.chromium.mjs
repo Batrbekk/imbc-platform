@@ -141,8 +141,7 @@ test('real React links and downloaded bytes agree with the event list, scope, an
                   regions: [],
                   commodityTypes: [],
                   potentialByStatus: state.retired ? [] : [{ statusId: ref.id, potential: 'high', count: 1 }],
-                  // Owner decision 03.12.2026: the observer's overview carries the two portfolio totals.
-                  portfolio: { investmentUsd: null, newJobs: null },
+                  // OBS-01 (owner decision 05.12.2026): no portfolio totals in the observer's overview.
                 },
               });
             if (u.pathname === lps + '/' + objectId && !state.retired) return r.fulfill({ json: project });

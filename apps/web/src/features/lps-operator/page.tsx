@@ -1,4 +1,4 @@
-import { can,LPS_OPERATOR_SORT_COLUMNS,type LpsOperatorEntry,type LpsOperatorQuery,type LpsOperatorDashboard,type LpsProject,type LpsOperatorProject,type LpsProjectOverview } from "@imbc/contracts";
+import { can,LPS_OPERATOR_SORT_COLUMNS,type LpsOperatorEntry,type LpsOperatorQuery,type LpsOperatorDashboard,type LpsProject,type LpsProjectOverview } from "@imbc/contracts";
 import { keepPreviousWithin } from "@/lib/keep-previous";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { useCallback,useEffect,useRef,useState } from "react";
@@ -23,7 +23,6 @@ import { OperatorLpsValue } from "./values";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Button as PortalButton } from "@/portal/ui/button";
 import { LocalizationProjects,ProjectDetails } from "./projects";
-import { OperatorProjectAttachments,OperatorProjectFields } from "./project-record";
 const isProject=(value:LpsOperatorEntry|LpsProject):value is LpsProject=>'potential' in value;
 const isProjectOverview=(value:LpsOperatorDashboard|LpsProjectOverview):value is LpsProjectOverview=>'potentialByStatus' in value;
 const terminal=(error:unknown)=>error instanceof ApiError&&[401,403,404].includes(error.status);
@@ -114,9 +113,8 @@ export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
   if(!query&&projectMode)return <>{title}<h1 className="page-title">{p('title')}</h1><div role="alert" className="error-retry">{t('invalidFilters')} <PortalButton label={t('clear')} onClick={()=>setSearch({})}/></div></>;
   if(!query)return <>{title}<h1 className="text-2xl font-semibold">{t('title')}</h1><Alert variant="destructive"><AlertDescription>{t('invalidFilters')}</AlertDescription></Alert><Button onClick={()=>setSearch({})}>{t('clear')}</Button></>;
   if(projectMode&&'potentials' in query) {
+    // P0-01 (owner decision 05.12.2026): the operator's card shows only the open projection; no attachment is open to it.
     const terminalDetail=details.data&&isProject(details.data)?details.data:null;
-    // Owner decision 30.11.2026 (delta v1.4, instead of LPS-09): the operator's card carries every field of the record.
-    const record=terminalDetail&&'details' in terminalDetail?(terminalDetail as LpsOperatorProject).details:undefined;
     const projectItems=table.data?.items.filter(isProject)??[];
     const projectOverview=dashboard.data&&isProjectOverview(dashboard.data)?dashboard.data:null;
     const projectFacets=facets.data&&isProjectOverview(facets.data)?facets.data:null;
@@ -127,10 +125,7 @@ export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
       busy={table.isPlaceholderData||dashboard.isPlaceholderData}
       cards={search.get('view')==='cards'} change={change} clear={()=>setSearch({})}
       open={(id,element)=>{trigger.current=element;setSelected(id);}} error={projectError?failure(projectError):null}
-    />{selected&&<ProjectDetails row={terminalDetail} close={close} status={details.isError?failure(details.error):null}
-      details={record}
-      internal={record?<OperatorProjectFields details={record}/>:undefined}
-      attachments={terminalDetail?<OperatorProjectAttachments key={terminalDetail.id} entryId={terminalDetail.id}/>:undefined}/>}</>;
+    />{selected&&<ProjectDetails row={terminalDetail} close={close} status={details.isError?failure(details.error):null}/>}</>;
   }
   const legacyQuery=query as LpsOperatorQuery;
   const result=view==='table'?table:dashboard;

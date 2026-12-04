@@ -14,6 +14,8 @@ export const LPS_AUDIT_ROUTES = {
   operatorProjects: '/api/v1/lps/operator/projects',
   operatorProject: '/api/v1/lps/operator/projects/:id',
   operatorProjectOverview: '/api/v1/lps/operator/projects/overview',
+  // Retired by P0-01 (owner decision 05.12.2026): the operator no longer reads the source workbook rows. The template
+  // stays so the journal keeps showing the reads recorded under it between 30.11 and 05.12.2026.
   operatorProjectEvidence: '/api/v1/lps/operator/projects/:id/source-evidence',
   observerProjects:'/api/v1/lps/observer/projects',
   observerProject:'/api/v1/lps/observer/projects/:id',

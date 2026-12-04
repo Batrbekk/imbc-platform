@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lpsInvestmentSchema, lpsJobCountSchema, lpsUuidSchema } from './lps-fields.js';
+import { lpsUuidSchema } from './lps-fields.js';
 import {
   LPS_OPERATOR_SORT_COLUMNS,
   lpsOperatorDashboardQuerySchema, lpsOperatorDashboardSchema, lpsOperatorEntrySchema,
@@ -29,45 +29,15 @@ export const lpsProjectSchema = lpsOperatorEntrySchema.safeExtend({
   commodityTypes: z.array(lpsOperatorReferenceSchema),
 });
 export const lpsProjectListSchema = lpsOperatorListSchema.extend({ items: z.array(lpsProjectSchema) });
-/**
- * Every other field of the project record for the operator's project card. Owner decision 30.11.2026 (delta v1.4,
- * instead of the seven fields of LPS-09 of 16.11): the operator reads all fields and all attachments of a project.
- * Authoring metadata (who and when changed the record) is not a project field and stays with IMBC.
- */
-export const lpsProjectDetailsSchema = z.strictObject({
-  sourceType: lpsOperatorReferenceSchema,
-  countries: z.array(lpsOperatorReferenceSchema),
-  locations: z.array(z.strictObject({ city: z.string().nullable(), region: lpsOperatorReferenceSchema.nullable() })),
-  investmentUsd: lpsInvestmentSchema,
-  newJobs: lpsJobCountSchema,
-  contacts: z.array(z.strictObject({
-    fullName: z.string().nullable(), roleTitle: z.string().nullable(),
-    emails: z.array(z.string()), phones: z.array(z.string()),
-  })),
-  comment: z.string().nullable(),
-});
-export const lpsOperatorProjectSchema = lpsProjectSchema.safeExtend({ details: lpsProjectDetailsSchema });
-export type LpsProjectDetails = z.infer<typeof lpsProjectDetailsSchema>;
-export type LpsOperatorProject = z.infer<typeof lpsOperatorProjectSchema>;
 const overviewBucket = z.strictObject({ reference: lpsOperatorReferenceSchema.nullable(), count: z.number().int().positive() });
-/**
- * Sums of the selected projects' financial fields (investment, new jobs) for the «Инвестиции, USD» and «Новые рабочие
- * места» tiles. `null` — no project of the selection has the value. Only the totals: no per-project figure.
- */
-export const lpsPortfolioSchema = z.strictObject({
-  investmentUsd: lpsInvestmentSchema,
-  newJobs: z.number().int().nonnegative().nullable(),
-});
 export const lpsProjectOverviewSchema = lpsOperatorDashboardSchema.extend({
   commodityTypes: z.array(overviewBucket),
   potentialByStatus: z.array(z.strictObject({
     statusId: lpsUuidSchema, potential: lpsPotentialSchema.nullable(), count: z.number().int().positive(),
   })),
-  /**
-   * Portfolio sums (`lpsPortfolioSchema`): IMBC staff and, by the owner decision 30.11.2026 (delta v1.4), the operator.
-   * The observer gets the same totals in its own overview (owner decision 03.12.2026), not through this schema.
-   */
-  portfolio: lpsPortfolioSchema.optional(),
+  // OBS-01 (owner decision 05.12.2026, instead of 30.11 and 03.12.2026): no investment or job sums for any reader. The
+  // portal shows the approved static «$59M+» and «350+» to every role; a sum over a one-project selection disclosed that
+  // project's closed figures to the operator and the observer.
 });
 export type LpsProject = z.infer<typeof lpsProjectSchema>;
 export type LpsProjectQuery = z.infer<typeof lpsProjectQuerySchema>;

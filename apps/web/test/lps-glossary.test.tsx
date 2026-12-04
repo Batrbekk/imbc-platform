@@ -30,8 +30,6 @@ const overview = {
     { statusId: stopped.id, potential: "high", count: 1 },
     { statusId: stopped.id, potential: null, count: 2 },
   ],
-  // Owner decision 03.12.2026: the observer's overview carries the two portfolio totals.
-  portfolio: { investmentUsd: null, newJobs: null },
 };
 const expected = {
   en: { launch: ["Q3 2026", "To be determined", "Q1 2026 – Q4 2027"], messages: en },

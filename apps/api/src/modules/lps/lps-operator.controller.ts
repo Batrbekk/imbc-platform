@@ -22,8 +22,6 @@ export class LpsOperatorController {
   projects(@Auth() auth:AuthContext,@Req() req:Request,@Query() query:unknown){return this.lps.projects({actor:auth.user,ip:auditIp(req)},query);}
   @Get('projects/overview') @Can('lps.dashboard')
   projectOverview(@Auth() auth:AuthContext,@Req() req:Request,@Query() query:unknown){return this.lps.projectOverview({actor:auth.user,ip:auditIp(req)},query);}
-  @Get('projects/:id/source-evidence') @Can('lps.read')
-  projectEvidence(@Auth() auth:AuthContext,@Req() req:Request,@Param('id') id:string,@Query() query:unknown){return this.lps.projectEvidence({actor:auth.user,ip:auditIp(req)},id,query);}
   @Get('projects/:id') @Can('lps.read')
   project(@Auth() auth:AuthContext,@Req() req:Request,@Param('id') id:string,@Query() query:unknown){return this.lps.project({actor:auth.user,ip:auditIp(req)},id,localeQuery.parse(query).locale);}
 }

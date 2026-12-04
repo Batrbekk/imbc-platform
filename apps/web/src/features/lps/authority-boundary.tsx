@@ -6,7 +6,8 @@ import { meKey, useMe, type Me } from "@/lib/session";
 import { isLpsDenial, isLpsStaff, lpsIdentity, LpsAuthorityContext, useLpsCurrentIdentity } from "./authority";
 
 export function LpsStaffBoundary({ children }: { children: ReactNode }) {
-  const me = useMe(), mobile=useSmallScreen(), readOnlyViewport=mobile && (me.data?.user.role==="director" || me.data?.user.role==="expert"); // sme.js `projects()`: no editing on a phone
+  // sme.js `projects()`: no editing on a phone (≤ 768 px) — for the expert, the director and, by ADM-02, the administrator.
+  const me = useMe(), mobile=useSmallScreen(), readOnlyViewport=mobile && (me.data?.user.role==="director" || me.data?.user.role==="expert" || me.data?.user.role==="administrator");
   return <ScopedBoundary key={lpsIdentity(me.data)+":"+readOnlyViewport} readOnlyViewport={readOnlyViewport} me={me}>{children}</ScopedBoundary>;
 }
 

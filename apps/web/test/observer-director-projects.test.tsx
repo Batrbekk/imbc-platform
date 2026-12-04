@@ -1,5 +1,5 @@
 // GEN-08/13, LPS-03/09, OPR-39–43: the same project can be read without gaining staff permissions.
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import { renderRoute } from "./support/render";
 import { type ApiReply } from "./support/api";
@@ -52,10 +52,8 @@ function setup(role: "observer" | "director" | "administrator", extra: Record<st
         lastUpdatedOn: "2026-11-28",
         manufacturerProfileId: profile,
       };
-  // Owner decision 03.12.2026: the observer's overview carries the two portfolio totals, as the operator's does.
-  const total = observed
-    ? { ...overview, portfolio: { investmentUsd: "59250000.75", newJobs: 1352 } }
-    : { ...overview, totalCompanies: 1, commodityGroups: [] };
+  // OBS-01 (owner decision 05.12.2026): no overview carries investment or job sums any more.
+  const total = observed ? overview : { ...overview, totalCompanies: 1, commodityGroups: [] };
   const { rowNumber: _, ...staff } = LPS_ENTRY;
   void _;
   return stubLps(role, {
@@ -135,61 +133,88 @@ describe("Phase B localization projects", () => {
     expect(within(drawer).getByText(en.lpsProjects.noProfile)).toBeTruthy();
     expect(within(drawer).queryByRole("link")).toBeNull();
   });
+  // OBS-01 (owner decision 05.12.2026, instead of the server sums of 30.11 and 03.12.2026): every role with the portfolio
+  // summary sees the approved static «$59M+» and «350+», the same on a full, a one-project and an empty selection.
   it.each([
-    { locale: "en", messages: en, money: "$59.3M", billions: "$9B", jobs: "1,352" },
-    { locale: "ru", messages: ru, money: "$59,3 млн", billions: "$9 млрд", jobs: "1\u00a0352" },
-    { locale: "kk", messages: kk, money: "$59,3 млн", billions: "$9 млрд", jobs: "1\u00a0352" },
-  ] as const)("portfolio tiles show the server's sums of the selection to the director in $locale; no sum is «—»", async ({ locale, messages: m, money, billions, jobs }) => {
-    const figures = (portfolio: unknown) => ({ ...overview, totalCompanies: 1, commodityGroups: [], portfolio });
-    let portfolio: unknown = { investmentUsd: "59250000.75", newJobs: 1352 };
-    setup("director", { ["GET " + base("director") + "/overview"]: () => Response.json(figures(portfolio)) });
-    const { router } = renderRoute("/lps", { locale });
-    const tile = async (label: string) =>
-      (await screen.findByText(label)).closest("button")!.querySelector(".kpi-number")!.textContent!.replace(/\s/g, " ");
-    expect(await tile(m.lpsProjects.investment)).toBe(money.replace(/\s/g, " "));
-    expect(await tile(m.lpsProjects.jobs)).toBe(jobs.replace(/\s/g, " "));
-    expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("7");
-    portfolio = { investmentUsd: "9000000000.0012", newJobs: null };
-    await act(async () => { await router.navigate("/lps?q=Other"); });
-    await waitFor(async () => expect(await tile(m.lpsProjects.investment)).toBe(billions.replace(/\s/g, " ")));
-    expect(await tile(m.lpsProjects.jobs)).toBe("—");
-    portfolio = { investmentUsd: null, newJobs: null };
-    await act(async () => { await router.navigate("/lps?q=None"); });
-    await waitFor(async () => expect(await tile(m.lpsProjects.investment)).toBe("—"));
-    expect(document.body.textContent).not.toMatch(/\$59M\+|350\+/);
+    { locale: "en", messages: en },
+    { locale: "ru", messages: ru },
+    { locale: "kk", messages: kk },
+  ] as const)("static portfolio tiles for the observer, the director and the administrator in $locale on full, one and empty selections", async ({ locale, messages: m }) => {
+    for (const role of ["observer", "director", "administrator"] as const) {
+      let total = 3;
+      const row = role === "observer" ? open : undefined;
+      setup(role, {
+        ["GET " + base(role)]: () => Response.json({ items: total && row ? [row] : [], total, offset: 0, limit: 20 }),
+      });
+      const view = renderRoute("/lps", { locale });
+      const tile = async (label: string) =>
+        (await screen.findByText(label)).closest("button")!.querySelector(".kpi-number")!.textContent;
+      for (const [query, count] of [["", 3], ["?q=One", 1], ["?q=None", 0]] as const) {
+        total = count;
+        await act(async () => { await view.router.navigate("/lps" + query); });
+        await waitFor(() => expect(document.querySelector("#op04-project-count")?.textContent).toMatch(String(count)));
+        expect(await tile(m.lpsProjects.investment), role + query).toBe("$59M+");
+        expect(await tile(m.lpsProjects.jobs), role + query).toBe("350+");
+        expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("7");
+      }
+      cleanup();
+    }
   });
-  it.each([
-    { locale: "en", messages: en, money: "$59.3M", jobs: "1,352" },
-    { locale: "ru", messages: ru, money: "$59,3 млн", jobs: "1\u00a0352" },
-    { locale: "kk", messages: kk, money: "$59,3 млн", jobs: "1\u00a0352" },
-  ] as const)("observer sees the portfolio totals in $locale, without a financial field of a single project", async ({ locale, messages: m, money, jobs }) => {
-    // Owner decision 03.12.2026: «Инвестиции» and «Рабочие места» totals for the observer, as for the operator.
+  it("observer's project card stays the open projection: no investment, jobs, contacts or comment", async () => {
     setup("observer");
-    const { user } = renderRoute("/lps", { locale });
-    const tile = async (label: string) =>
-      (await screen.findByText(label)).closest("button")!.querySelector(".kpi-number")!.textContent!.replace(/\s/g, " ");
-    expect(await tile(m.lpsProjects.investment)).toBe(money.replace(/\s/g, " "));
-    expect(await tile(m.lpsProjects.jobs)).toBe(jobs.replace(/\s/g, " "));
-    expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("7");
-    // The project card stays the open projection: no investment, jobs, contacts or comment of the project.
+    const { user } = renderRoute("/lps", { locale: "en" });
     const table = await screen.findByRole("table");
-    await user.click(within(table).getByRole("button", { name: m.lpsOperator.openDetails.replace("{company}", publicCompany) }));
+    await user.click(within(table).getByRole("button", { name: en.lpsOperator.openDetails.replace("{company}", publicCompany) }));
     const dialog = await screen.findByRole("dialog", { name: publicCompany });
-    expect(within(dialog).queryByText(m.lpsProjects.investment)).toBeNull();
-    expect(within(dialog).queryByText(m.lpsProjects.jobs)).toBeNull();
-    expect(dialog.textContent).not.toMatch(/59[,.]3|1[\s,\u00a0]?352/);
+    expect(within(dialog).queryByText(en.lpsProjects.investment)).toBeNull();
+    expect(within(dialog).queryByText(en.lpsProjects.jobs)).toBeNull();
+    expect(dialog.textContent).not.toMatch(/\$59M\+|350\+|Private fixture note/);
   });
-  it("director opens the register, reads authorized internal details on demand and can manage the project", async () => {
+  // ADM-02: a failed summary stays in its own block with «Retry»; the table, the search and the filters keep working.
+  it("administrator: a failed summary shows its own retry while the register keeps working", async () => {
+    let failing = true;
+    const api = setup("administrator", {
+      ["GET " + base("administrator") + "/overview"]: () =>
+        failing ? Response.json({ code: "unexpected" }, { status: 500 }) : Response.json({ ...overview, totalCompanies: 1, commodityGroups: [] }),
+    });
+    const { user } = renderRoute("/lps", { locale: "en" });
+    const block = await waitFor(() => {
+      const value = document.querySelector("[data-lps-summary-error]");
+      if (!value) throw new Error("no summary error block");
+      return value as HTMLElement;
+    });
+    expect(block.textContent).toContain(en.lpsProjects.summaryError);
+    expect(document.querySelector("#op04-kpi-strip")).toBeNull();
+    const table = screen.getByRole("table");
+    expect(within(table).getByText(name)).toBeTruthy();
+    expect(document.querySelector("#op04-filter-toolbar")).toBeTruthy();
+    failing = false;
+    const before = api.mock.calls.filter(([url]) => String(url).includes("/administrator/projects/overview")).length;
+    await user.click(within(block).getByRole("button", { name: en.portal.shell.retry }));
+    await waitFor(() => expect(document.querySelector("#op04-kpi-strip")).toBeTruthy());
+    expect(document.querySelector("[data-lps-summary-error]")).toBeNull();
+    expect(api.mock.calls.filter(([url]) => String(url).includes("/administrator/projects/overview")).length).toBeGreaterThan(before);
+  });
+  // P1-01 (owner decision 05.12.2026, instead of 29.11 and 03.12.2026): the director reads the extended projection only —
+  // no «Add project», no «Edit» / «Delete» in the register, the row menu or the details.
+  it("director opens the register and reads authorized internal details on demand, without any change action", async () => {
     const api = setup("director"),
       { user } = renderRoute("/lps", { locale: "en" });
     const table = await screen.findByRole("table");
-    expect(screen.getByRole("button", { name: en.lpsProjects.addProject })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: en.lpsProjects.addProject })).toBeNull();
+    expect(screen.queryByRole("link", { name: en.lps.companies })).toBeNull();
     expect(api.mock.calls.some(([url]) => String(url).includes("/lps/entries/"))).toBe(false);
+    await user.click(within(table).getByRole("button", { name: en.portal.ui.rowActions.forRow.replace("{name}", publicCompany) }));
+    expect(await screen.findByRole("menuitem", { name: en.portal.ui.rowActions.project })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: en.lps.edit })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: en.lps.delete })).toBeNull();
+    await user.keyboard("{Escape}");
     await user.click(within(table).getByText(name));
     const drawer = await screen.findByRole("dialog", { name: publicCompany });
     expect(await within(drawer).findByText("Private fixture note")).toBeTruthy();
-    expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
-    expect(within(drawer).getByRole("button", { name: en.lps.delete })).toBeTruthy();
+    expect(within(drawer).queryByRole("button", { name: en.lps.edit })).toBeNull();
+    expect(within(drawer).queryByRole("button", { name: en.lps.delete })).toBeNull();
+    expect(api.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
   });
   it("ADM-03, IMBC remark 03.12.2026: the administrator's own «Localization» menu item opens the same project register with internal details and management", async () => {
     const api = setup("administrator"),
@@ -213,14 +238,15 @@ describe("Phase B localization projects", () => {
     expect(router.state.location.pathname).toBe("/lps");
     expect(screen.getByRole("button", { name: en.lpsProjects.addProject })).toBeTruthy();
   });
-  it("keeps a director's selections and text across a same-session refresh", async () => {
+  // The director no longer edits (P1-01); the administrator's form keeps the same same-session guarantee.
+  it("keeps an administrator's selections and text across a same-session refresh", async () => {
     let release: (() => void) | undefined;
     const refreshing = new Promise<void>((resolve) => { release = resolve; });
     let pause = false;
-    setup("director", {
+    setup("administrator", {
       "GET /api/auth/me": async () => {
         if (pause) await refreshing;
-        return Response.json(lpsMe("director"));
+        return Response.json(lpsMe("administrator"));
       },
     });
     const { user, queryClient } = renderRoute("/lps", { locale: "en" });
@@ -241,9 +267,10 @@ describe("Phase B localization projects", () => {
     expect((scope as HTMLInputElement).value).toBe("Unsaved scope");
     expect((status as HTMLInputElement).checked).toBe(true);
   });
-  it("a director cannot open or resume a mutation from the phone, its archive or the direct company editor", async () => {
+  // ADM-02: at ≤ 768 px the administrator has no «Add project» or change actions, as the SME (before: the director).
+  it("an administrator cannot open or resume a mutation from the phone, its archive or the direct company editor", async () => {
     const size = mockSmallScreen(false);
-    setup("director");
+    setup("administrator");
     const { user, router } = renderRoute("/lps", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lpsProjects.addProject }));
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -261,7 +288,7 @@ describe("Phase B localization projects", () => {
     await screen.findByRole("heading", { name: en.lps.companies });
     expect(screen.queryByRole("button", { name: en.lps.newCompany })).toBeNull();
   });
-  it.each(["director", "administrator"] as const)("completes a %s's create → edit → delete through the staff service, refreshing the public-shaped register each time", async (role) => {
+  it.each(["administrator"] as const)("completes a %s's create → edit → delete through the staff service, refreshing the public-shaped register each time", async (role) => {
     const { rowNumber: _, ...original } = LPS_ENTRY;
     void _;
     let exists = false,

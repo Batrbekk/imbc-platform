@@ -7,6 +7,8 @@ import {
   lpsInvestmentSchema,
   lpsObserverProjectOverviewSchema,
   lpsObserverProjectSchema,
+  lpsProjectOverviewSchema,
+  lpsProjectSchema,
   lpsQuerySchema,
   parseLpsLaunch,
 } from '../src/lps.js';
@@ -117,15 +119,26 @@ describe('LPS nullable business facts', () => {
   });
 });
 
-describe('observer portfolio totals (owner decision 03.12.2026)', () => {
+describe('no portfolio totals for the observer and the operator (OBS-01, P0-01, owner decision 05.12.2026)', () => {
   const overview = { totalEntries: 1, statuses: [], regions: [], commodityTypes: [], potentialByStatus: [] };
-  it('carries exactly the two sums in the observer overview, exact decimal and «no value» as null', () => {
-    expect(lpsObserverProjectOverviewSchema.parse({ ...overview, portfolio: { investmentUsd: '9007199254740993.0012', newJobs: 700 } }).portfolio)
-      .toEqual({ investmentUsd: '9007199254740993.0012', newJobs: 700 });
-    expect(lpsObserverProjectOverviewSchema.parse({ ...overview, portfolio: { investmentUsd: null, newJobs: null } }).portfolio)
-      .toEqual({ investmentUsd: null, newJobs: null });
-    expect(lpsObserverProjectOverviewSchema.safeParse(overview).success).toBe(false);
-    expect(lpsObserverProjectOverviewSchema.safeParse({ ...overview, portfolio: { investmentUsd: null, newJobs: null, items: [] } }).success).toBe(false);
+  // Replaces the 03.12.2026 check that the observer overview carried the two sums: a filtered sum of one project disclosed
+  // its closed figures, so neither overview schema accepts them any more.
+  it('rejects investment and job sums in the observer and the project overview', () => {
+    expect(lpsObserverProjectOverviewSchema.safeParse(overview).success).toBe(true);
+    expect(lpsObserverProjectOverviewSchema.safeParse({ ...overview, portfolio: { investmentUsd: '9007199254740993.0012', newJobs: 700 } }).success).toBe(false);
+    expect(lpsObserverProjectOverviewSchema.safeParse({ ...overview, portfolio: { investmentUsd: null, newJobs: null } }).success).toBe(false);
+    const project = { ...overview, totalCompanies: 1, commodityGroups: [] };
+    expect(lpsProjectOverviewSchema.safeParse(project).success).toBe(true);
+    expect(lpsProjectOverviewSchema.safeParse({ ...project, portfolio: { investmentUsd: '7.5', newJobs: 3 } }).success).toBe(false);
+  });
+  it('keeps the operator project card to the open projection (no record details)', () => {
+    const card = {
+      id, company: { id, name: 'Synthetic' }, scopeDescription: 'Pump', status: { id, code: 'planning', names: { kk: null, ru: null, en: 'Planning' } },
+      commodityGroups: [], regions: [], plannedLaunch: null, lastUpdatedOn: null, potential: null, manufacturerProfileId: null, commodityTypes: [],
+    };
+    expect(lpsProjectSchema.safeParse(card).success).toBe(true);
+    for (const extra of [{ details: {} }, { investmentUsd: '1' }, { newJobs: 1 }, { comment: 'x' }, { contacts: [] }, { locations: [] }])
+      expect(lpsProjectSchema.safeParse({ ...card, ...extra }).success, Object.keys(extra)[0]).toBe(false);
   });
   it('keeps the open project projection without a financial field', () => {
     const row = {

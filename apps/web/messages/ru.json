@@ -4488,9 +4488,6 @@
     "count": "{count, plural, one {{total} проект} few {{total} проекта} many {{total} проектов} other {{total} проекта}}",
     "total": "Всего проектов",
     "investment": "Инвестиции, USD",
-    "investmentAmount": "${amount}",
-    "investmentMillions": "${amount} млн",
-    "investmentBillions": "${amount} млрд",
     "jobs": "Новые рабочие места",
     "progress": "Ход работ по стадиям",
     "guide": "Потенциал проекта",
@@ -4556,9 +4553,7 @@
     "site": "Производственная площадка",
     "siteUnavailable": "Не предоставлено",
     "filesUnavailable": "Сведения о вложениях недоступны.",
-    "emptyAttachments": "У проекта пока нет вложений",
-    "attachmentRow": "Лист {sheet}, строка {number}",
-    "attachmentsShown": "Показано {shown} из {total}"
+    "summaryError": "Не удалось загрузить сводку проектов. Реестр ниже доступен."
   },
   "lpsOperator": {
     "title": "Реестр проектов по локализации",
