@@ -522,11 +522,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Forecast administration mounted
       expect((await owner.query(policySql, ['allow'])).rowCount).toBe(1);
       expect(await counts()).toEqual(beforeUpgrade);
 
-      // The later SME-06 migration removes the administrative publisher. An active administrator with their
-      // NDA management policy restored is still refused by all legacy forecast operations.
-      await applyMigrations(owner, folder);
+      // The later SME-06 migration (0097) removed the administrative publisher. Up to 0123 an active administrator
+      // with their NDA management policy restored is still refused by all legacy forecast operations.
+      await applyMigrations(owner, folder, undefined, {untilTag:'0123_registry_wording'});
       await applyAppRoleGrants(owner, role);
       await expectAllDenied();
+      expect(await counts()).toEqual(beforeUpgrade);
+      // P1-10 (решение владельца 05.12.2026, 0124): the administrator imports the forecast again under forecast.manage.
+      // Intake and version reads reopen, the pre-0090 publish URL stays closed, the director stays refused,
+      // and a denied forecast.manage row closes every operation again.
+      await applyMigrations(owner, folder);
+      await applyAppRoleGrants(owner, role);
+      await expectHttp(await upload('review'), 200);
+      await expectHttp(await api.get(listUrl, 'administrator'), 200);
+      await expectHttp(await api.get(previewUrl, 'administrator'), 200);
+      await expectHttp(await api.send('POST', publishUrl, 'administrator', body), 409, 'forecast_documents_required');
+      await expectHttp(await upload('review', reviewInput, bytes, 'director'), 403, 'forbidden');
+      await expectHttp(await api.get(listUrl, 'director'), 403, 'forbidden');
+      expect((await owner.query(policySql, ['deny'])).rowCount).toBe(1);
+      await expectAllDenied();
+      expect((await owner.query(policySql, ['allow'])).rowCount).toBe(1);
       expect(await counts()).toEqual(beforeUpgrade);
       writeNativeArtifact(
         'forecast-administration-mounted.json',

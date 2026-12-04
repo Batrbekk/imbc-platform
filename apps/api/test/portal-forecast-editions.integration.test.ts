@@ -59,7 +59,8 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('ADM-12–14/FC-06: upgrade preserves 
       } satisfies AuthUser;
     }
     const admin = await account('administrator'),
-      sme = await account('expert');
+      sme = await account('expert'),
+      director = await account('director');
     async function dic(type: string, code: string, parent: string | null = null) {
       return (
         await owner.query(
@@ -203,7 +204,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('ADM-12–14/FC-06: upgrade preserves 
       srv = new PortalForecastService(db, run, files),
       viewer = new TechnicalRequirementsViewerService(null as never, db, store, env);
     const resolve = async (k: string | undefined): Promise<AuthContext | null> => {
-      const user = k === 'admin-fixture' ? admin : k === 'sme-fixture' ? sme : null;
+      const user = k === 'admin-fixture' ? admin : k === 'sme-fixture' ? sme : k === 'director-fixture' ? director : null;
       return user ? { user, sessionId: user.id, mfaPassed: true, responsibilityAccepted: true } : null;
     };
     const sessions: Pick<SessionService, 'resolve' | 'withCurrentSession'> = {
@@ -225,7 +226,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('ADM-12–14/FC-06: upgrade preserves 
     });
     const hb = (a: AuthUser) => ({
       origin: 'https://imbc.example.kz',
-      cookie: 'imbc-session=' + (a.id === admin.id ? 'admin-fixture' : 'sme-fixture'),
+      cookie: 'imbc-session=' + (a.id === admin.id ? 'admin-fixture' : a.id === director.id ? 'director-fixture' : 'sme-fixture'),
       'x-imbc-forecast-account': a.id,
       'x-imbc-forecast-organization': org,
     });
@@ -342,17 +343,32 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('ADM-12–14/FC-06: upgrade preserves 
       (await owner.query("select count(*)::int n from audit_entries where action='forecast.restored'")).rows[0].n,
     ).toBe(1);
 
-    // SME-06: rehearse upgrading the live, restored release to expert-owned publication.
-    await migrateThrough(owner);
+    // SME-06: rehearse upgrading the live, restored release to expert-owned publication (0097 up to 0123).
+    await migrateThrough(owner, '0123_registry_wording');
     await applyAppRoleGrants(owner, name);
-    const desk = 'imbc/forecast/editions';
+    const desk = 'imbc/forecast/editions', adminDesk = 'admin/forecast/editions';
     const standardsPath = (u: AuthUser) => 'imbc/technical-requirements/products?expectedAccountId=' + u.id + '&expectedOrganizationId=' + org;
     for (const actor of [admin, sme]) {
       const status = actor === sme ? 200 : 403;
       expect((await fetch(base + desk, {headers: hb(actor)})).status).toBe(status);
       expect((await fetch(base + standardsPath(actor), {headers: hb(actor)})).status).toBe(status);
     }
+    // Before 0124 the expert-only SQL writer refuses the administrator even on the administrator's own route.
+    expect((await fetch(base + adminDesk, {headers: hb(admin)})).status).toBe(403);
     await expect(q('select public.portal_forecast_history($1,$2,0) v',[admin.id,org])).rejects.toMatchObject({code:'42501'});
+    await expect(stage('pre-0124', admin)).rejects.toMatchObject({ code: 'forbidden' });
+
+    // P1-10 (решение владельца 05.12.2026, 0124): the administrator imports and publishes the forecast again, the SME
+    // keeps publication; STR/KTRE stay with the SME (roles matrix). No new policy action: forecast.manage / forecast.publish.
+    await migrateThrough(owner);
+    await applyAppRoleGrants(owner, name);
+    for (const actor of [admin, sme, director]) {
+      expect((await fetch(base + desk, {headers: hb(actor)})).status).toBe(actor === sme ? 200 : 403);
+      expect((await fetch(base + adminDesk, {headers: hb(actor)})).status).toBe(actor === admin ? 200 : 403);
+      expect((await fetch(base + standardsPath(actor), {headers: hb(actor)})).status).toBe(actor === sme ? 200 : 403);
+    }
+    expect((await q('select public.portal_forecast_history($1,$2,0) v',[admin.id,org])).current.id).toBe(r3.id);
+    await expect(q('select public.portal_forecast_history($1,$2,0) v',[director.id,org])).rejects.toMatchObject({code:'42501'});
     await expect(q('select public.technical_requirements_admin_read($1,$2,null,null,1) v',[admin.id,org])).rejects.toMatchObject({code:'42501'});
     const group = await dic('commodity_group','QA_STANDARD');
     const createStandard = (who:AuthUser) => q("select public.technical_requirements_admin_product($1,$2,null,'create',$3,'QA pump',null,null,null,null) v", [who.id,org,group]);
@@ -387,12 +403,45 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('ADM-12–14/FC-06: upgrade preserves 
     expect(laterPng.status, await laterPng.clone().text()).toBe(200);
     expect(laterPng.headers.get('content-type')).toBe('image/png');
     expect(Buffer.from(await laterPng.arrayBuffer()).includes(pdf)).toBe(false);
+    // P1-10: the administrator's own import → publication without PDF → one PDF later to the published category
+    // (designer fixture «Прогноз спроса — минимум один PDF») → restore. The preparation journal names the actual authority.
+    const adminEdition = await stage('admin', admin);
+    expect((await owner.query(
+      "select diff->'authority' a from audit_entries where action='forecast.preparation.approved' and user_id=$1 order by at desc limit 1",
+      [admin.id])).rows[0].a).toEqual({ role: 'administrator', action: 'forecast.manage', dataClass: 'f_forecast' });
+    await save(adminEdition, 0, admin);
+    await pub(adminEdition, 1, bareRelease.id, admin);
+    const adminRelease = (await history()).current;
+    expect(adminRelease).toMatchObject({ versionId: adminEdition, previousId: bareRelease.id, documents: 0 });
+    const adminLater = base + adminDesk + '/' + adminEdition + '/commodities/' + c + '/pdf';
+    expect((await fetch(base + desk + '/' + adminEdition + '/commodities/' + c + '/pdf',
+      { method: 'POST', headers: { ...hb(admin), 'x-imbc-forecast-revision': '1' }, body: form })).status).toBe(403);
+    expect((await fetch(adminLater, { method: 'POST', headers: { ...hb(director), 'x-imbc-forecast-revision': '1' }, body: form })).status).toBe(403);
+    const adminAttached = await fetch(adminLater, { method: 'POST', headers: { ...hb(admin), 'x-imbc-forecast-revision': '1' }, body: form });
+    expect(adminAttached.status, await adminAttached.clone().text()).toBe(200);
+    expect(await adminAttached.json()).toMatchObject({ versionId: adminEdition, state: 'current', revision: 1, items: [{ available: true }] });
+    expect((await history()).current).toMatchObject({ id: adminRelease.id, documents: 1 });
+    const adminPng = await page(sme, 'forecast/commodity-documents/' + adminRelease.id + '/' + c + '/page');
+    expect(adminPng.status, await adminPng.clone().text()).toBe(200);
+    expect(adminPng.headers.get('content-type')).toBe('image/png');
+    await adminPng.arrayBuffer();
+    const restoreBy = (actor: AuthUser) => fetch(base + (actor === admin ? adminDesk : desk) + '/' + r1.id + '/restore', {
+      method: 'POST', headers: { ...hb(actor), 'content-type': 'application/json' },
+      body: JSON.stringify({ expectedCurrentReleaseId: adminRelease.id, operationKey: randomUUID(), reason: 'Reviewed restoration by the administrator' }),
+    });
+    const adminRestore = await restoreBy(admin);
+    expect(adminRestore.status, await adminRestore.clone().text()).toBe(201);
+    expect((await history()).current).toMatchObject({ versionId: first, previousId: adminRelease.id, restoredFrom: r1.id });
     // NDA is a separate administrator function with its own policy; the new role never inherits it.
     await expect(owner.query('select public.portal_nda_check_editor($1,$2)',[sme.id,org])).rejects.toMatchObject({code:'42501'});
     await owner.query('select public.portal_nda_check_editor($1,$2)',[admin.id,org]);
     await owner.query("update policy_rule set effect='deny' where role='expert' and data_class='f_forecast' and action='forecast.publish'");
     expect((await fetch(base + desk, {headers: hb(sme)})).status).toBe(403);
     await expect(q('select public.technical_requirements_admin_read($1,$2,null,null,1) v',[sme.id,org])).rejects.toMatchObject({code:'42501'});
+    // The administrator's writer follows its own row: a denied forecast.manage closes the database functions too.
+    expect((await history()).current.versionId).toBe(first);
+    await owner.query("update policy_rule set effect='deny' where role='administrator' and data_class='f_forecast' and action='forecast.manage'");
+    await expect(history()).rejects.toMatchObject({ code: '42501' });
   } finally {
     await http?.close();
     await renderer?.close();

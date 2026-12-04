@@ -20,7 +20,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { busy } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
-import { canPublishForecast } from './forecast-publisher.js';
+import { canWriteForecast } from './forecast-publisher.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { boundLockWaits, lockWaitExceeded } from '../../database/lock-waits.js';
@@ -86,7 +86,7 @@ export class ForecastPublicationService {
       return await withQueueTransaction(this.pool, async (tx: Database) => {
         await tx.execute(sql`set transaction isolation level read committed`);
         await boundLockWaits(tx);
-        if (!(await canPublishForecast(tx, actor)))
+        if (!(await canWriteForecast(tx, actor)))
           throw denial();
         // Older installations use this endpoint. Modern publication additionally pins the
         // edition revision and each registered commodity PDF under the same database lock.

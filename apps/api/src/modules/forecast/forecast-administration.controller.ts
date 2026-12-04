@@ -191,7 +191,7 @@ export class ForecastAdministrationController {
   }
 }
 
-// SME-06: the old class is reused by historical migration rehearsals. Only the expert route is mounted in the current API.
+// SME-06, P1-10: the base class is the administrator's route (forecast.manage, 0124); this one is the SME's.
 @Controller('v1/imbc/forecast/versions')
 @CanInClass('forecast.publish', 'f_forecast')
 export class ExpertForecastAdministrationController extends ForecastAdministrationController {
