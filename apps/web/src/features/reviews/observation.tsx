@@ -1,11 +1,11 @@
 // REV-02, REV-03 и таблица прав v1.4 (SME видит все профили): чужая или закрытая проверка анкеты — только просмотр.
 // Те же разделы и решения, что у назначенного специалиста; кнопок решения, замечаний и результата нет. Сервер отдаёт
 // это чтение любому SME (`/view`), а запись по-прежнему разрешает только назначенному (GEN-08).
-import { SECTION_KINDS, reviewFieldTargets, type SectionKind } from "@imbc/contracts";
+import { SECTION_KINDS, reviewFieldTargets, type Locale, type SectionKind } from "@imbc/contracts";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
@@ -15,6 +15,8 @@ import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { reviewKeys, reviewsApi } from "./api";
 import { ReviewDecisionEditor } from "./decision-editor";
+import { compareSection } from "./comparison";
+import { ReviewDiffCards } from "./diff-cards";
 import { ReviewFailure } from "./feedback";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
 
@@ -66,6 +68,10 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
   const active = picked ?? listed[0]?.kind ?? "main_information";
   const pos = listed.findIndex((section) => section.kind === active);
   const diff = exact?.hasPendingChanges === true;
+  // P2-22: the read-only view of a change review shows the same «Было / Стало» pairs as the assigned SME's workbench;
+  // the server sends the published baseline (`accepted`) to this view too.
+  const locale = useLocale() as Locale;
+  const diffs = Object.fromEntries(Object.entries(graph).map(([k, v]) => [k, compareSection(v, msg, locale, format)]));
   const title = exact?.organizationName ? t("reviewTitle", { name: exact.organizationName }) : t("workbenchTitle");
   const bin = graph.main_information?.kind === "main_information" ? graph.main_information.data.bin : null;
   const owner = exact?.assignment.expertName ?? (exact?.assignment.expertId ? r("ownerUnnamed") : r("ownerNone"));
@@ -143,6 +149,9 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                     <strong>{sectionName(v.kind)}</strong>
                     <small>{v.decision ? t(`outcome.${v.decision.outcome}`) : r("unchecked")}</small>
                   </span>
+                  {diff && v.reviewRequired && !!diffs[v.kind]?.length && (
+                    <Badge label={format.number(diffs[v.kind]?.length ?? 0)} tone="info" />
+                  )}
                 </button>
               ))}
             </nav>
@@ -160,6 +169,14 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                     <ReviewFailure error={query.error} retry={() => void query.refetch()} />
                   ) : !v ? (
                     <p role="status">{t("loading")}</p>
+                  ) : diff && metadata.reviewRequired ? (
+                    <>
+                      <ReviewDiffCards delta={diffs[metadata.kind]} />
+                      <details>
+                        <summary>{r("allData")}</summary>
+                        <ReviewSectionView section={v} graph={graph} />
+                      </details>
+                    </>
                   ) : (
                     <ReviewSectionView section={v} graph={graph} />
                   )}

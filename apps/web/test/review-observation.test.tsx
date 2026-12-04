@@ -49,6 +49,54 @@ describe("REV-02, REV-03: просмотр чужой или закрытой п
     expect(screen.getByText(en.smeReview.viewClosed)).toBeTruthy();
     expect(document.querySelector("[data-review-view-notice]")?.textContent).toContain(en.smeReview.viewOnlyClosedHint.split("{date}")[0]!);
   });
+  it("P2-22: просмотр проверки правок показывает пары «Было / Стало» реально изменённых полей", async () => {
+    const f = reviewFixture();
+    f.workbench.hasPendingChanges = true;
+    for (const row of f.workbench.sections) {
+      row.reviewRequired = row.kind === "contacts";
+      if (!row.reviewRequired) row.retainedDecisionId = REVIEW_OTHER_EXPERT;
+    }
+    const contact = f.sections.contacts;
+    if (contact.kind !== "contacts") throw Error();
+    const old = structuredClone(contact.data);
+    old.contacts[0]!.fullName = "Previously approved name";
+    contact.data.contacts[0]!.fullName = "Newly submitted name";
+    stubApi({
+      "GET /api/auth/me": { body: reviewMe("expert") },
+      [`GET ${REVIEW_API}/view`]: {
+        body: {
+          ...f.workbench,
+          canSubmitResult: false,
+          assignment: { id: REVIEW_ID, expertId: REVIEW_OTHER_EXPERT, expertName: "Demo second SME", receivedAt: REVIEW_TIME, assignedAt: REVIEW_TIME, closedAt: null },
+        },
+      },
+      ...Object.fromEntries(
+        SECTION_KINDS.map((kind) => [
+          `GET ${REVIEW_API}/view/sections/${kind}`,
+          {
+            body:
+              kind === "contacts"
+                ? { ...contact, accepted: { revisionId: REVIEW_OTHER_EXPERT, data: old, selectedContactRoles: contact.selectedContactRoles } }
+                : f.sections[kind],
+          },
+        ]),
+      ),
+    });
+    const { user } = renderRoute(URL, { locale: "en", routes: [{ path: "/reviews/assignments/:assignmentId", element: <ReviewPage /> }] });
+    await screen.findByRole("heading", { level: 1, name: new RegExp(REVIEW_NAME) });
+    await user.click(await screen.findByRole("button", { name: /Contacts/ }));
+    await screen.findByText("Previously approved name");
+    const section = screen.getByText("Previously approved name").closest("section") as HTMLElement;
+    expect(section.hidden).toBe(false);
+    const cards = within(section).getAllByRole("article");
+    // Only the changed field gets a card: one pair, before and after side by side.
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.querySelector(".review-value[data-version=before]")?.textContent).toBe(en.smeReview.before + "Previously approved name");
+    expect(cards[0]!.querySelector(".review-value[data-version=after]")?.textContent).toBe(en.smeReview.after + "Newly submitted name");
+    expect(within(section).getByText(en.smeReview.modified)).toBeTruthy();
+    // The full submitted data stays one click away.
+    expect(within(section).getByText(en.smeReview.allData)).toBeTruthy();
+  });
   it("не SME (директор) — отказ без запросов к проверке", async () => {
     const { api } = mount(null, "director");
     await screen.findByRole("heading", { level: 1 });
