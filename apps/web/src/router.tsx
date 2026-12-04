@@ -73,6 +73,11 @@ export const routes: RouteObject[] = [
             handle: { title: "agarCdp.title", preserveTransientSession: true } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/agar-cdp"), (m) => m.Component),
           },
+          {
+            path: "imbc/agar-cdp",
+            handle: { title: "agarRoster.title" } satisfies AppRouteHandle,
+            lazy: lazyPage(() => import("@/features/agar-roster/page"), (m) => m.AgarRosterPage),
+          },
           // Owner's decision 30.11.2026 (delta v1.4): the earlier operator pages are gone; their records are in
           // «Работа с компанией» (migration 0107). The old addresses send the operator there and IMBC to its records.
           {
