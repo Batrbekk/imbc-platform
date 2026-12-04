@@ -135,14 +135,16 @@ const OPERATOR_SUMMARY = [
   "/api/v1/catalog/subscriptions/history?expectedAccountId=00000000-0000-4000-8000-000000000001&expectedOrganizationId=00000000-0000-4000-8000-000000000002&lang=kk&sort=date&order=desc&offset=0&limit=1",
   "/api/v1/news?language=kk&offset=0&limit=3",
 ];
+// P2-09: «Показать неактивные» по умолчанию выключен — к общей сводке (типы, регионы, AGAR) добавляется выборка активных.
+const ACTIVE = (path: string) => `${path}?updateStatus=active%2Coutdated&lang=kk`;
 const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
   manufacturer: ["/api/v1/profiles/own/portal", OWN_SECTIONS, "/api/v1/inquiries/badge"],
-  expert: ["/api/v1/sme/overview", "/api/v1/sme/catalog-overview?lang=kk", "/api/v1/sme/tasks?tab=all&limit=1"],
+  expert: ["/api/v1/sme/overview", "/api/v1/sme/catalog-overview?lang=kk", ACTIVE("/api/v1/sme/catalog-overview"), "/api/v1/sme/tasks?tab=all&limit=1"],
   // Delta v1.4: the administrator's overview also shows the published manufacturer analytics.
-  administrator: ["/api/v1/admin/portal/overview", "/api/v1/dashboard/overview?lang=kk"],
-  director: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/dashboard/director-summary"],
-  operator: ["/api/v1/dashboard/overview?lang=kk", "/api/v1/inquiries/badge", ...OPERATOR_SUMMARY],
-  observer: ["/api/v1/dashboard/overview?lang=kk"],
+  administrator: ["/api/v1/admin/portal/overview", "/api/v1/dashboard/overview?lang=kk", ACTIVE("/api/v1/dashboard/overview")],
+  director: ["/api/v1/dashboard/overview?lang=kk", ACTIVE("/api/v1/dashboard/overview"), "/api/v1/dashboard/director-summary"],
+  operator: ["/api/v1/dashboard/overview?lang=kk", ACTIVE("/api/v1/dashboard/overview"), "/api/v1/inquiries/badge", ...OPERATOR_SUMMARY],
+  observer: ["/api/v1/dashboard/overview?lang=kk", ACTIVE("/api/v1/dashboard/overview")],
 };
 async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string, locale = "kk") {
   const expected = START_REQUESTS[role].map((url) => url.replace("lang=kk", "lang=" + locale));

@@ -276,7 +276,9 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
     <Icon name="arrow-right" className="text-[15px]" />
   </Link>;
 
-  if (!all && base.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={() => void base.refetch()} />,undefined,mobile,lead,sme("section"));
+  // P2-09: the base (all statuses) and the default selection (active only) are separate requests; a retry rereads every failed one.
+  const retryFailed = () => { for (const result of [base, results, regional, population, context, banded]) if (result.isError) void result.refetch(); };
+  if (!all && base.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={retryFailed} />,undefined,mobile,lead,sme("section"));
   if (!all) return overviewFrame(t("title"), t("subtitle"), <OverviewSkeleton />,undefined,mobile,lead,sme("section"));
 
   const regionName = (code: string) => {
@@ -332,7 +334,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
       onOpen={() => { snapshot.current = criteria; }} onApply={() => { snapshot.current = null; }}
       onCancel={() => { if (snapshot.current) set(snapshot.current); snapshot.current = null; }}
       onReset={() => set(EMPTY)}>{() => filters}</MobileFilterDrawer>
-    {failed ? <ErrorState title={common("error")} onRetry={() => void failed.refetch()} /> :
+    {failed ? <ErrorState title={common("error")} onRetry={retryFailed} /> :
       !selected || !regional.data || !population.data ? <OverviewSkeleton /> : (
         <Refreshing busy={refreshing} className="space-y-5" data-overview-content="">
           <OverviewKpis data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(address)} />
