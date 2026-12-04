@@ -848,6 +848,13 @@
       "when": 1796011058317,
       "tag": "0120_agar_roster_updated_at_read",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1796011059317,
+      "tag": "0121_catalog_projection_check_cache",
+      "breakpoints": true
     }
   ]
 }

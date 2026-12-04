@@ -69,7 +69,7 @@ describe('условия фильтров каталога (OPR-02, OPR-04)', ()
   it('«Tier 3» прототипа: уровень компании Tier 3 или продукция Tier 3 — одно условие с OR (tierMatches)', () => {
     const [either, ...rest] = conditions({ tier: 'tier_3', productTier3: 'true' });
     expect(rest).toEqual([]);
-    expect(either!.sql).toMatch(/^\(.* in \(\$1\) or \(\s*catalog_projection_current\("catalog_visible"\."profile_id"\) and exists/s);
+    expect(either!.sql).toMatch(/^\(.* in \(\$1\) or \(\s*catalog_projection_current_cached\("catalog_visible"\."profile_id"\) and exists/s);
     expect(either!.params).toEqual(['tier_3']);
     // Без tier_3 в списке фильтры по-прежнему через AND (OPR-04).
     expect(conditions({ tier: 'tier_2', productTier3: 'true' })).toHaveLength(2);

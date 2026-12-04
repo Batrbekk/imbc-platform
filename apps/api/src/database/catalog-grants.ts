@@ -8,4 +8,9 @@ export async function applyCatalogGrants(client:pg.PoolClient,role:string):Promi
   await client.query(`GRANT UPDATE(site_surveyed,works_with_count,update_status,pending_changes,refreshed_at) ON catalog_visible TO ${name}`);
   await client.query(`GRANT EXECUTE ON FUNCTION catalog_acquire_policy_snapshot_lock(),catalog_release_policy_snapshot_lock() TO ${name}`);
   await client.query(`GRANT EXECUTE ON FUNCTION catalog_replace_projection(uuid,uuid,jsonb,jsonb,jsonb) TO ${name}`);
+  // 0121: the cache of the projection guard is written only by its SECURITY DEFINER reader and input triggers.
+  if((await client.query("select to_regprocedure('public.catalog_projection_current_cached(uuid)') is not null as present")).rows[0]?.present){
+    await client.query(`REVOKE ALL ON catalog_projection_input_version,catalog_projection_epoch,catalog_projection_check FROM ${name}`);
+    await client.query(`GRANT EXECUTE ON FUNCTION catalog_projection_current_cached(uuid) TO ${name}`);
+  }
 }

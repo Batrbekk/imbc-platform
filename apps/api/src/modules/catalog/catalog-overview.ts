@@ -31,7 +31,7 @@ export const lacksPublishedRegion=(profile:SQLWrapper)=>sql`not exists(select fr
 /** Current qualification is both in the public projection and in the exact verified producer graph. */
 // «Tier 3: N» на обзоре (прототип metrics.tier3) — продукция Tier 3 или уровень компании Tier 3, выбранный экспертом.
 export const hasCurrentTier3 = (profile: SQLWrapper) => sql<boolean>`(
-  catalog_projection_current(${profile}) and ${hasExpectedTier3Product(profile)})`;
+  catalog_projection_current_cached(${profile}) and ${hasExpectedTier3Product(profile)})`;
 /** The Tier 3 product half of `hasCurrentTier3`, for a profile already checked by `catalog_projection_current` in this snapshot. */
 const hasExpectedTier3Product = (profile: SQLWrapper) => sql<boolean>`exists (
     select 1 from catalog_tier3_product t
@@ -43,7 +43,7 @@ const hasExpectedTier3Product = (profile: SQLWrapper) => sql<boolean>`exists (
 export async function requestedAgarRoster(tx: Database, year: number) {
   const { rows } = await tx.execute<{loaded: boolean}>(sql`
     select exists (select 1 from agar_program_participant a
-      join catalog_visible c on c.profile_id=a.profile_id and catalog_projection_current(c.profile_id)
+      join catalog_visible c on c.profile_id=a.profile_id and catalog_projection_current_cached(c.profile_id)
       where a.program_year=${year}) as loaded`);
   return { year, loaded: rows[0]!.loaded };
 }
@@ -104,7 +104,7 @@ export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter
         ${roster ? sql`and ${roster}` : sql``}
     ), current_profiles as materialized (
       ${roster ? sql`select distinct profile_id from candidates`
-        : sql`select profile_id from (select distinct profile_id from candidates offset 0) d where catalog_projection_current(d.profile_id)`}
+        : sql`select profile_id from (select distinct profile_id from candidates offset 0) d where catalog_projection_current_cached(d.profile_id)`}
     ), visible as materialized (
       select c.program_year,c.status from candidates c join current_profiles p on p.profile_id=c.profile_id
     ), cohort as (

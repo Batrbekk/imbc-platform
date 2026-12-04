@@ -26,7 +26,7 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
         d.checked_on,(d.enhanced='done') AS enhanced_done,(current_timestamp AT TIME ZONE 'Asia/Almaty')::date AS today
       FROM catalog_visible c JOIN manufacturer_profile p ON p.id=c.profile_id AND p.organization_id=c.organization_id
       JOIN due_diligence_record d ON d.profile_id=p.id AND d.organization_id=p.organization_id
-      WHERE c.profile_id=ANY(${sql.param([...ids])}::uuid[]) AND catalog_projection_current(c.profile_id)
+      WHERE c.profile_id=ANY(${sql.param([...ids])}::uuid[]) AND catalog_projection_current_cached(c.profile_id)
     ), scopes AS MATERIALIZED (
       SELECT c.*,m.main,m.contacts,m.personnel,m.products,m.production,m.certificates,m.documents
       FROM selected c JOIN LATERAL (

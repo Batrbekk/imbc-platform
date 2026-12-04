@@ -44,7 +44,7 @@ export class CatalogDeliveryService{
      select current_timestamp as now, to_regclass('public.profile_tier_selection') is not null as "manualTier",
        to_regclass('public.admin_registry_state') is not null as "registryArchive"`)).rows[0]!;
    const conditions=this.catalog.buildConditions(filters,selection==='all'?'internal':'public',groupAndType,privateWorkTenant(filters,actor,policy),snapshot.manualTier);
-   if(selection==='visible')conditions.push(sql`catalog_projection_current(catalog_visible.profile_id)`);
+   if(selection==='visible')conditions.push(sql`catalog_projection_current_cached(catalog_visible.profile_id)`);
    const where=conditions.length?and(...conditions)!:sql`true`;
    const result=await readCatalogExportRows(tx,selection,where,certificateToday(new Date(snapshot.now)),{
      focal:!!policy.can(actor.role,'focal_point.read','b_manufacturer'),tier3:!!policy.can(actor.role,'tier.read_products','a_register'),
