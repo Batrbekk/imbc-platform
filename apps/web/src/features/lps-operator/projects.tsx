@@ -77,6 +77,7 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
     return {code, icon, status, count, buckets};
   });
   const max = Math.max(1, ...groups.map(group=>group.count));
+  const rated = (segments: { count: number }[]) => segments.reduce((sum, segment) => sum + segment.count, 0);
   // OBS-01 (owner decision 05.12.2026): the approved static portfolio figures of the design (`shared-views.js`), the same
   // for every role and every selection — full, one project or empty. No sum of the selection: it disclosed closed figures.
   const portfolio = [["investmentUsd", "investment", "currency-dollar", "$59M+"], ["newJobs", "jobs", "users", "350+"]] as const;
@@ -107,17 +108,22 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
             .toSorted((a,b)=>LPS_POTENTIALS.indexOf(a.potential)-LPS_POTENTIALS.indexOf(b.potential));
           return <div className="lps-dashboard-stack" data-lps-portfolio-group={code} key={code}>
             <button type="button" className="project-stage-trigger" aria-pressed={active(status?.id)} disabled={!status||!count} onClick={()=>status&&choose(status.id)}>{label}</button>
-            <div className="project-bar-track" onClick={mobile&&status?()=>choose(status.id):undefined}><div className="project-bar-fill" data-unrated={segments.reduce((sum,segment)=>sum+segment.count,0)<count||undefined} style={{width:`${100*count/max}%`,"--segment-count":segments.length} as CSSProperties}>
+            <div className="project-bar-track" onClick={mobile&&status?()=>choose(status.id):undefined}><div className="project-bar-fill" data-unrated={rated(segments)<count||undefined} style={{width:`${100*count/max}%`,"--segment-count":segments.length+(rated(segments)<count?1:0)} as CSSProperties}>
               {segments.map(({potential,count:amount})=><span key={potential} className={`project-bar-portion project-potential-${potential}`} style={{width:`${100*amount/count}%`}} title={`${t(`levels.${potential}`)}: ${format.number(amount)}`}>
                 <span aria-hidden="true">{format.number(amount)}</span>
                 {!mobile&&status&&<button type="button" className="lps-stack-seg project-segment" aria-pressed={active(status.id,potential)} aria-label={t("segment",{stage:label,potential:t(`levels.${potential}`),count:format.number(amount)})} onClick={()=>choose(status.id,potential)}/>}
               </span>)}
+              {/* P1-№4: проекты стадии без потенциала — видимая светлая часть полосы, чтобы длина полосы читалась. */}
+              {count>rated(segments)&&<span className="project-bar-portion project-potential-none" style={{width:`${100*(count-rated(segments))/count}%`}} title={`${t("unrated")}: ${format.number(count-rated(segments))}`}>
+                <span aria-hidden="true">{format.number(count-rated(segments))}</span>
+              </span>}
             </div></div><span className="text-right text-xs font-semibold text-slate-600 tabular-nums">{format.number(count)}</span>
             <div className="project-touch-segments">{segments.flatMap(({potential,count:amount})=>status?[<button key={potential} type="button" className={`project-touch-segment project-potential-${potential}`} aria-pressed={active(status.id,potential)} onClick={()=>choose(status.id,potential)}>
               <span className="project-potential-dot" aria-hidden="true"/><span>{t(`levels.${potential}`)}</span><strong>{format.number(amount)}</strong>
             </button>]:[])}</div>
           </div>;
         })}</div>
+        {groups.some(({count,buckets})=>buckets.some(b=>!b.potential)&&count>0)&&<p className="project-unrated-legend mt-3 text-xs text-slate-500"><span className="project-potential-none" aria-hidden="true"/>{t("unratedLegend")}</p>}
       </div>
       {mobile?<details className="mobile-lps-status-disclosure"><summary className="section-nav-btn"><span>{t("guide")}</span><Icon name="caret-down"/></summary>
           <div className="lps-status-definitions rounded-[9px] border border-border bg-slate-50/55 p-4">{definitions}</div>
