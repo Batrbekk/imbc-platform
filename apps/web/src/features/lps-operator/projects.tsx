@@ -173,7 +173,8 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusin
     const value={sort:column,direction:currentSort.sort===column&&currentSort.direction==="asc"?"desc":"asc"};
     if(mobile&&facetDraft)setSortDraft(value);else change(value);
   };
-  const searching=<form className="relative w-[220px] shrink-0" onSubmit={event=>{event.preventDefault();change({q:draft.trim()||null});}}>
+  // P2-17: «Компания немесе нысан…» (kk) — полезная ширина ≥ 170 px при 1280 px.
+  const searching=<form className="relative w-[272px] shrink-0" onSubmit={event=>{event.preventDefault();change({q:draft.trim()||null});}}>
     <Icon name="magnifying-glass" className="text-[15px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"/>
     <input id="op04-search-input" type="search" maxLength={200} value={draft} aria-label={t("search")} placeholder={t("placeholder")}
       className="w-full h-9 pl-9 pr-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 placeholder:text-slate-400 shadow-xs"

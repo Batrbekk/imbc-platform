@@ -384,11 +384,14 @@ describe("/register — карточка по register прототипа с п�
     ]);
     for (const label of agrees) {
       const box = label.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+      // Wave 2 дизайнера (Auth): «Прочитать» — в одной строке с подписью согласия, вне label.
       const row = label.parentElement!;
-      expect(row.querySelector(`p.auth-error[role=alert]#${box.id}-error`)).toBeTruthy();
-      const read = row.parentElement!.querySelector(`button.auth-link[type=button]`);
+      expect(row.classList.contains("auth-agree-row")).toBe(true);
+      expect(row.parentElement!.querySelector(`p.auth-error[role=alert]#${box.id}-error`)).toBeTruthy();
+      const read = row.querySelector(`:scope > button.auth-link[type=button]`);
       expect(read).toBeTruthy();
       expect(label.contains(read)).toBe(false);
+      expect(label.nextElementSibling).toBe(read);
       expect(read!.textContent).toBe(R.read);
     }
     // Пояснение NDA привязано к галочке.
@@ -402,14 +405,14 @@ describe("/register — карточка по register прототипа с п�
     ).toContain(R.ndaHint);
   });
 
-  it("подсказки БИН и почты — div.auth-strength > span (как в field() прототипа, не p: `.auth-card p` перебил бы 12 px), привязаны к полям вместе с ошибкой", async () => {
+  it("подсказка почты — div.auth-strength > span (как в field() прототипа, не p: `.auth-card p` перебил бы 12 px), привязана к полю вместе с ошибкой; у БИН подсказки нет", async () => {
     stubApi(TERMS);
     renderRoute("/register", { locale: "ru" });
     await screen.findByRole("checkbox", { name: R.acceptNda.replace("{version}", "2") });
-    for (const [name, hint] of [
-      ["bin", R.binHint],
-      ["email", R.emailHint],
-    ] as const) {
+    // Wave 2: формат БИН — в подписи поля («БИН (12 цифр)»), отдельной подсказки под полем нет.
+    expect(q<HTMLInputElement>("#auth-bin").getAttribute("aria-describedby")).toBe("auth-bin-error");
+    expect(document.getElementById("auth-bin-hint")).toBeNull();
+    for (const [name, hint] of [["email", R.emailHint]] as const) {
       const input = q<HTMLInputElement>(`#auth-${name}`);
       const ids = input.getAttribute("aria-describedby")!.split(" ");
       expect(ids).toEqual([`auth-${name}-hint`, `auth-${name}-error`]);

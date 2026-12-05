@@ -246,7 +246,8 @@ export function RegisterForm() {
           {/* Название и БИН — короткая пара: на широком экране в две колонки (auth-layout.css). */}
           <div className="auth-form-pair">
             {textField("companyName", { label: t("companyName"), autoComplete: "organization", max: 300 })}
-            {textField("bin", { label: t("bin"), hint: t("binHint"), max: 12, numeric: true })}
+            {/* Wave 2: подпись «БИН (12 цифр)» прототипа уже называет формат — подсказки «12 цифр» под полем нет. */}
+            {textField("bin", { label: t("bin"), max: 12, numeric: true })}
           </div>
         </section>
         <section className="auth-form-section">

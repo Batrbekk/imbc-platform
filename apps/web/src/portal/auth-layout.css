@@ -129,6 +129,57 @@ body[data-auth] {
   }
 }
 
+/* Регистрация, согласия (wave 2 дизайнера 04.12.2026, Auth): «Прочитать» в одной строке с подписью согласия, вне label;
+   длинная подпись переносится внутри строки. Плотнее блок согласий и ссылка «Войти» в строку с вопросом — форма
+   короче примерно на 200 px (1440 и 390). Цели нажатия от 44 px на телефоне — ниже, в медиазапросе. */
+.auth-agree-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+.auth-agree-row > .auth-agree {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.auth-agree-row > .auth-agree input {
+  flex: none;
+}
+.auth-agree-row > .auth-consent-read {
+  flex: none;
+  white-space: nowrap;
+}
+.auth-consent {
+  display: grid;
+  gap: var(--space-tight);
+}
+#auth-screen [data-auth-view='register'] .auth-card {
+  gap: var(--space-5);
+}
+[data-auth-view='register'] .auth-form-section {
+  gap: var(--space-3);
+}
+[data-auth-view='register'] .auth-form-section:has(.auth-consent) {
+  gap: var(--space-2);
+}
+[data-auth-view='register'] .auth-form-section + .auth-form-section {
+  padding-top: var(--space-4);
+  margin-top: 0;
+}
+[data-auth-view='register'] .auth-entry-links {
+  padding-top: var(--space-4);
+}
+[data-auth-view='register'] .auth-entry-links > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+@media (min-width: 1024px) {
+  [data-auth-view='register'] .auth-agree {
+    min-height: 32px;
+  }
+}
+
 /* Строка поддержки внизу рабочей зоны (бриф дизайнера, «Низ правой зоны»): тихий текст 13 px цвета muted-foreground,
    адрес — ссылка mailto того же цвета с подчёркиванием. */
 .auth-support {
@@ -335,9 +386,16 @@ body[data-auth] {
   line-height: 1.5;
 }
 .auth-panel-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
   margin: 0;
   color: var(--auth-panel-faint);
   font-size: var(--text-sm);
+}
+.auth-panel-site {
+  color: var(--auth-panel-soft);
 }
 
 /* Уже 1024 px: шапка 56 px с логотипом и языком, форма во всю ширину, цели нажатия от 44 px. */

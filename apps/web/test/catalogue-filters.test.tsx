@@ -4,7 +4,9 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 
-import { advancedCount, catalogueFilterCount, EMPTY_ADVANCED, EMPTY_FILTERS } from "@/features/catalogue/catalogue-filters";
+import {
+  advancedCount, catalogueFilterCount, catalogueInactiveShown, EMPTY_ADVANCED, EMPTY_FILTERS, toggleCatalogueInactive, withActivityDefault,
+} from "@/features/catalogue/catalogue-filters";
 import type { CatalogueFilters } from "@/lib/catalog-params";
 import type { Me } from "@/lib/session";
 import { dismissAllToasts } from "@/portal/ui/toast-store";
@@ -209,36 +211,72 @@ describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
     await waitFor(() => expect(router.state.location.search).toBe(""));
 
     await router.navigate("/catalog?worksWith=2");
-    // Селект без значения: только подпись поля; точное значение — в поле «Сотрудничество с крупными операторами».
-    expect(await screen.findByRole("button", { name: `${en.catalog.filters.worksWith}: 2 of 3` })).toBeTruthy();
+    // Селект без значения: только подпись поля. CAT-01: отдельного поля точного числа нет — условие старой ссылки
+    // видно чипом «Другие условия выборки» и снимается им.
+    const chip = await screen.findByRole("button", { name: `${text.removeChip.replace("{label}", `${en.catalog.filters.worksWith}: 2 of 3`)}` });
     const select = screen.getByRole("button", { name: text.cooperation });
     expect(select.getAttribute("data-fa")).toBe("choice-open");
+    await user.click(chip);
+    await waitFor(() => expect(router.state.location.search).toBe(""));
   });
 
-  it("«Показать неактивные» ↔ updateStatus: по умолчанию включён, параметра нет", async () => {
+  it("P2-09: «Показать неактивные» по умолчанию выключен — только активные; включённый — вся база, выключение возвращает активные", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog");
 
     const toggle = await screen.findByRole("switch", { name: text.inactive });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(toggle.getAttribute("data-fa")).toBe("catalogue-inactive");
     expect(toggle.classList.contains("catalogue-switch")).toBe(true);
     expect(toggle.querySelector(".catalogue-switch-thumb")).toBeTruthy();
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?pageSize=20"]));
+    // Без параметра в адресе — только активные и устаревшие (прототип: `m.status !== 'unresponsive'`).
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?updateStatus=active,outdated&pageSize=20"]));
+    expect(router.state.location.search).toBe("");
+    // Выключенный переключатель — не фильтр: «Сбросить» неактивна, «Ещё фильтры» без счётчика.
+    expect(more().getAttribute("data-extra-count")).toBe("0");
 
     await user.click(toggle);
-    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated"));
-    expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("false");
-    await waitFor(() =>
-      expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&pageSize=20"),
-    );
+    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated,unresponsive"));
+    expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("true");
+    // Включённый — вся разрешённая база: без ограничения по актуальности в запросе.
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?pageSize=20"));
+    expect(more().getAttribute("data-extra-count")).toBe("0");
+    expect(collapse().hasAttribute("inert")).toBe(true);
 
     await user.click(screen.getByRole("switch", { name: text.inactive }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
-    expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("false");
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&pageSize=20"));
 
+    // Старые ссылки: прежнее «выкл» (`active,outdated`) — выключен; набор без unresponsive — выключен, с ним — включён.
+    await router.navigate("/catalog?updateStatus=active,outdated");
+    await waitFor(() => expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("false"));
     await router.navigate("/catalog?updateStatus=outdated");
     await waitFor(() => expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("false"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=outdated&pageSize=20"));
+    await router.navigate("/catalog?updateStatus=unresponsive");
+    await waitFor(() => expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("P2-09: положение переключателя переживает перезагрузку — тот же адрес, тот же запрос", async () => {
+    const api = stubCatalog();
+    renderRoute("/catalog?region=KZ-ATY&updateStatus=active,outdated,unresponsive&page=2");
+    const toggle = await screen.findByRole("switch", { name: text.inactive });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY&page=2&pageSize=20"]));
+  });
+
+  it("P2-09: набор актуальности из старой ссылки — чип «Другие условия выборки»; снятие сохраняет положение переключателя", async () => {
+    stubCatalog();
+    const { router, user } = renderRoute("/catalog?updateStatus=active,unresponsive");
+    await screen.findByRole("button", { name: new RegExp(`^${text.less}`) });
+    expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("true");
+    expect(more().getAttribute("data-extra-count")).toBe("1");
+    const summary = within(collapse()).getByText(text.otherConditions).closest("[data-catalogue-extra-summary]") as HTMLElement;
+    await user.click(within(summary).getByRole("button", { name: text.removeChip.replace("{label}", `${en.catalog.filters.updateStatus}: ${en.catalog.status.active}, ${en.catalog.status.unresponsive}`) }));
+    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated,unresponsive"));
+    expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("true");
+    expect(document.querySelector("[data-catalogue-extra-summary]")).toBeNull();
   });
 
   it("«Дата проверки IMBC» пишет обе границы", async () => {
@@ -253,13 +291,16 @@ describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
     await waitFor(() => expect(param(router.state.location.search, "verifiedFrom")).toBe("2026-11-12"));
     expect(param(router.state.location.search, "verifiedTo")).toBe("2026-11-12");
     await waitFor(() =>
-      expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?verifiedFrom=2026-11-12&verifiedTo=2026-11-12&pageSize=20"),
+      expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?verifiedFrom=2026-11-12&verifiedTo=2026-11-12&updateStatus=active,outdated&pageSize=20"),
     );
-    // Границы разные — поле даты пусто, точные значения видны в полях «с» и «по».
+    // Границы разные (старая ссылка) — поле даты пусто; CAT-01: полей «с» и «по» нет, границы — чипы «Другие условия выборки».
     await router.navigate("/catalog?verifiedFrom=2026-11-01&verifiedTo=2026-11-12");
     await waitFor(() => expect((document.getElementById("catalogue-verified-on") as HTMLInputElement).value).toBe(""));
-    expect((screen.getByLabelText(en.catalog.filters.verifiedFrom) as HTMLInputElement).value).toBe("2026-11-01");
-    expect((screen.getByLabelText(en.catalog.filters.verifiedTo) as HTMLInputElement).value).toBe("2026-11-12");
+    expect(screen.queryByLabelText(en.catalog.filters.verifiedFrom)).toBeNull();
+    const summary = document.querySelector("[data-catalogue-extra-summary]") as HTMLElement;
+    expect(within(summary).getAllByRole("button").map((chip) => chip.textContent)).toEqual([
+      `${en.catalog.filters.verifiedFrom}: 01.11.2026`, `${en.catalog.filters.verifiedTo}: 12.11.2026`,
+    ]);
   });
 
   it("численность «до» с отрицательным числом — ошибка поля, адрес не меняется", async () => {
@@ -332,20 +373,29 @@ describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
     expect(within(collapse()).queryByRole("button", { name: text.resetAdvanced })).toBeNull();
   });
 
-  it("поля, которых нет в прототипе, остаются в «Ещё фильтры»: ОКЭД, численность «от», флажок истёкших сертификатов", async () => {
+  it("CAT-01: «Ещё фильтры» Оператора — девять полей прототипа; поля API без аналога убраны, их условия из ссылки — чипы", async () => {
     stubCatalog();
-    const { router, user } = renderRoute("/catalog?headcountMin=5");
+    const { router, user } = renderRoute("/catalog?headcountMin=5&oked=25.11&certAnyStatus=true");
 
     const panel = await screen.findByRole("group", { name: text.advancedGroup });
-    expect(within(panel).getByRole("button", { name: en.catalog.filters.oked })).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: en.catalog.filters.updateStatus })).toBeTruthy();
-    expect((within(panel).getByLabelText(en.catalog.filters.headcountMin) as HTMLInputElement).value).toBe("5");
-    // Флажок — Checkbox shadcn/ui (Base UI): роль checkbox и подпись по `label`, без голого `<input>`.
-    const expired = within(panel).getByRole("checkbox", { name: en.catalog.filters.certAnyStatus });
-    expect(expired.getAttribute("aria-checked")).toBe("false");
-    await user.click(expired);
-    await waitFor(() => expect(param(router.state.location.search, "certAnyStatus")).toBe("true"));
-    await waitFor(() => expect(expired.getAttribute("aria-checked")).toBe("true"));
+    expect([...panel.querySelectorAll(".catalogue-advanced-grid > .catalogue-advanced-field > label")].map((label) => label.textContent)).toEqual([
+      text.tnvedPrefix, text.kpvedPrefix, text.cooperation, text.headcountMax, text.certificateUntil, text.unifiedRegister,
+      text.verifiedOn, text.adata, en.privateWork.section,
+    ]);
+    for (const name of [en.catalog.filters.oked, en.catalog.filters.updateStatus, en.catalog.filters.worksWith])
+      expect(within(panel).queryByRole("button", { name })).toBeNull();
+    expect(within(panel).queryByLabelText(en.catalog.filters.headcountMin)).toBeNull();
+    expect(within(panel).queryByRole("checkbox", { name: en.catalog.filters.certAnyStatus })).toBeNull();
+    // Сервер принимает прежние ключи: условие видно и снимается по одному.
+    const summary = within(panel).getByText(text.otherConditions).closest("[data-catalogue-extra-summary]") as HTMLElement;
+    expect(within(summary).getAllByRole("button").map((chip) => chip.textContent)).toEqual([
+      `${en.catalog.filters.oked}: 25.11`, `${en.catalog.filters.headcountMin}: 5`, en.catalog.filters.certAnyStatus,
+    ]);
+    expect(more().getAttribute("data-extra-count")).toBe("3");
+    await user.click(within(summary).getByRole("button", { name: text.removeChip.replace("{label}", en.catalog.filters.certAnyStatus) }));
+    await waitFor(() => expect(router.state.location.search).toBe("?headcountMin=5&oked=25.11"));
+    await user.click(within(panel).getByRole("button", { name: text.resetAdvanced }));
+    await waitFor(() => expect(router.state.location.search).toBe(""));
   });
 
   it("поиск: поле прототипа пишет q после задержки; фильтр региона — значения в сводке", async () => {
@@ -419,10 +469,31 @@ describe("чистые функции панели фильтров", () => {
   });
 
   it("актуальность — один фильтр, сколько бы статусов ни было выбрано (m8)", () => {
-    // «Показать неактивные» в положении «выкл» пишет `updateStatus=active,outdated` — одно действие, один фильтр.
-    expect(catalogueFilterCount({ ...base, updateStatus: ["active", "outdated"] })).toBe(1);
+    // P2-09: включённый «Показать неактивные» пишет все три статуса — одно действие, один фильтр; выключенный — ноль.
+    expect(catalogueFilterCount(base)).toBe(0);
+    expect(catalogueFilterCount({ ...base, updateStatus: ["active", "outdated", "unresponsive"] })).toBe(1);
+    // Прежнее «выкл» из старой ссылки (`active,outdated`) — то же, что положение по умолчанию: не фильтр.
+    expect(catalogueFilterCount({ ...base, updateStatus: ["active", "outdated"] })).toBe(0);
     expect(catalogueFilterCount({ ...base, updateStatus: ["outdated"] })).toBe(1);
-    expect(catalogueFilterCount({ ...base, updateStatus: ["active", "outdated"], region: ["KZ-ATY", "KZ-AKM"] })).toBe(3);
+    expect(catalogueFilterCount({ ...base, updateStatus: ["outdated", "unresponsive"], region: ["KZ-ATY", "KZ-AKM"] })).toBe(3);
+  });
+
+  it("P2-09: переключатель в адресе — выкл без параметра, вкл — три статуса; запрос — active,outdated или без ограничения", () => {
+    const all = ["active", "outdated", "unresponsive"] as const;
+    expect(catalogueInactiveShown([])).toBe(false);
+    expect(toggleCatalogueInactive([], true)).toEqual(all);
+    expect(toggleCatalogueInactive(["active", "outdated"], true)).toEqual(all);
+    expect(toggleCatalogueInactive(["outdated"], true)).toEqual(["outdated", "unresponsive"]);
+    expect(toggleCatalogueInactive([...all], false)).toEqual([]);
+    expect(toggleCatalogueInactive(["unresponsive"], false)).toEqual([]);
+    expect(toggleCatalogueInactive(["outdated", "unresponsive"], false)).toEqual(["outdated"]);
+    expect(withActivityDefault({ updateStatus: [] }).updateStatus).toEqual(["active", "outdated"]);
+    expect(withActivityDefault({ updateStatus: [...all] }).updateStatus).toEqual([]);
+    expect(withActivityDefault({ updateStatus: ["outdated"] }).updateStatus).toEqual(["outdated"]);
+    // Положение переключателя — не «Ещё фильтры»; набор старой ссылки — да.
+    expect(advancedCount({ ...base, updateStatus: [...all] })).toBe(0);
+    expect(advancedCount({ ...base, updateStatus: ["active", "outdated"] })).toBe(0);
+    expect(advancedCount({ ...base, updateStatus: ["outdated"] })).toBe(1);
   });
 });
 
@@ -438,7 +509,7 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     const api = stubCatalog();
     const rendered = renderRoute("/dashboard");
     await rendered.router.navigate(url);
-    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search${new URL(url, "http://x").search}&pageSize=${size}`));
+    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search${new URL(url, "http://x").search}&updateStatus=active,outdated&pageSize=${size}`));
     return { api, media, ...rendered };
   }
   const openDrawer = async (user: Rendered["user"]) => {
@@ -485,7 +556,7 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     await cancel(user, media);
 
     await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search?group=A&pageSize=${size}`));
+    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search?group=A&updateStatus=active,outdated&pageSize=${size}`));
     expect(searchField().value).toBe("");
     // Отложенная запись текста снята: время идёт, адрес и запросы прежние.
     await sleep(DEBOUNCE);
@@ -521,7 +592,7 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     await user.click(within(drawer).getByRole("button", { name: en.portal.ui.apply }));
 
     await waitFor(() => expect(router.state.location.search).toBe("?group=A,B&q=ab"), { timeout: 300 });
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?q=ab&group=A,B&pageSize=10"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?q=ab&group=A,B&updateStatus=active,outdated&pageSize=10"));
     await sleep(DEBOUNCE);
     expect(searches(api).filter((url) => url.includes("q=ab"))).toHaveLength(1);
     expect(writes.pushes()).toEqual([]);
@@ -583,7 +654,7 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
 
     const earlier = await openDrawer(user);
     await user.click(within(earlier).getByRole("switch", { name: text.inactive }));
-    await waitFor(() => expect(param(router.state.location.search, "updateStatus")).toBe("active,outdated"));
+    await waitFor(() => expect(param(router.state.location.search, "updateStatus")).toBe("active,outdated,unresponsive"));
     const before = writes.replaces().length;
     await act(() => router.navigate(1));
     await waitFor(() => expect(router.state.location.search).toBe(later));
@@ -608,12 +679,12 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     await waitFor(() => expect(param(router.state.location.search, "group")).toBeNull());
     expect(param(router.state.location.search, "q")).toBe("pipe");
     expect(param(router.state.location.search, "region")).toBeNull();
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?q=pipe&sort=region&pageSize=10"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?q=pipe&updateStatus=active,outdated&sort=region&pageSize=10"));
     // «Сбросить» шторку не закрывает.
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  it("переключатель «Показать неактивные» в положении «выкл» — «Фильтры (1)» (m8)", async () => {
+  it("P2-09: включённый «Показать неактивные» — «Фильтры (1)», выключенный по умолчанию — без счётчика (m8)", async () => {
     mockSmallScreen(true);
     stubCatalog();
     const { router, user } = renderRoute("/catalog");
@@ -621,7 +692,7 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     const drawer = await openDrawer(user);
     await user.click(within(drawer).getByRole("switch", { name: text.inactive }));
     await user.click(within(drawer).getByRole("button", { name: en.portal.ui.apply }));
-    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated"));
+    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated,unresponsive"));
     expect(await screen.findByRole("button", { name: en.portal.ui.filtersCount.replace("{count}", "1") })).toBeTruthy();
   });
 
@@ -636,8 +707,8 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     expect(exportButton.parentElement?.hasAttribute("data-mobile-desktop-only")).toBe(true);
     const subscribe = screen.getByRole("button", { name: en.portal.catalogue.subscribe });
     expect(subscribe.closest("[data-mobile-desktop-only]")).toBeTruthy();
-    // «Скопировать ссылку» на телефоне тоже скрыта: в шапке прототипа на 375 px кнопок нет; ссылки «Подписки» в шапке нет.
-    expect(screen.getByRole("button", { name: en.portal.catalogue.copyLink }).closest("[data-mobile-desktop-only]")).toBeTruthy();
+    // «Скопировать ссылку» убрана (CAT-01); ссылки «Подписки» в шапке нет.
+    expect(screen.queryByRole("button", { name: en.portal.catalogue.copyLink })).toBeNull();
     expect(screen.queryByRole("link", { name: en.exportSubscriptions.title })).toBeNull();
   });
 
@@ -752,13 +823,13 @@ describe("фильтры каталога: разное (OPR-02, OPR-05, NFR-14)
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?oked=0111&headcountMin=5");
 
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?oked=0111&headcountMin=5&pageSize=10"]));
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?oked=0111&headcountMin=5&updateStatus=active,outdated&pageSize=10"]));
     const trigger = await screen.findByRole("button", { name: en.portal.ui.filtersCount.replace("{count}", "2") });
     await user.click(trigger);
     await user.click((await screen.findByRole("dialog")).querySelector<HTMLElement>(".mobile-filter-reset")!);
 
     await waitFor(() => expect(router.state.location.search).toBe(""));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?pageSize=10"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&pageSize=10"));
   });
 
   it.each([false, true])("таблица — следующий соседний элемент `.catalogue-list-controls` (телефон: %s)", async (phone) => {
@@ -795,18 +866,14 @@ describe("фильтры каталога: разное (OPR-02, OPR-05, NFR-14)
     expect(more().getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("все три статуса через «Актуальность» сворачиваются в пустой параметр", async () => {
+  it("CAT-01: поля «Актуальность данных» нет; выключенный переключатель снимает unresponsive и с ним сворачивается в пустой параметр", async () => {
     const api = stubCatalog();
-    const { router, user } = renderRoute("/catalog");
+    const { router, user } = renderRoute("/catalog?updateStatus=active,outdated,unresponsive");
     await user.click(await screen.findByRole("button", { name: new RegExp(`^${text.more}`) }));
-    await user.click(screen.getByRole("button", { name: en.catalog.filters.updateStatus }));
-    await user.click(await screen.findByRole("checkbox", { name: en.catalog.status.active }));
-    await user.click(await screen.findByRole("checkbox", { name: en.catalog.status.outdated }));
-    await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated"));
-    await user.click(await screen.findByRole("checkbox", { name: en.catalog.status.unresponsive }));
-
+    expect(screen.queryByRole("button", { name: en.catalog.filters.updateStatus })).toBeNull();
+    await user.click(screen.getByRole("switch", { name: text.inactive }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?pageSize=20"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&pageSize=20"));
   });
 
   it("поля ОКЭД, точного сотрудничества и актуальности: подпись не ссылается на нелейбловый элемент", async () => {

@@ -13,10 +13,8 @@ import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { ProfileRequestProvider } from "@/features/portal-inquiries/profile-request";
 import { meKey, useMe, type Me } from "@/lib/session";
-import { Button } from "@/portal/ui/button";
 import { ErrorState } from "@/portal/ui/error-state";
 import { PortalPageTitle } from "@/portal/ui/page-title";
-import { toast } from "@/portal/ui/toast-store";
 
 import { CatalogueExportButton } from "./catalogue-export-dialog";
 import { useCatalogueLabels } from "./catalogue-labels";
@@ -106,49 +104,31 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   identity: string; session: Me; refresh: () => Promise<unknown>;
   authority: boolean; sessionError: boolean; proof: number;
 }) {
-  const t = useTranslations("catalog");
   const portal = useTranslations("portal.catalogue");
   const filterText = useTranslations("catalog.filters");
   const common = useTranslations("common");
   const format = useFormat();
-  const { pathname, search: locationSearch } = useLocation();
+  const { search: locationSearch } = useLocation();
   const subscriptionOwner = ownerScope(session);
   const role: Role = session.user.role;
   const search = useCatalogueSearch({ identity, proof, authority });
   const [view, setView] = useQueryState("view", viewParser);
-  const { filters, set, reset, query, shown, valid, pageSize, result, ready, requestAuthority } = search;
+  const { filters, set, reset, query, selection, valid, pageSize, result, ready, requestAuthority } = search;
   const labels = useCatalogueLabels(requestAuthority, role, authority);
   const { after } = use(Embedding);
 
   const rows = result.isError ? undefined : result.data;
 
-  const copyLink = async () => {
-    try {
-      // Адрес строит URL, как и сам браузер: абсолютный, не-ASCII символы закодированы (OPR-05).
-      const url = new URL(pathname + shown, window.location.origin);
-      if (view === "cards") url.searchParams.set("view", view);
-      await navigator.clipboard.writeText(url.href);
-      toast(t("linkCopied"), { type: "success" });
-    } catch {
-      // Буфер обмена недоступен (нет разрешения, не HTTPS): сообщение вместо необработанной ошибки.
-      toast(t("linkCopyFailed"), { type: "error" });
-    }
-  };
-
-  // Порядок действий шапки — как в прототипе: ссылка (действие OPR-05, в дизайне её нет), подписка, выгрузка.
-  // «Подписки» отсюда убраны: тот же переход есть в меню Оператора. Кнопки выгрузки и подписки на телефоне прячет
-  // стиль прототипа по `data-mobile-desktop-only` (NFR-14).
+  // Порядок действий шапки — как в прототипе: подписка, выгрузка. «Скопировать ссылку» убрана (CAT-01, wave 2 дизайнера
+  // 04.12.2026): ссылку даёт адресная строка, фильтры по-прежнему в адресе (OPR-05). «Подписки» отсюда убраны: тот же
+  // переход есть в меню Оператора. Кнопки выгрузки и подписки на телефоне прячет стиль прототипа по
+  // `data-mobile-desktop-only` (NFR-14). У наблюдателя и директора действий в шапке прототипа нет (`canSubscribe`/`canExport`).
   const actions = (
     <>
-      {/* У наблюдателя и директора действий в шапке прототипа нет (`canSubscribe`/`canExport` = false, `rbac.js`). */}
-      {authority && role !== "observer" && role !== "director" && (
-        // На телефоне шапка прототипа без кнопок: ссылку даёт адресная строка браузера (OP-02, delta v1.4).
-        <Button icon="link-simple" label={portal("copyLink")} onClick={copyLink} disabled={!valid} data-mobile-desktop-only="" />
-      )}
       {subscriptionOwner && (
         // Keep mutation state and its operation key while Me is unresolved; this action renders nothing then.
         <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))} trigger="portal"
-          scope={subscriptionOwner} currentSearch={shown} refresh={refresh} authorityCurrent={authority} />
+          scope={subscriptionOwner} currentSearch={selection} refresh={refresh} authorityCurrent={authority} />
       )}
       {/* Выше проверки `authority`: окно выгрузки переживает повторное подтверждение сеанса того же владельца. */}
       {role !== "director" && (
@@ -168,7 +148,8 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
         // R11/R19: the toolbar and its drawer close while Me is rechecked; the frame keeps the table's shape meanwhile.
         <ResultsSkeleton />
       ))}
-      {authority && <CatalogueToolbar canFilterPublication={role === "administrator"} canFilterProfileStatus={can(role, "catalog.search", "a_register") === "all"} canFilterCooperation={role !== "observer" && role !== "director"} canReadAgarSummary={role === "observer" || !!can(role, "tier.read_products", "a_register")} canReadWork={role === "operator" && can(role,"operator_notes.read","d_operator") === "own" && can(role,"operator_marks.write","d_operator") === "own"} search={search} labels={labels} canReadProductTier={!!can(role, "tier.read_products", "a_register")}
+      {authority && <CatalogueToolbar canFilterPublication={role === "administrator"} canFilterProfileStatus={role !== "director" && can(role, "catalog.search", "a_register") === "all"}
+        showProfileStatusChips={can(role, "catalog.search", "a_register") === "all"} canFilterCooperation={role !== "observer" && role !== "director"} canReadAgarSummary={role === "observer" || !!can(role, "tier.read_products", "a_register")} canReadWork={role === "operator" && can(role,"operator_notes.read","d_operator") === "own" && can(role,"operator_marks.write","d_operator") === "own"} search={search} labels={labels} canReadProductTier={!!can(role, "tier.read_products", "a_register")}
         view={view} onViewChange={(next) => void setView(next)} />}
       {authority && !valid && (
         <p role="alert" className="text-xs text-red-700">

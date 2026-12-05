@@ -19,7 +19,9 @@ const root = "/api/v1/catalog/subscriptions";
 const now = "2026-11-18T09:00:00.000Z", later = "2026-12-01T09:00:00.000Z";
 const portal = en.portalExports, cat = en.portal.catalogue;
 const chip = (label: string, value: string) => cat.removeChip.replace("{label}", cat.selectionChip.replace("{label}", label).replace("{value}", value));
-const full = { tier: ["tier_3"], productTier3: true, agarYear: 2026, agarStatus: "in_implementation", adata: "yes", sort: "name" };
+// P2-09: каталог без «Показать неактивные» ищет активные и устаревшие — подписка сохраняет ту же выборку.
+const full = { tier: ["tier_3"], productTier3: true, agarYear: 2026, agarStatus: "in_implementation", updateStatus: ["active", "outdated"], adata: "yes", sort: "name" };
+const ACTIVE = { updateStatus: ["active", "outdated"] };
 const item: ExportSubscription = {
   id: fixtureId(10), name: "Qualified suppliers", filters: full as ExportSubscription["filters"], format: "xlsx",
   period: "weekly", state: "active", pauseReason: null, createdAt: now, nextRunAt: later,
@@ -83,12 +85,12 @@ describe("P1-07 — a subscription keeps the whole catalogue search", () => {
     const { user } = renderRoute("/catalog?tier=tier_3&productTier3=true", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: cat.subscribe }, { timeout: 5000 }));
     const panel = within(await screen.findByRole("dialog", { name: portal.create }));
-    await waitFor(() => expect(previews).toContainEqual({ tier: ["tier_3"], productTier3: true, sort: "name" }));
+    await waitFor(() => expect(previews).toContainEqual({ tier: ["tier_3"], productTier3: true, ...ACTIVE, sort: "name" }));
     await user.click(panel.getByRole("button", { name: chip(portal.tier, "Tier 3") }));
-    await waitFor(() => expect(previews.at(-1)).toEqual({ sort: "name" }));
+    await waitFor(() => expect(previews.at(-1)).toEqual({ ...ACTIVE, sort: "name" }));
     await user.click(panel.getByRole("button", { name: portal.tier }));
     await user.click(await screen.findByRole("checkbox", { name: "Tier 3" }));
-    await waitFor(() => expect(previews.at(-1)).toEqual({ tier: ["tier_3"], productTier3: true, sort: "name" }));
+    await waitFor(() => expect(previews.at(-1)).toEqual({ tier: ["tier_3"], productTier3: true, ...ACTIVE, sort: "name" }));
     await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
     await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Tier 3" })).toBeNull());
     // AGAR and Adata sit with the other additional criteria, in create and edit alike.
@@ -99,7 +101,7 @@ describe("P1-07 — a subscription keeps the whole catalogue search", () => {
     expect(adata.textContent).toBe(cat.adataAny);
     // The AGAR status needs a year; the year is shown as entered, without digit grouping.
     await user.type(panel.getByLabelText(portal.agarYear), "2025");
-    await waitFor(() => expect(previews.at(-1)).toEqual({ tier: ["tier_3"], productTier3: true, agarYear: 2025, sort: "name" }));
+    await waitFor(() => expect(previews.at(-1)).toEqual({ tier: ["tier_3"], productTier3: true, agarYear: 2025, ...ACTIVE, sort: "name" }));
     expect(panel.getByRole("button", { name: chip(portal.agarYear, "2025") })).toBeTruthy();
   });
 });

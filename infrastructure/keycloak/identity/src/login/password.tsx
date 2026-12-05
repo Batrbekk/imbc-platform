@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
 import type { KcContext } from "./KcContext";
-import { Caption, describedBy, FieldError, fieldState, Icon, type FieldState, type Ui } from "./parts";
+import { use, useState, type ReactNode } from "react";
+import { Caption, ClientErrors, describedBy, FieldError, fieldState, Icon, type FieldState, type Ui } from "./parts";
 
 /**
  * Надёжность пароля — `strength` прототипа. Порог «слабый» поднят до нашего минимума (12 символов, политика realm
@@ -15,7 +15,7 @@ export function strength(value: string): 1 | 2 | 3 {
 /**
  * Пароль — вариант `field()` с `div.auth-password` и кнопкой показа (`bindScreen`: type, aria-pressed, aria-label,
  * eye/eye-slash). `isNew` — новый пароль: minLength 12, autocomplete new-password, проверка совпадения с
- * password-confirm; `withStrength` — блок `div.auth-strength#auth-strength` с нашим требованием к паролю и шкалой.
+ * password-confirm (setCustomValidity; текст под полем — `validateForm` при отправке, без всплывающих сообщений браузера); `withStrength` — блок `div.auth-strength#auth-strength` с нашим требованием к паролю и шкалой.
  */
 export function PasswordField(props: {
   kc: KcContext;
@@ -34,7 +34,10 @@ export function PasswordField(props: {
   const [level, setLevel] = useState<0 | 1 | 2 | 3>(0);
   const id = `auth-${name}`;
   const errorKey = name === "password-new" ? "password" : name;
-  const { invalid, error } = props.state ?? fieldState(kc, [errorKey]);
+  const server = props.state ?? fieldState(kc, [errorKey]);
+  const client = use(ClientErrors)[id];
+  const invalid = server.invalid || !!client;
+  const error = client ?? server.error;
   return (
     <div className="form-field auth-field">
       <Caption id={id} label={props.label} link={props.link} />
@@ -53,6 +56,7 @@ export function PasswordField(props: {
           onInput={(event) => {
             const field = event.currentTarget;
             if (withStrength) setLevel(field.value ? strength(field.value) : 0);
+            // Состояние validity подтверждения следует за вводом; текст под полем показывает validateForm при отправке.
             const confirm = field.form?.elements.namedItem("password-confirm") as HTMLInputElement | null;
             const first = field.form?.elements.namedItem("password-new") as HTMLInputElement | null;
             if (confirm && first) {

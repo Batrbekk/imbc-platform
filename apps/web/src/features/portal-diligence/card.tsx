@@ -36,7 +36,7 @@ export function ThreadLink({ threadId, operator = false }: { threadId: string; o
   const t = useTranslations("portalDiligence");
   return (
     <Link
-      className={linkClass}
+      className={`${linkClass} portal-thread-link`}
       to={(operator ? "/operator/requests" : "/imbc/requests") + "?inquiry=" + encodeURIComponent(threadId)}
     >
       {t("thread")}

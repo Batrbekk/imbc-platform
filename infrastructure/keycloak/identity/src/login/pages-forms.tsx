@@ -14,7 +14,8 @@ import { PasswordField } from "./password";
 /*
  * Экраны с формами: вход, восстановление пароля, новый пароль, одноразовый код (данные учётной записи — pages-profile.tsx).
  * Формы отправляются на подписанные адреса сервиса идентификации (kc.url.loginAction) методом POST; имена полей —
- * те, что ждёт сервис. Проверка — встроенная в браузер (required, minLength, setCustomValidity), без novalidate.
+ * те, что ждёт сервис. Всплывающие сообщения браузера выключены (`noValidate`, wave 2 дизайнера 04.12.2026): правила
+ * прежние (required, type=email, minLength, совпадение паролей), тексты — на языке страницы под полем (`validateForm`).
  */
 type Page<Id extends KcContext["pageId"]> = Extract<KcContext, { pageId: Id }>;
 
@@ -47,7 +48,7 @@ export function LoginPage({ kc, ui }: { kc: Page<"login.ftl" | "login-username.f
   return (
     <AuthCard title={t.login} hint={hint}>
       <ServerMessage kc={kc} display={display} />
-      <form id="kc-form-login" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
+      <form id="kc-form-login" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit} noValidate>
         {!hiddenUsername && (
           <AuthField
             kc={kc}
@@ -120,7 +121,7 @@ export function ResetPasswordPage({ kc, ui }: { kc: Page<"login-reset-password.f
     <AuthCard title={t.reset} hint={t.resetHint} back={<AuthBack href={ui.backUrl} ui={ui} />}>
       {/* Штатный login-reset-password.ftl: displayMessage=!existsError('username'). */}
       <ServerMessage kc={kc} display={!fieldState(kc, ["username"]).invalid} />
-      <form id="kc-reset-password-form" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
+      <form id="kc-reset-password-form" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit} noValidate>
         <AuthField
           kc={kc}
           name="username"
@@ -151,7 +152,7 @@ export function UpdatePasswordPage({ kc, ui }: { kc: Page<"login-update-password
   return (
     <AuthCard title={t.updateTitle} hint={t.updateHint}>
       <ServerMessage kc={kc} display={!either.invalid} />
-      <form id="kc-passwd-update-form" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
+      <form id="kc-passwd-update-form" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit} noValidate>
         <PasswordField kc={kc} ui={ui} name="password-new" label={t.password} isNew withStrength autoFocus state={first} />
         <PasswordField kc={kc} ui={ui} name="password-confirm" label={t.confirm} isNew state={second} />
         <input type="hidden" name="logout-sessions" value="on" />
@@ -177,7 +178,7 @@ export function OtpPage({ kc, ui }: { kc: Page<"login-otp.ftl">; ui: Ui }) {
     <AuthCard title={t.codeTitle} hint={t.codeHint}>
       {/* Штатный login-otp.ftl: displayMessage=!existsError('totp'). */}
       <ServerMessage kc={kc} display={!fieldState(kc, ["totp"]).invalid} />
-      <form action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit}>
+      <form action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit} noValidate>
         {credentials.length > 1 && (
           <div className="form-field auth-field">
             <div className="auth-field-caption">

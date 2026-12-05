@@ -117,6 +117,13 @@ function controls(form: HTMLFormElement) {
     });
 }
 
+/** Отправка формы без перехода: событие submit, как у кнопки; отменённое — проверка не пустила форму. */
+async function submit(form: HTMLFormElement) {
+  const event = new Event("submit", { bubbles: true, cancelable: true });
+  await act(async () => void form.dispatchEvent(event));
+  return event;
+}
+
 /** Области оповещения (role alert/status) без текста — их на странице быть не должно. */
 const emptyLiveRegions = (container: HTMLElement) =>
   [...container.querySelectorAll('[role="alert"], [role="status"]')].filter((element) => !element.textContent?.trim());
@@ -179,7 +186,62 @@ describe("страницы сервиса идентификации", () => {
       second.value = "something else";
       second.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(second.validationMessage).toBe(copy.ru.mismatch);
+    // Wave 2: без всплывающих сообщений браузера — несовпадение видно под подтверждением после попытки отправки.
+    const submitted = await submit(second.form!);
+    expect(submitted.defaultPrevented).toBe(true);
+    expect(container.querySelector("#auth-password-confirm-error")?.textContent).toBe(copy.ru.mismatch);
+    expect(second.getAttribute("aria-describedby")).toBe("auth-password-confirm-error");
+    expect(second.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector("#auth-password-new-error")).toBeNull();
+  });
+
+  for (const locale of LOCALES)
+    it(`вход (${locale}): noValidate, ошибки до отправки — на языке страницы под полем, фокус на первом; ввод снимает ошибку`, async () => {
+      const { container } = await render("login.ftl", locale);
+      const t = copy[locale];
+      const form = container.querySelector<HTMLFormElement>("form#kc-form-login")!;
+      expect(form.noValidate).toBe(true);
+      const username = form.querySelector<HTMLInputElement>('input[name="username"]')!;
+      const password = form.querySelector<HTMLInputElement>('input[name="password"]')!;
+      await act(async () => {
+        username.value = "";
+        password.value = "";
+      });
+      expect((await submit(form)).defaultPrevented).toBe(true);
+      for (const input of [username, password]) {
+        const error = container.querySelector(`#${input.id}-error`)!;
+        expect([error.textContent, error.getAttribute("role")]).toEqual([t.required, "alert"]);
+        expect(input.getAttribute("aria-describedby")).toBe(`${input.id}-error`);
+        expect(input.getAttribute("aria-invalid")).toBe("true");
+      }
+      expect(document.activeElement).toBe(username);
+      await act(async () => {
+        username.value = "имя@company.kz";
+        password.value = "secret";
+        username.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(container.querySelector(`#${username.id}-error`)).toBeNull();
+      expect((await submit(form)).defaultPrevented).toBe(true);
+      expect(container.querySelector(`#${username.id}-error`)?.textContent).toBe(t.emailError);
+      expect(container.querySelector(`#${password.id}-error`)).toBeNull();
+    });
+
+  it("forms with fields have noValidate; a valid sign-in is not stopped", async () => {
+    for (const page of ["login-reset-password.ftl", "login-update-password.ftl", "login-otp.ftl", "login-update-profile.ftl"]) {
+      const { container } = await render(page, "en");
+      expect(container.querySelector("form")!.noValidate, page).toBe(true);
+      await cleanup?.();
+      cleanup = undefined;
+    }
+    const { container } = await render("login.ftl", "en");
+    const form = container.querySelector<HTMLFormElement>("form#kc-form-login")!;
+    await act(async () => {
+      form.querySelector<HTMLInputElement>('input[name="username"]')!.value = "name@company.kz";
+      form.querySelector<HTMLInputElement>('input[name="password"]')!.value = "secret";
+    });
+    const submitted = await submit(form);
+    expect(submitted.defaultPrevented).toBe(false);
+    expect(container.querySelector(".auth-error")).toBeNull();
   });
 
   it("вход: autocomplete username и current-password, кнопка показа пароля", async () => {

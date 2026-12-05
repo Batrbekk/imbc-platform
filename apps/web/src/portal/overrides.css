@@ -306,6 +306,20 @@
     min-height: var(--control-mobile-height);
     text-align: start;
   }
+  /* P2-03, wave 2 (ретест 04.12.2026): вложения записей «Работы с компанией» и запросов вне панели переписки
+   * (Оператор, визиты), ссылки «Взаимодействий» и внутренних страниц IMBC в профиле (ГД), имя файла STR/KTRE в
+   * таблице эксперта, переход к переписке из Due Diligence и кнопки «Ответить»/«Открыть» обзора SME. */
+  .conversation-attachments :is(.conversation-file-action, button.conversation-file-name),
+  [data-director-interactions] a,
+  .cell-lines > button.text-link,
+  .portal-thread-link,
+  .sme-list .button {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--control-mobile-height);
+    min-height: var(--control-mobile-height);
+  }
+  [data-director-internal-links] { row-gap: 0; }
   [data-fa="news-profile"],
   .filter-reset,
   input[type="search"],
@@ -578,4 +592,26 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 [data-screen="AGAR-REG"] button.agar-kpi[aria-pressed="true"] {
   border-color: var(--agar-fill, var(--primary));
   box-shadow: inset 0 0 0 1px var(--agar-fill, var(--primary));
+}
+
+/* P2-17 (wave 2 дизайнера, ретест 04.12.2026, сводка COPY-DIFF-CLEAN «Обрезание текста при 1280 px»): подсказки полей
+ * поиска видны целиком. Общее поле SearchInput само не уже своей подсказки (usePlaceholderFit); здесь — сетки, где поле
+ * занимает дорожку, и поля со своей шириной. Замер на стенде (1280 px, ru/kk/en): полезная ширина ≥ эталонной строки. */
+@media (min-width: 1101px) {
+  /* Запросы Оператора: ru/en ≥ 201 px; kk (≥ 294 px) — поиск отдельной строкой над фильтрами, подписи фильтров не режутся. */
+  [data-screen="OP-05"] .requests-filters {
+    grid-template-columns: minmax(302px, 1.7fr) minmax(155px, 1.1fr) minmax(110px, 1fr) minmax(110px, 1fr)
+      minmax(130px, 1fr) minmax(155px, 1.2fr) auto;
+  }
+  :lang(kk) [data-screen="OP-05"] .requests-filters {
+    grid-template-columns: minmax(155px, 1.3fr) minmax(110px, 1fr) minmax(110px, 1fr) minmax(130px, 1fr)
+      minmax(155px, 1.2fr) auto;
+  }
+  :lang(kk) [data-screen="OP-05"] .requests-filters > .toolbar-search { grid-column: 1 / -1; }
+  /* Новости Оператора: kk ≥ 253 px. */
+  .news-filter-toolbar {
+    grid-template-columns: minmax(352px, 1fr) minmax(150px, 180px) minmax(150px, 190px) minmax(180px, 230px) 108px 96px;
+  }
+  /* Каталог (все роли): kk ≥ 220 px — первая дорожка строки поиска не уже 330 px. */
+  [data-catalogue-toolbar-row="1"] { grid-template-columns: minmax(330px, 1fr) repeat(3, minmax(0, 1fr)); }
 }

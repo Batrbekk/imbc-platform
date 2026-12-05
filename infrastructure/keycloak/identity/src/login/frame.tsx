@@ -72,7 +72,7 @@ const POINTS = [
 
 /**
  * Левая панель (видна от 1024 px) — AuthPanel приложения в варианте входа: логотип с подписью, назначение
- * платформы в трёх тезисах, «© 2026 IMBC · imbc.kz». Заголовок — h2: единственный h1 страницы стоит у формы.
+ * платформы в трёх тезисах, «© 2026 IMBC». Заголовок — h2: единственный h1 страницы стоит у формы.
  */
 export function AuthPanel({ t }: { t: Copy }) {
   const logoAlt = t.logoAlt;
@@ -99,7 +99,12 @@ export function AuthPanel({ t }: { t: Copy }) {
             ))}
           </ul>
         </div>
-        <p className="auth-panel-foot">© 2026 IMBC · imbc.kz</p>
+        {/* Wave 2 дизайнера 04.12.2026 (Auth): домен IMBC рядом с «© 2026 IMBC» — текстом, без внешней ссылки: на страницах
+            входа внешних адресов нет (scripts/identity-theme-styles.test.mjs). */}
+        <p className="auth-panel-foot">
+          <span>© 2026 IMBC</span>
+          <span className="auth-panel-site">imbc.kz</span>
+        </p>
       </div>
     </aside>
   );

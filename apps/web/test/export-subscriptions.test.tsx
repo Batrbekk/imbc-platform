@@ -77,7 +77,8 @@ describe("export subscription workspace", () => {
     expect(dialog.classList.contains("final-dialog-subscription")).toBe(true);
     expect(panel.getByText(me.user.email)).toBeTruthy();
     expect((panel.getByLabelText(portal.q) as HTMLInputElement).value).toBe("pipes");
-    await waitFor(()=>expect(previews).toContainEqual({q:"pipes",region:["KZ-ATY"],sort:"name"}));
+    // P2-09: каталог без «Показать неактивные» ищет активные и устаревшие — подписка берёт ту же выборку.
+    await waitFor(()=>expect(previews).toContainEqual({q:"pipes",region:["KZ-ATY"],updateStatus:["active","outdated"],sort:"name"}));
     await panel.findByText(portal.preview.replace("{companies}","4").replace("{rows}","7"));
     await user.click(panel.getByRole("button",{name:/Clear: Region:/}));
     const region=panel.getByRole("button",{name:portal.region});
@@ -88,10 +89,10 @@ describe("export subscription workspace", () => {
     await user.type(panel.getByLabelText(portal.subName+" *"),"Chosen suppliers");
     await user.clear(panel.getByLabelText(portal.q));await user.type(panel.getByLabelText(portal.q),"valves");
     expect(new URLSearchParams(router.state.location.search).get("q")).toBe("pipes");
-    await waitFor(()=>expect(previews).toContainEqual({q:"valves",sort:"name"}));
+    await waitFor(()=>expect(previews).toContainEqual({q:"valves",updateStatus:["active","outdated"],sort:"name"}));
     await user.click(panel.getByRole("button",{name:portal.save}));
     await screen.findByRole("heading",{name:portal.title});
-    expect(writes).toEqual([{...expected,operationId:expect.any(String),groupAndType:"same-product",name:"Chosen suppliers",format:"csv",period:"monthly",filters:{q:"valves",sort:"name"}}]);
+    expect(writes).toEqual([{...expected,operationId:expect.any(String),groupAndType:"same-product",name:"Chosen suppliers",format:"csv",period:"monthly",filters:{q:"valves",updateStatus:["active","outdated"],sort:"name"}}]);
   });
   it("does not open or post the desktop subscription form on a phone",async()=>{
     mockSmallScreen(true);
@@ -463,7 +464,7 @@ describe("export subscription workspace", () => {
     stage = "contradictory";
     await act(async () => {
       await queryClient.invalidateQueries({
-        predicate: ({ queryKey }) => queryKey[0] === "catalog" && queryKey[3] === `${filters}&pageSize=20`,
+        predicate: ({ queryKey }) => queryKey[0] === "catalog" && queryKey[3] === `${filters}&updateStatus=active,outdated&pageSize=20`,
       });
     });
     const retry = await screen.findByRole("button", { name: /^(Retry|Try again)$/ });

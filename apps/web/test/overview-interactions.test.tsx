@@ -72,7 +72,9 @@ describe("overview after the owner's remarks of 03.12.2026", () => {
     const api = stubApi({
       "GET /api/auth/me": { body: OPERATOR },
       "GET /api/v1/dashboard/overview?lang=en": { body: OVERVIEW },
-      "GET /api/v1/dashboard/overview?region=KZ-ATY&lang=en": () => new Promise<Response>((resolve) => { reply = resolve; }),
+      // P2-09: «Показать неактивные» по умолчанию выключен — выборка идёт с активными и устаревшими.
+      "GET /api/v1/dashboard/overview?updateStatus=active%2Coutdated&lang=en": { body: OVERVIEW },
+      "GET /api/v1/dashboard/overview?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en": () => new Promise<Response>((resolve) => { reply = resolve; }),
       "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 20 } },
     });
     const { user, router } = renderRoute("/dashboard", { locale: "en" });
@@ -88,7 +90,7 @@ describe("overview after the owner's remarks of 03.12.2026", () => {
     // The AGAR summary comes with the nationwide answer only; a filtered read asks the server to skip it.
     const roster = (url: string) => new Headers(api.mock.calls.find(([called]) => String(called) === url)?.[1]?.headers).get("x-imbc-overview-roster");
     expect(roster("/api/v1/dashboard/overview?lang=en")).toBeNull();
-    expect(roster("/api/v1/dashboard/overview?region=KZ-ATY&lang=en")).toBe("omit");
+    expect(roster("/api/v1/dashboard/overview?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en")).toBe("omit");
     await act(async () => reply!(Response.json(page(3))));
     await waitFor(() => expect(document.querySelector("#kpi-manufacturers")?.textContent).toBe("3"));
     expect(document.querySelector("[data-overview-content]")?.hasAttribute("aria-busy")).toBe(false);
@@ -109,8 +111,8 @@ describe("overview after the owner's remarks of 03.12.2026", () => {
     stubApi({
       "GET /api/auth/me": { body: OPERATOR },
       "GET /api/v1/dashboard/overview": { body: OVERVIEW },
-      "GET /api/v1/dashboard/overview?type=B-02&lang=en": { body: page(3, [SEALS]) },
-      "GET /api/v1/dashboard/overview?group=A&lang=en": { body: page(4, [VALVES]) },
+      "GET /api/v1/dashboard/overview?type=B-02&updateStatus=active%2Coutdated&lang=en": { body: page(3, [SEALS]) },
+      "GET /api/v1/dashboard/overview?group=A&updateStatus=active%2Coutdated&lang=en": { body: page(4, [VALVES]) },
     });
     const { user, router } = renderRoute("/dashboard?type=B-02", { locale: "en" });
     // A chosen type highlights its group (B) and dims the others in the group list.
