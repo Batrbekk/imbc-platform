@@ -1,4 +1,4 @@
-import {NdaEditions} from '@/features/admin-portal/nda-editions';
+import {LegacyNdaText,NdaEditions} from '@/features/admin-portal/nda-editions';
 import {AdminContentFrame} from '@/features/admin-portal/content-frame';
 import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
 import {SMALL_SCREEN_QUERY,useSmallScreen} from '@/portal/ui/use-small-screen';
@@ -337,7 +337,7 @@ function Workspace({
           ) : detail.isError ? (
             <Failure retry={() => void detail.refetch()} />
           ) : (
-            <p className="whitespace-pre-wrap break-words text-sm">{detail.data?.body}</p>
+            detail.data && <LegacyNdaText key={detail.data.versionNumber} body={detail.data.body} />
           )}
         </Panel>
       )}

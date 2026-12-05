@@ -1255,6 +1255,8 @@
     "changeNotes": "Change summary",
     "requireAccept": "Require acceptance again at next sign-in",
     "text": "Agreement text",
+    "legacySource": "The archived version keeps one shared text; it is placed on the {tab} tab.",
+    "legacyManual": "The archived version has no separate text for {languages}: enter the translation manually.",
     "saveDraft": "Save draft",
     "saved": "Draft saved",
     "numberError": "Enter a unique version number",
