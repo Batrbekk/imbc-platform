@@ -4394,6 +4394,7 @@
     "newer": "Newer changes",
     "older": "Older changes",
     "back": "Back to company workspace",
+    "backRoster": "Back to AGAR/CDP",
     "resetFilters": "Reset address filters",
     "openRecord": "Open record",
     "createRecord": "Start AGAR",

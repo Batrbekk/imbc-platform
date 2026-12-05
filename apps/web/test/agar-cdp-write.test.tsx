@@ -325,7 +325,7 @@ describe("AGAR / CDP writes", () => {
     const { user, router } = setup();
     await open(user);
     fireEvent.change(comment(), { target: { value: "Demo dirty route" } });
-    await user.click(screen.getByRole("link", { name: t.back }));
+    await user.click(screen.getByRole("link", { name: t.backRoster }));
     expect(await screen.findByRole("alertdialog")).not.toBeNull();
     expect(router.state.location.pathname).toBe(URL);
   });

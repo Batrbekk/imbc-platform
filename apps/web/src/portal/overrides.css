@@ -628,3 +628,19 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
  * и пояснение под таблицей. Цвет и кегль — как у `.adata-note`. */
 .adata-rounding-mark { margin-left: 2px; color: var(--muted-foreground); font-weight: 600; cursor: help; }
 [data-tax-rounding-note] { margin-top: 8px; }
+
+/* P1-№2 (пакет №1): в реестре AGAR/CDP открывает карточку вся строка, а не только название. Общая таблица
+ * (`DataTable`) щелчка по строке не знает, поэтому ссылка названия растягивается на строку (одна ссылка на строку,
+ * без второго обработчика): таблица и карточка телефона. */
+[data-screen="AGAR-REG"] .data-table tbody tr,
+[data-screen="AGAR-REG"] .mobile-row-card { position: relative; cursor: pointer; }
+[data-screen="AGAR-REG"] :is(.data-table tbody, .mobile-row-card) .sme-link::after { content: ""; position: absolute; inset: 0; }
+[data-screen="AGAR-REG"] .data-table tbody tr:has(.sme-link:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+/* B-41 (пакет №2): страница компании AGAR/CDP — на оси реестра (без `max-w-5xl mx-auto`), блоки — белые карточки
+ * `.imbc-card` с теми же внутренними отступами, что у карточек реестра; ссылки возврата на телефоне ≥ 44 px. */
+[data-screen="AGAR-CO"] .agar-co-card { padding: 20px; }
+@media (max-width: 768px) {
+  [data-screen="AGAR-CO"] .agar-co-card { padding: 16px; }
+  [data-screen="AGAR-CO"] .agar-co-link { min-height: 44px; }
+}

@@ -66,6 +66,8 @@ const agarCdp: Entry = {
   labelKey: "portal.shell.agarCdp",
   icon: "chart-line-up",
   to: "/imbc/agar-cdp",
+  // B-41: карточка компании из реестра (`/imbc/profiles/:id/agar-cdp`) оставляет пункт подсвеченным.
+  active: ["/imbc/agar-cdp", "/imbc/profiles/:profileId/agar-cdp"],
   show: (role, ctx) => ctx.organizationType === "imbc" && !!can(role, "imbc_records.read", "c_imbc"),
 };
 const audit = (labelKey: string): Entry => ({
@@ -215,5 +217,14 @@ export function portalNav(role: Role, ctx: PortalNavContext): PortalNavItem[] {
 export function isNavActive(item: PortalNavItem, pathname: string): boolean {
   if (item.to === "/catalog" && pathname.startsWith("/catalog/subscriptions")) return false;
   if (item.to==="/lps"&&pathname.startsWith("/lps/audit")) return false;
-  return (item.active ?? [item.to]).some((prefix) => pathname.startsWith(prefix));
+  return (item.active ?? [item.to]).some((prefix) => (prefix.includes("/:") ? paramPrefix(prefix).test(pathname) : pathname.startsWith(prefix)));
+}
+
+/** Начало адреса с параметром (`/imbc/profiles/:profileId/agar-cdp`): `:имя` — один непустой сегмент. */
+function paramPrefix(prefix: string): RegExp {
+  const pattern = prefix
+    .split("/")
+    .map((part) => (part.startsWith(":") ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+    .join("/");
+  return new RegExp(`^${pattern}(?:[/?#]|$)`);
 }

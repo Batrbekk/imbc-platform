@@ -1,7 +1,7 @@
 import { AGAR_PROGRAM_STATUSES, agarRosterPageSchema, type AgarRosterPage, type AgarRosterParticipant } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
@@ -62,6 +62,7 @@ function Roster() {
     format = useFormat(),
     small = useSmallScreen(),
     [search, setSearch] = useSearchParams(),
+    location = useLocation(),
     [draft, setDraft] = useState<Draft | null>(null);
   const yearParam = /^[2-9]\d{3}$/.test(search.get("year") ?? "") ? search.get("year")! : "",
     status = isStatus(search.get("status")) ? (search.get("status") as Status) : null,
@@ -105,6 +106,8 @@ function Roster() {
         <Link
           className={small ? "sme-link inline-flex min-h-11 items-center align-top" : "sme-link"}
           to={`/imbc/profiles/${v.profileId}/agar-cdp`}
+          // B-05, B-41: карточка возвращает в эту выборку и показывает ту же метку видимости.
+          state={{ from: `/imbc/agar-cdp${location.search}`, catalogued: v.catalogued }}
           aria-label={t("open", { company: v.organizationName })}
         >
           {v.organizationName}

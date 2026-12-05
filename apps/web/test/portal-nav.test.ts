@@ -182,6 +182,14 @@ describe("portalNav: меню роли по прототипу и матрице
     expect(isNavActive(adminLocalization, "/lps/audit")).toBe(false);
     expect(isNavActive(registry, "/lps")).toBe(false);
     expect(isNavActive(registry, "/admin/catalog")).toBe(true);
+    // B-41: карточка компании AGAR/CDP оставляет пункт «AGAR/CDP» активным; параметр — ровно один сегмент.
+    const agar = nav("expert").find((item) => item.id === "agar-cdp")!;
+    const id = "00000000-0000-4000-8000-000000000010";
+    expect(isNavActive(agar, "/imbc/agar-cdp")).toBe(true);
+    expect(isNavActive(agar, `/imbc/profiles/${id}/agar-cdp`)).toBe(true);
+    expect(isNavActive(agar, `/imbc/profiles/${id}/records`)).toBe(false);
+    expect(isNavActive(agar, `/imbc/profiles/${id}/x/agar-cdp`)).toBe(false);
+    expect(isNavActive(agar, `/imbc/profiles/${id}/agar-cdp-old`)).toBe(false);
   });
 
   it("Администратор: пункт «Локализация» только при праве lps.read и только для организации IMBC", () => {
