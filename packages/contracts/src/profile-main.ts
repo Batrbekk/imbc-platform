@@ -33,6 +33,17 @@ export const mainInformationWriteSchema = z
     });
   });
 export type MainInformationWrite = z.infer<typeof mainInformationWriteSchema>;
+/** SYS-06, A-18: a site with no region, city or address is not a production site. */
+export const isEmptyProductionSite = (site: ProductionSiteWrite): boolean => !site.regionId && !site.city && !site.address;
+/**
+ * SYS-06, A-18: the save body rejects an empty site row (`empty_entry`). A site imported with a region only stays valid.
+ * Reads keep the lenient `mainInformationWriteSchema`.
+ */
+export const mainInformationSaveSchema = mainInformationWriteSchema.superRefine(({ sites }, ctx) => {
+  sites.forEach((site, index) => {
+    if (isEmptyProductionSite(site)) ctx.addIssue({ code: 'custom', message: 'empty_entry', path: ['sites', index] });
+  });
+});
 
 export const mainInformationReadSchema = z.strictObject({
   bin: z.string().nullable(),

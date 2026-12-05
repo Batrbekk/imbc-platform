@@ -12,11 +12,14 @@ export function selectedCandidateRevisionId(input: {
   return input.workingRevisionId ?? input.pendingRevisionId ?? input.candidateRevisionId ?? input.verifiedRevisionId;
 }
 
-/** Internal SQL alias only. The exact cursor/map FK prevents wrong-section or tenant fallback. */
-export function profileCandidateRevisionSql(sectionAlias: string): SQL<string | null> {
+/**
+ * Internal SQL alias only. The exact cursor/map FK prevents wrong-section or tenant fallback.
+ * `frozen`: skip the unsent working copy — the other section's revision a frozen (sent or verified) revision belongs with.
+ */
+export function profileCandidateRevisionSql(sectionAlias: string, { frozen = false }: { frozen?: boolean } = {}): SQL<string | null> {
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(sectionAlias)) throw new Error('Invalid internal section alias');
   const field = (name: string) => sql`${sql.identifier(sectionAlias)}.${sql.identifier(name)}`;
-  return sql<string | null>`coalesce(${field('working_revision_id')}, ${field('pending_revision_id')},
+  return sql<string | null>`coalesce(${frozen ? sql`null` : field('working_revision_id')}, ${field('pending_revision_id')},
     (select m.section_revision_id from profile_section_candidate c
       join review_assignment_section m on m.review_assignment_id=c.review_assignment_id
         and m.profile_section_id=c.profile_section_id and m.section_revision_id=c.section_revision_id

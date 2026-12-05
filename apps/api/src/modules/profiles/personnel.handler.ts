@@ -24,7 +24,10 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
   }
 
   preserveOmitted(input: PersonnelWrite, stored: PersonnelWrite): PersonnelWrite {
-    return this.parse({...input,citizenCount:input.citizenCount===undefined ? stored.citizenCount??null : input.citizenCount});
+    const parsed = this.parse({...input,citizenCount:input.citizenCount===undefined ? stored.citizenCount??null : input.citizenCount});
+    // P1-№6: the current editor no longer sends the residency count; the stored value is kept as it was, without
+    // re-checking it against a total the manufacturer can no longer relate it to on screen.
+    return { ...parsed, nonresidentCount: input.nonresidentCount === undefined ? (stored.nonresidentCount ?? null) : parsed.nonresidentCount };
   }
 
   private async row(tx: Database, context: SectionContext) {
@@ -106,7 +109,7 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
       managersCount: input.managersCount,
       engineersCount: input.engineersCount,
       productionWorkersCount: input.productionWorkersCount,
-      nonresidentCount: input.nonresidentCount,
+      nonresidentCount: input.nonresidentCount ?? null,
       citizenCount: input.citizenCount ?? null,
     };
     const [saved] = await tx
@@ -150,11 +153,18 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
   async mandatoryInputs(tx: Database, context: SectionContext): Promise<CompletenessInput[]> {
     const data = await this.read(tx, context);
     return [
-      ...(['managersCount', 'engineersCount', 'productionWorkersCount', 'nonresidentCount'] as const).map((field) => ({
+      ...(['managersCount', 'engineersCount', 'productionWorkersCount'] as const).map((field) => ({
         path: field,
         code: 'required',
         satisfied: data.editable[field] !== null,
       })),
+      // MAN-18, P1-№6: the mandatory answer is «Количество не-граждан РК» (stored as citizens = total − non-citizens).
+      // A residency count answered before 06.12.2026 still satisfies it, so an accepted profile does not become incomplete.
+      {
+        path: 'citizenCount',
+        code: 'required',
+        satisfied: data.editable.citizenCount != null || data.editable.nonresidentCount != null,
+      },
       {
         path: 'organisationChartIds',
         code: 'organisation_chart_required',

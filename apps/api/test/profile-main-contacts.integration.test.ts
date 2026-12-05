@@ -307,7 +307,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
       website: null,
       companyPhone: null,
       contactEmail: null,
-      sites: [{ identityId: null, address: null, city: null, regionId: null }],
+      // SYS-06: a partial site has at least one value; a fully empty row is refused (see the A-18 test below).
+      sites: [{ identityId: null, address: 'Draft site address', city: null, regionId: null }],
     };
     expect((await mainSave(partial)).status).toBe(200);
     const before = await mainRead();
@@ -548,9 +549,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
 
   it('a valid HTTP draft with 8000 partial contacts is saved despite exceeding a single-query PostgreSQL bind budget', async () => {
     const data: ContactsWrite = {
+      // SYS-06: partial, not empty — one value per row (an empty row is refused, see the A-17 test below).
       contacts: Array.from({ length: 8000 }, () => ({
         fullName: null,
-        position: null,
+        position: 'Draft',
         email: null,
         phone: null,
         roleId: null,
@@ -573,7 +575,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
       website: null,
       companyPhone: null,
       contactEmail: null,
-      sites: Array.from({ length: 10000 }, () => ({ identityId: null, address: null, city: null, regionId: null })),
+      // SYS-06: partial, not empty — one value per row (an empty row is refused, see the A-18 test below).
+      sites: Array.from({ length: 10000 }, () => ({ identityId: null, address: 'Draft', city: null, regionId: null })),
     };
     expect(Buffer.byteLength(JSON.stringify({ editVersion: 0, data }))).toBeLessThan(PROFILE_JSON_MAX_BYTES);
     const response = await mainSave(data);
@@ -624,7 +627,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
   it('saves incomplete contact fields but rejects invalid phone format and reference kind with stable field errors', async () => {
     const row: ProfileContact = {
       fullName: null,
-      position: null,
+      // SYS-06: incomplete, not empty (an empty contact is refused, see the A-17 test).
+      position: 'Draft position',
       email: null,
       phone: null,
       roleId: null,
@@ -641,5 +645,36 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
       await (await contactsSave({ contacts: [{ ...row, roleId: region }] }, partial.editVersion)).json(),
     ).toMatchObject({ status: 400, errors: [{ path: 'contacts.0.roleId', code: 'reference_invalid' }] });
     expect((await contactsRead()).data.contacts).toEqual([row]);
+  });
+  // SYS-06, A-17: an empty contact row is not an entity — the save is refused with a field path and nothing is written.
+  it('A-17: refuses an empty or blank-only contact row and creates no revision', async () => {
+    const saved = ownContactsSchema.parse(await (await contactsSave({ contacts: [contact(0)] })).json());
+    for (const blank of [
+      { fullName: null, position: null, email: null, phone: null, roleId: null, isFocalPoint: false },
+      { fullName: '   ', position: ' ', email: '  ', phone: ' ', roleId: null, isFocalPoint: false },
+    ]) {
+      const response = await contactsSave({ contacts: [contact(0), blank] }, saved.editVersion);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'validation', errors: [{ path: 'contacts.1', code: 'empty_entry' }] });
+    }
+    const after = await contactsRead();
+    expect(after.editVersion).toBe(saved.editVersion);
+    expect(after.data.contacts).toEqual(saved.data.contacts);
+  });
+
+  // SYS-06, A-18: an empty site row is refused; a region-only imported site stays a valid partial row.
+  it('A-18: refuses an empty or blank-only site row and keeps the stored sites', async () => {
+    const saved = ownMainInformationSchema.parse(await (await mainSave(main(1))).json());
+    for (const blank of [
+      { identityId: null, address: null, city: null, regionId: null },
+      { identityId: null, address: '   ', city: ' ', regionId: null },
+    ]) {
+      const response = await mainSave({ ...saved.data.editable, sites: [...saved.data.editable.sites, blank] }, saved.editVersion);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'validation', errors: [{ path: 'sites.1', code: 'empty_entry' }] });
+    }
+    const after = await mainRead();
+    expect(after.editVersion).toBe(saved.editVersion);
+    expect(after.data.editable.sites).toEqual(saved.data.editable.sites);
   });
 });

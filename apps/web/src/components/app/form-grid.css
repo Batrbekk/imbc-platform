@@ -69,3 +69,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .form-grid > :empty {
   display: none;
 }
+/* SYS-06: маркер обязательного поля `*` стоит через пробел после подписи; у flex-подписи shadcn (`gap-2`) — тот же пробел. */
+[data-slot="field-label"] > .field-required-mark {
+  margin-inline-start: -0.25rem;
+}

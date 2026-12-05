@@ -1,6 +1,6 @@
 import { ProfileFieldRemark } from "./review-notes";
 import { LegalDetailsCard } from "./section-views";
-import { useProfileFieldId, moveRow, useProfileChoices, siteLocation } from "./form-data";
+import { useProfileFieldId, moveRow, useProfileChoices, siteLocation, requiredErrors } from "./form-data";
 import { productionSiteWriteSchema, type MainInformationRead, type MainInformationWrite } from "@imbc/contracts";
 import { useState } from "react";
 import { RecordEditor } from "./record-editor";
@@ -292,9 +292,16 @@ function ProductionSites({
         move={(from, to) => onChange({ ...value, sites: moveRow(value.sites, from, to) })}
         validate={(row, index) => {
           const parsed = productionSiteWriteSchema.safeParse(row);
-          return parsed.success
-            ? {}
-            : Object.fromEntries(parsed.error.issues.map((i) => [[`sites.${index}`, ...i.path].join("."), i.message]));
+          // A-18, SYS-06: регион и «Город и адрес площадки» обязательны; пустая строка не добавляется.
+          return {
+            ...requiredErrors(`sites.${index}`, [
+              ["regionId", row.regionId, "site_region_required"],
+              ["address", siteLocation(row), "site_location_required"],
+            ]),
+            ...(parsed.success
+              ? {}
+              : Object.fromEntries(parsed.error.issues.map((i) => [[`sites.${index}`, ...i.path].join("."), i.message]))),
+          };
         }}
         fields={(row, index, locked, rowErrors, patch) => (
           <>
@@ -303,6 +310,7 @@ function ProductionSites({
               className={formGridFull}
               path={`sites.${index}.regionId`}
               label={t("region")}
+              required
               value={row.regionId}
               onChange={(regionId) => patch({ regionId })}
               disabled={locked || regions.isPending || regions.isError}
@@ -313,6 +321,7 @@ function ProductionSites({
               className={formGridFull}
               path={`sites.${index}.address`}
               label={t("siteLocation")}
+              required
               hint={locked ? undefined : t("siteLocationExample")}
               value={siteLocation(row) || null}
               // Правка пишет всю строку в address и очищает city (см. siteLocation выше).

@@ -32,6 +32,18 @@ export const contactsWriteSchema = z
     });
   });
 export type ContactsWrite = z.infer<typeof contactsWriteSchema>;
+/** SYS-06, A-17: a row with no name, position, email, phone, role or focal mark is not a contact. */
+export const isEmptyProfileContact = (contact: ProfileContact): boolean =>
+  !contact.fullName && !contact.position && !contact.email && !contact.phone && !contact.roleId && !contact.isFocalPoint;
+/**
+ * SYS-06, A-17: the save body rejects an empty contact row (`empty_entry`), on the server and in the editor.
+ * Reads keep the lenient `contactsWriteSchema`, so an empty row stored before this rule still opens and can be removed.
+ */
+export const contactsSaveSchema = contactsWriteSchema.superRefine(({ contacts }, ctx) => {
+  contacts.forEach((contact, index) => {
+    if (isEmptyProfileContact(contact)) ctx.addIssue({ code: 'custom', message: 'empty_entry', path: ['contacts', index] });
+  });
+});
 export const contactsReadSchema = contactsWriteSchema;
 export type ContactsRead = ContactsWrite;
 export const ownContactsSchema = sectionReadSchema(contactsReadSchema);

@@ -1,6 +1,6 @@
 import { ProfileFieldRemark } from "./review-notes";
 import { useFieldRemarkLookup } from "./field-remark-context";
-import { contactsWriteSchema, type ContactsWrite } from "@imbc/contracts";
+import { contactsSaveSchema, type ContactsWrite } from "@imbc/contracts";
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { PlusIcon } from "lucide-react";
@@ -14,7 +14,8 @@ import { useFormat } from "@/i18n/format";
 import { Panel } from "@/portal/ui/panel";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
-import { moveRow, useFieldMessage, useProfileChoices, useProfileFieldId } from "./form-data";
+import { moveRow, requiredErrors, useFieldMessage, useProfileChoices, useProfileFieldId } from "./form-data";
+import { useFocusFirstInvalid } from "@/portal/ui/field-a11y";
 import { ProfileTextField } from "./form-fields";
 import { formGridClass, formGridFull } from "@/portal/ui/form-grid-class";
 import { formatPhone } from "@/portal/ui/validate";
@@ -55,6 +56,7 @@ export function ContactsForm({
     roles = useProfileChoices("contact_role");
   const [panel, setPanel] = useState<ContactPanel | null>(null),
     [localErrors, setLocalErrors] = useState<SectionFieldErrors>({});
+  const [formRef, focusInvalid] = useFocusFirstInvalid<HTMLFormElement>();
   const path = (index: number) => `contacts.${index}`;
   const name = (row: Contact, index: number) => row.fullName || t("contactNumber", { number: format.number(index + 1) });
   const role = (row: Contact) => roles.choices.find((item) => item.value === row.roleId)?.label || "—";
@@ -85,13 +87,22 @@ export function ContactsForm({
       panel.mode === "add"
         ? [...value.contacts, panel.draft]
         : value.contacts.map((item, i) => (i === panel.index ? panel.draft : item));
-    const result = contactsWriteSchema.safeParse({ contacts });
-    if (!result.success) {
-      const issues = result.error.issues.map((issue) => [
+    // A-17, SYS-06: ФИО и хотя бы один способ связи (email или телефон) обязательны; пустой контакт не добавляется.
+    const prefix = path(panel.index);
+    const required = {
+      ...requiredErrors(prefix, [["fullName", panel.draft.fullName, "contact_name_required"]]),
+      ...(!panel.draft.email?.trim() && !panel.draft.phone?.trim()
+        ? { [prefix + ".email"]: "contact_method_required", [prefix + ".phone"]: "contact_method_required" }
+        : {}),
+    };
+    const result = contactsSaveSchema.safeParse({ contacts });
+    if (!result.success || Object.keys(required).length) {
+      const issues = (result.success ? [] : result.error.issues).map((issue) => [
         issue.message.startsWith("duplicate_") ? path(panel.index) + "." + String(issue.path.at(-1)) : issue.path.join("."),
         issue.message,
       ]);
-      setLocalErrors(Object.fromEntries(issues));
+      setLocalErrors({ ...required, ...Object.fromEntries(issues) });
+      focusInvalid();
       return;
     }
     onChange(result.data);
@@ -280,6 +291,7 @@ export function ContactsForm({
             <p>{w("removeContactConfirm", { name: name(panel.original, panel.index) })}</p>
           ) : (
             <form
+              ref={formRef}
               id={id + "-entry"}
               className={formGridClass(2)}
               noValidate
@@ -300,6 +312,7 @@ export function ContactsForm({
                   disabled={!editable}
                   errors={currentErrors}
                   type={key === "phone" ? "tel" : key === "email" ? "email" : "text"}
+                  required={key === "fullName"}
                   hint={key === "phone" && editable ? t("phoneHint") : undefined}
                   onChange={(text) => patch({ [key]: text })}
                 />

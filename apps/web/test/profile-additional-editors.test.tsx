@@ -82,10 +82,15 @@ describe("additional profile editors", () => {
     await user.type(foreign, "15"); expect(share.value).toContain("0%");
     await user.clear(foreign); await user.type(foreign, "6"); expect(share.value).toContain("60%");
     expect((screen.getByRole("textbox", { name: en.profilePersonnel.totalHeadcount }) as HTMLInputElement).value).toBe("15");
-    // Residency (MAN-18) stays its own field.
-    expect(screen.getByRole("spinbutton", { name: en.profileView.nonResidents })).toBeTruthy();
+    // P1-№6 (designer pack 1): one non-citizen field only — «Of whom non-residents» is gone, and the write omits the
+    // residency count so the server keeps the stored value.
+    expect(screen.queryByRole("spinbutton", { name: en.profileView.nonResidents })).toBeNull();
+    expect(screen.queryByText(en.profileView.nonResidents)).toBeNull();
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
-    expect(api.writes[0].data).toEqual({ ...emptyPersonnel.editable, managersCount: 4, engineersCount: 5, productionWorkersCount: 6, citizenCount:9 });
+    const editable: Record<string, unknown> = { ...emptyPersonnel.editable };
+    delete editable.nonresidentCount;
+    expect(api.writes[0].data).toEqual({ ...editable, managersCount: 4, engineersCount: 5, productionWorkersCount: 6, citizenCount:9 });
+    expect(api.writes[0].data).not.toHaveProperty("nonresidentCount");
     expect(api.writes[0].data).not.toHaveProperty("totalHeadcount");
     expect(api.writes[0].data).not.toHaveProperty("citizenSharePct");
   });
@@ -96,9 +101,9 @@ describe("additional profile editors", () => {
       sectionApi("personnel", { ...emptyPersonnel, editable: { ...emptyPersonnel.editable, managersCount: 1, engineersCount: 2, productionWorkersCount: 3, citizenCount: 4, nonresidentCount: 1 }, totalHeadcount: 6 });
       const view = renderRoute("/profile/personnel", { locale });
       const foreign = await screen.findByRole("spinbutton", { name: m.profilePersonnel.nonCitizenCount });
-      // Stored citizens 4 of 6 → 2 non-citizens; residency is shown unchanged.
+      // Stored citizens 4 of 6 → 2 non-citizens; the stored residency count is not shown (P1-№6).
       expect((foreign as HTMLInputElement).value).toBe("2");
-      expect((screen.getByRole("spinbutton", { name: m.profileView.nonResidents }) as HTMLInputElement).value).toBe("1");
+      expect(screen.queryByRole("spinbutton", { name: m.profileView.nonResidents })).toBeNull();
       await view.user.clear(foreign); await view.user.type(foreign, "7");
       expect(await screen.findByText(m.profileEditor.errors.noncitizen_exceeds_total)).toBeTruthy();
       expect(foreign.getAttribute("aria-invalid")).toBe("true");
@@ -162,8 +167,40 @@ describe("additional profile editors", () => {
   };
   const commitRow=async(user:ReturnType<typeof renderRoute>["user"],lang:"en"|"ru"="en")=>user.click(within(screen.getByRole("dialog")).getByRole("button",{name:(lang==="en"?en:ru).manufacturerProfileWorkspace.rowApply}));
 
+  // A-31, SYS-06: an empty «Add product» is not added — the Russian and English names are required, each with its own
+  // error under the field; the first invalid field is focused and the typed values stay.
+  it("A-31: refuses an empty manual product with errors under both names and adds it once both are entered", async () => {
+    const api = sectionApi("products", emptyProducts, productReplies);
+    const { user } = renderRoute("/profile/products", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: en.profileProducts.add }));
+    const dialog = within(screen.getByRole("dialog"));
+    const nameEn = dialog.getByRole("textbox", { name: en.profileProducts.nameEn }), nameRu = dialog.getByRole("textbox", { name: en.profileProducts.nameRu });
+    expect([nameEn.getAttribute("aria-required"), nameRu.getAttribute("aria-required")]).toEqual(["true", "true"]);
+    await commitRow(user);
+    expect(document.getElementById(nameEn.getAttribute("aria-describedby")!)?.textContent).toBe(en.profileEditor.errors.product_name_en_required);
+    expect(document.getElementById(nameRu.getAttribute("aria-describedby")!)?.textContent).toBe(en.profileEditor.errors.product_name_ru_required);
+    await waitFor(() => expect(document.activeElement).toBe(nameEn));
+    await user.type(nameEn, "Valve"); await commitRow(user);
+    expect((nameEn as HTMLInputElement).value).toBe("Valve");
+    expect(nameRu.getAttribute("aria-invalid")).toBe("true");
+    await user.type(nameRu, "Клапан"); await commitRow(user);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("row", { name: /Valve/ })).toBeTruthy();
+    expect(api.writes).toHaveLength(0);
+  });
+  // A-36: the editor table shows the capacity with its localized unit, as the read view does.
+  it("A-36: the editor table shows the stored capacity with its unit", async () => {
+    const unit = { id: uuid(530), code: "pieces", names: { en: "Pieces", ru: "Штуки", kk: null }, retired: false };
+    const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Beam", nameRu: "Балка", commodityTypeId: null,
+      tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: "120", capacityUnitId: unit.id, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
+    sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null },
+      selectedReferences: { ...emptyProducts.selectedReferences, units: [unit] } }, productReplies);
+    renderRoute("/profile/products", { locale: "ru" });
+    const table = await screen.findByRole("table", { name: ru.profileProducts.manualRows });
+    expect(within(table).getByText("120 Штуки")).toBeTruthy();
+  });
   it("manual products keep exact capacity and the manufacturer's own local content share", async () => {
-    const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: null, commodityTypeId: null,
+    const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: "Клапан", commodityTypeId: null,
       tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
     const api = sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null } }, productReplies);
     const { user } = renderRoute("/profile/products", { locale: "en" });
@@ -177,7 +214,7 @@ describe("additional profile editors", () => {
   });
 
   it("MAN-23: identifies the duplicate in the row submitted for correction", async () => {
-    const original: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: null,
+    const original: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: "Клапан",
       commodityTypeId: null, tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null,
       productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
     sectionApi("products", { ...emptyProducts, editable: {
@@ -199,7 +236,7 @@ describe("additional profile editors", () => {
   });
 
   it("MAN-23: the site hint appears only while there is no saved site and names the section as in the navigation", async () => {
-    const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: null, commodityTypeId: null,
+    const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: "Клапан", commodityTypeId: null,
       tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
     const hint = en.profileProducts.siteHint.replace("{section}", en.profileEditor.sections.main_information);
     sectionApi("products", { ...emptyProducts, editable: { products: [row], unifiedRegisterExtractId: null } }, productReplies);
@@ -214,7 +251,7 @@ describe("additional profile editors", () => {
     });
     const secondRoute=renderRoute("/profile/products", { locale: "en" });await editProduct(secondRoute.user);
     await screen.findByRole("textbox", { name: en.profileProducts.capacity });
-    await waitFor(() => expect(within(screen.getByRole("dialog")).getByText("North workshop, Almaty")).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByText("Almaty, North workshop")).toBeTruthy());
     expect(screen.queryByText(hint)).toBeNull();
   });
 
@@ -250,13 +287,21 @@ describe("additional profile editors", () => {
     }, { completeness: { percent: 100, missing: [] } });
     const { user } = renderRoute("/profile/production", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.profileProduction.add }));
+    // A-31, SYS-06: an empty equipment row is not added — the name is required, its error is under the field and focused.
     await commitRow(user);
+    const name = within(screen.getByRole("dialog")).getByRole("textbox", { name: en.profileProduction.name });
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe(en.profileEditor.errors.equipment_name_required);
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    await user.type(name, "Lathe");
+    await commitRow(user);
+    expect(screen.queryByRole("dialog")).toBeNull();
     const utilisation = screen.getByRole("textbox", { name: en.profileProduction.utilisationPercent });
     await user.type(utilisation, "99.999"); await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
     expect(await screen.findByText(en.profileEditor.errors.decimal_precision)).toBeTruthy(); expect(api.writes).toHaveLength(0);
     await user.clear(utilisation); await user.type(utilisation, "99.99");
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
-    expect(api.writes[0].data).toMatchObject({ utilisationPercent: "99.99", equipment: [{ name: null, typeId: null, quantity: null, photoId: null, productIdentityIds: [] }] });
+    expect(api.writes[0].data).toMatchObject({ utilisationPercent: "99.99", equipment: [{ name: "Lathe", typeId: null, quantity: null, photoId: null, productIdentityIds: [] }] });
   });
 });
 
@@ -298,7 +343,7 @@ it("MFR-01: equipment type and main processes search inside their popover; a sin
     "GET /api/v1/dictionaries/equipment_type/choices": equipment,
   }, { completeness: { percent: 100, missing: [] } });
   const { user } = renderRoute("/profile/production", { locale: "en" });
-  const processes = await screen.findByRole("combobox", { name: en.profileRecords.addReference.replace("{label}", en.profileProduction.processes) });
+  const processes = await screen.findByRole("combobox", { name: en.profileProduction.processes });
   expect(screen.queryByText(en.profileRecords.searchReference.replace("{label}", "").trim(), { exact: false })).toBeNull();
   expect(screen.queryByRole("button", { name: en.profileRecords.next })).toBeNull();
   await waitFor(() => expect((processes as HTMLButtonElement).disabled).toBe(false));

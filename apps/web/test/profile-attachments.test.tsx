@@ -59,6 +59,12 @@ const personnelEmpty: PersonnelWrite = {
   organisationChartIds: [],
   cvFileIds: [],
 };
+// P1-№6: the personnel editor no longer shows «Of whom non-residents» and leaves the stored residency count out of the save body.
+const withoutResidency = (data: PersonnelWrite): PersonnelWrite => {
+  const written = { ...data };
+  delete written.nonresidentCount;
+  return written;
+};
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -275,7 +281,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
       await screen.findByText(en.profileEditor.errors.section_changed, {}, { timeout: 3000 });
       expect(attempts).toEqual([
-        { editVersion: 3, data: { ...personnelEmpty, managersCount: 7, organisationChartIds: [OLD_FILE] } },
+        { editVersion: 3, data: withoutResidency({ ...personnelEmpty, managersCount: 7, organisationChartIds: [OLD_FILE] }) },
       ]);
       expect((managers as HTMLInputElement).value).toBe("7");
     },
@@ -337,7 +343,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       expect(api.writes).toEqual([
         {
           editVersion: 3,
-          data: { ...original, managersCount: 7, organisationChartIds: [NEW_FILE], cvFileIds: [SECOND_FILE] },
+          data: withoutResidency({ ...original, managersCount: 7, organisationChartIds: [NEW_FILE], cvFileIds: [SECOND_FILE] }),
         },
       ]);
     },
@@ -449,7 +455,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
     await screen.findByText(en.profileEditor.saved);
     expect(api.writes).toEqual([
-      { editVersion: 3, data: { ...personnelEmpty, managersCount: 7, organisationChartIds: [NEW_FILE] } },
+      { editVersion: 3, data: withoutResidency({ ...personnelEmpty, managersCount: 7, organisationChartIds: [NEW_FILE] }) },
     ]);
     expect(
       within(chartRegion())

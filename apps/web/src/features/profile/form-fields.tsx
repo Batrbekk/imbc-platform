@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { SectionFieldErrors } from "./section-draft";
 import { maskPhone, PHONE_MASK_PLACEHOLDER } from "./phone-mask";
 import { formatPhone } from "@/portal/ui/validate";
+import { RequiredMark } from "@/portal/ui/field";
 
 export function ProfileTextField({
   path,
@@ -23,6 +24,7 @@ export function ProfileTextField({
   type = "text",
   hint,
   className,
+  required = false,
 }: {
   path: string;
   label: string;
@@ -34,6 +36,8 @@ export function ProfileTextField({
   hint?: string;
   /** Ячейка сетки формы, например `formGridFull`. */
   className?: string;
+  /** SYS-06: маркер `*` у подписи и `aria-required` у поля ввода. */
+  required?: boolean;
 }) {
   const fieldId = useProfileFieldId();
   const error = useFieldMessage(errors[path]);
@@ -44,7 +48,7 @@ export function ProfileTextField({
   if(mobile&&disabled)return <div className={["mfr-read-value",className].filter(Boolean).join(" ")}><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{shown||"—"}</p><ProfileFieldRemark path={path}/></div>;
   return (
     <Field data-invalid={Boolean(error)} className={className}>
-      <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
+      <FieldLabel htmlFor={fieldId(path)}>{label}{required && !disabled ? <RequiredMark /> : null}</FieldLabel>
       {disabled ? <Textarea
         id={fieldId(path)}
         value={shown ?? ""}
@@ -60,6 +64,7 @@ export function ProfileTextField({
         placeholder={type === "tel" ? PHONE_MASK_PLACEHOLDER : undefined}
         autoComplete={type === "tel" ? "tel" : undefined}
         onChange={(event) => onChange(type === "tel" ? maskPhone(event.target.value) : event.target.value)}
+        aria-required={required || undefined}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${fieldId(path)}-error` : undefined}
       />}
@@ -78,6 +83,7 @@ export function ProfileChoiceField({
   errors,
   choices,
   className,
+  required = false,
 }: {
   path: string;
   label: string;
@@ -88,6 +94,8 @@ export function ProfileChoiceField({
   choices: readonly { value: string; label: string; disabled?: boolean }[];
   /** Ячейка сетки формы, например `formGridFull`. */
   className?: string;
+  /** SYS-06: маркер `*` у подписи и `aria-required` у кнопки выбора. */
+  required?: boolean;
 }) {
   const t = useTranslations("profileEditor");
   const fieldId = useProfileFieldId();
@@ -97,11 +105,12 @@ export function ProfileChoiceField({
   if(mobile&&disabled)return <div className={["mfr-read-value",className].filter(Boolean).join(" ")}><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{choices.find(choice=>choice.value===value)?.label??"—"}</p><ProfileFieldRemark path={path}/></div>;
   return (
     <Field data-invalid={Boolean(error)} className={className}>
-      <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
+      <FieldLabel htmlFor={fieldId(path)}>{label}{required && !disabled ? <RequiredMark /> : null}</FieldLabel>
       <Select items={items} value={value} onValueChange={(next) => onChange(next)} disabled={disabled}>
         <SelectTrigger
           id={fieldId(path)}
           className="w-full"
+          aria-required={required || undefined}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${fieldId(path)}-error` : undefined}
         >

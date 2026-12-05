@@ -1,14 +1,15 @@
 import {
-  contactsWriteSchema,
-  mainInformationWriteSchema,
+  contactsSaveSchema,
+  mainInformationSaveSchema,
   personnelWriteSchema,
   documentsWriteSchema,
   certificatesWriteSchema,
-  productsWriteSchema,
-  productionWriteSchema,
+  productsSaveSchema,
+  productionSaveSchema,
   type ContactsRead,
   type MainInformationRead,
   type PersonnelRead,
+  type PersonnelWrite,
   type DocumentsRead,
   type CertificatesRead,
   type ProductsRead,
@@ -147,7 +148,12 @@ function ProfileSectionContent({kind,detailedFreshness}:{kind:SectionKind;detail
 }
 const mainEditable = (data: MainInformationRead) => data.editable;
 const contactsEditable = (data: ContactsRead) => data;
-const personnelEditable = (data: PersonnelRead) => data.editable;
+// P1-№6: «Из них нерезиденты» убрано из формы — редактор не отправляет число нерезидентов, сервер хранит прежнее.
+const personnelEditable = (data: PersonnelRead): PersonnelWrite => {
+  const editable: PersonnelWrite = { ...data.editable };
+  delete editable.nonresidentCount;
+  return editable;
+};
 const documentsEditable = (data: DocumentsRead) => data.editable;
 const certificatesEditable = (data: CertificatesRead) => data.editable;
 const productsEditable = (data: ProductsRead) => data.editable;
@@ -211,7 +217,7 @@ function ProductsEditor({ initial }: { initial: SectionRead<ProductsRead> }) {
       kind="products"
       initial={initial}
       editable={productsEditable}
-      schema={productsWriteSchema}
+      schema={productsSaveSchema}
       form={(props) => <ProductsForm {...props} />}
       view={(data) => <ProductsView data={data} />}
     />
@@ -223,7 +229,7 @@ function ProductionEditor({ initial }: { initial: SectionRead<ProductionRead> })
       kind="production"
       initial={initial}
       editable={productionEditable}
-      schema={productionWriteSchema}
+      schema={productionSaveSchema}
       form={(props) => <ProductionForm {...props} />}
       view={(data) => <ProductionView data={data} />}
     />
@@ -307,7 +313,7 @@ function AdditionalEditor<Read, Write>({
 function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) {
   const [uploads, report] = useReportedIds();
   const [unsavedFiles, reportUnsaved] = useReportedIds();
-  const editor = useSectionDraft("main_information", initial, mainEditable, mainInformationWriteSchema, uploads.size>0);
+  const editor = useSectionDraft("main_information", initial, mainEditable, mainInformationSaveSchema, uploads.size>0);
   const label = useMissingLabel("main_information");
   return (
     <>
@@ -355,7 +361,7 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
 }
 function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
   const [entryOpen, setEntryOpen] = useState(false);
-  const editor = useSectionDraft("contacts", initial, contactsEditable, contactsWriteSchema, false, entryOpen);
+  const editor = useSectionDraft("contacts", initial, contactsEditable, contactsSaveSchema, false, entryOpen);
   const label = useMissingLabel("contacts");
   return (
     <>

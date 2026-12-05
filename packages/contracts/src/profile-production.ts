@@ -51,6 +51,18 @@ export const productionWriteSchema = z.strictObject({
   ...row, productIdentityIds: [...row.productIdentityIds].sort(),
 })) }));
 export type ProductionWrite = z.infer<typeof productionWriteSchema>;
+/** SYS-06, A-31: an equipment row with no name, type, quantity, photo or product link is not equipment. */
+export const isEmptyProductionEquipment = (row: z.output<typeof productionEquipmentWriteSchema>): boolean =>
+  !row.name && !row.typeId && row.quantity === null && !row.photoId && !row.productIdentityIds.length;
+/**
+ * SYS-06, A-31: the save body rejects an empty equipment row (`empty_entry`). The section itself stays optional (MAN-26).
+ * Reads keep `productionWriteSchema`.
+ */
+export const productionSaveSchema = productionWriteSchema.superRefine(({ equipment }, ctx) => {
+  equipment.forEach((row, index) => {
+    if (isEmptyProductionEquipment(row)) ctx.addIssue({ code: 'custom', message: 'empty_entry', path: ['equipment', index] });
+  });
+});
 export const productionProductChoiceSchema = z.strictObject({ identityId: z.uuid(), nameEn: z.string().nullable(), nameRu: z.string().nullable(),
   tnVedCode: z.string().nullable(), source: z.enum(['manual', 'e_ondiris', 'migration']) });
 export const productionEditorChoicesSchema = z.array(productionProductChoiceSchema);

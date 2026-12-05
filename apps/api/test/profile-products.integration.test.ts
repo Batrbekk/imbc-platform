@@ -20,7 +20,8 @@ const ROOT = '/api/v1/profiles/own/sections/products';
 const empty = (): ProductsWrite => ({ products: [], unifiedRegisterExtractId: null });
 const manual = () => ({ kind: 'manual' as const, identityId: randomUUID(), nameEn: null, nameRu: null,
   commodityTypeId: null, tnVedEntryId: null, kpvedEntryIds: [] as string[], capacityQuantity: null as string | null,
-  capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] as string[] });
+  // SYS-06, A-31: a partial draft line has at least one value; a fully empty manual line is refused (`empty_entry`).
+  capacityUnitId: null, productionSiteIdentityId: null, note: 'Fixture draft line' as string | null, certificateIdentityIds: [] as string[] });
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-23–25 products actual HTTP and PostgreSQL', () => {
   vi.setConfig({ testTimeout: 30000 });
@@ -497,5 +498,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-23–25 products actual HTT
     const saved = ownProductsSchema.parse(await response.json());
     expect(saved.data.lines).toHaveLength(1001);
     expect(await db.select().from(s.productLine).where(eq(s.productLine.sectionRevisionId, saved.revisionId))).toHaveLength(1001);
+  });
+  it('A-31: refuses an empty or blank-only manual line, keeps registry lines and creates no revision', async () => {
+    const before = await read();
+    for (const blank of [{ ...manual(), note: null }, { ...manual(), nameEn: '  ', nameRu: ' ', note: '   ', capacityQuantity: ' ' }]) {
+      const response = await save({ ...empty(), products: [blank] });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'validation', errors: [{ path: 'products.0', code: 'empty_entry' }] });
+    }
+    const after = await read();
+    expect(after.editVersion).toBe(before.editVersion);
+    expect(after.data.lines).toEqual([]);
+    expect((await section('products')).workingRevisionId).toBe(before.revisionId);
+  });
+  // A-36: a frozen (verified) products revision names its site from the frozen Main revision, never a later working one.
+  it('A-36: a verified line resolves its site from the verified Main revision and ignores a later working edit', async () => {
+    const { row } = await complete();
+    const initial = ownProductsSchema.parse(await (await save({ ...empty(), products: [row] })).json());
+    await verify('products', initial.revisionId);
+    const main = await section('main_information');
+    await db.transaction(async (tx) => {
+      await tx.update(s.sectionRevision).set({ state: 'submitted', submittedAt: new Date() }).where(eq(s.sectionRevision.id, main.workingRevisionId!));
+      await tx.update(s.profileSection).set({ workingRevisionId: null, verifiedRevisionId: main.workingRevisionId! }).where(eq(s.profileSection.id, main.id));
+      await tx.update(s.sectionRevision).set({ state: 'verified' }).where(eq(s.sectionRevision.id, main.workingRevisionId!));
+    });
+    const frozen = await read();
+    expect(frozen.revisionId).toBe(initial.revisionId);
+    expect(frozen.data.relatedChoices?.sites).toEqual([
+      { identityId: row.productionSiteIdentityId, address: 'Fixture road', city: 'Fixture city', regionId: null },
+    ]);
+    expect(frozen.data.lines[0]?.productionSiteIdentityId).toBe(row.productionSiteIdentityId);
   });
 });

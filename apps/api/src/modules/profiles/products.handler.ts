@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   productsReadSchema,
-  productsWriteSchema,
+  productsSaveSchema,
   productCapacitySchema,
   MANUAL_CAPACITY_UNIT_CODES,
   type ProductsRead,
@@ -74,7 +74,8 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
   readonly kind = 'products' as const;
   readonly readSchema = productsReadSchema;
   parse(input: unknown): ProductsWrite {
-    return productsWriteSchema.parse(input);
+    // SYS-06: the save body rejects empty rows (`empty_entry`); reads keep the lenient write shape.
+    return productsSaveSchema.parse(input);
   }
 
   preserveOmitted(incoming: ProductsWrite, stored: ProductsWrite): ProductsWrite {
@@ -224,8 +225,8 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
     }
     return { references, entries };
   }
-  private async related(tx: Database, context: SectionContext) {
-    const revision = context.verifiedReview ? sql`s.verified_revision_id` : profileCandidateRevisionSql('s');
+  private async related(tx: Database, context: SectionContext, frozen = false) {
+    const revision = context.verifiedReview ? sql`s.verified_revision_id` : profileCandidateRevisionSql('s', { frozen });
     const reviewed = context.verifiedReview ? sql`and r.state='verified'` : sql``;
     const { rows: sites } = await tx.execute<NonNullable<ProductsRead['relatedChoices']>['sites'][number]>(sql`
       select site.identity_id as "identityId", site.address, site.city, site.region_id as "regionId"
@@ -279,7 +280,10 @@ export class ProductsHandler implements TypedSectionHandler<ProductsWrite, Produ
         and(eq(sectionRevision.id, context.revisionId), eq(sectionRevision.organizationId, context.organizationId)),
       );
     const working = revision?.state === 'working' && revision.submittedAt === null;
-    const related = working || context.verifiedReview ? await this.related(tx, context) : null;
+    // A-36: a frozen (sent or verified) revision names its sites and certificates from the other sections' sent or
+    // verified revisions, never from a later unsent working copy. Without such a revision there is nothing to name.
+    const linked = working || context.verifiedReview ? await this.related(tx, context) : await this.related(tx, context, true);
+    const related = working || context.verifiedReview || linked.sites.length || linked.certificates.length ? linked : null;
     const ids = graph.lines
       .flatMap((row) => [
         row.commodityTypeId,

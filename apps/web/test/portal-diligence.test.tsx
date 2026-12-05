@@ -101,10 +101,26 @@ describe("OP-03 diligence / IMBC-09", () => {
     const { user } = show();
     await user.click(await screen.findByRole("button", { name: /request.*(check|update)/i }));
     const panel = within(screen.getByRole("dialog"));
-    await user.clear(panel.getByLabelText("Subject"));
-    await user.type(panel.getByLabelText("Subject"), "Check company");
-    await user.clear(panel.getByLabelText("Message"));
-    await user.type(panel.getByLabelText("Message"), "Please confirm the date.");
+    // A-15, SYS-06: both fields are visibly and programmatically required; an empty send names each cause under its
+    // field, focuses the first one and keeps what was typed elsewhere.
+    const subject = panel.getByRole("textbox", { name: "Subject" }),
+      message = panel.getByRole("textbox", { name: "Message" });
+    expect(subject.closest(".form-field")?.querySelector("label")?.textContent).toBe("Subject *");
+    expect([subject.hasAttribute("required"), message.hasAttribute("required")]).toEqual([true, true]);
+    await user.clear(subject);
+    await user.clear(message);
+    await user.type(message, "   ");
+    await user.click(panel.getByRole("button", { name: "Send request" }));
+    expect(post).not.toHaveBeenCalled();
+    expect(subject.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(subject.getAttribute("aria-describedby")!)?.textContent).toBe("Enter a subject");
+    expect(document.getElementById(message.getAttribute("aria-describedby")!)?.textContent).toBe("Enter a message");
+    expect(document.activeElement).toBe(subject);
+    await user.type(subject, "Check company");
+    expect(subject.getAttribute("aria-invalid")).toBeNull();
+    expect((message as HTMLTextAreaElement).value).toBe("   ");
+    await user.clear(message);
+    await user.type(message, "Please confirm the date.");
     await user.click(panel.getByRole("button", { name: "Send request" }));
     expect((await screen.findByRole("link", { name: "Open conversation" })).getAttribute("href")).toBe(
       "/operator/requests?inquiry=" + thread,

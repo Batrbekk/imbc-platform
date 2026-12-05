@@ -11,6 +11,7 @@ import { ProfileEntryActivity, ProfileEntryFiles } from "./entry-activity";
 import { ProfileUploadActivity, ProfileUnsavedUploads, useReportedIds } from "./upload-activity";
 import { useProfileFieldId } from "./form-data";
 import { formGridClass } from "@/portal/ui/form-grid-class";
+import { useFocusFirstInvalid } from "@/portal/ui/field-a11y";
 import type { SectionFieldErrors } from "./section-draft";
 
 type Member<T> = { id: string; row: T; index: number };
@@ -100,6 +101,8 @@ export function RecordEditor<T>({
   );
   const [active, setActive] = useState<Active<T> | null>(null),
     [local, setLocal] = useState<SectionFieldErrors>({});
+  // SYS-06: при отказе фокус — на первом ошибочном поле окна; введённые значения остаются.
+  const [formRef, focusInvalid] = useFocusFirstInvalid<HTMLFormElement>();
   const editing = !!active && !disabled && (active.mode === "edit" || active.mode === "add");
   useLayoutEffect(() => {
     reportEntry(id, editing);
@@ -126,6 +129,7 @@ export function RecordEditor<T>({
     const nextErrors = validate(active.row, active.index);
     if (Object.keys(nextErrors).length) {
       setLocal(nextErrors);
+      focusInvalid();
       return;
     }
     commit(active.id, active.row, active.mode === "add");
@@ -323,6 +327,7 @@ export function RecordEditor<T>({
             <ProfileUploadActivity value={reportUpload}>
               <ProfileEntryFiles value={{ files, added: remember }}>
                 <form
+                  ref={formRef}
                   id={id + "-form"}
                   className={formClassName ?? formGridClass(2)}
                   onSubmit={(event) => {
