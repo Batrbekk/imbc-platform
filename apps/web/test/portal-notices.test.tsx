@@ -51,7 +51,7 @@ describe("personal notifications",()=>{
  const {user}=renderRoute("/notifications",{locale:"en"});
  const card=(await screen.findByRole("heading",{name:"Your request received a reply"})).closest("article")!;
  expect(within(card).getByText("Delivery terms")).toBeTruthy();expect(within(card).getByText("Synthetic Valves LLP, REQ-0007")).toBeTruthy();expect(within(card).getByText("New")).toBeTruthy();expect(within(card).getByText("Email")).toBeTruthy();
- expect(screen.getByText("Replies to requests, export readiness and manufacturer events")).toBeTruthy();
+ expect(screen.getByText("Inquiry replies, export availability and manufacturer events")).toBeTruthy();
  await user.click(within(card).getByRole("button",{name:"Mark as read"}));
  await waitFor(()=>expect(within(card).getByText("Read")).toBeTruthy());expect(read.get(reply.id)).toBe(true);
  await user.click(within(card).getByRole("button",{name:"Mark as unread"}));await waitFor(()=>expect(read.get(reply.id)).toBe(false));
@@ -77,12 +77,20 @@ describe("personal notifications",()=>{
  expect(screen.getByRole("heading",{name:"New STR published"})).toBeTruthy();
  expect(screen.getByRole("heading",{name:"New KTRE published"})).toBeTruthy();
  });
+ it("N7: an anonymous operator inquiry reaches the manufacturer as «New Anonymous Inquiry»; a named one keeps the operator title",async()=>{
+ mockSmallScreen(false);
+ const incoming={...item,category:"inquiries",event:"incoming",destination:"/manufacturer/requests",titles:null,reference:"REQ-0009",detail:"Synthetic question"};
+ stubApi({"GET /api/auth/me":{body:meOf("manufacturer")},[FEED]:{body:{items:[{...incoming,subject:null},{...incoming,id:"a0000000-0000-4000-8000-000000000003",subject:"Synthetic Operator LLP"}],total:2,unread:2}}});
+ renderRoute("/notifications",{locale:"en"});
+ expect(await screen.findByRole("heading",{name:"New Anonymous Inquiry"})).toBeTruthy();
+ expect(screen.getByRole("heading",{name:"New inquiry from an operator"})).toBeTruthy();
+ });
  it("manufacturer, director and observer pages follow their prototype templates",async()=>{
  mockSmallScreen(false);
  stubApi({"GET /api/auth/me":{body:meOf("manufacturer")},[FEED]:{body:{items:[{...item,category:"reviews",event:"certificate",destination:"/profile",titles:null,count:2}],total:1,unread:1}}});
  renderRoute("/notifications",{locale:"en"});
  expect(await screen.findByRole("heading",{name:"Certificate expiry"})).toBeTruthy();expect(within(screen.getByRole("main")).getByText("2 certificates are nearing or past their expiry date")).toBeTruthy();
- expect(screen.getByText("Incoming requests, profile review and certificate deadlines")).toBeTruthy();expect(within(screen.getByRole("main")).queryByRole("button",{name:"Mark all as read"})).toBeNull();
+ expect(screen.getByText("Incoming inquiries, profile review and certificate dates")).toBeTruthy();expect(within(screen.getByRole("main")).queryByRole("button",{name:"Mark all as read"})).toBeNull();
  cleanup();
  stubApi({"GET /api/auth/me":{body:meOf("director")},[FEED]:{body:{items:[{...item,category:"accounts",event:"critical",destination:"/admin/audit",titles:null,kind:"account.blocked"}],total:1,unread:1}}});
  renderRoute("/notifications",{locale:"en"});

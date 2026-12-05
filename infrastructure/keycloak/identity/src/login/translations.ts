@@ -10,7 +10,7 @@ const ru = {
   platform: "Платформа IMBC",
   // Словарь `auth` прототипа.
   login: "Вход в портал",
-  loginHint: "Для производителей, операторов, наблюдателей и специалистов IMBC",
+  loginHint: "Для производителей, операторов и специалистов IMBC",
   email: "Email",
   password: "Пароль",
   confirm: "Подтверждение пароля",
@@ -27,6 +27,8 @@ const ru = {
   resetHint: "Укажите email вашего аккаунта",
   resetSend: "Отправить ссылку для сброса",
   mismatch: "Введите тот же пароль ещё раз",
+  required: "Заполните поле",
+  emailError: "Введите корректный email на латинице, например name@company.kz",
   strength: "Надёжность пароля",
   weak: "Слабый",
   medium: "Средний",
@@ -80,18 +82,18 @@ const ru = {
   otherAccount: "Войти с другой учётной записью",
   infoTitle: "Проверьте почту",
   // Логотип и левая панель экранов входа (common.logoAlt, authPanel.* приложения).
-  logoAlt: "IMBC — International Machine Building Center",
-  panelTitle: "Реестр проверенных казахстанских производителей",
-  panelPoint1: "Специалисты IMBC проверяют профиль производителя по разделам и документам",
-  panelPoint2: "Операторы NCOC, TCO и KPO находят производителей и выгружают их данные",
-  panelPoint3: "Производители получают прогноз спроса, STR и KTRE",
+  logoAlt: "IMBC — Международный центр развития нефтегазового машиностроения",
+  panelTitle: "Единая платформа нефтегазового машиностроения Казахстана",
+  panelPoint1: "Реестр верифицированных отечественных производителей",
+  panelPoint2: "Прогнозы спроса и программы крупных операторов (NCOC, TCO, KPO)",
+  panelPoint3: "Техническая оценка площадок и программа развития AGAR",
 };
 export type Copy = typeof ru;
 
 const kk: Copy = {
   platform: "IMBC платформасы",
   login: "Порталға кіру",
-  loginHint: "Өндірушілерге, операторларға, бақылаушыларға және IMBC мамандарына арналған",
+  loginHint: "Өндірушілерге, операторларға және IMBC мамандарына арналған",
   email: "Email",
   password: "Құпиясөз",
   confirm: "Құпиясөзді растау",
@@ -101,13 +103,15 @@ const kk: Copy = {
   forgot: "Құпиясөзді ұмыттыңыз ба?",
   forManufacturers: "Өндірушілерге арналған",
   registerLink: "Компанияны тіркеу",
-  support: "Кіру мәселесі бар ма?",
+  support: "Кіруде қиындық туындады ма?",
   lang: "Тіл",
   back: "Кіру бетіне оралу",
   reset: "Құпиясөзді қалпына келтіру",
   resetHint: "Есептік жазбаңыздың email мекенжайын енгізіңіз",
   resetSend: "Қалпына келтіру сілтемесін жіберу",
   mismatch: "Сол құпиясөзді қайта енгізіңіз",
+  required: "Өрісті толтырыңыз",
+  emailError: "Email мекенжайын латын әріптерімен енгізіңіз, мысалы name@company.kz",
   strength: "Құпиясөздің сенімділігі",
   weak: "Әлсіз",
   medium: "Орташа",
@@ -160,17 +164,17 @@ const kk: Copy = {
   otherAccount: "Басқа тіркелгімен кіру",
   infoTitle: "Поштаңызды тексеріңіз",
   // Логотип и левая панель экранов входа (common.logoAlt, authPanel.* приложения).
-  logoAlt: "IMBC — International Machine Building Center",
-  panelTitle: "Тексерілген қазақстандық өндірушілер тізілімі",
-  panelPoint1: "IMBC мамандары өндіруші профилін бөлімдер мен құжаттар бойынша тексереді",
-  panelPoint2: "NCOC, TCO және KPO операторлары өндірушілерді тауып, деректерін жүктеп алады",
-  panelPoint3: "Өндірушілер сұраныс болжамын, STR және KTRE алады",
+  logoAlt: "IMBC — Мұнай-газ машина жасауды дамытудың халықаралық орталығы",
+  panelTitle: "Қазақстанның мұнай-газ машина жасау саласына арналған бірыңғай платформа",
+  panelPoint1: "Тексерілген отандық өндірушілер тізілімі",
+  panelPoint2: "Сұраныс болжамдары және ірі операторлардың бағдарламалары (NCOC, TCO, KPO)",
+  panelPoint3: "Өндіріс алаңдарын техникалық бағалау және AGAR дамыту бағдарламасы",
 };
 
 const en: Copy = {
   platform: "IMBC Platform",
   login: "Sign in to the portal",
-  loginHint: "For manufacturers, operators, observers and IMBC staff",
+  loginHint: "For manufacturers, operators, and IMBC specialists",
   email: "Email",
   password: "Password",
   confirm: "Confirm password",
@@ -187,6 +191,8 @@ const en: Copy = {
   resetHint: "Enter your account email address",
   resetSend: "Send reset link",
   mismatch: "Enter the same password again",
+  required: "Complete this field",
+  emailError: "Enter a valid email address in Latin characters, for example name@company.kz",
   strength: "Password strength",
   weak: "Weak",
   medium: "Moderate",
@@ -240,10 +246,10 @@ const en: Copy = {
   infoTitle: "Check your email",
   // Логотип и левая панель экранов входа (common.logoAlt, authPanel.* приложения).
   logoAlt: "IMBC — International Machine Building Center",
-  panelTitle: "Register of verified Kazakhstan manufacturers",
-  panelPoint1: "IMBC specialists verify each manufacturer profile section by section, with its documents",
-  panelPoint2: "Operators NCOC, TCO and KPO find manufacturers and export their data",
-  panelPoint3: "Manufacturers receive the demand forecast, STR and KTRE",
+  panelTitle: "Kazakhstan’s unified platform for oil and gas machine building",
+  panelPoint1: "Registry of verified Kazakhstani manufacturers",
+  panelPoint2: "Demand forecasts and programs from major operators (NCOC, TCO, KPO)",
+  panelPoint3: "Technical site assessments and the AGAR development program",
 };
 
 export const copy: Record<Locale, Copy> = { ru, kk, en };

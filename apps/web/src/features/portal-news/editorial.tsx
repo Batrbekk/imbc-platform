@@ -464,7 +464,7 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
                 />
               </Field>
               <Field id="ed-news-company" label={t("company")}>
-                <SearchInput value={cq} onChange={Q} placeholder={t("search")} />
+                <SearchInput value={cq} onChange={Q} placeholder={t("findCompany")} />
                 <Choice
                   id="ed-news-company"
                   name="profileId"

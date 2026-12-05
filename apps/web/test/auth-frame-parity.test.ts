@@ -139,6 +139,9 @@ const SHARED_KEYS = [
   "resetHint",
   "resetSend",
   "mismatch",
+  // Валидация входа и восстановления — `auth.required`, `auth.emailError` прототипа (wave 2, 04.12.2026).
+  "required",
+  "emailError",
   "strength",
   "weak",
   "medium",
@@ -180,7 +183,7 @@ describe("рамка экранов входа", () => {
     expect(app).toContain('<span className="auth-panel-logo" role="img" aria-label={…}><BrandMark /><BrandWordmark /></span>');
     expect(app).toContain('<p className="auth-panel-caption" aria-hidden="true">{text}</p>');
     expect(app).toContain('<h2 id="auth-panel-title">{text}</h2><ul className="auth-panel-points">');
-    expect(app).toContain('<p className="auth-panel-foot">© 2026 IMBC</p></div></aside>');
+    expect(app).toContain('<p className="auth-panel-foot">© 2026 IMBC · imbc.kz</p></div></aside>');
     expect(panelMarkup(themeFrame)).toBe(app);
     // Значки тезисов и подпись под логотипом — те же.
     const icons = (source: string) => [...source.matchAll(/\["([\w-]+)", "(?:loginPoint|panelPoint)\d"\]/g)].map((m) => m[1]);

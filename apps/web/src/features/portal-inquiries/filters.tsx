@@ -37,7 +37,7 @@ export function InquiryFilters({
       count={count(value)}
       desktopPanelClass="filter-panel requests-filter-panel"
       search={
-        <SearchInput value={value.q} placeholder={t("search")} onChange={(q) => onChange({ ...value, q, offset: 0 })} />
+        <SearchInput value={value.q} placeholder={t(isOperator ? "search" : "searchSender")} onChange={(q) => onChange({ ...value, q, offset: 0 })} />
       }
       onOpen={() => setDraft({ ...value })}
       onApply={() => {
