@@ -3,7 +3,7 @@ import { useTranslations } from "use-intl";
 import type { PortalInquiryList, PortalInquiryRow } from "@imbc/contracts";
 import { Choice } from "@/portal/ui/choice";
 import { DataTable, SortGlyph } from "@/portal/ui/data-table";
-import { EmptyFiltered } from "@/portal/ui/empty-state";
+import { EmptyFiltered, EmptyState } from "@/portal/ui/empty-state";
 import { Filter } from "@/portal/ui/filter";
 import { FilterChips } from "@/portal/ui/filter-chips";
 import { MobileCardEmpty, MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
@@ -13,7 +13,7 @@ import { PeriodFilter } from "@/portal/ui/period-filter";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { SearchInput } from "@/portal/ui/search-input";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
-import { defaults, type FilterModel } from "./client";
+import { defaults, filtered, type FilterModel } from "./client";
 import { Status } from "./rows";
 
 /*
@@ -132,7 +132,6 @@ export function ExpertInquiryRows({
   change,
   open,
   mark,
-  reset,
   small,
   readOnly = false,
 }: {
@@ -141,7 +140,6 @@ export function ExpertInquiryRows({
   change: (f: FilterModel) => void;
   open: (id: string) => void;
   mark: (r: PortalInquiryRow, read: boolean) => void;
-  reset: () => void;
   small: boolean;
   /** IMBC-18: the IMBC General Director reads without personal read marks. */
   readOnly?: boolean;
@@ -171,7 +169,12 @@ export function ExpertInquiryRows({
       ]}
     />
   );
-  const empty = <EmptyFiltered scope="sme-threads" title={s("none")} subtitle={s("noneHint")} onReset={reset} />;
+  // C-32 (SYS-05): общий сброс — один, в тулбаре (`FilterChips`); пустое состояние только поясняет.
+  const empty = filtered(f) ? (
+    <EmptyFiltered scope="sme-threads" title={s("none")} subtitle={s("noneHint")} />
+  ) : (
+    <EmptyState icon="envelope-simple" title={s("noneYet")} subtitle={s("noneYetHint")} />
+  );
   const pager = (
     <Pagination
       scope="sme-threads"

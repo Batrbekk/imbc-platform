@@ -53,6 +53,9 @@ export const defaults: FilterModel = {
   offset: 0,
   limit: 10,
 };
+/** C-53 (SYS-05): заданы ли условия выборки — поиск или фильтр; вкладка направления, сортировка и страница — не условия. */
+export const filtered = (f: FilterModel) =>
+  !!(f.q.trim() || f.counterparty || f.status.length || f.author.length || f.type.length || f.anonymous || f.from || f.to);
 export function query(f: FilterModel) {
   const p = new URLSearchParams({
     direction: f.direction,

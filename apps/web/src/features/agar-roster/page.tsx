@@ -18,6 +18,7 @@ import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Pagination } from "@/portal/ui/pagination";
 import { SearchInput } from "@/portal/ui/search-input";
+import { SkeletonCards, SkeletonTable } from "@/portal/ui/skeleton";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
@@ -83,16 +84,20 @@ function Roster() {
   };
   const query = useQuery({
     queryKey: ["agar-roster", params.toString()],
-    queryFn: ({ signal }) => readRoster(params, signal),
-    // The summary and the table stay while a new filter loads, without a blank flash.
+    queryFn: async ({ signal }) => ({ status, page: await readRoster(params, signal) }),
+    // The summary stays while a new filter loads, without a blank flash.
     placeholderData: (previous) => previous,
     gcTime: 0,
     retry: false,
   });
-  const data: AgarRosterPage | undefined = query.isError ? undefined : query.data;
-  if (data && page > 1 && (page - 1) * size >= data.total && data.total > 0) {
+  const answer = query.isError ? undefined : query.data;
+  const data: AgarRosterPage | undefined = answer?.page;
+  // A-28 (pack 2, SYS-07): the table, its counter and pagination belong to the pressed KPI. While the answer of another
+  // KPI is still on screen as a placeholder, the summary stays and the table is a skeleton — never the old rows.
+  const listed: AgarRosterPage | undefined = answer && answer.status === status ? answer.page : undefined;
+  if (listed && page > 1 && (page - 1) * size >= listed.total && listed.total > 0) {
     const n = new URLSearchParams(search);
-    n.set("page", String(Math.max(1, Math.ceil(data.total / size))));
+    n.set("page", String(Math.max(1, Math.ceil(listed.total / size))));
     return <Navigate replace to={{ search: n.toString() }} />;
   }
   const year = data ? String(data.year) : yearParam;
@@ -203,15 +208,19 @@ function Roster() {
         ) : (
           <p role="status">{t("loading")}</p>
         )
-      ) : !data.items.length ? (
+      ) : !listed ? (
+        <div aria-busy="true" role="status" aria-label={t("loading")}>
+          {small ? <SkeletonCards /> : <SkeletonTable />}
+        </div>
+      ) : !listed.items.length ? (
         filtered ? (
           <EmptyFiltered scope={scope} onReset={() => patch({ status: null, q: null })} />
         ) : (
-          <EmptyState title={t("empty", { year: String(data.year) })} subtitle={t("emptyHint")} />
+          <EmptyState icon="chart-line-up" title={t("empty", { year: String(data.year) })} subtitle={t("emptyHint")} />
         )
       ) : small ? (
         <ul className="mobile-card-list">
-          {data.items.map((v) => (
+          {listed.items.map((v) => (
             <li key={v.profileId} className="mobile-row-card card" data-roster-row={v.profileId}>
               <header className="mobile-card-header">
                 <div className="mobile-card-heading">{company(v)}</div>
@@ -237,7 +246,7 @@ function Roster() {
         </ul>
       ) : (
         <DataTable
-          rows={data.items}
+          rows={listed.items}
           rowKey={(v) => v.profileId}
           empty={t("empty", { year: String(data.year) })}
           columnWidths={[32, 14, 8, 18, 13, 15]}
@@ -251,17 +260,17 @@ function Roster() {
           ]}
         />
       )}
-      {data && data.total > 0 ? (
+      {listed && listed.total > 0 ? (
         <Pagination
           scope={scope}
           page={page}
           pageSize={size}
-          total={data.total}
+          total={listed.total}
           onPage={(v) => patch({ page: String(v) }, false)}
           onPageSize={(v) => patch({ size: String(v) })}
         />
       ) : null}
-      {data && !filtered && data.items.length ? <p className="text-[13px] text-slate-600">{t("note")}</p> : null}
+      {listed && !filtered && listed.items.length ? <p className="text-[13px] text-slate-600">{t("note")}</p> : null}
     </section>
   );
 }

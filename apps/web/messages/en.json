@@ -5507,6 +5507,8 @@
     "markUnread": "Mark as unread",
     "none": "No inquiries found",
     "noneHint": "Change your search criteria or reset the filters",
+    "noneYet": "No inquiries yet",
+    "noneYetHint": "New inquiries and replies will appear here",
     "newImbc": "Contact IMBC",
     "newManufacturer": "Inquiry to Manufacturer",
     "subject": "Subject",

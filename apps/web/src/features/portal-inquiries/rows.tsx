@@ -3,14 +3,14 @@ import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/portal/ui/badge";
 import { SortGlyph } from "@/portal/ui/data-table";
-import { EmptyFiltered } from "@/portal/ui/empty-state";
+import { EmptyFiltered, EmptyState } from "@/portal/ui/empty-state";
 import { linkClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
 import { MobileCardEmpty, MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { Pagination } from "@/portal/ui/pagination";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
-import { columnNames, columns, type FilterModel } from "./client";
+import { columnNames, columns, filtered, type FilterModel } from "./client";
 
 export function Status({ row }: { row: PortalInquiryRow }) {
   const t = useTranslations("portalInquiries");
@@ -27,7 +27,6 @@ export function InquiryRows({
   change,
   open,
   mark,
-  reset,
   small,
   isOperator,
   isExpert,
@@ -37,7 +36,6 @@ export function InquiryRows({
   change: (f: FilterModel) => void;
   open: (id: string) => void;
   mark: (r: PortalInquiryRow, read: boolean) => void;
-  reset: () => void;
   small: boolean;
   isOperator: boolean;
   isExpert: boolean;
@@ -99,7 +97,13 @@ export function InquiryRows({
       <span className="requests-direction">{t(r.direction)}</span>
     </>
   );
-  const empty = <EmptyFiltered scope="ra" title={t("none")} subtitle={t("noneHint")} onReset={reset} />;
+  // C-53, C-32 (SYS-05): без условий — «Запросов пока нет» без сброса; при условиях — пояснение, а единственный общий
+  // «Сбросить» — в тулбаре (`InquiryFilters`, `InlineReset`).
+  const empty = filtered(f) ? (
+    <EmptyFiltered scope="ra" title={t("none")} subtitle={t("noneHint")} />
+  ) : (
+    <EmptyState icon="envelope-simple" title={t("noneYet")} subtitle={t("noneYetHint")} />
+  );
   const pager = (
     <Pagination
       scope="ra"

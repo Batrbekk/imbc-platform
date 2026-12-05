@@ -311,11 +311,12 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
   if (p.get("sort") === "oldest" || p.get("sort") === "company") query.set("sort", p.get("sort")!);
   const paramString = query.toString(),
     q = useQuery({
-      queryKey: [...client.key, "list", paramString],
+      queryKey: [...client.key, "list", tab, paramString],
       queryFn: ({ signal }) => client.list(paramString, signal),
       gcTime: 0,
-      // Owner's remarks 03.12.2026: a new tab, filter or page keeps the shown tasks of the same expert until the answer.
-      placeholderData: keepPreviousWithin([...client.key, "list"]),
+      // Owner's remarks 03.12.2026: a new filter or page keeps the shown tasks of the same expert until the answer.
+      // A-28 (pack 2, SYS-07): a new tab does not — «Мои задачи 0» never shows the rows of «Все»; skeleton until its answer.
+      placeholderData: keepPreviousWithin([...client.key, "list", tab]),
       retry: retryBusyRead,
       retryDelay: busyRetryDelay,
       refetchInterval: WORKFLOW_REFRESH_MS,
@@ -584,7 +585,7 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
       ) : !page ? (
         small ? <MobileCardSkeleton cards={3} /> : <SkeletonTable rows={6} columns={5} />
       ) : page.items.length === 0 ? (
-        <EmptyState title={t("empty")} />
+        <EmptyState icon="list-checks" title={t("empty")} />
       ) : small ? (
         <>
           <div className="mobile-card-list">

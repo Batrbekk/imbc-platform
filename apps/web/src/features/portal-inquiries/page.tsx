@@ -128,14 +128,16 @@ function Mailbox({
   const qs = query({ ...f, q: delayedQ }),
     refresh = useRefreshOrigin();
   const list = useQuery({
-    queryKey: [...base, qs],
+    queryKey: [...base, f.direction, qs],
     queryFn: ({ signal }) => client.list(qs, signal, refresh.passive.current),
     enabled: !blocked,
     staleTime: 0,
     gcTime: 0,
     retry: false,
     // Owner's remarks 03.12.2026: a new filter or page keeps the shown rows of the same inbox until the answer.
-    placeholderData: keepPreviousWithin(base),
+    // A-28 (pack 2, SYS-07): a new direction tab does not — «Исходящие (0)» never shows the rows of «Все»; the tab
+    // shows its cached rows or the skeleton, and its counters, rows and pagination come from one answer.
+    placeholderData: keepPreviousWithin([...base, f.direction]),
   });
   const terminal = blocked || refused(list.error);
   useEffect(() => {
@@ -346,7 +348,6 @@ function Mailbox({
           change={update}
           open={select}
           mark={(r, v) => void mark(r, v)}
-          reset={() => update({ ...defaults, direction: f.direction, sort: f.sort, order: f.order })}
           small={small}
           readOnly={readOnly}
         />
@@ -358,7 +359,6 @@ function Mailbox({
           change={update}
           open={select}
           mark={(r, v) => void mark(r, v)}
-          reset={() => update({ ...defaults, direction: f.direction })}
           small={small}
           isOperator={role === "operator"}
           isExpert={role === "expert"}
