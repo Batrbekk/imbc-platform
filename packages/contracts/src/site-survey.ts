@@ -119,6 +119,11 @@ export const siteSurveyRecordViewSchema = siteSurveyRecordReadSchema
   .safeExtend({
     report: profileFileSchema.nullable(),
     recordedByName: z.string().nullable(),
+    /**
+     * A-06: «Оценка IMBC, %», записанная с этим визитом (imbc_assessment, 0122). Только в ответах чтения для ролей с
+     * `imbc_assessment.read`; квитанции записи и журнал её не несут (поле необязательно, их отпечатки не меняются).
+     */
+    assessmentPercent: z.number().min(0).max(100).nullable().optional(),
   })
   .superRefine((row, ctx) => {
     if (
