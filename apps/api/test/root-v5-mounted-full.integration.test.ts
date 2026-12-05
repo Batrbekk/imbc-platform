@@ -511,7 +511,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Root v5 actual mounted AGAR/Not
     const secondCompany = await call('POST', '/api/v1/lps/companies', 'administrator', { name: first.name });
     expect(secondCompany.status).toBe(201);
     const second = lpsCompanyReadSchema.parse(secondCompany.data);
-    const entry = await call('POST', '/api/v1/lps/entries', 'director', {
+    // P1-01 (owner decision 05.12.2026, designer wave 2): the director only reads projects; the SME creates.
+    expect((await call('POST', '/api/v1/lps/entries', 'director', { companyId: first.id })).status).toBe(403);
+    const entry = await call('POST', '/api/v1/lps/entries', 'expert', {
       companyId: first.id,
       scopeDescription: 'Visible mounted pump',
       statusId,
@@ -765,15 +767,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Root v5 actual mounted AGAR/Not
     expect(after.createdAt).toBe(note.createdAt);
     expect(after.authorId).toBe(note.authorId);
     expect(after.deletedAt).not.toBeNull();
+    // P1-05 (owner decision 05.12.2026): notes are visible to the author's organisation only, not to the SME or director.
+    expect((await call('GET', notes() + '/' + note.id + '/history', 'director')).status).toBe(403);
     const h = operatorNoteHistorySchema.parse(
-      (await call('GET', notes() + '/' + note.id + '/history', 'director')).data,
+      (await call('GET', notes() + '/' + note.id + '/history', 'operator')).data,
     );
     expect(h.items).toHaveLength(2);
     expect(h.items[0]!.before!.body).toBe(note.body);
     expect(h.items[0]!.after.body).toBe(note.body);
   });
   it.each(ROLES)('mounted Notes same-organisation/staff read versus refused %s', async (r) => {
-    expect((await call('GET', notes(), r)).status).toBe(['operator', 'expert', 'director'].includes(r) ? 200 : 403);
+    expect((await call('GET', notes(), r)).status).toBe(r === 'operator' ? 200 : 403);
     if (r !== 'operator')
       expect((await call('POST', notes(), r, { body: 'refused role' }, randomUUID())).status).toBe(403);
   });
@@ -902,15 +906,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Root v5 actual mounted AGAR/Not
     expect(
       (await call('DELETE', notes() + '/' + n.id, 'operator', { expectedUpdatedAt: n.updatedAt }, randomUUID())).status,
     ).toBe(404);
-    const staff = operatorNoteReadSchema.parse((await call('GET', notes() + '/' + n.id, 'director')).data);
-    expect(staff).toMatchObject({
+    // P1-05 (owner decision 05.12.2026): the director no longer reads operator notes; the old-org colleague still does.
+    expect((await call('GET', notes() + '/' + n.id, 'director')).status).toBe(403);
+    actors.operator = cohort;
+    const kept = operatorNoteReadSchema.parse((await call('GET', notes() + '/' + n.id, 'operator')).data);
+    expect(kept).toMatchObject({
       body: n.body,
       authorId: author.id,
       operatorOrganizationId: author.organizationId,
       createdAt: n.createdAt,
     });
-    actors.operator = cohort;
-    expect((await call('GET', notes() + '/' + n.id, 'operator')).status).toBe(200);
     expect((await pool.query('select to_jsonb(n)row from operator_note n where id=$1', [n.id])).rows[0].row).toEqual(
       before,
     );
