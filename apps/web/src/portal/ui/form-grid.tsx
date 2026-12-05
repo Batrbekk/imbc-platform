@@ -3,26 +3,34 @@ import { cn } from "cn";
 
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { blurOnWheel, formGridClass, formGridFull } from "./form-grid-class";
+import { blurOnWheel, formGridClass, formGridFieldFoot, formGridFull } from "./form-grid-class";
 
 /**
  * Сетка полей формы (правило компоновки дизайнера, 02.12.2026): `cols` — 1, 2 или 3 колонки на компьютере,
  * на ширине ≤ 768 px всегда одна. Поле на всю ширину — `FormGridFull` или класс `formGridFull` у ячейки.
  * `narrow` ограничивает одноколоночную форму 640 px (правило 5).
+ * `alignRows` (B-08): у полей одного ряда совпадают верх и низ контролов, даже если одна подпись в две строки;
+ * каждое поле — shadcn `Field` из подписи, контрола и `FormGridFieldFoot` (подсказка, замечание, ошибка).
  */
 export function FormGrid({
   cols = 2,
   narrow = false,
+  alignRows = false,
   className,
   ...props
-}: ComponentProps<"div"> & { cols?: 1 | 2 | 3; narrow?: boolean }) {
+}: ComponentProps<"div"> & { cols?: 1 | 2 | 3; narrow?: boolean; alignRows?: boolean }) {
   return (
     <div
       data-form-grid={cols}
-      className={cn(formGridClass(cols, narrow), className)}
+      className={cn(formGridClass(cols, narrow, alignRows), className)}
       {...props}
     />
   );
+}
+
+/** B-08: нижний слот поля в `FormGrid alignRows` — подсказка, замечание и ошибка под контролом. */
+export function FormGridFieldFoot({ className, ...props }: ComponentProps<"div">) {
+  return <div className={cn(formGridFieldFoot, className)} {...props} />;
 }
 
 export function FormGridFull({ className, ...props }: ComponentProps<"div">) {
