@@ -11,6 +11,7 @@ import { RowMenu } from "@/portal/ui/row-menu";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import type { Report } from "./client";
+import { taxRoundingGap } from "./tax-rounding";
 const tabs = {
   overview: "tabOverview",
   registries: "tabRegistries",
@@ -373,14 +374,20 @@ export function ReportPanel({ report, company, close,context }: { report: Report
                       columns={["year", "taxes", "payroll", "total"].map((s) => t("report." + s))}
                       numeric={[1, 2, 3]}
                       rows={report.taxPayments.map((r) => {
-                        const text = [String(r.year), money(r.tax), money(r.payroll), money(r.total)];
+                        const gap = taxRoundingGap(r.tax, r.payroll, r.total);
+                        const text = [String(r.year), money(r.tax), money(r.payroll), money(r.total) + (gap ? " *" : "")];
                         return {
                           text,
                           cells: [
                             <strong>{text[0]}</strong>,
                             ...(["tax", "payroll", "total"] as const).map((field, i) => (
                               <>
-                                {field === "total" ? <strong>{text[i + 1]}</strong> : text[i + 1]}
+                                {field === "total" ? <strong>{money(r.total)}</strong> : text[i + 1]}
+                                {field === "total" && gap ? (
+                                  <sup className="adata-rounding-mark" title={t("report.taxRoundingMark")} data-tax-rounding={r.year}>
+                                    *<span className="sr-only">{t("report.taxRoundingMark")}</span>
+                                  </sup>
+                                ) : null}
                                 {r[field] !== null ? (
                                   <Provenance report={report} field={`tax:${r.year}:${field}`} />
                                 ) : null}
@@ -390,6 +397,19 @@ export function ReportPanel({ report, company, close,context }: { report: Report
                         };
                       })}
                     />
+                    {(() => {
+                      const gaps = report.taxPayments
+                        .map((r) => taxRoundingGap(r.tax, r.payroll, r.total))
+                        .filter((g): g is string => g !== null);
+                      if (!gaps.length) return null;
+                      const widest = gaps.reduce((a, b) => (Number(b) > Number(a) ? b : a));
+                      return (
+                        <p className="adata-note" data-tax-rounding-note="">
+                          {/* До 1 ₸ — округление каждой суммы у Adata; больше — причина не известна, её не придумываем. */}
+                          {t(Number(widest) <= 1 ? "report.taxRounding" : "report.taxMismatch", { difference: money(widest) })}
+                        </p>
+                      );
+                    })()}
                   </Section>
                 </>
               ) : !report.contracts ? (
