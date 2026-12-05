@@ -1,4 +1,4 @@
-import { QueryCache, QueryClient } from "@tanstack/react-query";
+import { focusManager, QueryCache, QueryClient } from "@tanstack/react-query";
 import { ZodError } from "zod";
 
 import { ApiError } from "./api";
@@ -27,8 +27,25 @@ export function retryQuery(count: number, error: unknown): boolean {
  *   ключа владельца, фон — `Refreshing` (`portal/ui/refreshing.tsx`), первая загрузка — скелетоны (`portal/ui/skeleton.tsx`).
  *   Это не умолчание клиента: без префикса прежние данные одной записи показались бы на месте другой.
  * - устаревший запрос отменяется: TanStack Query прерывает `signal` чтения, у которого не осталось наблюдателей.
+ *
+ * Фоновое обновление (P1-№13 пакета дизайнера №1, 06.12.2026; `apps/web/AGENTS.md`, «Background refresh»): окно
+ * «в фокусе» для TanStack Query — только видимое окно с фокусом (`pauseIntervalsWhenUnfocused`). За другим приложением
+ * `refetchInterval` страниц пропускает свои такты (`refetchIntervalInBackground` выключен по умолчанию), поэтому
+ * основное содержимое там не перечитывается и не перерисовывается. События «фокуса» по-прежнему дают только смена
+ * видимости вкладки (умолчание TanStack): щелчок обратно в окно ничего не перечитывает, а возвращение на вкладку
+ * перечитывает устаревшее, как раньше (сеанс, права, приватные записи сверяются при возвращении). Счётчики
+ * (колокольчик, значки навигации) обновляются тихо своими таймерами (`useLiveRefresh` с `background`).
  */
+let intervalsPaused = false;
+export function pauseIntervalsWhenUnfocused() {
+  if (intervalsPaused) return;
+  intervalsPaused = true;
+  const visible = focusManager.isFocused.bind(focusManager);
+  focusManager.isFocused = () => visible() && (typeof document === "undefined" || document.hasFocus());
+}
+
 export function createQueryClient(): QueryClient {
+  pauseIntervalsWhenUnfocused();
   const client: QueryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -47,5 +64,11 @@ export function createQueryClient(): QueryClient {
       },
     }),
   });
+  // A retry that waited for focus in an unfocused window (`pauseIntervalsWhenUnfocused`) resumes when focus comes back;
+  // nothing else is re-read on that focus.
+  if (typeof window !== "undefined")
+    window.addEventListener("focus", () => {
+      for (const query of client.getQueryCache().getAll()) if (query.state.fetchStatus === "paused") query.onFocus();
+    });
   return client;
 }

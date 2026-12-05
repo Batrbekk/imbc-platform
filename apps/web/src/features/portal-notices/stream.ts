@@ -4,7 +4,7 @@ import {useEffect,useRef,useState} from "react";
 import {useNavigate} from "react-router";
 import {useLocale} from "use-intl";
 import {api,ApiError} from "@/lib/api";
-import {WORKFLOW_REFRESH_MS,useLiveRefresh} from "@/lib/live-refresh";
+import {WORKFLOW_REFRESH_MS,useLiveRefresh,windowActive} from "@/lib/live-refresh";
 import type {Me} from "@/lib/session";
 export const scope=(me:Me)=>catalogDownloadContext(me.user);
 const base="/v1/notifications";
@@ -27,7 +27,9 @@ function feedPath(q:FeedQuery,lang:string){
 export function useStream(me:Me,query:FeedQuery,clock=false) {
  const ctx=scope(me), qc=useQueryClient(), lang=useLocale(), path=feedPath(query,lang);
  const read=useQuery({queryKey:[...key(ctx),path],queryFn:async({signal})=>noticeFeedPage.parse(await api(path,{headers:hdr(ctx),passive:true,signal})),gcTime:0,retry:false,refetchOnWindowFocus:false,placeholderData:prev=>prev});
- useLiveRefresh(clock&&!(read.error instanceof ApiError && [401,403,409].includes(read.error.status)),WORKFLOW_REFRESH_MS,()=>qc.refetchQueries({queryKey:key(ctx),type:"active"},{cancelRefetch:false,throwOnError:true}));
+ // P1-№13: the bell is the counter that may refresh quietly in an unfocused window — then only its own read; the
+ // notifications page (same key prefix) is re-read together with it only in an active window.
+ useLiveRefresh(clock&&!(read.error instanceof ApiError && [401,403,409].includes(read.error.status)),WORKFLOW_REFRESH_MS,()=>windowActive()?qc.refetchQueries({queryKey:key(ctx),type:"active"},{cancelRefetch:false,throwOnError:true}):read.refetch({cancelRefetch:false,throwOnError:true}),{background:true});
  return read;
 }
 export function useNoticeActions(me:Me) {
