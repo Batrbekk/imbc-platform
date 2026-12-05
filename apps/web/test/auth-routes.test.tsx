@@ -655,7 +655,8 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
   });
 
   it("тексты: условия и политика — заглушки с отметкой «Заглушка», NDA — тело из API в диалоге; Escape закрывает диалог и возвращает фокус на кнопку", async () => {
-    const ndaBody = "УАҚЫТША МӘТІН — бірінші абзац.\n\nВРЕМЕННЫЙ ТЕКСТ — второй абзац.";
+    // A one-language temporary text keeps its paragraphs and the «Заглушка» mark (P1-№5 cuts only the trilingual one).
+    const ndaBody = "ВРЕМЕННЫЙ ТЕКСТ — первый абзац.\n\nВторой абзац.";
     stubApi(terms(1, ndaBody));
     const { user } = renderRoute("/register", { locale: "ru" });
     await screen.findByRole("checkbox", { name: ndaLabel(ru) });
@@ -679,7 +680,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     const dialog = await screen.findByRole("dialog", { name: ndaTitle(ru) });
     expect(within(dialog).getByText(ru.legal.placeholder)).toBeTruthy();
     // Текст NDA — обычный текст с абзацами, не HTML.
-    const text = within(dialog).getByText(/бірінші абзац/);
+    const text = within(dialog).getByText(/первый абзац/);
     expect(text.textContent).toBe(ndaBody);
     expect(text.classList.contains("whitespace-pre-line")).toBe(true);
 
@@ -815,13 +816,22 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
       const { user } = renderRoute("/register", { locale });
       await screen.findByRole("checkbox", { name: ndaLabel(messages) });
 
-      for (const title of [messages.legal.terms.title, messages.legal.privacy.title, ndaTitle(messages)]) {
+      for (const title of [messages.legal.terms.title, messages.legal.privacy.title]) {
         await user.click(screen.getByRole("button", { name: readLabel(messages, title) }));
         const dialog = await screen.findByRole("dialog", { name: title });
         expect(within(dialog).getByText(messages.legal.placeholder), `${locale}: ${title}`).toBeTruthy();
         await user.keyboard("{Escape}");
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       }
+      // P1-№5: the trilingual temporary NDA shows the current language only, without the «Заглушка» badge — its own
+      // paragraph says it is temporary.
+      await user.click(screen.getByRole("button", { name: readLabel(messages, ndaTitle(messages)) }));
+      const nda = await screen.findByRole("dialog", { name: ndaTitle(messages) });
+      const own = SEED_NDA.split("\n\n")[["kk", "ru", "en"].indexOf(locale)]!;
+      expect(within(nda).getByRole("document").textContent, locale).toBe(own);
+      expect(within(nda).queryByText(messages.legal.placeholder), locale).toBeNull();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       cleanup();
     }
 

@@ -1,6 +1,6 @@
-import { LEGAL_PLACEHOLDER_MARKER } from "@imbc/contracts";
+import { LEGAL_PLACEHOLDER_MARKER, legalTextForLocale } from "@imbc/contracts";
 import { useId, useState, type ReactNode } from "react";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
@@ -53,12 +53,15 @@ export function ManufacturerNdaCard({
 }) {
   const legal = useTranslations("legal");
   const t = useTranslations("manufacturerNda");
+  const locale = useLocale();
   const ui = useTranslations("portal.ui");
   const titleId = useId();
   const checkbox = useId();
   // После смены версии (409) карточка монтируется заново: панель сразу открыта с пояснением.
   const [open, setOpen] = useState(Boolean(notice || error));
-  const placeholder = LEGAL_PLACEHOLDER_MARKER.test(body.trimStart());
+  // P1-№5: the trilingual temporary NDA in the current language only (its paragraph says it is temporary).
+  const text = legalTextForLocale(body, locale as "kk" | "ru" | "en");
+  const placeholder = text === body && LEGAL_PLACEHOLDER_MARKER.test(body.trimStart());
   return (
     <>
       <section className="imbc-card mfr-dev-table-card mfr-nda-card" aria-labelledby={titleId} data-manufacturer-nda="">
@@ -93,7 +96,7 @@ export function ManufacturerNdaCard({
           {placeholder ? <div><Badge label={legal("placeholder")} tone="warning" /></div> : null}
           {description ? <p className="section-subtitle">{description}</p> : null}
           {notice ? <p className="mfr-dev-note" role="status"><Icon name="info" /><span>{notice}</span></p> : null}
-          <div className="mfr-nda-text thin-scroll" role="document" aria-label={title} tabIndex={0}>{body}</div>
+          <div className="mfr-nda-text thin-scroll" role="document" aria-label={title} tabIndex={0}>{text}</div>
           {!accepted ? (
             <label htmlFor={checkbox} className="mfr-check">
               <input

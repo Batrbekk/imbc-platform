@@ -65,6 +65,27 @@ export type RegistrationRequest = z.input<typeof registrationRequestSchema>;
 /** Начало временного текста (заглушки) соглашения: по нему форма показывает отметку «Заглушка» (FC-02). */
 export const LEGAL_PLACEHOLDER_MARKER = /^(PLACEHOLDER|ВРЕМЕННЫЙ ТЕКСТ|УАҚЫТША МӘТІН) — /;
 
+const PLACEHOLDER_LANGUAGE = { PLACEHOLDER: 'en', 'ВРЕМЕННЫЙ ТЕКСТ': 'ru', 'УАҚЫТША МӘТІН': 'kk' } as const;
+
+/**
+ * P1-№5, B-01 (дизайнер, 06.12.2026): the temporary NDA of the test stand is one text with a Kazakh, a Russian and an
+ * English paragraph, stored the same for every language. Such a text is shown in the reader's language only: the part
+ * that starts with that language's placeholder marker, up to the next marker. Any other text (a real legal text, or a
+ * placeholder in one language) is returned unchanged, so a legal record is never cut.
+ */
+export function legalTextForLocale(body: string, locale: 'kk' | 'ru' | 'en'): string {
+  const parts: { language: 'kk' | 'ru' | 'en'; text: string[] }[] = [];
+  for (const paragraph of body.trim().split(/\n[ \t]*\n/)) {
+    const marker = LEGAL_PLACEHOLDER_MARKER.exec(paragraph.trimStart())?.[1] as keyof typeof PLACEHOLDER_LANGUAGE | undefined;
+    if (marker) parts.push({ language: PLACEHOLDER_LANGUAGE[marker], text: [paragraph] });
+    else if (parts.length) parts.at(-1)!.text.push(paragraph);
+    else return body;
+  }
+  if (new Set(parts.map((part) => part.language)).size < 2) return body;
+  const own = parts.filter((part) => part.language === locale);
+  return own.length ? own.map((part) => part.text.join('\n\n')).join('\n\n') : body;
+}
+
 /** Текст текущей версии NDA для формы регистрации (MAN-01, FC-02). */
 export const registrationTermsSchema = z
   .object({ nda: z.object({ version: z.number().int().positive(), body: z.string().min(1) }).strict() })
