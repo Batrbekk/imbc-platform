@@ -183,7 +183,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('«Оценка IMBC» в зап
     for (const role of ROLES) {
       const response = await call(role, route);
       expect(response.status, role).toBe(['expert', 'director', 'administrator'].includes(role) ? 200 : 403);
-      if (response.status === 403) expect(await response.text()).not.toMatch(/35|72/);
+      // The refusal carries no assessment: no percent field and no stored value (the problem `instance` is a random UUID).
+      if (response.status === 403) {
+        const body = (await response.json()) as Record<string, unknown>;
+        expect(body, role).not.toHaveProperty('percent');
+        expect(Object.values(body).filter((v) => v === 35 || v === 72 || v === '35' || v === '72'), role).toEqual([]);
+      }
     }
     // SessionGuard records each refusal (GEN-10).
     const refused = http.audit.record.mock.calls.map(([event]) => event as { action: string; outcome?: string; userId?: string });
