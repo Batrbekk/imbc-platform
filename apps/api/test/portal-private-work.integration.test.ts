@@ -226,7 +226,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
           [org, profile],
         )
       ).rows[0].n,
-    ).toBe(1);
+      // P1-05 (owner's decision 05.12.2026): the own mark counts at once — no SME request is raised any more.
+    ).toBe(0);
   });
   it('publishes an attached file only inside its active owning entry and tenant, verifies exact bytes and revokes on removal', async () => {
     const bytes = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url)),
@@ -257,19 +258,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
       404,
     );
   });
-  it('OPR-22–24: scopes existing work entries to the approved IMBC roles; only the author edits or deletes a note (P1-06)', async () => {
+  // P1-05 (owner's decision 05.12.2026, instead of OPR-22 «SME and director read» of 30.11.2026): notes and visits are
+  // visible to the operator's own organisation only; every IMBC read is refused with a denial record.
+  it('P1-05: notes and visits stay inside the operator organisation; only the author edits or deletes a note (P1-06)', async () => {
     const notes = '/api/v1/profiles/' + profile + '/operator-activity';
     const input = { kind: 'note', text: 'Synthetic operator note', attachmentIds: [] };
     const note = workRowSchema.parse(await (await req('operator', '', 'POST', input, randomUUID())).json());
-    const org = (await pool.query('select name from organizations where id=$1', [actors.operator!.organizationId])).rows[0].name;
+    const denials = async (actor: AuthUser) => Number((await pool.query(
+      "select count(*) from audit_entries where user_id=$1 and outcome='denied' and object_type='route'", [actor.id])).rows[0].count);
     for (const actor of ['expert', 'director'] as const) {
+      const before = await denials(actors[actor]!);
       const response = await http.get(notes + '?kind=note', actor);
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        items: [{ id: note.id, kind: 'note', date: note.date, text: input.text,
-          authorName: actors.operator!.fullName, organizationName: org, attachments: [] }],
-        hasMore: false,
-      });
+      expect(response.status, actor).toBe(403);
+      expect(await response.text()).not.toContain(input.text);
+      expect(await denials(actors[actor]!), actor).toBe(before + 1);
     }
     for (const actor of ['operator', 'manufacturer', 'observer', 'administrator'] as const)
       expect((await http.get(notes + '?kind=note', actor)).status).toBe(403);
@@ -288,44 +290,37 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     expect(await reread('operator')).toMatchObject({ text: edit.text, own: true });
     expect(await reread('colleague')).toMatchObject({ text: edit.text, own: false });
     expect(await (await req('other')).json()).toMatchObject({ items: [] });
-    expect(await (await http.get(notes + '?kind=note', 'expert')).json()).toMatchObject({ items: [{ id: note.id, text: edit.text }] });
+    expect((await http.get(notes + '?kind=note', 'expert')).status).toBe(403);
     expect((await req('operator', '/' + note.id, 'PATCH', edit, randomUUID())).status).toBe(409);
     expect((await req('colleague', '/' + note.id, 'DELETE', { expectedVersion: 2 }, randomUUID())).status).toBe(403);
     expect((await req('operator', '/' + note.id, 'DELETE', { expectedVersion: 2 }, randomUUID())).status).toBe(200);
-    expect(await (await http.get(notes + '?kind=note', 'expert')).json()).toEqual({ items: [], hasMore: false });
+
 
     const bytes = readFileSync(new URL('./fixtures/files/sample.pdf', import.meta.url)), form = new FormData();
     form.append('file', new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), 'fixture.pdf');
     const attached = workFileSchema.parse(await (await req('operator', '/attachments', 'POST', form)).json());
     const visitInput = { kind: 'visit', date: '2020-02-12', text: 'Synthetic visit', attachmentIds: [attached.id] };
     const visit = workRowSchema.parse(await (await req('operator', '', 'POST', visitInput, randomUUID())).json());
-    const response = await http.get(notes + '?kind=visit', 'expert');
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ items: [{ id: visit.id, date: visitInput.date, attachments: [attached] }] });
-    // Owner's decision 30.11.2026 (OPR-22, IMBC-04): the director reads the same visits, read only.
-    const directorVisits = await http.get(notes + '?kind=visit', 'director');
-    expect(directorVisits.status).toBe(200);
-    expect(await directorVisits.json()).toMatchObject({ items: [{ id: visit.id, date: visitInput.date, attachments: [attached] }] });
-    for (const actor of ['operator', 'manufacturer', 'observer', 'administrator'] as const)
+    // The visit, its file and the bytes are the operator organisation's: the author and a colleague read them.
+    expect(workListSchema.parse(await (await req('colleague')).json()).items.find((i) => i.id === visit.id)).toMatchObject({ attachments: [attached] });
+    const own = await req('colleague', '/' + visit.id + '/attachments/' + attached.id);
+    expect(own.status).toBe(200);
+    expect(Buffer.from(await own.arrayBuffer())).toEqual(bytes);
+    for (const actor of ['expert', 'director', 'operator', 'manufacturer', 'observer', 'administrator'] as const)
       expect((await http.get(notes + '?kind=visit', actor)).status, actor).toBe(403);
     const attachmentUrl = notes + '/' + visit.id + '/attachments/' + attached.id;
-    for (const actor of ['expert', 'director'] as const) {
-      const attachment = await http.get(attachmentUrl, actor);
-      expect(attachment.status, actor).toBe(200);
-      expect(Buffer.from(await attachment.arrayBuffer())).toEqual(bytes);
-    }
-    for (const actor of ['manufacturer', 'observer', 'administrator'] as const)
+    for (const actor of ['expert', 'director', 'manufacturer', 'observer', 'administrator'] as const)
       expect((await http.get(attachmentUrl, actor)).status, actor).toBe(403);
+    expect((await req('other', '/' + visit.id + '/attachments/' + attached.id)).status).toBe(404);
     // Read only: the staff surface has no write routes, and the operator's own section stays closed to the director.
     for (const method of ['POST', 'PUT', 'DELETE'] as const)
       expect((await http.send(method, notes + (method === 'POST' ? '' : '/' + visit.id), 'director', {})).status, method).toBe(404);
     expect((await req('director', '', 'POST', visitInput, randomUUID())).status).toBe(403);
     expect((await req('director', '/' + visit.id, 'DELETE', { expectedVersion: 1 }, randomUUID())).status).toBe(403);
   });
-  it('roles-matrix 28.11 «читает сводные показатели»: visit and note counts over the earlier pages and the new section, once each, without an audit event', async () => {
+  it('roles-matrix 28.11 «читает сводные показатели»: the director gets visit and note counts over the earlier pages and the new section, once each, without an audit event', async () => {
     const summary = '/api/v1/profiles/' + profile + '/operator-activity/summary';
-    for (const actor of ['expert', 'director'] as const)
-      expect(await (await http.get(summary, actor)).json(), actor).toEqual({ visits: 0, notes: 0 });
+    expect(await (await http.get(summary, 'director')).json()).toEqual({ visits: 0, notes: 0 });
     // Earlier pages: a visit mark and a note (one more note deleted); new section: a note and a visit (one more note deleted).
     await legacyVisits.create(other, profile, { visitedOn: '2026-11-20', fileId: null }, randomUUID());
     await legacyNotes.create(other, profile, { body: 'Synthetic earlier note' }, randomUUID());
@@ -337,16 +332,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     expect((await req('operator', '/' + removed.id, 'DELETE', { expectedVersion: removed.version }, randomUUID())).status).toBe(200);
     const journal = async () => Number((await pool.query('select count(*) from audit_entries')).rows[0].count);
     const before = await journal();
-    for (const actor of ['expert', 'director'] as const) {
-      const response = await http.get(summary, actor);
-      expect(response.status, actor).toBe(200);
-      const text = await response.text();
-      expect(JSON.parse(text), actor).toEqual({ visits: 2, notes: 2 });
-      expect(text).not.toMatch(/Synthetic|QA operator/);
-    }
+    const response = await http.get(summary, 'director');
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(JSON.parse(text)).toEqual({ visits: 2, notes: 2 });
+    expect(text).not.toMatch(/Synthetic|QA operator/);
     // Reading the counts on every profile opening is not a journal event.
     expect(await journal()).toBe(before);
-    for (const actor of ['operator', 'manufacturer', 'observer', 'administrator'] as const)
+    // P1-05 (05.12.2026): the SME reads neither the records nor their counts.
+    for (const actor of ['expert', 'operator', 'manufacturer', 'observer', 'administrator'] as const)
       expect((await http.get(summary, actor)).status, actor).toBe(403);
     expect((await http.get('/api/v1/profiles/' + randomUUID() + '/operator-activity/summary', 'director')).status).toBe(404);
   });
@@ -388,7 +382,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     expect((await req('operator', '/' + override.id, 'DELETE', { expectedVersion: 1 }, randomUUID())).status).toBe(200);
     expect(await (await req('operator')).json()).toMatchObject({ cooperation: true });
   });
-  it('OPR-19/20 IMBC-16: confirmed public N follows SME decisions, never local marks or pending withdrawal', async () => {
+  // P1-05 (owner's decision 05.12.2026, instead of the SME pre-moderation of 29.11.2026): the public «N из 3» counts
+  // the latest own cooperation entry of each major operator at once; without one, the earlier confirmed mark.
+  it('P1-05 / OPR-19/20: the own mark of a major operator changes the public N at once and keeps it after a reread', async () => {
     const rows = async () => {
       const result = await http.get('/api/v1/catalog/search', 'observer');
       expect(result.status).toBe(200);
@@ -444,34 +440,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
       );
       expect(r.status).toBe(201);
     };
+    const raised = async () => Number((await pool.query(
+      'select count(*) from works_with_mark where operator_organization_id=$1 and profile_id=$2', [actors.operator!.organizationId, profile])).rows[0].count);
     await mark(true);
-    expect(await ownFilterMatches(1)).toBe(true);
-    expect(await ownFilterMatches(2)).toBe(false);
-    expect(await (await req('operator')).json()).toMatchObject({
-      cooperation: true,
-      review: { requested: true, confirmed: null, decision: 'waiting' },
-    });
-    expect(await rows()).toBe(1);
-    await decideFor(actors.operator!, 'validated');
     expect(await rows()).toBe(2);
-    expect(await (await req('operator')).json()).toMatchObject({
-      review: { requested: true, confirmed: true, decision: 'validated' },
-    });
+    expect(await ownFilterMatches(2)).toBe(true);
+    expect(await (await req('operator')).json()).toMatchObject({ cooperation: true, review: null });
+    expect(await raised()).toBe(0);
+    // The same number on a reread through the operator's own cooperation read (the page refreshes «N из 3» from it).
+    expect((await legacy.own(actors.operator!, profile)).confirmedMajorCount).toBe(2);
     await mark(false);
-    expect(await ownFilterMatches(2)).toBe(false);
-    expect(await rows()).toBe(2);
-    expect(await (await req('operator')).json()).toMatchObject({
-      cooperation: false,
-      review: { requested: false, confirmed: true, decision: 'waiting' },
-    });
-    await decideFor(actors.operator!, 'rejected');
-    expect(await rows()).toBe(2);
-    expect(await (await req('operator')).json()).toMatchObject({
-      review: { requested: false, confirmed: true, decision: 'rejected' },
-    });
-    await mark(false);
-    await decideFor(actors.operator!, 'validated');
     expect(await rows()).toBe(1);
+    expect(await (await req('operator')).json()).toMatchObject({ cooperation: false });
+    // Deleting the own entries returns to the earlier baseline (no confirmed mark of this operator): N stays 1.
+    for (const item of workListSchema.parse(await (await req('operator')).json()).items)
+      expect((await req('operator', '/' + item.id, 'DELETE', { expectedVersion: item.version }, randomUUID())).status).toBe(200);
+    expect(await rows()).toBe(1);
+    await mark(true);
+    expect(await rows()).toBe(2);
     expect((await req('other')).status).toBe(200);
     // The other operator's request of the earlier page is its own cooperation record in the section (migration 0107).
     expect(await (await req('other')).json()).toMatchObject({

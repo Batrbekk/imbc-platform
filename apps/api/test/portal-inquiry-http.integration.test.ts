@@ -213,23 +213,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
     expect((await req('other', '/' + id)).status).toBe(404);
     expect((await req('manufacturer', '/' + id)).status).toBe(404);
     for (const role of ['administrator', 'observer']) expect((await req(role, '/' + id)).status).toBe(403);
-    // IMBC-18 / NOT-32: the IMBC General Director reads the SME projection over HTTP; every write is 403.
+    // P1-02 (owner's decision 05.12.2026, instead of IMBC-18 read-only of 01.12.2026): the IMBC General Director has no
+    // register and no correspondence — every read and write is 403 with a denial record, and no body leaves.
+    const denials = async () => Number((await pool.query(
+      "select count(*) from audit_entries where user_id=$1 and outcome='denied'", [users.director!.id])).rows[0].count);
+    const deniedBefore = await denials();
     const read = await req('director', '/' + id);
-    expect(read.status).toBe(200);
-    const seen = portalInquiryDetailSchema.parse(await read.json());
-    expect(seen.canReply).toBe(false);
-    expect(seen.messages.map((m) => m.body)).toEqual([body.body, 'The drawing is ready.']);
-    const staffList = portalInquiryListSchema.parse(await (await req('director', '?q=Fixture')).json());
-    expect(staffList.items.map((i) => i.id)).toEqual([id]);
-    expect(staffList.tabs.direct).toBe(0);
+    expect(read.status).toBe(403);
+    expect(await read.text()).not.toContain('The drawing is ready.');
+    expect((await req('director', '?q=Fixture')).status).toBe(403);
+    expect((await req('director', '/badge')).status).toBe(403);
     const writes: (() => Promise<Response>)[] = [
       () => req('director', '', 'POST', body, { 'idempotency-key': randomUUID() }),
       () => req('director', '/' + id + '/messages', 'POST', { body: 'Refused' }, { 'idempotency-key': randomUUID() }),
       () => req('director', '/' + id + '/read', 'PUT', { isRead: true, version: 2 }),
-      () => req('director', '/read-all', 'POST', { asOf: staffList.asOf }),
+      () => req('director', '/read-all', 'POST', { asOf: new Date().toISOString() }),
       () => req('director', '/recipients?kind=operator&q=QA'),
     ];
     for (const write of writes) expect((await write()).status).toBe(403);
+    expect(await denials()).toBeGreaterThanOrEqual(deniedBefore + 3 + writes.length);
     expect(portalInquiryDetailSchema.parse(await (await req('operator', '/' + id)).json()).thread.version).toBe(2);
     expect((await req('operator', '?from=2026-12-01&to=2026-11-01')).status).toBe(400);
   });
@@ -256,10 +258,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
     const append = (actor: string, body: string, key = randomUUID()) =>
       req(actor, '/' + id + '/messages', 'POST', { body }, { 'idempotency-key': key });
     expect((await append('operator', 'A follow-up')).status).toBe(409);
-    // P1-04 / roles-matrix 28.11: the SME may step into the dialogue before the reply; the director stays read-only.
+    // P1-04 / roles-matrix 28.11: the SME may step into the dialogue before the reply; P1-02: the director has no thread.
     const smeBefore = portalInquiryDetailSchema.parse(await (await req('expert', '/' + id)).json());
     expect(smeBefore.canReply).toBe(true);
-    expect(portalInquiryDetailSchema.parse(await (await req('director', '/' + id)).json()).canReply).toBe(false);
+    expect((await req('director', '/' + id)).status).toBe(403);
     expect((await append('director', 'Director note')).status).toBe(403);
     expect((await append('expert', 'IMBC note before the reply')).status).toBe(200);
     expect(portalInquiryDetailSchema.parse(await (await req('producer', '/' + id)).json()).canReply).toBe(true);

@@ -281,7 +281,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     expect(detail.before).toEqual({ state: 'active' });
     expect(detail.after).toEqual({ state: 'blocked' });
     const director = directorAuditDetailSchema.parse(await (await get('director', '/' + secretEvent)).json());
-    for (const key of ['ip','before','after']) expect(director).not.toHaveProperty(key);
+    // P1-08 (owner's decision 05.12.2026): the director's event card carries the IP and the same sanitised before/after.
+    expect(director).toMatchObject({ ip: '192.0.2.44', before: { state: 'active' }, after: { state: 'blocked' } });
+    expect(JSON.stringify(director)).not.toContain('fixture-private');
     // AUD-03: the general director reads the whole journal — the object's name too, as the administrator does.
     expect(director.object).toEqual({ type: 'account', id: actors.operator.id, name: 'Audit operator' });
     expect(director.changes).toEqual([{ field: 'state', before: 'active', after: 'blocked' }]);
@@ -332,7 +334,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     await write(ids.paused!, { change: 'paused' });
     await write(ids.active!, { change: 'active' });
     await write(ids.inactive!, { state: 'paused', reason: 'inactive_account' });
-    await write(ids.deleted!, { change: 'deleted' });
+    await write(ids.deleted!, { change: 'deleted', before: { state: 'paused', format: 'csv', period: 'weekly', name: 'fixture-private' } });
+    const earlierDeletion = randomUUID();
+    await write(earlierDeletion, { change: 'deleted' });
     await write(ids.run!, { reason: 'render_failed' }, { objectType: 'subscription_run', objectId: randomUUID(), outcome: 'failed' });
     await write(ids.denied!, {}, { objectType: 'route', objectId: '/v1/catalog/subscriptions', outcome: 'denied', userId: actors.observer.id });
     const admin = directorAuditPageSchema.parse(await (await get('administrator', '?kinds=subscriptions&objectId=' + subscription + '&sort=oldest')).json());
@@ -342,6 +346,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
       ['export_subscription.paused', 'subscriptions', '192.0.2.80'],
       ['export_subscription.resumed', 'subscriptions', '192.0.2.80'],
       ['export_subscription.paused', 'subscriptions', '192.0.2.80'],
+      ['export_subscription.deleted', 'subscriptions', '192.0.2.80'],
       ['export_subscription.deleted', 'subscriptions', '192.0.2.80'],
     ]);
     const sides = async (id: string) => {
@@ -356,13 +361,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     expect(await sides(ids.paused!)).toEqual([{ state: 'active' }, { state: 'paused' }]);
     expect(await sides(ids.active!)).toEqual([{ state: 'paused' }, { state: 'active' }]);
     expect(await sides(ids.inactive!)).toEqual([{ state: 'active' }, { state: 'paused', reason: 'inactive_account' }]);
-    expect(await sides(ids.deleted!)).toEqual([null, { state: 'deleted' }]);
+    // P1-08 (wave 2): a deletion keeps the previous state in «До», «После» is empty; an earlier row recorded none.
+    expect(await sides(ids.deleted!)).toEqual([{ state: 'paused', format: 'csv', period: 'weekly' }, null]);
+    expect(await sides(earlierDeletion)).toEqual([null, null]);
     expect(await sides(ids.run!)).toEqual([null, { reason: 'render_failed' }]);
-    // The director reads the permitted changes only: no IP and no raw before/after (delta v1.4, AUD-03).
+    // P1-08 (owner's decision 05.12.2026): the director's card shows the IP and the applicable before/after — the same
+    // sanitised fields as the administrator's, never the name or the selection.
     const director = directorAuditDetailSchema.parse(await (await get('director', '/' + ids.edited)).json());
     expect(director.action).toBe('export_subscription.updated');
-    for (const key of ['ip', 'before', 'after']) expect(director).not.toHaveProperty(key);
+    expect(director).toMatchObject({ ip: '192.0.2.80', before: { format: 'csv', period: 'weekly' },
+      after: { format: 'xlsx', period: 'weekly', version: 2, nameChanged: true, filtersChanged: false } });
     expect(director.changes).toEqual([{ field: 'format', before: 'csv', after: 'xlsx' }]);
+    const directorDeletion = directorAuditDetailSchema.parse(await (await get('director', '/' + ids.deleted)).json());
+    expect(directorDeletion).toMatchObject({ ip: '192.0.2.80', before: { state: 'paused', format: 'csv', period: 'weekly' }, after: null });
+    expect(JSON.stringify(directorDeletion)).not.toContain('fixture-private');
+    // The director's list keeps no IP.
+    const directorList = directorAuditPageSchema.parse(await (await get('director', '?objectId=' + subscription)).json());
+    for (const item of directorList.items) expect(item).not.toHaveProperty('ip');
     expect(directorAuditDetailSchema.parse(await (await get('director', '/' + ids.paused)).json()).changes)
       .toEqual([{ field: 'state', before: 'active', after: 'paused' }]);
     // A refused page or API call is one access event of the session kind, with what it tried for the administrator.

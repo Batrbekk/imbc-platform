@@ -132,11 +132,21 @@ export class ExportSubscriptionsService {
     });
   }
 
+  /** The previous state for the deletion's journal row. Under a savepoint: whatever refuses here (another account,
+   * a subscription of the earlier page) is refused again, with its own answer, by export_subscription_change. */
   private async current(tx: Database, actor: AuthUser, id: string, expected: z.infer<typeof exportSubscriptionIdentitySchema>) {
-    const { rows } = await tx.execute<{ v: unknown }>(sql`
-      SELECT portal_export_workspace(${actor.id}::uuid,${actor.organizationId}::uuid,${expected.expectedAccountId}::uuid,
-        ${expected.expectedOrganizationId}::uuid,${JSON.stringify({ id, limit: 1 })}::jsonb) AS v`);
-    return portalSubscriptionPageSchema.parse(rows[0]?.v).items[0] ?? null;
+    await tx.execute(sql`SAVEPOINT subscription_before`);
+    try {
+      const { rows } = await tx.execute<{ v: unknown }>(sql`
+        SELECT portal_export_workspace(${actor.id}::uuid,${actor.organizationId}::uuid,${expected.expectedAccountId}::uuid,
+          ${expected.expectedOrganizationId}::uuid,${JSON.stringify({ id, limit: 1 })}::jsonb) AS v`);
+      const item = portalSubscriptionPageSchema.safeParse(rows[0]?.v);
+      await tx.execute(sql`RELEASE SAVEPOINT subscription_before`);
+      return item.success ? item.data.items[0] ?? null : null;
+    } catch {
+      await tx.execute(sql`ROLLBACK TO SAVEPOINT subscription_before`);
+      return null;
+    }
   }
 
   runs(actor: AuthUser, id: string, input: unknown, ip: string | null) {
