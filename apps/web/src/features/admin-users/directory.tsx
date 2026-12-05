@@ -144,7 +144,10 @@ export function AccountDirectory({
       pageSize={size}
       total={filtered.length}
       onPage={at}
-      onPageSize={setSize}
+      onPageSize={(n) => {
+        setSize(n);
+        at(1);
+      }}
     />
   );
   const ok = result.isSuccess && !result.isError;

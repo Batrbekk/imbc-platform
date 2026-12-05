@@ -190,8 +190,8 @@ function Inbox({me}:{me:Me}){
    <InlineReset scope="notificationsPage" active={selected} onReset={reset}/></>}
  </MobileFilterDrawer>;
  const empty=variant==="operator"
-  ?<div className="imbc-card"><EmptyState title={t(filters.tab==="unread"&&!unread?"noUnread":"notFound")} subtitle={selected&&unread?t("changeFilters"):""} action={selected?<ResetButton scope="notificationsPage" onReset={reset}/>:undefined}/></div>
-  :variant==="manufacturer"?<div className="imbc-card"><EmptyState title={t("empty")}/></div>:<EmptyState title={t("emptyYet")}/>;
+  ?<div className="imbc-card"><EmptyState icon="bell" title={t(filters.tab==="unread"&&!unread?"noUnread":"notFound")} subtitle={selected&&unread?t("changeFilters"):""} action={selected?<ResetButton scope="notificationsPage" onReset={reset}/>:undefined}/></div>
+  :variant==="manufacturer"?<div className="imbc-card"><EmptyState icon="bell" title={t("empty")}/></div>:<EmptyState icon="bell" title={t("emptyYet")}/>;
  return <section className={variant==="manufacturer"?"notification-page space-y-5":"notification-page space-y-4"} data-screen={variant==="operator"?"NOTIFICATIONS":variant==="manufacturer"?"MFR-04":code[role]+"-notifications"}>
  <PortalPageTitle title={t("title")} subtitle={variant==="business"?undefined:t("subtitle."+variant)} actions={actionsBar}/>
  {variant==="operator"&&<div className="notification-page-controls"><TabsBar current={filters.tab} onChange={tab=>change({tab})}/><p className="notification-unread-total" role="status">{t("unreadTotal")} <strong>{text.number(unread)}</strong></p></div>}

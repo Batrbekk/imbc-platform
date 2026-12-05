@@ -88,7 +88,7 @@ function Manager({ context }: { context: string }) {
           .toLocaleLowerCase(lang)
           .includes(q.trim().toLocaleLowerCase(lang)),
     ) ?? [];
-  const activePage=Math.min(page,Math.max(1,Math.ceil(filtered.length/size))), visible=filtered.slice((activePage-1)*size,activePage*size), pager=<Pagination scope="editorialHelp" page={activePage} pageSize={size} total={filtered.length} onPage={P} onPageSize={Z}/>;
+  const activePage=Math.min(page,Math.max(1,Math.ceil(filtered.length/size))), visible=filtered.slice((activePage-1)*size,activePage*size), pager=<Pagination scope="editorialHelp" page={activePage} pageSize={size} total={filtered.length} onPage={P} onPageSize={(n)=>{Z(n);P(1);}}/>;
   const title = (a: HelpArticle) => a.title[lang] || Object.values(a.title).find(Boolean) || t("draft");
   const cells = (a: HelpArticle) => [
     <div key="title">
@@ -183,7 +183,7 @@ function Manager({ context }: { context: string }) {
         )}
       </MobileFilterDrawer>
       {!filtered.length ? (
-        <EmptyState title={t("empty")} action={<Button label={t("reset")} onClick={reset} />} />
+        <EmptyState icon="question" title={t("empty")} action={<Button label={t("reset")} onClick={reset} />} />
       ) : phone ? (
         <>
           <MobileCardList label={t("centre")}>

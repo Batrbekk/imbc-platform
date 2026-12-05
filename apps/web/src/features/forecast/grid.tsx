@@ -307,7 +307,7 @@ export function ForecastGrid({
           </div>
         )
       ) : (
-        <EmptyState title={t("empty")} subtitle={t("changeFilters")} />
+        <EmptyState icon="chart-bar" title={t("empty")} subtitle={t("changeFilters")} />
       )}
       <Pagination
         scope="forecast"

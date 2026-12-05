@@ -381,7 +381,7 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
   else if (!permitted || query.isError || !page)
     contents = (
       <div className="imbc-card" role="alert">
-        <EmptyState
+        <EmptyState icon="warning-circle"
           title={t(denied ? "denied" : "loadError")}
           action={!denied && <Button label={t("retry")} onClick={() => void query.refetch()} />}
         />
@@ -390,7 +390,7 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
   else if (page.unfilteredTotal === 0)
     contents = (
       <div className="imbc-card">
-        <EmptyState
+        <EmptyState icon="export"
           title={t(history ? "emptyHistory" : "emptySubs")}
           subtitle={t(history ? "emptyHistoryHint" : "emptySubsHint")}
           action={mainAction}

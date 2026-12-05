@@ -222,7 +222,7 @@ export function OrganizationsTab() {
           </MobileFilterDrawer>
           {rows.length === 0 ? (
             <div className="imbc-card">
-              <EmptyState
+              <EmptyState icon="buildings"
                 title={t("empty")}
                 subtitle={t("emptyHint")}
                 action={filtering ? <Button small icon="x" label={t("reset")} onClick={reset} /> : undefined}

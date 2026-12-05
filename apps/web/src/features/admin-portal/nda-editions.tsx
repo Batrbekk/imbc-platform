@@ -297,14 +297,14 @@ export function NdaEditions({
                   </article>
                 ))
               ) : (
-                <EmptyState title={t("empty")} />
+                <EmptyState icon="file-text" title={t("empty")} />
               )}
             </div>
             {data.total > 25 && pager}
           </>
         ) : (
           lines.length === 0 ? (
-            <EmptyState title={t("empty")} />
+            <EmptyState icon="file-text" title={t("empty")} />
           ) : (
           <DataTable
             rows={lines}

@@ -44,7 +44,7 @@ function table(props: Partial<React.ComponentProps<typeof DataTable<Row>>> = {})
         columns={COLUMNS}
         rows={ROWS}
         rowKey={(r) => r.id}
-        empty={<EmptyState title="Пусто" />}
+        empty={<EmptyState icon="table" title="Пусто" />}
         {...props}
       />,
     ),
@@ -299,11 +299,17 @@ describe("Pagination (F.pagination)", () => {
     expect(screen.getByText("1 / 3")).toBeTruthy();
   });
 
-  it("пустой список: «0 из 0», страница 1 / 1, обе кнопки заблокированы", () => {
+  it("SYS-05, B-35: пустой список — панели нет: ни «0 из 0», ни «1 / 1», ни размера страницы, ни стрелок", () => {
     const { container } = pager({ total: 0 });
-    expect(container.querySelector("span.tabular-nums")!.textContent).toBe("0 из 0 записей");
-    expect(screen.getByText("1 / 1")).toBeTruthy();
-    expect((screen.getByLabelText("Предыдущая страница") as HTMLButtonElement).disabled).toBe(true);
+    expect(container.firstElementChild).toBeNull();
+    expect(screen.queryByText("1 / 1")).toBeNull();
+    expect(screen.queryByLabelText("Предыдущая страница")).toBeNull();
+    expect(screen.queryByRole("button", { name: "20" })).toBeNull();
+  });
+
+  it("SYS-05: один результат — диапазон «1–1», ложного «вперёд» нет", () => {
+    const { container } = pager({ total: 1 });
+    expect(container.querySelector("span.tabular-nums")!.textContent).toMatch(/^1–1 из 1 /);
     expect((screen.getByLabelText("Следующая страница") as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -340,16 +346,15 @@ describe("Pagination (F.pagination)", () => {
     expect(text.replace(/\s/g, " ")).toBe("1–20 из 12 345 записей");
   });
 
-  it("смена размера страницы вызывает onPageSize числом и затем onPage(1)", async () => {
-    const calls: string[] = [];
-    const onPageSize = vi.fn((n: number) => calls.push(`size:${n}`));
-    const onPage = vi.fn((n: number) => calls.push(`page:${n}`));
+  it("A-20, SYS-05: смена размера — один вызов onPageSize, без второго onPage(1) из устаревшего состояния", async () => {
+    const onPageSize = vi.fn();
+    const onPage = vi.fn();
     pager({ page: 3, onPage, onPageSize });
     await userEvent.click(screen.getByRole("button", { name: "20" }));
     await userEvent.click(await screen.findByRole("option", { name: "50" }));
+    expect(onPageSize).toHaveBeenCalledTimes(1);
     expect(onPageSize).toHaveBeenCalledWith(50);
-    expect(onPage).toHaveBeenCalledWith(1);
-    expect(calls).toEqual(["size:50", "page:1"]);
+    expect(onPage).not.toHaveBeenCalled();
   });
 
   it("страница за пределами прижимается при показе: диапазон, «1 / 1» и блокировка стрелок", () => {
@@ -381,10 +386,12 @@ describe("SearchInput (F.search)", () => {
 
 describe("состояния: пусто, ничего не найдено, загрузка, ошибка", () => {
   it("EmptyState (F.empty)", () => {
-    const { container } = render(intl(<EmptyState title="Нет данных" subtitle="Пока пусто" action={<b>go</b>} />));
+    const { container } = render(intl(<EmptyState icon="newspaper" title="Нет данных" subtitle="Пока пусто" action={<b>go</b>} />));
     const root = container.firstElementChild!;
     expect(root.className).toBe("empty-state px-6 py-12 text-center");
-    expect(root.querySelector("i.ph-tray")).not.toBeNull();
+    // P1-№8: значок раздела, не общий `tray` («гора/фото»).
+    expect(root.querySelector("i.ph-newspaper")).not.toBeNull();
+    expect(root.querySelector("i.ph-tray")).toBeNull();
     expect(root.querySelector("h3")!.textContent).toBe("Нет данных");
     expect(root.querySelector("p")!.textContent).toBe("Пока пусто");
     expect(root.querySelector("div.mt-4.flex.justify-center")!.textContent).toBe("go");
@@ -400,13 +407,14 @@ describe("состояния: пусто, ничего не найдено, за
     expect(root.querySelector("div.mt-3.flex")!.textContent).toBe("go");
   });
   it("EmptyState без действия не рисует контейнер действия", () => {
-    const { container } = render(intl(<EmptyState title="x" />));
+    const { container } = render(intl(<EmptyState icon="files" title="x" />));
     expect(container.querySelector(".mt-4")).toBeNull();
   });
   it("EmptyFiltered: тексты по умолчанию и сброс", async () => {
     const onReset = vi.fn();
-    render(intl(<EmptyFiltered scope="cat" onReset={onReset} />));
+    const { container } = render(intl(<EmptyFiltered scope="cat" onReset={onReset} />));
     expect(screen.getByRole("heading", { name: "Ничего не найдено" })).toBeTruthy();
+    expect(container.querySelector("i.ph-magnifying-glass")).not.toBeNull();
     expect(screen.getByText("Измените условия поиска")).toBeTruthy();
     const reset = screen.getByRole("button", { name: "Сбросить фильтры" });
     expect(reset.className).toBe("filter-reset");
@@ -414,6 +422,16 @@ describe("состояния: пусто, ничего не найдено, за
     expect(reset.getAttribute("data-fv")).toBe("cat");
     await userEvent.click(reset);
     expect(onReset).toHaveBeenCalledTimes(1);
+  });
+  it("C-32: EmptyFiltered без onReset — только пояснение, общий сброс остаётся в тулбаре", () => {
+    render(intl(<EmptyFiltered scope="cat" />));
+    expect(screen.getByRole("heading", { name: "Ничего не найдено" })).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+  it("ErrorState: значок предупреждения, не общий `tray`", () => {
+    const { container } = render(intl(<ErrorState onRetry={() => {}} />));
+    expect(container.querySelector("i.ph-warning-circle")).not.toBeNull();
+    expect(container.querySelector("i.ph-tray")).toBeNull();
   });
   it("EmptyFiltered: свои заголовок и подсказка", () => {
     render(intl(<EmptyFiltered title="Запросы не найдены" subtitle="Сбросьте фильтры" onReset={() => {}} />));
@@ -425,7 +443,7 @@ describe("состояния: пусто, ничего не найдено, за
     const filtered = table({ rows: [], empty: <EmptyFiltered onReset={onReset} /> });
     expect(filtered.container.querySelector(".filter-reset")).not.toBeNull();
     cleanup();
-    const plain = table({ rows: [], empty: <EmptyState title="Пока нет записей" /> });
+    const plain = table({ rows: [], empty: <EmptyState icon="files" title="Пока нет записей" /> });
     expect(plain.container.querySelector(".filter-reset")).toBeNull();
     expect(screen.getByText("Пока нет записей")).toBeTruthy();
   });

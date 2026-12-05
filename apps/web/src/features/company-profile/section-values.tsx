@@ -37,7 +37,7 @@ export function useSectionValues(v: Pick<ManufacturerPreview, "sections" | "bin"
         ))}
       </ul>
     ) : (
-      <EmptyState title={t("noHistory")} />
+      <EmptyState icon="clock-counter-clockwise" title={t("noHistory")} />
     );
   const sections: Record<SectionKind, ReactNode> = {
     main_information: kv([

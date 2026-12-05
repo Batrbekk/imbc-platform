@@ -110,7 +110,7 @@ export function ProfileContacts({
       <>
         {heading}
         <ProfileCard title={t("card.contacts")}>
-          <EmptyState title={t("contactsEmpty")} subtitle={canRequestData ? t("contactsEmptyHint") : ""} />
+          <EmptyState icon="address-book" title={t("contactsEmpty")} subtitle={canRequestData ? t("contactsEmptyHint") : ""} />
         </ProfileCard>
       </>
     );

@@ -22,6 +22,7 @@ export function ErrorState({
   return (
     <div className="error-retry" role="alert">
       <EmptyState
+        icon="warning-circle"
         title={title ?? t("loadError")}
         subtitle={description}
         action={<Button label={t("retry")} icon="arrow-clockwise" data-fa={action} data-fv={value} onClick={onRetry} />}

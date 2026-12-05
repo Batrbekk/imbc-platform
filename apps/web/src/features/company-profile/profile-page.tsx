@@ -254,7 +254,7 @@ export function ProfileNotFound() {
   const old = useTranslations("company");
   return (
     <section className="imbc-card" data-screen="OP-03">
-      <EmptyState
+      <EmptyState icon="buildings"
         title={t("notFound")}
         subtitle={old("notFound")}
         action={

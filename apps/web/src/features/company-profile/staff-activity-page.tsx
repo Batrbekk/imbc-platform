@@ -170,7 +170,7 @@ function ActivityList({ profileId, user, kind }: { profileId: string; user: Me["
         </div>
       ) : (
         <div className="imbc-card">
-          <EmptyState title={t("empty")} />
+          <EmptyState icon="clock-counter-clockwise" title={t("empty")} />
         </div>
       )}
       {offset > 0 || page.data.hasMore ? (

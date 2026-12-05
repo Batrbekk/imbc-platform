@@ -8,7 +8,14 @@ import { usePortalFormat } from "./use-portal-format";
 const pageButton =
   "w-7 h-7 inline-flex items-center justify-center rounded-[6px] border border-border bg-white hover:bg-slate-50 disabled:opacity-30";
 
-/** `F.pagination`: диапазон записей, размер страницы и кнопки «назад»/«вперёд». `scope` — область фильтров прототипа. */
+/**
+ * `F.pagination`: диапазон записей, размер страницы и кнопки «назад»/«вперёд». `scope` — область фильтров прототипа.
+ *
+ * SYS-05 (пакет дизайнера №2, 06.12.2026): при `total = 0` панели нет совсем (ни «0 из 0», ни «1 / 1», ни размера
+ * страницы, ни выключенных стрелок, B-35) — место занимает пустое состояние. Смена размера страницы — одно изменение:
+ * `onPageSize` сам возвращает на первую страницу. Прежний второй вызов `onPage(1)` строился из того же устаревшего
+ * состояния и затирал только что выбранный размер (A-20: после выбора 20 триггер снова показывал 10).
+ */
 export function Pagination({
   scope = "table",
   page: requestedPage,
@@ -22,6 +29,7 @@ export function Pagination({
   pageSize?: number;
   total: number;
   onPage: (page: number) => void;
+  /** Новый размер страницы; вызывающий в том же изменении возвращает список на первую страницу (SYS-05). */
   onPageSize?: (size: number) => void;
 }) {
   const t = useTranslations("portal.ui");
@@ -29,7 +37,8 @@ export function Pagination({
   const size = pageSize || DEFAULT_PAGE_SIZE;
   const pages = Math.max(1, Math.ceil(total / size));
   const page = Math.min(Math.max(1, requestedPage), pages); // как в F.pageRows: показываем существующую страницу
-  const range = total ? `${number((page - 1) * size + 1)}–${number(Math.min(page * size, total))}` : "0";
+  if (!total) return null;
+  const range = `${number((page - 1) * size + 1)}–${number(Math.min(page * size, total))}`;
   return (
     <div className="pagination px-4 py-3 border-t border-border flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
       <span className="tabular-nums">{t("recordsRange", { range, total: number(total) })}</span>
@@ -40,10 +49,7 @@ export function Pagination({
             id={`${scope}-page-size`}
             value={size}
             options={PAGE_SIZES.map((n) => ({ value: n, label: String(n) }))}
-            onChange={(value) => {
-              onPageSize(Number(value));
-              onPage(1);
-            }}
+            onChange={(value) => onPageSize(Number(value))}
           />
         </label>}
         <div className="inline-flex items-center gap-1">

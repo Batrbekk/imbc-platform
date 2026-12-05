@@ -11,21 +11,28 @@ import { ResetButton } from "./filter-chips";
  * значка, текстом и отступами строки карточки (`.sme-empty` прототипа: 14 × 20 px, приглушённый текст), чтобы
  * соседние пустые карточки («Ближайшие задачи» и «Свежие запросы», «Записи AGAR и CDP» и «История
  * подтверждений», ключи API) выглядели одинаково.
+ *
+ * P1-№8 (пакет дизайнера №1, 06.12.2026): у полного варианта значок обязателен и означает раздел — документы, новости,
+ * справку, организации, задачи. Общий значок прототипа `tray` («гора/фото» в замечаниях) больше не подставляется.
  */
 export function EmptyState({
   title,
   subtitle = "",
   action,
-  icon = "tray",
+  icon,
   variant = "default",
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
   action?: ReactNode;
-  /** Значок пустого состояния; в прототипе `tray`. */
-  icon?: string;
-  variant?: "default" | "inline";
-}) {
+} & (
+  | {
+      /** Значок Phosphor раздела (`newspaper`, `files`, `question`, …): не общий `tray`. */
+      icon: string;
+      variant?: "default";
+    }
+  | { icon?: never; variant: "inline" }
+)) {
   if (variant === "inline")
     return (
       <div className="empty-state empty-state--inline px-5 py-3.5 text-left">
@@ -37,7 +44,7 @@ export function EmptyState({
   return (
     <div className="empty-state px-6 py-12 text-center">
       <div className="text-3xl text-slate-400 mb-3">
-        <Icon name={icon} />
+        <Icon name={icon ?? "tray"} />
       </div>
       <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
       <p className="text-xs text-slate-500 mt-2">{subtitle}</p>
@@ -46,24 +53,32 @@ export function EmptyState({
   );
 }
 
-/** `F.emptyFiltered`: «ничего не найдено» с кнопкой «Сбросить фильтры» (`F.resetButton`). */
+/**
+ * `F.emptyFiltered`: «ничего не найдено» по заданным условиям; значок — поиск.
+ *
+ * C-32 (SYS-05): у реестра один общий сброс — в тулбаре (`InlineReset`). Если он там есть, `onReset` не передают, и
+ * пустое состояние только поясняет, как изменить запрос. Кнопка «Сбросить фильтры» здесь — для списков без тулбара.
+ */
 export function EmptyFiltered({
   scope = "",
   title,
   subtitle,
+  icon = "magnifying-glass",
   onReset,
 }: {
   scope?: string;
   title?: ReactNode;
   subtitle?: ReactNode;
-  onReset: () => void;
+  icon?: string;
+  onReset?: () => void;
 }) {
   const t = useTranslations("portal.ui");
   return (
     <EmptyState
+      icon={icon}
       title={title ?? t("nothingFound")}
       subtitle={subtitle ?? t("changeSearch")}
-      action={<ResetButton scope={scope} label={t("resetFilters")} onReset={onReset} />}
+      action={onReset ? <ResetButton scope={scope} label={t("resetFilters")} onReset={onReset} /> : undefined}
     />
   );
 }
