@@ -225,8 +225,11 @@ export function JournalForm({
                 t("outside")
               ) : (
                 <>
-                  <strong>{(match || chosen)?.name}</strong>
-                  <small>{[(match || chosen)?.bin, formLabel((match || chosen)?.legalForm)].filter(Boolean).join(" · ")}</small>
+                  {/* P1-№12: название сверху, БИН и форма ниже серым — как в подсказке вкладки «Выбрать из списка». */}
+                  <strong className="block">{(match || chosen)?.name}</strong>
+                  <small className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
+                    {[(match || chosen)?.bin, formLabel((match || chosen)?.legalForm)].filter(Boolean).join(" · ")}
+                  </small>
                 </>
               )}
             </div>
