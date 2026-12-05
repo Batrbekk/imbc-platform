@@ -20,6 +20,7 @@ import { PortalPageTitle } from "@/portal/ui/page-title";
 import { SearchInput } from "@/portal/ui/search-input";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { InlineReset } from "@/portal/ui/filter-chips";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { Filter } from "@/portal/ui/filter";
 import { PeriodFilter } from "@/portal/ui/period-filter";
 import { EmptyFiltered, EmptyState } from "@/portal/ui/empty-state";
@@ -91,6 +92,7 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
     format = useFormat(),
     [params, setParams] = useSearchParams(),
     nav = useNavigate(),
+    small = useSmallScreen(),
     [active, setActive] = useState<string | null>(null);
   const [sheet, setSheet] = useState<URLSearchParams | null>(null);
   const [digestOpen, setDigestOpen] = useState(false);
@@ -271,7 +273,8 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
             </div>
           ) : role === "operator" ? (
             <div className="imbc-card" data-cabinet-result="news-feed">
-              <EmptyFiltered scope="news" title={t("empty")} subtitle={t("emptyHint")} onReset={reset} />
+              {/* B-35, C-32 (SYS-05): on a computer the one reset is in the toolbar (`InlineReset`); a phone keeps it here. */}
+              <EmptyFiltered scope="news" title={t("empty")} subtitle={t("emptyHint")} onReset={small ? reset : undefined} />
             </div>
           ) : (
             // `newsFeed` прототипа: у наблюдателя и ГД фильтров нет — пустая лента без «Сбросить».
