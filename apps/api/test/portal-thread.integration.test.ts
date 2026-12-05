@@ -318,7 +318,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
       send(op, { counterparty: 'imbc', subject: 'Late bind', body: 'Discarded file', attachmentIds: [kept.id] }),
     ).rejects.toMatchObject({ status: 404 });
   });
-  it('IMBC-18 / NOT-32: the IMBC General Director reads exactly the SME projection and every write is refused', async () => {
+  it('P1-02: the IMBC General Director reads no inquiry and every write is refused', async () => {
     const [op, , foreign] = operators as [AuthUser, AuthUser, AuthUser];
     const fid = randomUUID(),
       file = { id: fid, name: 'Oversight drawing.pdf', mimeType: 'application/pdf', sizeBytes: 256, storageKey: randomUUID(), sha256: '2'.repeat(64) };
@@ -328,25 +328,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
     ).thread.id;
     await post(manufacturer, toMaker, 'Maker answer');
     const toImbc = (await send(op, { counterparty: 'imbc', subject: 'Oversight IMBC thread', body: 'Question for IMBC' })).thread.id;
-    // The same rows, tabs, figures and facets as the SME; only the personal read state is the reader's own.
-    const same = (l: Awaited<ReturnType<typeof list>>) => ({ ...l, asOf: null, unreadCount: null, unreadRepliedCount: null, items: l.items.map((i) => ({ ...i, isRead: null })) });
-    for (const filter of [{ q: 'Oversight' }, { q: 'Oversight', direction: 'direct' }, { q: 'Oversight', status: 'received_reply' }, { type: 'diligence' }])
-      expect(same(await list(director, filter))).toEqual(same(await list(expert, filter)));
-    const view = await list(director, { q: 'Oversight' });
-    expect(view.items.map((i) => i.id).sort()).toEqual([toMaker, toImbc].sort());
-    expect(view.items.find((i) => i.id === toMaker)).toMatchObject({ direction: 'direct', status: 'received_reply', anonymous: true, staffDirect: { operator: expect.any(String), manufacturer: expect.any(String) } });
-    expect(view.tabs.direct).toBe(1);
-    for (const id of [toMaker, toImbc]) {
-      const [mine, sme] = [await detail(director, id), await detail(expert, id)];
-      expect(mine.messages).toEqual(sme.messages);
-      expect({ ...mine.thread, isRead: null }).toEqual({ ...sme.thread, isRead: null });
-      expect(mine.canReply).toBe(false);
-    }
-    expect((await detail(expert, toImbc)).canReply).toBe(true);
-    expect((await detail(director, toMaker)).messages.map((m) => m.body)).toEqual(['Operator question', 'Maker answer']);
-    expect(await run((tx) => store.getAttachment(tx, director, toMaker, fid))).toEqual(await run((tx) => store.getAttachment(tx, expert, toMaker, fid)));
-    // Every write of the director is refused by SQL: create, reply, attachment, personal read marks, delivery targets.
+    // P1-02 (owner's decision 05.12.2026, instead of IMBC-18 read-only of 01.12.2026): the director reads no list, thread
+    // or file — without the policy row the SQL functions of 0110 refuse the role themselves.
     const forbidden = { status: 403 };
+    for (const filter of [{ q: 'Oversight' }, { q: 'Oversight', direction: 'direct' }, { type: 'diligence' }])
+      await expect(list(director, filter)).rejects.toMatchObject(forbidden);
+    for (const id of [toMaker, toImbc]) await expect(detail(director, id)).rejects.toMatchObject(forbidden);
+    await expect(run((tx) => store.getAttachment(tx, director, toMaker, fid))).rejects.toMatchObject(forbidden);
+    expect((await detail(expert, toImbc)).canReply).toBe(true);
+    const view = await list(expert, { q: 'Oversight' });
+    // Every write of the director is refused by SQL: create, reply, attachment, personal read marks, delivery targets.
     await expect(send(director, { counterparty: 'operator', operatorOrganizationId: op.organizationId, subject: 'Not mine', body: 'Refused' })).rejects.toMatchObject(forbidden);
     await expect(post(director, toImbc, 'Refused reply')).rejects.toMatchObject(forbidden);
     await expect(run((tx) => store.registerAttachment(tx, director, { ...file, id: randomUUID(), storageKey: randomUUID() }))).rejects.toMatchObject(forbidden);

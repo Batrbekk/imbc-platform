@@ -1,6 +1,6 @@
 import { can, type ProfileStatus as ProfileLifecycle, type ProfileTier, type Role } from "@imbc/contracts";
 import { useState } from "react";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/portal/ui/badge";
@@ -11,7 +11,7 @@ import { TierChangePanel } from "@/features/profile-tier/tier-change-panel";
 
 /**
  * Блок «Работа с компанией»: слот `options.profileActions` прототипа в разметке `section.imbc-card.sme-block`.
- * Ссылки на страницы IMBC (заметки и визиты операторов, сотрудничество, записи IMBC); у Оператора и директора блока
+ * Ссылки на страницы IMBC (сотрудничество, записи IMBC); у Оператора и директора блока
  * нет (их записи — в разделах профиля). GEN-08: интерфейс только прячет, права решает сервер. Нет ссылок — нет блока.
  */
 export function ProfileLinks({ company, role, name, unpublished }: {
@@ -29,14 +29,11 @@ export function ProfileLinks({ company, role, name, unpublished }: {
     tier = useTranslations("smeTier"),
     small = useSmallScreen(),
     [tierOpen, setTierOpen] = useState(false);
-  const notes = useTranslations("operatorNotes");
   const cooperation = useTranslations("operatorCooperation");
-  const visits = useTranslations("operatorVisits");
   const diligence = useTranslations("diligence");
   const survey = useTranslations("siteSurvey");
   const records = useTranslations("imbcRecords");
   const agar = useTranslations("agarCdp");
-  const origin = useLocation();
   if (role === undefined) return null;
 
   const id = company.profileId;
@@ -44,15 +41,11 @@ export function ProfileLinks({ company, role, name, unpublished }: {
   // Эксперт и директор IMBC: сведения due diligence, обследования, записи и AGAR/CDP.
   const showDiligence = ["expert", "director"].includes(role) && can(role, "imbc_records.read") !== null;
   const items: { key: string; label: string; to: string; state?: unknown }[] = [];
-  // Owner's decision 30.11.2026 (delta v1.4): operator notes and visits are read in the operator records page, which
-  // shows the section «Работа с компанией» with the records moved from the earlier pages (migration 0107).
-  const companyState = { from, companyFrom: (origin.state as { from?: unknown } | null)?.from };
-  if (["expert", "director"].includes(role) && can(role, "operator_notes.read") !== null)
-    items.push({ key: "notes", label: notes("title"), to: `/companies/${id}/operator-activity?kind=note`, state: companyState });
+  // P1-05 (owner's decision 05.12.2026, instead of OPR-22 «visible to SME and director» of 30.11.2026): operator notes and
+  // visits are visible to the operator's own organisation only, so IMBC has no links to them.
   if (showDiligence && can(role, "works_with.read_who") !== null)
     items.push({ key: "imbc-cooperation", label: cooperation("title"), to: `/imbc/profiles/${id}/operator-cooperation` });
   if (showDiligence) {
-    items.push({ key: "imbc-visits", label: visits("title"), to: `/companies/${id}/operator-activity?kind=visit`, state: companyState });
     items.push({ key: "diligence", label: diligence("open"), to: `/imbc/profiles/${id}/due-diligence` });
     items.push({ key: "surveys", label: survey("openSurveys"), to: `/imbc/profiles/${id}/site-surveys` });
     items.push({ key: "records", label: records("open"), to: `/imbc/profiles/${id}/records` });

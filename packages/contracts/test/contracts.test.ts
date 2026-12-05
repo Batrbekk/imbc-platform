@@ -1024,7 +1024,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'works_with.read_who': 'all',
       'catalog.search': 'all', // Search and company page: all profiles
       'catalog.export': 'all', // Export search results
-      'operator_notes.read': 'all', // Operator notes: view
+      // P1-05 (owner's decision 05.12.2026): operator notes and visits — own operator organisation only.
       'imbc_request.answer': 'all', // IMBC request: answer
       'imbc_request.read': 'all',
       'operator_request.read': 'all', // Operator request: view
@@ -1084,10 +1084,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'catalog.search': 'all', // Search and company page: all profiles
       'dashboard.read': 'all', // Dashboard
       'catalog.export': 'all', // Export search results
-      'operator_notes.read': 'all', // Operator notes: view
-      'imbc_request.read': 'all', // IMBC request: view
-      'operator_request.read': 'all', // Operator request: view
-      'inquiry.read': 'all', // IMBC-18 / NOT-32: inquiries, read only
+      // P1-02 / P1-05 (owner's decision 05.12.2026): no requests register, correspondence, operator notes or visits.
       'audit.read': 'all', // Audit log: all
       'tier.read': 'all', // Tier, AGAR, and CDP: view
       'tier.read_products': 'all',

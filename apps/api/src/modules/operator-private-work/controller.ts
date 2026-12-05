@@ -107,8 +107,9 @@ export class StaffOperatorActivityController {
   ) {
     return this.s.listStaff(a.user, p, q, auditIp(r));
   }
-  /** Counts for the director's «Взаимодействия»: no content, so no audit of contents (only a refusal is recorded). */
-  @Get('summary') @Can('operator_notes.read') summary(
+  /** Counts for the director's «Взаимодействия»: no content, so no audit of contents (only a refusal is recorded).
+   * P1-05 (05.12.2026): the director no longer has `operator_notes.read`; the counts come under `imbc_records.read`. */
+  @Get('summary') @Can('imbc_records.read') summary(
     @Auth() a: AuthContext, @Param('profileId') p: string, @Req() r: Request,
   ) {
     return this.s.summary(a.user, p, auditIp(r));

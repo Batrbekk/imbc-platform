@@ -1,10 +1,11 @@
 import { mockSmallScreen } from "./support/media";
 import en from "../messages/en.json";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderRoute } from "./support/render";
 import { stubApi, type ApiReply } from "./support/api";
 import type { Me } from "@/lib/session";
+import { roleHome } from "@imbc/contracts";
 
 const id = (n: number) => "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const base = "/api/v1/inquiries",
@@ -455,62 +456,30 @@ it("SME-07: shows the expert's subject, company and type columns and sends the t
   const panel = within(await screen.findByRole("dialog"));
   expect((await panel.findByRole("link", { name: en.smeJournal.run })).getAttribute("href")).toBe("/imbc/due-diligence?thread=" + dd.id);
 });
+// P1-02 (owner's decision 05.12.2026, designer's wave 2; instead of IMBC-18 read-only mailbox of 01.12.2026): the IMBC
+// General Director has no requests register and no correspondence. Every address of the SME mailbox shows «unavailable»
+// and asks the inquiry API nothing; the server refuses it as well (GEN-08).
 it.each([false, true])(
-  "IMBC-18 / NOT-32: the IMBC General Director reads the SME mailbox without any write control (mobile=%s)",
+  "P1-02: the IMBC General Director gets no mailbox at the SME addresses and reads no inquiry (mobile=%s)",
   async (small) => {
     mockSmallScreen(small);
     const director: Me = {
       ...me,
       user: { ...me.user, role: "director", organizationType: "imbc", id: id(71), organizationId: id(52), fullName: "Test director" },
     };
-    const direct = {
-      ...row,
-      direction: "direct",
-      status: "received_reply",
-      staffDirect: { operator: "Synthetic buyer", manufacturer: "Synthetic plant" },
-    };
-    const reply = { ...message, id: id(8), senderRole: "manufacturer", authorName: "Plant engineer", body: "Rating confirmed", attachments: [] };
-    // Even if a reply were offered, the director's page shows no composer; the server refuses it anyway (403).
-    const fetch = wire({
-      "GET /api/auth/me": { body: director },
-      ["GET " + base]: { body: { ...list, items: [direct], tabs: { ...list.tabs, direct: 1 } } },
-      ["GET " + base + "/" + row.id]: { body: { thread: direct, messages: [message, reply], canReply: true } },
-    });
-    const { user } = renderRoute("/imbc/requests", { locale: "en" });
-    await screen.findByText(en.portalInquiries.sme.viewOnly);
-    expect(document.querySelector('[data-screen="SME-07"][data-read-only]')).toBeTruthy();
-    expect(screen.queryByRole("button", { name: en.portalInquiries.staffNew })).toBeNull();
-    expect((await screen.findAllByText("Synthetic buyer ↔ Synthetic plant")).length).toBeGreaterThan(0);
-    expect(screen.getByRole("tab", { name: /Operator ↔ Manufacturer conversations \(1\)/ })).toBeTruthy();
-    // No personal read state: neither the unread marker nor the «mark as read» action.
-    expect(screen.queryByLabelText(en.portalInquiries.unread)).toBeNull();
-    expect(screen.queryByTitle(en.portalInquiries.unread)).toBeNull();
-    await user.click(document.querySelector<HTMLElement>(".row-menu-trigger")!);
-    const menu = within(await screen.findByRole("menu"));
-    expect(menu.getByRole("menuitem", { name: en.portalInquiries.openAction })).toBeTruthy();
-    expect(menu.queryByRole("menuitem", { name: en.portalInquiries.read })).toBeNull();
-    await user.click(menu.getByRole("menuitem", { name: en.portalInquiries.openAction }));
-    const d = within(await screen.findByRole("dialog"));
-    await d.findByText("Rating confirmed");
-    expect(d.getByText(message.body)).toBeTruthy();
-    expect(d.getByText("Test operator")).toBeTruthy();
-    expect(d.queryByRole("textbox")).toBeNull();
-    expect(d.queryByRole("button", { name: en.portalInquiries.sendReply })).toBeNull();
-    expect(d.queryByRole("button", { name: en.portalInquiries.markUnread })).toBeNull();
-    await act(async () => {});
-    expect(fetch.mock.calls.every(([, opts]) => !opts?.method || opts.method === "GET")).toBe(true);
-    expect(fetch.mock.calls.some(([u]) => String(u).includes("/badge"))).toBe(false);
+    for (const address of ["/imbc/requests", "/imbc/requests/operator?archive=1", "/imbc/requests/inbox", `/imbc/requests?inquiry=${row.id}`]) {
+      const fetch = wire({ "GET /api/auth/me": { body: director } });
+      const { router } = renderRoute(address, { locale: "en" });
+      // The shell's rule (`destinationFor`) leads the director from any /imbc/requests address to the role home.
+      await waitFor(() => expect(router.state.location.pathname).toBe(roleHome("director")));
+      await act(async () => {});
+      expect(fetch.mock.calls.some(([u]) => String(u).includes(base))).toBe(false);
+      expect(screen.queryByText(row.subject)).toBeNull();
+      expect(screen.queryByText(en.portalInquiries.sme.viewOnly)).toBeNull();
+      cleanup();
+    }
   },
 );
-it("IMBC-18: the director's earlier register addresses open the same read-only mailbox", async () => {
-  const director: Me = { ...me, user: { ...me.user, role: "director", organizationType: "imbc" } };
-  wire({ "GET /api/auth/me": { body: director } });
-  const { router } = renderRoute("/imbc/requests/operator?archive=1", { locale: "en" });
-  await screen.findByText(en.portalInquiries.sme.viewOnly);
-  expect(router.state.location.pathname).toBe("/imbc/requests/operator");
-  expect(router.state.location.search).toBe("");
-  expect(await screen.findByText(row.subject)).toBeTruthy();
-});
 it.each(["administrator", "observer"] as const)(
   "does not fetch conversation data for %s at the incoming-mail alias",
   async (role) => {

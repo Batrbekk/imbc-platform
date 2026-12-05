@@ -1,7 +1,8 @@
 // Owner's decision 30.11.2026 (delta v1.4, item 8): the earlier operator notes, visits and cooperation pages are gone.
 // Their records were moved into «Работа с компанией» (migration 0107); IMBC reads them on one page, the old addresses
 // redirect, and «Прежние обращения» open the mailbox. OPR-22, IMBC-04, GEN-08: the server decides, the UI only hides.
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import { roleHome } from "@imbc/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Me } from "@/lib/session";
@@ -9,8 +10,6 @@ import type { Me } from "@/lib/session";
 import { stubApi } from "./support/api";
 import { renderRoute } from "./support/render";
 import en from "../messages/en.json";
-import ru from "../messages/ru.json";
-import kk from "../messages/kk.json";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ID = uuid(10);
@@ -42,29 +41,17 @@ function mount(role: Role, path: string, locale: "en" | "ru" | "kk" = "en") {
 const where = (router: ReturnType<typeof renderRoute>["router"]) => router.state.location.pathname + router.state.location.search;
 afterEach(() => vi.restoreAllMocks());
 
-describe("operator records for IMBC after the move (OPR-22, IMBC-04)", () => {
-  it.each([["en", en], ["ru", ru], ["kk", kk]] as const)("expert reads moved notes and visits with the earlier decision (%s)", async (locale, messages) => {
-    const { user } = mount("expert", `/companies/${ID}/operator-activity?kind=note`, locale);
-    const t = messages.privateWork.staff;
-    expect(await screen.findByRole("heading", { level: 1, name: t.pageNote })).toBeTruthy();
-    expect(await screen.findByText("Synthetic moved note")).toBeTruthy();
-    await user.click(screen.getByRole("tab", { name: t.pageVisit }));
-    expect(await screen.findByRole("heading", { level: 1, name: t.pageVisit })).toBeTruthy();
-    const records = await screen.findAllByRole("article");
-    expect(records).toHaveLength(2);
-    // Only the visit moved from the earlier page carries the IMBC decision it had there; a new visit has none.
-    expect(within(records[1]!).getByText(t.decision)).toBeTruthy();
-    expect(within(records[1]!).getByText(messages.operatorVisits.states.validated)).toBeTruthy();
-    expect(within(records[0]!).queryByText(t.decision)).toBeNull();
-    expect(within(records[1]!).getByRole("link", { name: "visit-act.pdf" }).getAttribute("href")).toBe(`${ACTIVITY}/${visit.id}/attachments/${uuid(22)}`);
-  });
-
-  it("director reads the same page; the request carries the actor context and nothing is written", async () => {
-    const { fetcher } = mount("director", `/companies/${ID}/operator-activity?kind=visit`);
-    expect(await screen.findAllByRole("article")).toHaveLength(2);
-    const call = fetcher.mock.calls.find(([url]) => String(url).includes("/operator-activity?"));
-    expect(new Headers(call?.[1]?.headers).get("x-imbc-work-context")).toBeTruthy();
-    expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
+// P1-05 (owner's decision 05.12.2026, designer's wave 2; instead of OPR-22 «visible to SME and director» of 30.11.2026):
+// operator notes and visits are visible to the operator's own organisation only. No IMBC role reads the page.
+describe("operator records are the operator organisation's only (P1-05)", () => {
+  it.each(["expert", "director"] as const)("%s is led home from the records page and no request is sent", async (role) => {
+    for (const kind of ["note", "visit"]) {
+      const { fetcher, router } = mount(role, `/companies/${ID}/operator-activity?kind=${kind}`);
+      await waitFor(() => expect(router.state.location.pathname).toBe(roleHome(role)));
+      expect(screen.queryByRole("article")).toBeNull();
+      expect(fetcher.mock.calls.filter(([url]) => String(url).includes("/operator-activity"))).toHaveLength(0);
+      cleanup();
+    }
   });
 
   it.each(["observer", "administrator", "manufacturer"] as const)("%s gets no operator records and no request is sent", async (role) => {
@@ -83,10 +70,11 @@ describe("addresses of the earlier pages", () => {
     await waitFor(() => expect(where(router)).toBe(`/companies/${ID}?tab=work`));
   });
 
+  // P1-05 (05.12.2026): the earlier notes and visits addresses lead the SME home; cooperation stays.
   it.each([
-    [`/companies/${ID}/operator-notes`, `/companies/${ID}/operator-activity?kind=note`],
-    [`/companies/${ID}/operator-visits`, `/companies/${ID}/operator-activity?kind=visit`],
-    [`/imbc/profiles/${ID}/operator-visits`, `/companies/${ID}/operator-activity?kind=visit`],
+    [`/companies/${ID}/operator-notes`, "/imbc/overview"],
+    [`/companies/${ID}/operator-visits`, "/imbc/overview"],
+    [`/imbc/profiles/${ID}/operator-visits`, "/imbc/overview"],
     [`/companies/${ID}/operator-cooperation`, `/imbc/profiles/${ID}/operator-cooperation`],
   ])("expert: %s → %s", async (from, to) => {
     const { router } = mount("expert", from);

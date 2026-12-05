@@ -15,22 +15,19 @@ import {
 import { ENV, type Env } from '../../config/env.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { AuditService } from '../../common/audit.service.js';
-import { ActorDenied, isUuid, notFound } from '../../common/actor-transaction.js';
+import { ActorDenied, actorTransaction, isUuid, notFound } from '../../common/actor-transaction.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { policyForTransaction } from '../../common/policy.js';
 import { transactionWasRolledBack } from '../../database/transaction.js';
 import type { AuthUser } from '../auth/auth.types.js';
-import { locked, view } from '../operator-cooperation/cooperation-store.js';
 import { OperatorCooperationService } from '../operator-cooperation/operator-cooperation.service.js';
 import { runCooperationAction, type CooperationScope } from '../operator-cooperation/cooperation-scope.js';
 import { acceptInquiryFile } from '../operator-requests/portal-inquiry-files.validation.js';
 import { PRIVATE_FILE_READ_BUDGET, verifyStoredContent, StoredContentCorrupt } from '../files/file-content.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../files/object-storage.js';
-import { conflict, invalid, listStaffWork, listWork, only, relation, writeEntry } from './store.js';
+import { conflict, invalid, listWork, only, relation, writeEntry } from './store.js';
 import { runOperatorNotes } from '../operator-notes/operator-notes-scope.js';
 const path = '/api/v1/operator/companies/:profileId/work';
-/** IMBC roles that read operator visits of the new section (owner's decision 30.11.2026: the director reads, the expert reviews). */
-const STAFF_VISIT_READERS: readonly AuthUser['role'][] = ['expert', 'director'];
 const unavailable = () => new ProblemException(503, 'storage_unavailable', 'Хранилище недоступно');
 @Injectable()
 export class PrivateWorkService {
@@ -40,7 +37,8 @@ export class PrivateWorkService {
     private readonly audit: AuditService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     @Inject(ENV) private readonly env: Pick<Env, 'S3_BUCKET_FILES'>,
-    private readonly cooperation: OperatorCooperationService,
+    // P1-05 (05.12.2026): a cooperation entry no longer raises an SME request; the dependency stays for the module wiring.
+    _cooperation: OperatorCooperationService,
   ) {}
   private run<T>(
     a: AuthUser,
@@ -64,32 +62,40 @@ export class PrivateWorkService {
   list(a: AuthUser, p: string, ip: string | null) {
     return this.run(a, p, ip, false, (tx) => listWork(tx, a, p));
   }
-  private runStaff<T>(a: AuthUser, p: string, ip: string | null, kind: 'note' | 'visit',
-    fn: (tx: Database) => Promise<T>, attachment = false) {
+  /**
+   * P1-05, owner's decision 05.12.2026 (designer's wave 2; instead of OPR-22 «visible to the SME and the director» of
+   * 30.11.2026): operator notes and visits — and their files — are visible to the operator's own organisation only. The
+   * IMBC reading surface stays as a route so that a direct address is refused with a denial record: the policy no longer
+   * grants `operator_notes.read` to IMBC roles, and this boundary refuses them even if a row came back (GEN-08).
+   */
+  private runStaff<T>(a: AuthUser, p: string, ip: string | null, _kind: 'note' | 'visit',
+    _fn: (tx: Database) => Promise<T>, attachment = false) {
     const route = '/v1/profiles/:profileId/operator-activity' + (attachment ? '/:id/attachments/:fileId' : '');
-    return runOperatorNotes(this.pool, this.audit, a, p, false, route, ip, async (tx, scope) => {
-      // The existing notes boundary admits operators through their own organisation. This surface is staff only.
-      // Visits: the expert and, by the owner's decision of 30.11.2026 (OPR-22, IMBC-04), the director — read only.
-      if (scope.operatorOrganizationId !== null || (kind === 'visit' && !STAFF_VISIT_READERS.includes(a.role)))
-        throw new ActorDenied();
-      if (kind === 'visit' && !(await policyForTransaction(tx)).can(a.role, 'imbc_records.read', 'c_imbc'))
-        throw new ActorDenied();
-      return fn(tx);
+    return runOperatorNotes(this.pool, this.audit, a, p, false, route, ip, async (): Promise<T> => {
+      throw new ActorDenied();
     });
   }
   /**
-   * Numbers for the director's «Взаимодействия» (roles-matrix 28.11: «читает сводные показатели»): visits and notes of
-   * operators on the profile. Since migration 0107 (owner's decision 30.11.2026) the earlier records live in the new
-   * section (`operator_relation_entries`) with a «перенесено из» link; an earlier row is counted from its own table only
-   * when it has no such entry (an author who moved to another organisation), so each record is counted once, and a
-   * moved record deleted in the new section is no longer counted. Counts only — no text, author or file leaves; like the
-   * lists, a read is not an audit event (only a refusal is), so opening a profile does not write the journal.
+   * Numbers for the director's «Взаимодействия» (roles-matrix 28.11: the director «читает сводные показатели» of
+   * cooperation, visits and notes): visits and notes of operators on the profile — counts only, no text, author, date,
+   * organisation or file. Since migration 0107 (owner's decision 30.11.2026) the earlier records live in the new section
+   * (`operator_relation_entries`) with a «перенесено из» link; an earlier row is counted from its own table only when it
+   * has no such entry, so each record is counted once. P1-05 (05.12.2026): the director no longer reads the records, so
+   * the counts are given under `imbc_records.read` to the director only; like the lists, a read is not an audit event
+   * (only a refusal is), so opening a profile does not write the journal.
    */
   summary(a: AuthUser, p: string, ip: string | null) {
-    return runOperatorNotes(this.pool, this.audit, a, p, false, '/v1/profiles/:profileId/operator-activity/summary', ip, async (tx, scope) => {
-      if (scope.operatorOrganizationId !== null) throw new ActorDenied();
-      const visits = STAFF_VISIT_READERS.includes(a.role) &&
-        !!(await policyForTransaction(tx)).can(a.role, 'imbc_records.read', 'c_imbc');
+    return actorTransaction(this.pool, this.audit, a,
+      { action: 'imbc_records.read', dataClass: 'c_imbc', route: '/v1/profiles/:profileId/operator-activity/summary', ip }, async (tx) => {
+      const actual = await only<{ role: string; type: string; org: string }>(tx, sql`select u.role,o.type,u.organization_id as org
+        from user_accounts u join organizations o on o.id=u.organization_id where u.id=${a.id} and u.state='active' for share of o`);
+      if (!actual || actual.role !== 'director' || a.role !== 'director' || actual.type !== 'imbc' || actual.org !== a.organizationId)
+        throw new ActorDenied();
+      if (!isUuid(p)) throw notFound();
+      const scope = await only<{ profileId: string; manufacturerOrganizationId: string }>(tx, sql`select p.id as "profileId",
+        p.organization_id as "manufacturerOrganizationId" from manufacturer_profile p join organizations o on o.id=p.organization_id
+        and o.type='manufacturer' where p.id=${p}`);
+      if (!scope) throw notFound();
       const row = await only<{ visits: number; notes: number }>(tx, sql`select
         (select count(*)::int from operator_visit_mark n
           where n.profile_id=${scope.profileId} and n.manufacturer_organization_id=${scope.manufacturerOrganizationId}
@@ -103,12 +109,13 @@ export class PrivateWorkService {
         + (select count(*)::int from operator_company_relations r join operator_relation_entries e on e.relation_id=r.id
           join organizations o on o.id=r.operator_organization_id and o.type='operator'
           where r.profile_id=${scope.profileId} and e.kind='note' and e.deleted_at is null) notes`);
-      return staffWorkSummarySchema.parse({ visits: visits ? row!.visits : null, notes: row!.notes });
+      return staffWorkSummarySchema.parse({ visits: row!.visits, notes: row!.notes });
     });
   }
   listStaff(a: AuthUser, p: string, raw: unknown, ip: string | null) {
     const {kind,offset} = parseOrThrow(staffWorkQuerySchema, raw);
-    return this.runStaff(a, p, ip, kind, tx => listStaffWork(tx, p, kind, offset));
+    void offset;
+    return this.runStaff(a, p, ip, kind, async () => undefined);
   }
   mutate(
     a: AuthUser,
@@ -119,7 +126,7 @@ export class PrivateWorkService {
     key: unknown,
     ip: string | null,
   ) {
-    return this.run(a, p, ip, true, async (tx, scope) => {
+    return this.run(a, p, ip, true, async (tx) => {
       if (typeof key !== 'string' || !isUuid(key)) throw invalid();
       if (id && !isUuid(id)) throw notFound();
       const result = (
@@ -138,14 +145,9 @@ export class PrivateWorkService {
         if (prev.fingerprint !== fingerprint) throw conflict();
         return (verb === 'delete' ? workDeletedSchema : workRowSchema).parse(prev.receipt);
       }
-      // One locked profile serializes all its operator and SME changes. An edit to an older history row
-      // or just its private comment must not supersede a newer SME decision/request.
-      const effective = async () =>
-        await only<{ id: string; value: boolean }>(
-          tx,
-          sql`select e.id,e.cooperation_value value from operator_relation_entries e join operator_company_relations r on r.id=e.relation_id where r.operator_organization_id=${a.organizationId} and r.profile_id=${p} and e.kind='cooperation' and e.deleted_at is null order by e.event_date desc,e.created_at desc,e.id desc limit 1`,
-        );
-      const prior = ('kind' in b && b.kind === 'cooperation') || verb === 'delete' ? await effective() : undefined;
+      // P1-05, owner's decision 05.12.2026 (designer's wave 2; instead of the SME pre-moderation of 29.11.2026, OPR-19/20):
+      // the operator's own cooperation mark counts at once. The public «N из 3», the catalogue filter and the exports read
+      // the latest own entry of each major operator (works_with_major_count, migration 0124), so no SME request is raised.
       const receipt = await writeEntry(
         tx,
         a,
@@ -154,40 +156,6 @@ export class PrivateWorkService {
         'expectedVersion' in b ? b.expectedVersion : null,
         'kind' in b ? b : null,
       );
-      if (('kind' in receipt && receipt.kind === 'cooperation') || (verb === 'delete' && prior?.id === id)) {
-        const now = await effective();
-        if (
-          (verb === 'create' && now?.id === receipt.id) ||
-          (prior?.id === id && (now?.id !== prior?.id || now?.value !== prior?.value))
-        ) {
-          const canonical = await locked(tx, scope);
-          // Deleting the last private row restores the pre-history baseline, rather than treating the current
-          // approval (which may have resulted from this very row) as the original baseline.
-          const initial = !now
-            ? await only<{ value: boolean | null }>(
-                tx,
-                sql`select (c.before_record->>'confirmed')::boolean value from works_with_mark_change c join operator_relation_operations op on op.actor=c.actor_id and op.operation_key=c.idempotency_key where c.profile_id=${p} and c.operator_organization_id=${a.organizationId} and c.action='works_with.requested' order by c.recorded_at,c.id limit 1`,
-              )
-            : undefined;
-          const wanted = now?.value ?? initial?.value ?? false;
-          // An explicit new mark can resubmit a previously rejected request. Comment/file edits never reopen it.
-          if (!canonical || canonical.requested !== wanted || canonical.decision === 'rejected') {
-            const current = canonical ? await view(tx, canonical, false) : null;
-            await this.cooperation.requestInTransaction(
-              tx,
-              scope,
-              a,
-              {
-                requested: wanted,
-                expectedRequestId: current?.requestId ?? null,
-                expectedUpdatedAt: current?.updatedAt ?? null,
-              },
-              key,
-              ip,
-            );
-          }
-        }
-      }
       await this.audit.record(
         {
           userId: a.id,

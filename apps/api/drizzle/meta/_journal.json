@@ -890,6 +890,13 @@
       "when": 1796011064317,
       "tag": "0126_lps_kk_wording",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1796011065317,
+      "tag": "0127_operator_cooperation_without_review",
+      "breakpoints": true
     }
   ]
 }

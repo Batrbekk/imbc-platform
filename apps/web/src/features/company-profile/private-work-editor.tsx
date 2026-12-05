@@ -169,7 +169,6 @@ export function WorkEditor({
                 </div>
               </div>
             ) : null}
-            {kind === "cooperation" ? <p className="text-xs text-slate-500">{t("reviewHint")}</p> : null}
             {kind === "visit" ? (
               <Field id="final-company-date" label={t("visitDate") + " *"}>
                 <input

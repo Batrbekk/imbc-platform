@@ -446,7 +446,8 @@
       "identifiers": "У события сохранены только идентификаторы.",
       "personEvents": "События этого пользователя",
       "organizationEvents": "События этой организации",
-      "objectEvents": "События этого объекта"
+      "objectEvents": "События этого объекта",
+      "ip": "IP-адрес"
     },
     "export": "Выгрузить CSV",
     "exportError": "Не удалось скачать CSV.",
@@ -515,7 +516,11 @@
       "potential": "Потенциал",
       "localization_potential": "Потенциал локализации",
       "format": "Формат",
-      "period": "Периодичность"
+      "period": "Периодичность",
+      "version": "Версия",
+      "nameChanged": "Название изменено",
+      "filtersChanged": "Отбор изменён",
+      "reason": "Причина"
     },
     "unknownRole": "Роль неизвестна",
     "values": {
@@ -1105,6 +1110,9 @@
     "oked": "ОКЭД",
     "agarYear": "Год AGAR",
     "agarStatus": "Статус AGAR",
+    "agar": "Программа AGAR",
+    "agarAll": "Все участники AGAR",
+    "agarChip": "AGAR, {status}",
     "productTier3": "Продукция Tier 3",
     "adata": "Проверка Adata",
     "register": "Реестр",
@@ -5666,13 +5674,6 @@
       "visit": "Отметить визит",
       "note": "Добавить заметку"
     },
-    "official": "Подтверждённая отметка IMBC",
-    "stamp": "Решение IMBC",
-    "waiting": "На рассмотрении IMBC",
-    "validated": "Подтверждено IMBC",
-    "rejected": "Отклонено IMBC",
-    "request": "Запрошено",
-    "reviewHint": "В общий счётчик входит только подтверждённая отметка. Заметки, файлы и комментарии остаются внутри вашей организации.",
     "irreversible": "Это действие нельзя отменить"
   },
   "portalHelp": {

@@ -128,21 +128,22 @@ export class DirectorAuditService {
       const admin = guard(actor, a?.policy);
       const r = (
         await tx.execute<PublicRow>(
-          sql`with public_events as (${publicRow(admin)}) select p.*,raw.diff,${objectName} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid`,
+          // P1-08 (wave 2): the event card shows the IP to both readers (the list and the CSV keep the reader's projection).
+          sql`with public_events as (${publicRow(true)}) select p.*,raw.diff,${objectName} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid`,
         )
       ).rows[0];
       if (!r) throw new ProblemException(404, 'not_found', 'Событие не найдено.');
       // P1-08: an operation recorded as its new state only (LPS edit, subscription operations) gets the derived sides.
       const derived = r.action === 'lps.edit' || r.action.startsWith('export_subscription.');
+      // P1-08 (owner's decision 05.12.2026): the director's card has the applicable «До» / «После» of the administrator's
+      // sanitised projection (named business fields only); what a refused call tried stays the administrator's.
       return directorAuditDetailSchema.parse({
-        ...toEvent(r, admin),
+        ...toEvent(r, true),
         changes: changes(r.category, derived ? auditDiff(r.action, r.diff) : r.diff),
-        ...(admin
-          ? r.action === 'access.denied'
-            ? deniedRequest(r.stored_action)
-            : auditDiff(r.action, r.diff,
-                r.object_type === 'lps_entry' && !!a && canReadInternalProfileLink(a.policy, actor.role))
-          : {}),
+        ...(admin && r.action === 'access.denied'
+          ? deniedRequest(r.stored_action)
+          : auditDiff(r.action, r.diff,
+              r.object_type === 'lps_entry' && !!a && canReadInternalProfileLink(a.policy, actor.role))),
       });
     });
   }

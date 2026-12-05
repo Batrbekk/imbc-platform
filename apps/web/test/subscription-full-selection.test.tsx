@@ -22,6 +22,11 @@ const chip = (label: string, value: string) => cat.removeChip.replace("{label}",
 // P2-09: каталог без «Показать неактивные» ищет активные и устаревшие — подписка сохраняет ту же выборку.
 const full = { tier: ["tier_3"], productTier3: true, agarYear: 2026, agarStatus: "in_implementation", updateStatus: ["active", "outdated"], adata: "yes", sort: "name" };
 const ACTIVE = { updateStatus: ["active", "outdated"] };
+const agarChip = (label: string) => cat.removeChip.replace("{label}", label);
+const overview = { total: 0, byRegion: [], byCommodityGroup: [], siteSurveyed: 0, unifiedRegister: 0,
+  updateStatus: { active: 0, outdated: 0, unresponsive: 0 }, tier: { tier_1: 0, tier_2: 0 }, generatedAt: now,
+  production: { products: 0, groups: [], types: [] },
+  agar: { year: 2026, total: 0, counts: { under_assessment: 0, recommendations_issued: 0, in_implementation: 0, ceased: 0 } } };
 const item: ExportSubscription = {
   id: fixtureId(10), name: "Qualified suppliers", filters: full as ExportSubscription["filters"], format: "xlsx",
   period: "weekly", state: "active", pauseReason: null, createdAt: now, nextRunAt: later,
@@ -54,9 +59,11 @@ describe("P1-07 — a subscription keeps the whole catalogue search", () => {
     expect(panel.getAllByRole("button", { name: chip(portal.tier, "Tier 3") })).toHaveLength(1);
     expect(panel.queryByRole("button", { name: new RegExp(portal.productTier3) })).toBeNull();
     expect(panel.getByRole("button", { name: chip(portal.adata, cat.adataYes) })).toBeTruthy();
-    expect(panel.getByRole("button", { name: chip(portal.agarYear, "2026") })).toBeTruthy();
-    expect(panel.getByRole("button", { name: chip(portal.agarStatus, cat.agarStatuses.in_implementation) })).toBeTruthy();
+    // P1-07 (ретест 04.12.2026): AGAR — одна грань «Программа AGAR» и один чип «AGAR, статус».
+    expect(panel.getByRole("button", { name: agarChip(portal.agarChip.replace("{status}", portal.in_implementation)) })).toBeTruthy();
+    expect(document.getElementById("subscription-agar")?.textContent).toBe(portal.in_implementation);
     expect(dialog.textContent).not.toMatch(/do not support|unavailable for exports/i);
+    expect(panel.queryByLabelText(portal.agarYear)).toBeNull();
     expect(dialog.textContent).not.toContain("tier_3");
     await waitFor(() => expect(previews).toContainEqual(full));
     await panel.findByText(portal.preview.replace("{companies}", "2").replace("{rows}", "3"));
@@ -76,6 +83,7 @@ describe("P1-07 — a subscription keeps the whole catalogue search", () => {
     const previews: Record<string, unknown>[] = [];
     stubApi({
       "GET /api/auth/me": { body: me },
+      "GET /api/v1/dashboard/overview": { body: overview },
       "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
       "POST /api/v1/catalog/exports/preview": (_url, init) => {
         previews.push(JSON.parse(String(init?.body)));
@@ -93,15 +101,14 @@ describe("P1-07 — a subscription keeps the whole catalogue search", () => {
     await waitFor(() => expect(previews.at(-1)).toEqual({ tier: ["tier_3"], productTier3: true, ...ACTIVE, sort: "name" }));
     await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
     await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Tier 3" })).toBeNull());
-    // AGAR and Adata sit with the other additional criteria, in create and edit alike.
+    // P1-07 (ретест 04.12.2026): «Программа AGAR» — среди основных граней, не в «Дополнительно»; год — год программы с «Обзора».
+    const agar = await waitFor(() => { const el = document.getElementById("subscription-agar"); if (!el) throw new Error("no AGAR facet"); return el; });
+    expect(agar.textContent).toBe(cat.unifiedAny);
+    expect(previews.at(-1)).toEqual({ tier: ["tier_3"], productTier3: true, ...ACTIVE, sort: "name" });
+    // «Проверка Adata» stays with the additional criteria.
     await user.click(panel.getByRole("button", { name: portal.advanced }));
-    expect(panel.getByLabelText(portal.agarYear)).toBeTruthy();
     const adata = document.getElementById("subscription-adata")!;
     expect(adata.getAttribute("aria-label")).toBe(portal.adata);
     expect(adata.textContent).toBe(cat.adataAny);
-    // The AGAR status needs a year; the year is shown as entered, without digit grouping.
-    await user.type(panel.getByLabelText(portal.agarYear), "2025");
-    await waitFor(() => expect(previews.at(-1)).toEqual({ tier: ["tier_3"], productTier3: true, agarYear: 2025, ...ACTIVE, sort: "name" }));
-    expect(panel.getByRole("button", { name: chip(portal.agarYear, "2025") })).toBeTruthy();
   });
 });

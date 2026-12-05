@@ -13,6 +13,7 @@ import { CatalogDeliveryService } from '../src/modules/catalog/catalog-delivery.
 import { CatalogService } from '../src/modules/catalog/catalog.service.js';
 import { ExportSubscriptionsService } from '../src/modules/catalog/export-subscriptions.service.js';
 import { assertSavedSelectionAllowed } from '../src/modules/catalog/catalog-overview.js';
+import { auditDiff } from '../src/modules/audit/director-audit-projection.js';
 import type { Database } from '../src/database/database.module.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -121,6 +122,43 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions an
         },
       },
     ]);
+  });
+  it('P1-08: one subscription id — create, edit, pause, resume and delete each record their operation; the deletion keeps the previous state (AUD-01, AUD-03)', async () => {
+    const created = (
+      await pool.query(
+        "select export_subscription_create($1,$2,$3,'Lifecycle check', '{\"sort\":\"name\"}'::jsonb,'csv','weekly',$1,$2) result",
+        [actor, org, randomUUID()],
+      )
+    ).rows[0].result.item;
+    await pool.query(
+      "insert into audit_entries(user_id,organization_id,action,object_type,object_id,outcome,ip,diff) values($1,$2,'subscriptions.manage','export_subscription',$3,'ok','203.0.113.9',$4)",
+      [actor, org, created.id, JSON.stringify({ change: 'created', format: 'csv', period: 'weekly' })],
+    );
+    const db = drizzle(pool, { schema }) as never, audit = new AuditService(db);
+    const portal = new PortalExportWorkspaceService(db, audit, {} as never, {} as never, {} as never);
+    const manage = new ExportSubscriptionsService(db, audit);
+    const user = { id: actor, organizationId: org, role: 'operator', organizationType: 'operator' } as AuthUser;
+    const identity = { expectedAccountId: actor, expectedOrganizationId: org };
+    await portal.edit(user, created.id, { ...identity, operationId: randomUUID(), expectedVersion: 1, name: 'Lifecycle check',
+      filters: { sort: 'name' }, format: 'xlsx', period: 'weekly' }, '203.0.113.9');
+    await manage.change(user, created.id, { ...identity, state: 'paused' }, '203.0.113.9');
+    await manage.change(user, created.id, { ...identity, state: 'active' }, '203.0.113.9');
+    await manage.delete(user, created.id, identity, '203.0.113.9');
+    const rows = (await pool.query(
+      "select host(ip) ip,diff from audit_entries where object_id=$1 and action='subscriptions.manage' order by at,id", [created.id])).rows;
+    expect(rows.map((r) => [r.ip, r.diff.change])).toEqual([
+      ['203.0.113.9', 'created'], ['203.0.113.9', 'edited'], ['203.0.113.9', 'paused'], ['203.0.113.9', 'active'], ['203.0.113.9', 'deleted'],
+    ]);
+    // The deletion records the state it removed; nothing remains after it.
+    expect(rows[4].diff).toEqual({ change: 'deleted', before: { state: 'active', format: 'xlsx', period: 'weekly' } });
+    expect(auditDiff('export_subscription.deleted', rows[4].diff)).toEqual({
+      before: { state: 'active', format: 'xlsx', period: 'weekly' }, after: null,
+    });
+    expect(auditDiff('export_subscription.paused', rows[2].diff)).toEqual({ before: { state: 'active' }, after: { state: 'paused' } });
+    expect(auditDiff('export_subscription.resumed', rows[3].diff)).toEqual({ before: { state: 'paused' }, after: { state: 'active' } });
+    expect(auditDiff('export_subscription.updated', rows[1].diff)).toMatchObject({
+      before: { format: 'csv', period: 'weekly' }, after: { format: 'xlsx', period: 'weekly', version: 2 },
+    });
   });
   it('renders and searches translated selection labels without changing the stored codes',async()=>{
     const code='QA-'+randomUUID().slice(0,8),region=(await pool.query("insert into dictionary_entry(dictionary_id,code) select id,$1 from dictionary where code='region' returning id",[code])).rows[0].id;

@@ -1,5 +1,6 @@
 import {
   catalogDownloadContext,
+  cooperationOwnReadSchema,
   workFileSchema,
   workRowSchema,
   workDeletedSchema,
@@ -51,6 +52,10 @@ export function workTransport(
   return {
     list: async (signal: AbortSignal, passive: boolean) =>
       workListSchema.parse(await request(root, { signal, passive })),
+    /** OPR-19/20: the public «N из 3» of the company — NCOC, TCO and KPO — after the own mark (P1-05). */
+    majorCount: async () =>
+      cooperationOwnReadSchema.parse(await request("/v1/profiles/" + profile + "/operator-cooperation", { passive: true }))
+        .confirmedMajorCount,
     save: async (id: string | null, body: WorkCreate & { expectedVersion?: number }, key: string) =>
       workRowSchema.parse(
         await request(root + (id ? "/" + id : ""), {

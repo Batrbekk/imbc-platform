@@ -174,7 +174,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR22–24 canonical ClassD ope
   it('ClassD six-role current visible profile read/create scope and strict immutable POST/idempotency', async () => {
     for (const role of ROLES) {
       const h = await stand(actors[role]);
-      expect((await h.get(path(), role)).status).toBe(['operator', 'expert', 'director'].includes(role) ? 200 : 403);
+      // P1-05 (owner's decision 05.12.2026): operator notes are the operator organisation's only — IMBC reads none.
+      expect((await h.get(path(), role)).status).toBe(role === 'operator' ? 200 : 403);
       expect((await send(h, 'POST', path(), role, { body: 'role probe' }, randomUUID())).status).toBe(
         role === 'operator' ? 201 : 403,
       );
@@ -248,24 +249,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR22–24 canonical ClassD ope
       await expect(notes.read(actor, g.profile, id)).rejects.toMatchObject({ code: 'not_found' });
       await expect(notes.history(actor, g.profile, id, {})).rejects.toMatchObject({ code: 'not_found' });
     }
-    expect((await notes.list(actors.expert, g.profile, {})).items.some((n) => n.id === other.id)).toBe(true);
-    expect(await notes.read(actors.director, g.profile, other.id)).toEqual(other);
+    // P1-05 (05.12.2026): neither the SME nor the director reads another organisation's notes.
+    await expect(notes.list(actors.expert, g.profile, {})).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(notes.read(actors.director, g.profile, other.id)).rejects.toMatchObject({ code: 'forbidden' });
     const before = (await pool.query("select count(*)::int n from audit_entries where outcome='denied'")).rows[0].n;
     expect((await h.get(path('bad'), 'operator')).status).toBe(404);
     expect((await h.get(path() + '/bad', 'operator')).status).toBe(404);
     expect((await pool.query("select count(*)::int n from audit_entries where outcome='denied'")).rows[0].n).toBe(
       before + 2,
     );
-    await expect(notes.read(actors.expert, hidden.profile, own.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(notes.read(actors.expert, hidden.profile, own.id)).rejects.toMatchObject({ code: 'forbidden' });
     await expect(notes.history(operator, g.profile, own.id, { beforeId: randomUUID() })).rejects.toMatchObject({
       code: 'not_found',
     });
   });
-  it('current policy/actor/account/org authority, hidden graph and DDred revoke operator access but preserve staff history', async () => {
+  it('current policy/actor/account/org authority, hidden graph and DDred revoke operator access; IMBC reads no notes (P1-05)', async () => {
     const row = await create(),
       h = await stand(operator);
     expect((await h.get(path(hidden.profile), 'operator')).status).toBe(404);
-    expect((await (await stand(actors.expert)).get(path(hidden.profile), 'expert')).status).toBe(200);
+    expect((await (await stand(actors.expert)).get(path(hidden.profile), 'expert')).status).toBe(403);
     for (const action of ['operator_notes.read', 'catalog.search']) {
       await pool.query("update policy_rule set effect='deny' where role='operator' and action=$1", [action]);
       expect((await h.get(path(), 'operator')).status).toBe(403);
@@ -298,7 +300,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR22–24 canonical ClassD ope
     await expect(
       notes.delete(operator, g.profile, row.id, { expectedUpdatedAt: row.updatedAt }, randomUUID()),
     ).rejects.toMatchObject({ code: 'not_found' });
-    expect(await notes.read(actors.expert, g.profile, row.id)).toEqual(row);
+    await expect(notes.read(actors.expert, g.profile, row.id)).rejects.toMatchObject({ code: 'forbidden' });
     await workflow.green(g);
   });
   it('actual author CAS/two-request delete race and old create receipt survive logical deletion', async () => {
@@ -387,8 +389,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR22–24 canonical ClassD ope
       ).rejects.toMatchObject({ cause: { code: '23514' } });
       expect(await notes.read(colleague, g.profile, row.id)).toEqual(row);
       expect(await notes.history(colleague, g.profile, row.id, {})).toEqual(beforeHistory);
-      expect(await notes.read(actors.expert, g.profile, row.id)).toEqual(row);
-      expect(await notes.history(actors.director, g.profile, row.id, {})).toEqual(beforeHistory);
+      await expect(notes.read(actors.expert, g.profile, row.id)).rejects.toMatchObject({ code: 'forbidden' });
+      await expect(notes.history(actors.director, g.profile, row.id, {})).rejects.toMatchObject({ code: 'forbidden' });
       const newBody = 'Current B organization note',
         newRow = await notes.create(moved, g.profile, { body: newBody }, randomUUID());
       expect(newRow.operatorOrganizationId).toBe(moved.organizationId);
@@ -399,7 +401,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR22–24 canonical ClassD ope
       await expect(notes.read({ ...moved, role: 'observer' }, g.profile, row.id)).rejects.toMatchObject({
         code: 'forbidden',
       });
-      expect(await notes.history(actors.expert, g.profile, row.id, {})).toEqual(beforeHistory);
+      await expect(notes.history(actors.expert, g.profile, row.id, {})).rejects.toMatchObject({ code: 'forbidden' });
       expect(
         (
           await pool.query(
@@ -655,7 +657,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OPR22–24 canonical ClassD ope
     )).rejects.toMatchObject({ code: '23514', message: 'catalog v2 requires exact seven current verified sections' });
     expect(await publication()).toEqual(original);
     expect(await counts()).toEqual(before);
-    expect(await notes.read(actors.director, g.profile, row.id)).toEqual(row);
+    await expect(notes.read(actors.director, g.profile, row.id)).rejects.toMatchObject({ code: 'forbidden' });
     expect(await notes.read(operator, g.profile, row.id)).toEqual(row);
   });
   it('pending working revisions cannot replace the current visible verified company scope or note body', async () => {

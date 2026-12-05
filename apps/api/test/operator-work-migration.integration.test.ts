@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ROLES, staffWorkPageSchema, workListSchema } from '@imbc/contracts';
+import { ROLES, workListSchema } from '@imbc/contracts';
 import { AuditService } from '../src/common/audit.service.js';
 import { POLICY, loadDatabasePolicy } from '../src/common/policy.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
@@ -231,21 +231,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Migration 0107: earlier operato
     for (const r of ROLES.filter((r) => r !== 'operator')) expect((await work(r)).status, r).toBe(403);
   });
 
-  it('OPR-22, IMBC-04: the IMBC specialist and general director read moved notes and visits with the visit decision; other roles do not', async () => {
-    for (const actor of ['expert', 'director'] as const) {
-      const n = staffWorkPageSchema.parse(await (await staff(actor, 'note')).json());
-      expect(n.items.map((i) => i.text).sort()).toEqual([longNote, 'Synthetic earlier note'].sort());
-      const v = staffWorkPageSchema.parse(await (await staff(actor, 'visit')).json());
-      expect(v.items.map((i) => [i.date, i.legacyDecision])).toEqual([['2026-11-03', 'waiting'], ['2026-11-02', 'validated']]);
-      expect(v.items[1]!.attachments).toHaveLength(1);
-    }
-    for (const actor of ['operator', 'manufacturer', 'observer', 'administrator'] as const) {
+  // P1-05 (owner's decision 05.12.2026, instead of OPR-22 «SME and director read» of 30.11.2026): the moved notes and
+  // visits are the operator organisation's only — the author and the colleagues read them, no other role does.
+  it('P1-05: moved notes and visits are read inside the operator organisation only; IMBC and other roles are refused', async () => {
+    const own = workListSchema.parse(await (await work('colleague')).json());
+    expect(own.items.filter((i) => i.kind === 'note').map((i) => i.text).sort()).toEqual([longNote, 'Synthetic earlier note'].sort());
+    expect(own.items.filter((i) => i.kind === 'visit').map((i) => i.date)).toEqual(['2026-11-02']);
+    // The visit of another operator organisation stays with it.
+    expect(workListSchema.parse(await (await work('other')).json()).items.map((i) => [i.kind, i.date])).toEqual([['visit', '2026-11-03']]);
+    for (const actor of ['expert', 'director', 'operator', 'manufacturer', 'observer', 'administrator'] as const) {
       expect((await staff(actor, 'note')).status, actor).toBe(403);
       expect((await staff(actor, 'visit')).status, actor).toBe(403);
     }
   });
 
-  it('the moved visit file is served from its original object to the same readers as before', async () => {
+  it('the moved visit file is served from its original object to the operator organisation only (P1-05)', async () => {
     const own = workListSchema.parse(await (await work('operator')).json()),
       visit = own.items.find((i) => i.kind === 'visit')!, file = visit.attachments[0]!;
     const operatorPath = '/api/v1/operator/companies/' + profile + '/work/' + visit.id + '/attachments/' + file.id,
@@ -256,17 +256,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Migration 0107: earlier operato
       expect(Buffer.from(await r.arrayBuffer())).toEqual(bytes);
     }
     expect((await fetch(http.base + operatorPath, { headers: { cookie: 'imbc-session=other' } })).status).toBe(404);
-    for (const actor of ['expert', 'director'] as const) {
-      const r = await http.get(staffPath, actor);
-      expect(r.status, actor).toBe(200);
-      expect(Buffer.from(await r.arrayBuffer())).toEqual(bytes);
-    }
-    for (const actor of ['manufacturer', 'observer', 'administrator'] as const) expect((await http.get(staffPath, actor)).status, actor).toBe(403);
+    for (const actor of ['expert', 'director', 'manufacturer', 'observer', 'administrator'] as const) expect((await http.get(staffPath, actor)).status, actor).toBe(403);
   });
 
   it('the director’s «Взаимодействия» count each record once and follow a deletion in the new section', async () => {
     const summary = '/api/v1/profiles/' + profile + '/operator-activity/summary';
-    for (const actor of ['expert', 'director'] as const) expect(await (await http.get(summary, actor)).json(), actor).toEqual({ visits: 2, notes: 2 });
+    expect(await (await http.get(summary, 'director')).json()).toEqual({ visits: 2, notes: 2 });
+    // P1-05 (05.12.2026): the counts are the director's «сводные показатели» only.
+    expect((await http.get(summary, 'expert')).status).toBe(403);
     const own = workListSchema.parse(await (await work('operator')).json()),
       note = own.items.find((i) => i.kind === 'note' && i.text === 'Synthetic earlier note')!;
     const removed = await fetch(http.base + '/api/v1/operator/companies/' + profile + '/work/' + note.id, {
@@ -305,7 +302,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Migration 0107: earlier operato
     });
     expect(fresh.status).toBe(201);
     expect(await count()).toBe(start + 4);
-    expect((await pool.query("select count(*)::int n from works_with_mark_change where action='works_with.requested'")).rows[0].n).toBe(3);
+    // P1-05 (owner's decision 05.12.2026): a mark of the new section raises no SME request; only the two earlier-page
+    // requests of the previous release are in the cooperation ledger.
+    expect((await pool.query("select count(*)::int n from works_with_mark_change where action='works_with.requested'")).rows[0].n).toBe(2);
     // Writes of the previous release after the upgrade are not journalled twice: their own audit event is the history.
     expect((await pool.query("select count(*)::int n from audit_entries where action='operator_work.migrated'")).rows[0].n).toBe(6);
   });

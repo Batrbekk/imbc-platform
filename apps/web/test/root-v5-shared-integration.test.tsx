@@ -18,23 +18,17 @@ const company: CompanyPage = {
   tier3Products: [{ productLineIdentityId: PRODUCT, nameEn: "Permitted operator product", nameRu: "Разрешённый продукт оператора" }],
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const notes = { items: [], hasMore: false };
 describe("Root v5 shared routes, company actions and role navigation compose together", () => {
-  it.each(["en", "ru", "kk"] as const)("normal company→Notes→company→AGAR lazy routes keep both actions and translated scopes in %s", async (locale: Locale) => {
+  // P1-05 (owner's decision 05.12.2026): operator notes are the operator organisation's only — the SME has no «Notes» link.
+  it.each(["en", "ru", "kk"] as const)("normal company→AGAR lazy routes keep the actions and translated scopes, without operator notes, in %s", async (locale: Locale) => {
     const t = messages[locale], { user, router } = setup({ whole: true, locale, entry: `/companies/${PROFILE}`, overrides: {
       [`GET /api/v1/catalog/companies/${PROFILE}`]: { body: company },
-      // Owner's decision 30.11.2026: operator notes are read on the IMBC records page of «Работа с компанией».
-      [`GET /api/v1/profiles/${PROFILE}/operator-activity?kind=note&offset=0`]: { body: notes },
     } });
     const name = locale === "en" ? company.nameEn : company.nameRu;
     await screen.findByRole("heading", { level: 1, name });
     expect(screen.getByRole("link", { name: t.agarCdp.open }).getAttribute("href")).toBe(URL);
-    await user.click(screen.getByRole("link", { name: t.operatorNotes.title }));
-    await screen.findByRole("heading", { level: 1, name: t.privateWork.staff.pageNote });
-    await screen.findByText(t.privateWork.staff.empty);
-    await user.click(screen.getByRole("link", { name: t.privateWork.staff.backCompany }));
-    await screen.findByRole("heading", { level: 1, name });
-    expect(screen.getByRole("link", { name: t.operatorNotes.title })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: t.operatorNotes.title })).toBeNull();
+    expect(document.querySelector('a[href*="/operator-activity"]')).toBeNull();
     await user.click(screen.getByRole("link", { name: t.agarCdp.open }));
     await screen.findByText(t.agarCdp.privateHint);
     expect(router.state.location.pathname).toBe(URL);

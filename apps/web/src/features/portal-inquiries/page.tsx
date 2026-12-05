@@ -66,10 +66,9 @@ export function InboxPage({
     [entry] = useSearchParams(),
     t = useTranslations("portalInquiries");
   if (!me.data && me.isPending) return <p role="status">{t("loading")}</p>;
-  // IMBC-18 / NOT-32: the IMBC General Director reads the SME mailbox. The server refuses every write of the role;
-  // the page only hides the controls (GEN-08).
-  const readOnly = audience === "expert" && me.data?.user.role === "director";
-  if (!allowed(me.data) || (me.data?.user.role !== audience && !readOnly) || me.isError)
+  // P1-02 (owner's decision 05.12.2026, instead of IMBC-18 read-only mailbox of 01.12.2026): the IMBC General Director
+  // has no requests register and no correspondence; a direct address shows «unavailable», the server answers 403 (GEN-08).
+  if (!allowed(me.data) || me.data?.user.role !== audience || me.isError)
     return <p role="alert">{t("unavailable")}</p>;
   const identity = catalogDownloadContext(me.data.user);
   return (
@@ -77,7 +76,7 @@ export function InboxPage({
       key={[identity, initialKind, uuid(entry.get("profile")), entry.get("section")].join(":")}
       identity={identity}
       role={audience}
-      readOnly={readOnly}
+      readOnly={false}
       initialKind={initialKind}
     />
   );

@@ -446,7 +446,8 @@
       "identifiers": "Оқиғада тек идентификаторлар сақталған.",
       "personEvents": "Осы пайдаланушының оқиғалары",
       "organizationEvents": "Осы ұйымның оқиғалары",
-      "objectEvents": "Осы нысанның оқиғалары"
+      "objectEvents": "Осы нысанның оқиғалары",
+      "ip": "IP мекенжайы"
     },
     "export": "CSV жүктеу",
     "exportError": "CSV файлын жүктеу мүмкін болмады.",
@@ -515,7 +516,11 @@
       "potential": "Әлеует",
       "localization_potential": "Жергіліктендіру әлеуеті",
       "format": "Пішім",
-      "period": "Кезеңділік"
+      "period": "Кезеңділік",
+      "version": "Нұсқа",
+      "nameChanged": "Атауы өзгертілді",
+      "filtersChanged": "Іріктеу өзгертілді",
+      "reason": "Себебі"
     },
     "unknownRole": "Рөлі белгісіз",
     "values": {
@@ -1105,6 +1110,9 @@
     "oked": "ЭҚЖЖ",
     "agarYear": "AGAR жылы",
     "agarStatus": "AGAR мәртебесі",
+    "agar": "AGAR бағдарламасы",
+    "agarAll": "AGAR қатысушыларының барлығы",
+    "agarChip": "AGAR, {status}",
     "productTier3": "Tier 3 өнімдері",
     "adata": "Adata тексеруі",
     "register": "Тізілім",
@@ -5666,13 +5674,6 @@
       "visit": "Сапарды белгілеу",
       "note": "Жазба қосу"
     },
-    "official": "IMBC растаған белгі",
-    "stamp": "IMBC шешімі",
-    "waiting": "IMBC қарауында",
-    "validated": "IMBC растады",
-    "rejected": "IMBC қабылдамады",
-    "request": "Сұралған белгі",
-    "reviewHint": "Жалпы есепке тек расталған белгі кіреді. Жазбалар, файлдар мен түсініктемелер ұйымыңыздың ішінде қалады.",
     "irreversible": "Бұл әрекетті кері қайтару мүмкін емес"
   },
   "portalHelp": {

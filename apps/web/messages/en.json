@@ -446,7 +446,8 @@
       "identifiers": "Only identifiers were recorded for this event.",
       "personEvents": "Events by this person",
       "organizationEvents": "Events from this organization",
-      "objectEvents": "Events for this object"
+      "objectEvents": "Events for this object",
+      "ip": "IP Address"
     },
     "export": "Export CSV",
     "exportError": "Could not download the CSV file.",
@@ -515,7 +516,11 @@
       "potential": "Potential",
       "localization_potential": "Localization potential",
       "format": "Format",
-      "period": "Frequency"
+      "period": "Frequency",
+      "version": "Version",
+      "nameChanged": "Name changed",
+      "filtersChanged": "Selection changed",
+      "reason": "Reason"
     },
     "unknownRole": "Unknown role",
     "values": {
@@ -1105,6 +1110,9 @@
     "oked": "OKED",
     "agarYear": "AGAR year",
     "agarStatus": "AGAR status",
+    "agar": "AGAR programme",
+    "agarAll": "All AGAR participants",
+    "agarChip": "AGAR, {status}",
     "productTier3": "Tier 3 products",
     "adata": "Adata check",
     "register": "Register",
@@ -5666,13 +5674,6 @@
       "visit": "Record visit",
       "note": "Add note"
     },
-    "official": "Status confirmed by IMBC",
-    "stamp": "IMBC decision",
-    "waiting": "Awaiting IMBC review",
-    "validated": "Confirmed by IMBC",
-    "rejected": "Declined by IMBC",
-    "request": "Requested status",
-    "reviewHint": "Only a confirmed status counts towards the public total. Notes, files and comments stay within your organisation.",
     "irreversible": "This action cannot be undone"
   },
   "portalHelp": {
