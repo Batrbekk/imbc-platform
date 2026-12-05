@@ -644,3 +644,14 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
   [data-screen="AGAR-CO"] .agar-co-card { padding: 16px; }
   [data-screen="AGAR-CO"] .agar-co-link { min-height: 44px; }
 }
+
+/* B-19 (пакет №2): на 1280 px якоря липкой панели профиля не помещались, а `justify-content: center` срезал края
+ * без возможности дотянуться до первого. `safe center` при нехватке места прижимает ряд к началу (край виден и
+ * прокручивается), а на 1101–1365 px ряд и подписи плотнее, чтобы оба крайних якоря помещались целиком. */
+.profile-sticky-tabs { justify-content: safe center; }
+@media (min-width: 1101px) and (max-width: 1365px) {
+  .profile-sticky-inner { gap: 12px; }
+  .profile-sticky-tabs { gap: 10px; }
+  .profile-sticky-tabs a { font-size: 12px; }
+  .profile-sticky-name { max-width: 150px; }
+}
