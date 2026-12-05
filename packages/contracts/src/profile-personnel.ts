@@ -13,11 +13,15 @@ export const personnelWriteSchema = z
     productionWorkersCount: personnelCountSchema,
     nonresidentCount: personnelCountSchema,
     // Kept optional on writes so a browser opened before 0086 cannot erase a later saved answer.
-    citizenCount: personnelCountSchema.optional(),
+    // MFR-01 / P2-10 (wave 2): the form enters non-citizens and writes citizens = total − non-citizens, so a negative
+    // value means more non-citizens than staff; the refinement below names it (`noncitizen_exceeds_total`).
+    citizenCount: z.number().int().max(2_147_483_647).nullable().optional(),
     organisationChartIds: z.array(fileIdSchema),
     cvFileIds: z.array(fileIdSchema),
   })
   .superRefine((input, ctx) => {
+    if (input.citizenCount != null && input.citizenCount < 0)
+      ctx.addIssue({ code: 'custom', message: 'noncitizen_exceeds_total', path: ['citizenCount'] });
     const counts = [input.managersCount, input.engineersCount, input.productionWorkersCount];
     if (counts.every((count) => count !== null)) {
       const total = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);

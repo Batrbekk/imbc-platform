@@ -4,7 +4,9 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ProfileReferencePicker } from "@/features/profile/reference-picker";
 import en from "../messages/en.json";
+import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
+const messages = { en, kk, ru };
 import { stubApi, type ApiReply } from "./support/api";
 import { MANUFACTURER, mainSection, overview, ownProfile, uuid } from "./support/profile-fixtures";
 import { renderRoute } from "./support/render";
@@ -73,16 +75,42 @@ describe("additional profile editors", () => {
     await user.type(await screen.findByRole("spinbutton", { name: en.profilePersonnel.managersCount }), "4");
     await user.type(screen.getByRole("spinbutton", { name: en.profilePersonnel.engineersCount }), "5");
     await user.type(screen.getByRole("spinbutton", { name: en.profilePersonnel.productionWorkersCount }), "6");
-    const citizens=screen.getByRole("spinbutton",{name:en.profilePersonnel.citizenCount});
-    const share=screen.getByLabelText(en.profilePersonnel.citizenSharePct);
-    expect(share.textContent).toBe("—");
-    await user.type(citizens,"0");expect(share.textContent).toContain("0%");
-    await user.clear(citizens);await user.type(citizens,"9");expect(share.textContent).toContain("60%");
-    expect((screen.getByRole("textbox", { name: en.profilePersonnel.totalHeadcount }) as HTMLTextAreaElement).value).toBe("15");
+    // MFR-01 / P2-10 (wave 2): the manufacturer enters non-citizens, as in the prototype; citizens = total − non-citizens.
+    const foreign = screen.getByRole("spinbutton", { name: en.profilePersonnel.nonCitizenCount });
+    const share = screen.getByRole("textbox", { name: en.profilePersonnel.citizenSharePct }) as HTMLInputElement;
+    expect(share.value).toBe("—");
+    await user.type(foreign, "15"); expect(share.value).toContain("0%");
+    await user.clear(foreign); await user.type(foreign, "6"); expect(share.value).toContain("60%");
+    expect((screen.getByRole("textbox", { name: en.profilePersonnel.totalHeadcount }) as HTMLInputElement).value).toBe("15");
+    // Residency (MAN-18) stays its own field.
+    expect(screen.getByRole("spinbutton", { name: en.profileView.nonResidents })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
     expect(api.writes[0].data).toEqual({ ...emptyPersonnel.editable, managersCount: 4, engineersCount: 5, productionWorkersCount: 6, citizenCount:9 });
     expect(api.writes[0].data).not.toHaveProperty("totalHeadcount");
     expect(api.writes[0].data).not.toHaveProperty("citizenSharePct");
+  });
+
+  it("MFR-01: more non-citizens than staff shows a localized error under the field; equal is allowed; categories keep the entered non-citizens", async () => {
+    for (const locale of ["ru", "kk", "en"] as const) {
+      const m = messages[locale];
+      sectionApi("personnel", { ...emptyPersonnel, editable: { ...emptyPersonnel.editable, managersCount: 1, engineersCount: 2, productionWorkersCount: 3, citizenCount: 4, nonresidentCount: 1 }, totalHeadcount: 6 });
+      const view = renderRoute("/profile/personnel", { locale });
+      const foreign = await screen.findByRole("spinbutton", { name: m.profilePersonnel.nonCitizenCount });
+      // Stored citizens 4 of 6 → 2 non-citizens; residency is shown unchanged.
+      expect((foreign as HTMLInputElement).value).toBe("2");
+      expect((screen.getByRole("spinbutton", { name: m.profileView.nonResidents }) as HTMLInputElement).value).toBe("1");
+      await view.user.clear(foreign); await view.user.type(foreign, "7");
+      expect(await screen.findByText(m.profileEditor.errors.noncitizen_exceeds_total)).toBeTruthy();
+      expect(foreign.getAttribute("aria-invalid")).toBe("true");
+      await view.user.clear(foreign); await view.user.type(foreign, "6");
+      expect(screen.queryByText(m.profileEditor.errors.noncitizen_exceeds_total)).toBeNull();
+      // A bigger category keeps 6 non-citizens: citizens follow the total.
+      const managers = screen.getByRole("spinbutton", { name: m.profilePersonnel.managersCount });
+      await view.user.clear(managers); await view.user.type(managers, "5");
+      expect((foreign as HTMLInputElement).value).toBe("6");
+      expect((screen.getByRole("textbox", { name: m.profilePersonnel.totalHeadcount }) as HTMLInputElement).value).toBe("10");
+      cleanup();
+    }
   });
 
   it("documents honor the dictionary custom-name flag and save only editable fields", async () => {
@@ -243,12 +271,52 @@ it("TN VED pages retain a selected leading-zero code after another search, witho
   }) });
   const { user } = renderRoute("/", { locale: "en", routes: [{ path: "/", element: <Picker /> }] });
   await waitFor(() => expect((screen.getByRole("combobox", { name: "TN VED" }) as HTMLButtonElement).disabled).toBe(false));
-  await user.click(screen.getByRole("button", { name: en.profileRecords.next }));
+  // MFR-01 (wave 2): search and page controls live inside the choice popover, not next to the field.
+  expect(screen.queryByRole("textbox", { name: "Search: TN VED" })).toBeNull();
+  expect(screen.queryByRole("button", { name: en.profileRecords.next })).toBeNull();
+  await user.click(screen.getByRole("combobox", { name: "TN VED" }));
+  await user.click(await screen.findByRole("button", { name: en.profileRecords.next }));
   await waitFor(() => expect(requests.mock.calls.some(([url]) => String(url).includes("page=2"))).toBe(true));
-  await waitFor(() => expect((screen.getByRole("combobox", { name: "TN VED" }) as HTMLButtonElement).disabled).toBe(false));
-  await user.click(screen.getByRole("combobox", { name: "TN VED" })); await user.click(await screen.findByRole("option", { name: "0000000001 — First classification" }));
-  await user.type(screen.getByRole("textbox", { name: "Search: TN VED" }), "not found");
+  await user.click(await screen.findByRole("option", { name: "0000000001 — First classification" }));
+  expect(screen.getByRole("combobox", { name: "TN VED" }).textContent).toContain("0000000001");
+  await user.click(screen.getByRole("combobox", { name: "TN VED" }));
+  await user.type(await screen.findByRole("combobox", { name: "Search: TN VED" }), "not found");
   await waitFor(() => expect(requests.mock.calls.some(([url]) => String(url).includes("q=not+found"))).toBe(true));
+  expect(await screen.findByText(en.portal.ui.noResults)).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "TN VED" }).textContent).toContain("0000000001");
   expect(requests.mock.calls.length).toBeLessThan(10);
+});
+
+it("MFR-01: equipment type and main processes search inside their popover; a single page shows no page controls", async () => {
+  const type = uuid(610), process = uuid(611);
+  const equipment = (url: URL) => Response.json({ ...choices, total: url.searchParams.get("q") === "zz" ? 0 : 2,
+    items: url.searchParams.get("q") === "zz" ? [] : [{ id: type, code: "lathe", name: "Lathe", parentCode: null }, { id: uuid(612), code: "press", name: "Press", parentCode: null }] });
+  const requests = sectionApi("production", { editable: { areaSqm: null, workshopCount: null, utilisationPercent: null, processEntryIds: [], photoIds: [], equipment: [] },
+    photos: [], equipmentPhotos: [], selectedReferences: { processes: [], equipmentTypes: [] }, productChoices: [] }, {
+    "GET /api/v1/profiles/own/sections/production/choices": { body: [] },
+    "GET /api/v1/dictionaries/process/choices": { body: { ...choices, total: 1, items: [{ id: process, code: "welding", name: "Welding", parentCode: null }] } },
+    "GET /api/v1/dictionaries/equipment_type/choices": equipment,
+  }, { completeness: { percent: 100, missing: [] } });
+  const { user } = renderRoute("/profile/production", { locale: "en" });
+  const processes = await screen.findByRole("combobox", { name: en.profileRecords.addReference.replace("{label}", en.profileProduction.processes) });
+  expect(screen.queryByText(en.profileRecords.searchReference.replace("{label}", "").trim(), { exact: false })).toBeNull();
+  expect(screen.queryByRole("button", { name: en.profileRecords.next })).toBeNull();
+  await waitFor(() => expect((processes as HTMLButtonElement).disabled).toBe(false));
+  await user.click(processes);
+  await user.click(await screen.findByRole("option", { name: "welding — Welding" }));
+  expect(await screen.findByText("welding — Welding")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: en.profileProduction.add }));
+  const dialog = await screen.findByRole("dialog");
+  const picker = within(dialog).getByRole("combobox", { name: en.profileProduction.type });
+  expect(within(dialog).queryByRole("textbox", { name: en.profileRecords.searchReference.replace("{label}", en.profileProduction.type) })).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: en.profileRecords.previous })).toBeNull();
+  await waitFor(() => expect((picker as HTMLButtonElement).disabled).toBe(false));
+  await user.click(picker);
+  const search = await screen.findByRole("combobox", { name: en.profileRecords.searchReference.replace("{label}", en.profileProduction.type) });
+  await user.type(search, "zz");
+  expect(await screen.findByText(en.portal.ui.noResults)).toBeTruthy();
+  await user.clear(search);
+  await user.click(await screen.findByRole("option", { name: "lathe — Lathe" }));
+  expect(picker.textContent).toContain("lathe — Lathe");
+  expect(requests.requests.mock.calls.some(([url]) => String(url).includes("equipment_type/choices") && String(url).includes("q=zz"))).toBe(true);
 });

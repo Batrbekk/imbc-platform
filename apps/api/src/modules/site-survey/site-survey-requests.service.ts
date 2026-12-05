@@ -178,9 +178,11 @@ export class SiteSurveyRequestsService {
   ): Promise<SiteSurveyRequestList | SiteSurveyOwnRequestList> {
     const order = filter.order === 'desc' ? sql`desc` : sql`asc`;
     // P1-11: the own view adds how the SME closed the request (sme_task_event 'complete' → its survey record),
-    // the same fact the SME queue shows as «Завершена». Only result and visit dates leave IMBC.
+    // the same fact the SME queue shows as «Завершена». Only result, visit dates and (wave 2) the validity of a positive
+    // result leave IMBC; the report, its comment and the author stay with IMBC.
     const outcome = own
       ? sql`,'outcome',(select jsonb_build_object('result',s.result,'visitStartedOn',s.visit_started_on::text,'visitEndedOn',s.visit_ended_on::text,
+          'expiresOn',case when s.result='yes' then s.expires_on::text end, -- null for a negative result too
           'completedAt',to_char(e.occurred_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
           from sme_task_event e join site_survey_record s on s.id=e.survey_result_id and s.profile_id=r.profile_id and s.organization_id=r.organization_id
           where e.survey_request_id=r.id and e.action='complete' order by e.revision desc limit 1)`

@@ -13,6 +13,7 @@ import { PreviewContent } from "@/features/manufacturer-portal/preview";
 import { CatalogVisibilityNotice } from "@/features/diligence/visibility";
 import { reviewFieldTargets } from "@imbc/contracts";
 import { compareSection } from "./comparison";
+import { ReviewDiffCards } from "./diff-cards";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -482,48 +483,20 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                       <p role="status">{t("loading")}</p>
                     ) : diff && metadata.reviewRequired ? (
                       <>
-                        {delta ? (
-                          delta.length ? (
-                            delta.map((field) => (
-                              <article className="profile-card review-diff-card" key={field.key}>
-                                <header>
-                                  <div>
-                                    <h3>{field.label}</h3>
-                                    <Badge
-                                      label={r(
-                                        field.before === null ? "added" : field.after === null ? "removed" : "modified",
-                                      )}
-                                      tone={
-                                        field.before === null ? "success" : field.after === null ? "neutral" : "info"
-                                      }
-                                    />
-                                  </div>
-                                  {!small && (
-                                    <PortalButton
-                                      small
-                                      icon="chat-text"
-                                      label={r("remark")}
-                                      disabled={locked || !targets.some(target => target.diffKey === field.key)}
-                                      onClick={() => editorCommands.current?.remark(field.key)}
-                                    />
-                                  )}
-                                </header>
-                                <div className="review-compare">
-                                  {(["before", "after"] as const).map((side) => (
-                                    <div className="review-value" data-version={side} key={side}>
-                                      <small>{r(side)}</small>
-                                      <p>{field[side] ?? r("noEntry")}</p>
-                                    </div>
-                                  ))}
-                                </div>
-                              </article>
-                            ))
-                          ) : (
-                            <p>{r("noChanges")}</p>
-                          )
-                        ) : (
-                          <p>{r("noBaseline")}</p>
-                        )}
+                        <ReviewDiffCards
+                          delta={delta}
+                          action={(field) =>
+                            !small && (
+                              <PortalButton
+                                small
+                                icon="chat-text"
+                                label={r("remark")}
+                                disabled={locked || !targets.some((target) => target.diffKey === field.key)}
+                                onClick={() => editorCommands.current?.remark(field.key)}
+                              />
+                            )
+                          }
+                        />
                         <details>
                           <summary>{r("allData")}</summary>
                           <ReviewSectionView section={v} graph={graph} />

@@ -281,6 +281,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await read()).toMatchObject({ editVersion: 0, data: { editable: empty() } });
     });
 
+    it('MFR-01 / P2-10: more non-citizens than staff (citizens below zero) is refused by name; equal is allowed', async () => {
+      // counts() total is 10; the form writes citizens = total − non-citizens.
+      const over = await save({ ...counts(), citizenCount: 10 - 11 });
+      expect(over.status).toBe(400);
+      expect(await over.json()).toMatchObject({ code: 'validation', errors: [{ path: 'citizenCount', code: 'noncitizen_exceeds_total' }] });
+      expect(await read()).toMatchObject({ editVersion: 0, data: { editable: empty() } });
+      const equal = await save({ ...counts(), citizenCount: 10 - 10 });
+      expect(equal.status).toBe(200);
+      expect(ownPersonnelSchema.parse(await equal.json()).data).toMatchObject({ editable: { citizenCount: 0, nonresidentCount: 7 }, citizenSharePct: 0 });
+    });
+
     it.each([{ managersCount: -1 }, { engineersCount: 2.5 }, { productionWorkersCount: '5' }, { totalHeadcount: 10 }])(
       'rejects invalid or writable derived counts %j before changing the revision',
       async (override) => {

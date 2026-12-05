@@ -865,6 +865,59 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
     expect(section.verifiedRevisionId).not.toBe(original);
     expect(section.pendingRevisionId).toBeNull();
   });
+  it('P1-12 (wave 2): one in-app notice per event — N1 to the actually assigned SME, N4 at first publication, N3 for returned changes', async () => {
+    const notices = async (target: string) =>
+      (
+        await pool.query<{ user_id: string; event: string; dest: string | null }>(
+          'select n.user_id,n.event,public.portal_notice_destination(n) dest from portal_notice n where n.target_id=$1 order by n.created_at,n.id',
+          [target],
+        )
+      ).rows;
+    const unread = async (a: AuthUser) =>
+      (
+        await pool.query<{ n: number }>(
+          'select count(*)::int n from portal_notice n where n.user_id=$1 and n.read_at is null and public.portal_notice_destination(n) is not null',
+          [a.id],
+        )
+      ).rows[0]!.n;
+    const g = await seedSubmissionProfile(pool),
+      first = await send(g);
+    // N1, initial: a free review — every active SME has one «new profile to review» that opens the task.
+    const free = await notices(first.assignmentId);
+    expect(free.filter((n) => n.user_id === expert.id)).toEqual([
+      expect.objectContaining({ event: 'review', dest: '/reviews?source=initial_profile&task=' + first.assignmentId }),
+    ]);
+    expect(free.filter((n) => n.user_id === other.id)).toHaveLength(1);
+    // 0124: the SME who takes it gets no second «assigned to you» notice; the other SME's copy no longer opens or counts.
+    await assignments.take(expert, first.assignmentId);
+    const taken = await notices(first.assignmentId);
+    expect(taken.filter((n) => n.user_id === expert.id).map((n) => [n.event, n.dest !== null])).toEqual([['review', true]]);
+    expect(taken.filter((n) => n.user_id === other.id).map((n) => n.dest)).toEqual([null]);
+    await workbench.open(expert, first.assignmentId);
+    await decideAll(first.assignmentId);
+    const beforePublication = await unread(g.actor);
+    await workbench.submitResult(expert, first.assignmentId);
+    // N4: the first publication gives the manufacturer one notice that opens the profile.
+    expect((await notices(first.assignmentId)).filter((n) => n.user_id === g.actor.id)).toEqual([
+      expect.objectContaining({ event: 'reviewResult', dest: '/profile' }),
+    ]);
+    expect(await unread(g.actor)).toBe(beforePublication + 1);
+    // N1, changes: the review goes back to the SME who reviewed the profile — one notice for them, none for the other.
+    await editContact(g, 'Notice pending contact');
+    const changes = await send(g);
+    const sentTo = await notices(changes.assignmentId);
+    expect(sentTo.map((n) => [n.user_id, n.event])).toEqual([[expert.id, 'assignment']]);
+    expect(sentTo[0]!.dest).toBe('/reviews?source=profile_changes&task=' + changes.assignmentId);
+    // N3: returned changes — one notice for the manufacturer; the counter grows by one.
+    await workbench.open(expert, changes.assignmentId);
+    await decideAll(changes.assignmentId, ['contacts']);
+    const beforeReturn = await unread(g.actor);
+    await workbench.submitResult(expert, changes.assignmentId);
+    expect((await notices(changes.assignmentId)).filter((n) => n.user_id === g.actor.id)).toEqual([
+      expect.objectContaining({ event: 'reviewResult', dest: '/profile' }),
+    ]);
+    expect(await unread(g.actor)).toBe(beforeReturn + 1);
+  });
   it('queues only explicit final decision IDs and loads initial rejection comments from immutable closure', async () => {
     const { g, sent } = await ready();
     const view = await workbench.read(expert, sent.assignmentId);

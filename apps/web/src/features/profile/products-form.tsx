@@ -43,7 +43,7 @@ export function ProductsForm({
   const update = useProfileChange(value, onChange);
   const fieldId = useProfileFieldId();
   const references = useDraftReferences();
-  const t = useTranslations("profileProducts");
+  const t = useTranslations("profileProducts"), view = useTranslations("profileView");
   const records = useTranslations("profileRecords");
   const editor = useTranslations("profileEditor");
   const locale = useLocale() as "en" | "ru" | "kk";
@@ -405,7 +405,8 @@ export function ProductsForm({
             count={value.products.length}
             errors={errors}
             disabled={disabled}
-            columns={[t("productName"), t("siteShort"), t("tnVedShort"), t("capacityShort")]}
+            // MFR-01 (wave 2): короткие заголовки таблицы из словаря прототипа (`field.siteShort`, `field.tnved`, `field.capacityShort`).
+            columns={[t("productName"), view("site"), view("tnved"), view("capacity")]}
             editLabel={kind==="registry"?t("link"):undefined}
             describe={title}
             cells={(row, index) => {

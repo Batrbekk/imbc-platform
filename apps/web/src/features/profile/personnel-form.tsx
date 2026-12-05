@@ -1,11 +1,11 @@
 import { ProfileFieldRemark } from "./review-notes";
 import { personnelCitizenShare, type PersonnelRead, type PersonnelWrite } from "@imbc/contracts";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { FormGrid, NumberInput } from "@/portal/ui/form-grid";
-import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { ProfileAttachments } from "./attachments";
 import { ProfileOrgChartSample } from "./org-chart-sample";
@@ -28,7 +28,8 @@ export function PersonnelForm({
 }) {
   const update = useProfileChange(value, onChange);
   const fieldId = useProfileFieldId();
-  const t = useTranslations("profilePersonnel");
+  const t = useTranslations("profilePersonnel"),
+    view = useTranslations("profileView");
   const format = useFormat();
   const w = useTranslations("manufacturerProfileWorkspace"),
     mobile = useSmallScreen();
@@ -37,19 +38,64 @@ export function PersonnelForm({
     ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0)
     : null;
   const citizenShare = personnelCitizenShare(total, value.citizenCount);
-  const countField = (
-    path: "managersCount" | "engineersCount" | "productionWorkersCount" | "nonresidentCount" | "citizenCount",
-  ) => (
+  // MFR-01 / P2-10 (wave 2, 04.12.2026): как в эталоне (`manufacturer-profile.js` staffFields: три категории и
+  // `nonResidents` с подписью «Количество не-граждан РК»), производитель вводит число не-граждан РК. В базе по-прежнему
+  // хранится число граждан (`citizen_count`, 0086): форма показывает итог − граждане и пишет граждане = итог − не-граждане.
+  // Пока одна из категорий не заполнена, введённое число держится в форме и записывается, как только итог известен.
+  // Резидентство (`nonresident_count`, MAN-18) — отдельное поле «Из них нерезиденты», его значение не меняется.
+  const [typedNonCitizens, setTypedNonCitizens] = useState<number | null>(null);
+  const nonCitizens =
+    total !== null ? (value.citizenCount == null ? null : total - value.citizenCount) : typedNonCitizens;
+  const nonCitizensOver = nonCitizens !== null && total !== null && nonCitizens > total;
+  const countOf = (next: PersonnelWrite) => {
+    const parts = [next.managersCount, next.engineersCount, next.productionWorkersCount];
+    return parts.every((count) => count !== null) ? parts.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null;
+  };
+  const setCategory = (path: "managersCount" | "engineersCount" | "productionWorkersCount", count: number | null) => {
+    const kept = nonCitizens;
+    update((current) => {
+      const next = { ...current, [path]: count };
+      const nextTotal = countOf(next);
+      // Число не-граждан — введённый факт: при смене категорий пересчитывается число граждан.
+      if (nextTotal !== null && kept !== null) next.citizenCount = nextTotal - kept;
+      return next;
+    });
+    if (countOf({ ...value, [path]: count }) === null) setTypedNonCitizens(kept);
+  };
+  const setNonCitizens = (count: number | null) => {
+    setTypedNonCitizens(count);
+    // Не-граждан больше итога — граждане уходят ниже нуля: форма показывает ошибку под полем, сервер отклоняет запись
+    // кодом `noncitizen_exceeds_total`. Равенство допустимо (граждан 0).
+    if (total !== null || count === null) update((current) => ({ ...current, citizenCount: count === null ? null : total! - count }));
+  };
+  const countField = (path: "managersCount" | "engineersCount" | "productionWorkersCount" | "nonresidentCount") => (
     <CountField
       key={path}
       path={path}
       value={value[path] ?? null}
-      label={t(path)}
+      label={path === "nonresidentCount" ? view("nonResidents") : t(path)}
       hint={path === "nonresidentCount" ? t("subsetHint") : undefined}
       disabled={disabled}
       errors={errors}
-      onChange={(count) => update((current) => ({ ...current, [path]: count }))}
+      onChange={(count) =>
+        path === "nonresidentCount"
+          ? update((current) => ({ ...current, nonresidentCount: count }))
+          : setCategory(path, count)
+      }
     />
+  );
+  const readOnlyMetric = (id: string, label: string, text: string, hint?: string) => (
+    <Field>
+      <FieldLabel htmlFor={fieldId(id)}>{label}</FieldLabel>
+      {mobile ? (
+        <output id={fieldId(id)} className="block" aria-live="polite">
+          {text}
+        </output>
+      ) : (
+        <Input id={fieldId(id)} readOnly value={text} aria-live="polite" className="tabular-nums" />
+      )}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </Field>
   );
   return (
     <div className="mfr-main mfr-staff-sections">
@@ -58,48 +104,35 @@ export function PersonnelForm({
           <h3>{w("headcount")}</h3>
         </header>
         <div className="profile-card-body">
-          {/* Компоновка форм (QA 02.12): три категории штата — в один ряд; ниже итог и число нерезидентов (MAN-18),
-              затем граждане РК и их доля. На телефоне ряды складываются в одну колонку. P2-10: подпись поля
-              нерезидентов не заменена на «не-граждане РК» — поле хранит резидентство, гражданство — citizenCount
-              (docs/handoff/2026-11-29-personnel-citizenship.md); «Количество не-граждан РК» в режиме чтения
-              считается как итог минус граждане. */}
-          <FormGrid cols={3} className="form-grid--bottom">
+          {/* MFR-01 (wave 2): три категории — в ряд; ниже одним рядом «Общая численность», «Количество не-граждан РК»
+              и «Доля граждан РК» — одинаковые поля shadcn (подпись, рамка, высота), без отдельной плашки итога. */}
+          <FormGrid cols={3}>
             {(["productionWorkersCount", "engineersCount", "managersCount"] as const).map(countField)}
           </FormGrid>
-          <FormGrid cols={3} className="form-grid--bottom">
-            <div className="mfr-staff-metric">
-              <label htmlFor={fieldId("totalHeadcount")}>{t("totalHeadcount")}</label>
-              {mobile ? (
-                <output id={fieldId("totalHeadcount")}>{total === null ? "—" : format.number(total)}</output>
-              ) : (
-                <Input
-                  id={fieldId("totalHeadcount")}
-                  readOnly
-                  value={total === null ? "—" : format.number(total)}
-                />
-              )}
-              <p className="text-xs text-muted-foreground">{t("totalHint")}</p>
-            </div>
-            {countField("nonresidentCount")}
+          <FormGrid cols={3}>
+            {readOnlyMetric("totalHeadcount", t("totalHeadcount"), total === null ? "—" : format.number(total), t("totalHint"))}
+            <CountField
+              path="citizenCount"
+              value={nonCitizens}
+              label={t("nonCitizenCount")}
+              disabled={disabled}
+              errors={errors}
+              message={nonCitizensOver ? "noncitizen_exceeds_total" : undefined}
+              onChange={setNonCitizens}
+            />
+            {readOnlyMetric(
+              "citizenSharePct",
+              t("citizenSharePct"),
+              citizenShare === null || nonCitizensOver
+                ? "—"
+                : w("citizenCountSummary", {
+                    percent: format.number(citizenShare),
+                    count: format.number(value.citizenCount!),
+                    total: format.number(total!),
+                  }),
+            )}
           </FormGrid>
-          <section className="mfr-staff-citizenship">
-            <h4>{t("citizenship")}</h4>
-            <FormGrid cols={3} className="form-grid--bottom">
-              {countField("citizenCount")}
-              <div className="mfr-staff-metric">
-                <label htmlFor={fieldId("citizenSharePct")}>{t("citizenSharePct")}</label>
-                <output id={fieldId("citizenSharePct")} aria-live="polite">
-                  {citizenShare === null
-                    ? "—"
-                    : w("citizenCountSummary", {
-                        percent: format.number(citizenShare),
-                        count: format.number(value.citizenCount!),
-                        total: format.number(total!),
-                      })}
-                </output>
-              </div>
-            </FormGrid>
-          </section>
+          <FormGrid cols={3}>{countField("nonresidentCount")}</FormGrid>
         </div>
       </section>
       <section className="profile-card mfr-card">
@@ -144,11 +177,14 @@ function CountField({
   value,
   disabled,
   errors,
+  message,
   onChange,
 }: {
   path: string;
   label: string;
   hint?: string;
+  /** A client-side check (MFR-01: non-citizens over the total) shown before the server's own field error. */
+  message?: string;
   value: number | null;
   disabled: boolean;
   errors: SectionFieldErrors;
@@ -156,7 +192,7 @@ function CountField({
 }) {
   const fieldId = useProfileFieldId();
   const format = useFormat();
-  const error = useFieldMessage(errors[path]),
+  const error = useFieldMessage(message ?? errors[path]),
     mobile = useSmallScreen();
   if (mobile && disabled)
     return (
@@ -172,7 +208,8 @@ function CountField({
     <Field data-invalid={Boolean(error)}>
       <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
       {disabled ? (
-        <Textarea id={fieldId(path)} rows={1} readOnly value={value === null ? "—" : format.number(value)} />
+        // MFR-01: a read-only count keeps the geometry of the editable number fields in the same row.
+        <Input id={fieldId(path)} readOnly className="tabular-nums" value={value === null ? "—" : format.number(value)} />
       ) : (
         <NumberInput
           id={fieldId(path)}

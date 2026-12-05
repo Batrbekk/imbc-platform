@@ -1,19 +1,20 @@
 import { entryDisplayName, type DictionaryCode, type DictionaryChoicesPage, type ProductReference } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
+import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxTrigger } from "@/components/ui/combobox";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import {ProfileEntryReferences,type DraftReference} from "./entry-activity";
 import { commodityTypeLabel } from "./commodity-label";
-import { useProfileFieldId } from "./form-data";
+import { useFieldMessage, useProfileFieldId } from "./form-data";
+import { ProfileFieldRemark } from "./review-notes";
 import { ProfileChoiceField, ProfileGroupError } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
-import { formGridClass } from "@/portal/ui/form-grid-class";
 import { cn } from "@/lib/utils";
 
 /** Classification lists are searched and paginated on the server, including leading-zero codes. */
@@ -33,6 +34,8 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   const commodity = kind === "commodity_type";
   const result = useQuery({
     queryKey: ["profile", "reference-picker", kind, locale, query, page], enabled: !disabled,
+    // Поиск внутри открытого поповера не блокирует поле, пока сервер отвечает на новый запрос.
+    placeholderData: (previous) => previous,
     queryFn: () => api<DictionaryChoicesPage>(`/v1/dictionaries/${kind}/choices?${new URLSearchParams({ lang: locale, q: query, page: String(page), pageSize: "100", ...(commodity ? { scope: "product" } : {}) })}`),
   });
   const name = (item: ProductReference) => {
@@ -42,6 +45,7 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   };
   const choices = (result.data?.items ?? []).filter((item) => !allowedCodes || allowedCodes.includes(item.code))
     .map((item) => ({ value: item.id, label: commodity ? (item.parentCode ? `${item.parentCode} · ${item.name}` : item.name) : `${item.code} — ${item.name}${item.parentCode ? ` (${item.parentCode})` : ""}`, disabled: false }));
+  const found = choices.length;
   const metadata = new Map([...chosen, ...Object.values(memory?.items[kind]??{}).filter((item)=>item.id===value), ...selected].map((item) => [item.id, item]));
   for (const item of metadata.values()) if (!choices.some((choice) => choice.value === item.id))
     choices.push({ value: item.id, label: name(item), disabled: item.retired || Boolean(allowedCodes && !allowedCodes.includes(item.code)) });
@@ -50,32 +54,77 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
     <Textarea id={fieldId(path)} readOnly rows={1} value={value && metadata.has(value) ? name(metadata.get(value)!) : value ? t("referenceUnknown") : "—"} />
     <ProfileGroupError path={path} errors={errors} />
   </Field>;
-  // Компоновка форм (QA 02.12): поиск и выбор — в один ряд, ниже переход по страницам. Короткий закрытый список
-  // (`allowedCodes`, единицы мощности) выбирается сразу, без поиска и страниц: поле встаёт парой к соседнему.
+  // Короткий закрытый список (`allowedCodes`, единицы мощности) выбирается сразу, без поиска и страниц.
   const short = Boolean(allowedCodes) && pages <= 1;
-  return <div className={cn("space-y-2", className)}>
-    <div className={short ? undefined : formGridClass(2)}>
-    {!short && <Field><FieldLabel htmlFor={`${fieldId(path)}-search`}>{t("searchReference", { label })}</FieldLabel>
-      <Input id={`${fieldId(path)}-search`} value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)} />
-    </Field>}
+  const pick = (id: string | null) => {
+    const item = result.data?.items.find((item) => item.id === id);
+    const reference: DraftReference | undefined = item ? { id: item.id, code: item.code, retired: false,
+      names: { en: null, ru: null, kk: null, [locale]: item.name }, groupCode:item.parentCode } : id ? metadata.get(id) : undefined;
+    if (reference) setChosen((previous) => [...previous.filter((item) => item.id !== reference.id), reference]);
+    if(reference) memory?.remember(kind,reference);
+    onChange(id, reference);
+  };
+  const failed = result.isError ? <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">{t("referenceError")}</p>
+    <Button type="button" variant="outline" size="sm" onClick={() => void result.refetch()}>{t("retry")}</Button></div> : null;
+  if (short) return <div className={cn("space-y-2", className)}>
     <ProfileChoiceField path={path} label={label} value={value} choices={choices} errors={errors}
-      disabled={result.isPending || result.isError} onChange={(id) => {
-        const item = result.data?.items.find((item) => item.id === id);
-        const reference: DraftReference | undefined = item ? { id: item.id, code: item.code, retired: false,
-          names: { en: null, ru: null, kk: null, [locale]: item.name }, groupCode:item.parentCode } : id ? metadata.get(id) : undefined;
-        if (reference) setChosen((previous) => [...previous.filter((item) => item.id !== reference.id), reference]);
-        if(reference) memory?.remember(kind,reference);
-        onChange(id, reference);
-      }} />
-    </div>
-    {result.isError ? <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">{t("referenceError")}</p>
-      <Button type="button" variant="outline" size="sm" onClick={() => void result.refetch()}>{t("retry")}</Button></div>
-      : !short && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      disabled={result.isPending || result.isError} onChange={pick} />
+    {failed}
+  </div>;
+  // MFR-01 (wave 2, 04.12.2026): поиск — внутри поповера выбора, как `F.choice` прототипа с `searchLabel`; переход по
+  // страницам справочника — там же и только когда страниц больше одной. Значения ищет сервер (`filter={null}`).
+  return <div className={cn("space-y-2", className)}>
+    <SearchablePicker path={path} label={label} value={value} choices={choices} errors={errors}
+      // Пустая выдача поиска не подмешивает уже выбранное значение: оно остаётся только на кнопке поля.
+      listed={query ? choices.slice(0, found) : choices} search={search} onSearch={setSearch}
+      disabled={result.isPending || result.isError} onChange={pick}
+      pager={pages > 1 ? <div className="flex flex-wrap items-center gap-2 border-t p-2 text-xs text-muted-foreground">
         <Button type="button" variant="outline" size="sm" disabled={result.isFetching || page === 1} onClick={() => setPage((value) => value - 1)}>{t("previous")}</Button>
         <span>{t("page", { page: format.number(page), pages: format.number(pages), total: format.number(result.data?.total ?? 0) })}</span>
         <Button type="button" variant="outline" size="sm" disabled={result.isFetching || page >= pages} onClick={() => setPage((value) => value + 1)}>{t("next")}</Button>
-      </div>}
+      </div> : null} />
+    {failed}
   </div>;
+}
+
+const ComboboxInputPopup = ComboboxPrimitive.Input;
+/** Вид кнопки `SelectTrigger` (base-nova): поле выбора с поиском выглядит как соседние списки формы. */
+const selectTriggerClass = "flex h-8 items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent py-2 pr-2 pl-2.5 text-sm transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20";
+type PickerChoice = { value: string; label: string; disabled: boolean };
+/** Кнопка поля как у `Select` и поповер Base UI `Combobox` с полем поиска внутри («Input inside popup»). */
+function SearchablePicker({ path, label, value, choices, listed, errors, search, onSearch, disabled, onChange, pager }: {
+  path: string; label: string; value: string | null; choices: readonly PickerChoice[]; listed: readonly PickerChoice[]; errors: SectionFieldErrors;
+  search: string; onSearch: (value: string) => void; disabled: boolean; onChange: (id: string | null) => void; pager: ReactNode;
+}) {
+  const fieldId = useProfileFieldId();
+  const error = useFieldMessage(errors[path]);
+  const editor = useTranslations("profileEditor"); const ui = useTranslations("portal.ui"); const t = useTranslations("profileRecords");
+  const selected = choices.find((choice) => choice.value === value) ?? null;
+  return <Field data-invalid={Boolean(error)}>
+    <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
+    <Combobox<PickerChoice> items={[...listed]} filter={null} value={selected} disabled={disabled} inputValue={search}
+      itemToStringLabel={(choice) => choice.label} isItemEqualToValue={(a, b) => a.value === b.value}
+      onOpenChange={(open) => { if (!open) onSearch(""); }}
+      onInputValueChange={(next, details) => { if (details.reason === "input-change" || details.reason === "input-clear") onSearch(next); }}
+      onValueChange={(next) => onChange(next?.value ?? null)}>
+      <ComboboxTrigger id={fieldId(path)} aria-invalid={Boolean(error)} aria-describedby={error ? `${fieldId(path)}-error` : undefined}
+        className={cn(selectTriggerClass, "w-full", !selected && "text-muted-foreground")}>
+        <span className="min-w-0 flex-1 truncate text-left">{selected?.label ?? editor("selectPlaceholder")}</span>
+      </ComboboxTrigger>
+      <ComboboxContent className="portal-combobox-content" aria-label={label}>
+        <ComboboxInputPopup aria-label={t("searchReference", { label })} placeholder={ui("search")} maxLength={100}
+          className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring" />
+        <ComboboxEmpty>{ui("noResults")}</ComboboxEmpty>
+        <ComboboxList>
+          {(choice: PickerChoice) => <ComboboxItem key={choice.value} value={choice} disabled={choice.disabled} className="portal-combobox-item">
+            <span className="whitespace-normal break-words">{choice.label}</span>
+          </ComboboxItem>}
+        </ComboboxList>
+        {pager}
+      </ComboboxContent>
+    </Combobox>
+    <ProfileFieldRemark path={path}/>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
+  </Field>;
 }
 
 export function ProfileReferenceList({ kind, path, label, ids, selected, onChange, disabled, errors, className }: {

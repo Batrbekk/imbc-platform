@@ -335,7 +335,7 @@ it("P1-11: after a reload «Развитие» shows how the SME closed the late
     currentNdaAccepted: true,
     tier: "tier_1",
   };
-  let outcome: { result: "yes" | "no"; visitStartedOn: string; visitEndedOn: null; completedAt: string } | null = null;
+  let outcome: { result: "yes" | "no"; visitStartedOn: string; visitEndedOn: null; expiresOn?: string | null; completedAt: string } | null = null;
   const fresh = {
     accountId, profileId, organizationId, state: "active", anchorOn: "2026-12-02", currentQuarterOn: "2026-12-02",
     responseDueOn: null, outdatedByCertificate: false, missedQuarters: 0, generation: "2", version: 2,
@@ -357,7 +357,7 @@ it("P1-11: after a reload «Развитие» shows how the SME closed the late
         manufacturerProfilePublished: true,
       },
     },
-    "GET /api/v1/profiles/own/portal": { body: v },
+    "GET /api/v1/profiles/own/portal": () => Response.json(v),
     "GET /api/v1/inquiries/badge": { body: { unreadRepliedCount: 0 } },
     "GET /api/v1/profiles/own/sections/products/verified/agar-choices": problem(409, "section_unavailable"),
     "GET /api/v1/profiles/own/agar-cdp-statuses": { body: { profileId, items: [], total: 0, offset: 0, limit: 25 } },
@@ -405,9 +405,26 @@ it("P1-11: after a reload «Развитие» shows how the SME closed the late
   const after = (await screen.findByRole("heading", { name: d.survey })).closest("section.imbc-card") as HTMLElement;
   expect(await within(after).findByText(d.surveyUnconfirmed)).toBeTruthy();
   expect(within(after).queryByText(d.sent, { selector: ".badge" })).toBeNull();
+  // Wave 2 (P1-11 retest): no «Запрос отправлен» is left over as the date label of a closed request.
+  expect(within(after).queryByText(d.sent)).toBeNull();
+  expect(after.querySelector('time[datetime="2026-11-20T10:00:00.000000Z"]')).toBeNull();
   expect(within(after).getByText(d.surveyPrevious)).toBeTruthy();
   expect(after.querySelector('time[datetime="2026-11-25"]')).toBeTruthy();
+  expect(within(after).queryByText(en.smeField.validity)).toBeNull();
   expect(within(after).getByRole("button", { name: d.surveyRequest })).toBeTruthy();
+  // A positive result shows its validity: a date, or «No expiry».
+  for (const expiresOn of ["2027-11-25", null]) {
+    cleanup();
+    outcome = { result: "yes", visitStartedOn: "2026-11-25", visitEndedOn: null, expiresOn, completedAt: "2026-11-26T09:00:00.000000Z" };
+    v.surveyed = true;
+    renderRoute("/manufacturer/development", { locale: "en" });
+    const positive = (await screen.findByRole("heading", { name: d.survey })).closest("section.imbc-card") as HTMLElement;
+    expect(await within(positive).findByText(d.surveyConfirmed)).toBeTruthy();
+    expect(within(positive).queryByText(d.sent)).toBeNull();
+    expect(within(positive).getByText(en.smeField.validity)).toBeTruthy();
+    if (expiresOn) expect(positive.querySelector('time[datetime="2027-11-25"]')).toBeTruthy();
+    else expect(within(positive).getByText(en.smeField.indefinite)).toBeTruthy();
+  }
   const history = (await screen.findByRole("heading", { name: d.freshHistory })).closest("section.imbc-card") as HTMLElement;
   await waitFor(() => expect(history.querySelectorAll(".mfr-dev-record")).toHaveLength(1));
 });
