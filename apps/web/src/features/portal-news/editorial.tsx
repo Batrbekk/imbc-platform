@@ -234,7 +234,10 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
     [busy, B] = useState(false),
     [dirty, D] = useState(false),
     [cq, Q] = useState("");
-  const inFlight = useRef(false);
+  const inFlight = useRef(false),
+    // A-27: one idempotency key per form and payload. A repeated press or a retry after a lost answer replays the
+    // stored receipt on the server (portal_news_command) instead of creating a second item.
+    intent = useRef<{ key: string; payload: string } | null>(null);
   const editing = initial.kind === "new" || initial.kind === "edit";
   const choices = useQuery({
     queryKey: ["portal-news", "company-options", user.id, cq],
@@ -248,7 +251,7 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
     set((old) => ({ ...old, [field]: v }));
   }
   async function save() {
-    if (window.matchMedia(SMALL_SCREEN_QUERY).matches || inFlight.current || err === t("saveError")) return;
+    if (window.matchMedia(SMALL_SCREEN_QUERY).matches || inFlight.current) return;
     if (editing && !portalNewsWrite.safeParse(p).success) {
       E(t("missing"));
       L(langs.find((loc) => !p.title[loc].trim() || !p.body[loc].trim()) ?? l);
@@ -259,19 +262,22 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
     E("");
     const id = old?.id,
       kind = initial.kind,
-      m = kind === "new" ? "POST" : kind === "edit" ? "PATCH" : kind === "delete" ? "DELETE" : "POST";
+      m = kind === "new" ? "POST" : kind === "edit" ? "PATCH" : kind === "delete" ? "DELETE" : "POST",
+      json =
+        kind === "new"
+          ? p
+          : kind === "edit"
+            ? { version: old!.version, item: p }
+            : kind === "delete"
+              ? { version: old!.version }
+              : { version: old!.version, state: old!.state === "published" ? "hidden" : "published" },
+      payload = JSON.stringify([kind, id ?? null, json]);
+    if (intent.current?.payload !== payload) intent.current = { key: crypto.randomUUID(), payload };
     try {
       await api("/v1/admin/news" + (id ? "/" + id : "") + (kind === "visibility" ? "/visibility" : ""), {
         method: m,
-        headers: { "idempotency-key": crypto.randomUUID(), "x-imbc-news-context": catalogDownloadContext(user) },
-        json:
-          kind === "new"
-            ? p
-            : kind === "edit"
-              ? { version: old!.version, item: p }
-              : kind === "delete"
-                ? { version: old!.version }
-                : { version: old!.version, state: old!.state === "published" ? "hidden" : "published" },
+        headers: { "idempotency-key": intent.current.key, "x-imbc-news-context": catalogDownloadContext(user) },
+        json,
       });
       await client.invalidateQueries({ queryKey: ["portal-news"] });
       close();
@@ -315,7 +321,7 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
             <Button
               primary={initial.kind !== "delete"}
               danger={initial.kind === "delete"}
-              label={t(
+              label={busy ? t("saving") : t(
                 editing
                   ? initial.kind === "new" && p.state === "published"
                     ? "publish"
@@ -326,7 +332,8 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
                       ? "hide"
                       : "publish",
               )}
-              disabled={busy || (!!err && err === t("saveError"))}
+              disabled={busy}
+              aria-busy={busy || undefined}
               onClick={() => void save()}
             />
           )}

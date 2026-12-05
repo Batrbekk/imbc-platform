@@ -194,6 +194,36 @@ describe("OP-07 portal route and editorial UI", () => {
     expect(header).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+  it("A-27: a retry after a lost answer repeats the same creation key, so the server replays it instead of a second item", async () => {
+    const keys: (string | null)[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: me("administrator") },
+      "GET /api/v1/admin/news": { body: { items: [itemAdmin], total: 1, offset: 0, limit: 10 } },
+      "GET /api/v1/admin/news/companies": { body: [] },
+      "POST /api/v1/admin/news": async (_url, init) => {
+        keys.push(new Headers(init?.headers).get("idempotency-key"));
+        return keys.length === 1 ? Response.json({ code: "unavailable" }, { status: 503 }) : Response.json(itemAdmin, { status: 201 });
+      },
+    });
+    const { user } = renderRoute("/admin/content/news", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: en.portalNews.add }));
+    const dialog = await screen.findByRole("dialog");
+    for (const tag of ["РУС", "ҚАЗ", "ENG"]) {
+      await user.click(within(dialog).getByRole("tab", { name: tag }));
+      const fields = within(within(dialog).getByRole("tabpanel")).getAllByRole("textbox");
+      await user.type(fields[0]!, "news " + tag);
+      await user.type(fields[1]!, "text " + tag);
+    }
+    await user.click(within(dialog).getByRole("button", { name: en.portalNews.publish }));
+    await within(dialog).findByText(en.portalNews.saveError);
+    const retry = within(dialog).getByRole("button", { name: en.portalNews.publish });
+    expect(retry.hasAttribute("disabled")).toBe(false);
+    await user.click(retry);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
 });
 
 // OP-07 «Дайджест новостей» — preliminary, owner's decision 30.11.2026 (delta v1.4): on the platform only, no email.
