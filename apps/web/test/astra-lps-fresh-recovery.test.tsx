@@ -35,7 +35,7 @@ const refusal = (status: number) => response({ code: status === 403 ? "forbidden
 
 describe("Astra direct LPS recovery",()=>{
   it.each([401,403,404])("nested company POST%s hides both private editors and the parent table",async status=>{
-    stubLps("director",{"POST /api/v1/lps/companies":()=>refusal(status)});
+    stubLps("expert",{"POST /api/v1/lps/companies":()=>refusal(status)});
     const {user}=renderRoute("/lps",{routes,locale:"en"});
     await user.click(await screen.findByRole("button",{name:en.lps.edit}));
     await user.click(screen.getByRole("button",{name:en.lps.newCompany}));
@@ -49,7 +49,7 @@ describe("Astra direct LPS recovery",()=>{
   });
   it("a dictionary refusal cannot be cleared by a successful unrelated LPS list read",async()=>{
     let denied=false;
-    stubLps("director",{"GET /api/v1/dictionaries/country/choices":()=>denied?refusal(403):response({total:0,page:1,pageSize:100,items:[]})});
+    stubLps("expert",{"GET /api/v1/dictionaries/country/choices":()=>denied?refusal(403):response({total:0,page:1,pageSize:100,items:[]})});
     const {user}=renderRoute("/lps/companies",{routes,locale:"en"});
     await user.click(await screen.findByRole("button",{name:en.lps.edit}));
     await screen.findByRole("textbox",{name:en.lps.companyNameRequired});
@@ -60,8 +60,8 @@ describe("Astra direct LPS recovery",()=>{
   });
   it.each(shapes)("$path first explicit Retry after Me503 proves fresh Me plus scoped reads and restores draft", async shape=>{
     let failMe=false, scopeReads=0;
-    stubLps("director",{
-      "GET /api/auth/me":()=>failMe?response({code:"busy"},503):response(lpsMe("director")),
+    stubLps("expert",{
+      "GET /api/auth/me":()=>failMe?response({code:"busy"},503):response(lpsMe("expert")),
       [`GET /api/v1/lps/${shape.api}`]:()=>{scopeReads++;return response(shape.body("Current allowed row"));},
       [`GET /api/v1/lps/${shape.api}/${shape.id}`]:{body:shape.record},
     });

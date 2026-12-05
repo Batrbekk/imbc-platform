@@ -27,9 +27,9 @@ describe('OpenAPI 3.1: staff LPS source evidence', () => {
 
   it('publishes precisely the three staff operations with cookie security, private caching, and real statuses', () => {
     expect(document.openapi).toBe('3.1.0');
-    // Owner decision 30.11.2026 (delta v1.4): the operator reads the same source rows read-only through its own route.
+    // P0-01 (owner decision 05.12.2026, instead of 30.11.2026): the operator has no source-evidence route any more.
     expect(Object.keys(document.paths).filter(path => path.startsWith('/api/v1/lps/') && path.includes('/source-evidence')).sort())
-      .toEqual([evidence, history, '/api/v1/lps/operator/projects/{id}/source-evidence']);
+      .toEqual([evidence, history]);
     expect(Object.keys(document.paths[evidence] ?? {})).toEqual(['get']);
     expect(Object.keys(document.paths[history] ?? {}).sort()).toEqual(['get', 'post']);
     expect(document.components?.securitySchemes?.cookie).toMatchObject({ type: 'apiKey', in: 'cookie', name: 'custom-session' });

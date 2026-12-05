@@ -35,10 +35,10 @@ const refusal = (status: number) => response({ code: status === 403 ? "forbidden
 
 describe("Astra LPS recovery request generation",()=>{
   it.each(shapes)("$path late Retry MeA cannot overwrite an already observed MeB",async shape=>{
-    let failMe=false,hold=false,release!:(value:Response)=>void,current=lpsMe("director");
-    stubLps("director",{
+    let failMe=false,hold=false,release!:(value:Response)=>void,current=lpsMe("expert");
+    stubLps("expert",{
       "GET /api/auth/me":()=>failMe?refusal(503):hold?new Promise(resolve=>{release=resolve;}):response(current),
-      [`GET /api/v1/lps/${shape.api}`]:()=>response(shape.body(current.user.organizationId===lpsMe("director").user.organizationId?"Astra original org A":"Astra current org B")),
+      [`GET /api/v1/lps/${shape.api}`]:()=>response(shape.body(current.user.organizationId===lpsMe("expert").user.organizationId?"Astra original org A":"Astra current org B")),
       [`GET /api/v1/lps/${shape.api}/${shape.id}`]:{body:shape.record},
     });
     const {user}=renderRoute(shape.path,{routes,locale:"en"});
@@ -49,10 +49,10 @@ describe("Astra LPS recovery request generation",()=>{
     failMe=false;hold=true;
     await user.click(within(screen.getByRole("dialog")).getByRole("button",{name:en.lps.retry}));
     await waitFor(()=>expect(release).toBeTypeOf("function"));
-    current={...lpsMe("director"),user:{...lpsMe("director").user,organizationId:"00000000-0000-4000-8000-000000009999"}};
+    current={...lpsMe("expert"),user:{...lpsMe("expert").user,organizationId:"00000000-0000-4000-8000-000000009999"}};
     await act(()=>{client.setQueryData(meKey,current);});
     await screen.findAllByText("Astra current org B");hold=false;
-    await act(async()=>{release(response(lpsMe("director")));});
+    await act(async()=>{release(response(lpsMe("expert")));});
     expect(client.getQueryData<typeof current>(meKey)?.user.organizationId).toBe(current.user.organizationId);
     expect(screen.queryByRole("textbox",{name:shape.label})).toBeNull();
   });

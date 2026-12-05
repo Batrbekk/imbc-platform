@@ -71,7 +71,8 @@ export class LpsService {
     run: (tx: Database, policy: PolicyEngine) => Promise<T>,
   ) {
     try {
-      return await actorTransaction(this.pool, this.audit, context.actor, { action, route, ip: context.ip }, async (tx) => {
+      // ADM-02: reads share the actor row with the parallel project reads of the same page; writes keep the exclusive lock.
+      return await actorTransaction(this.pool, this.audit, context.actor, { action, route, ip: context.ip, read: action !== 'lps.edit' }, async (tx) => {
       // Actor is already locked by actorTransaction. Lock its organisation before dictionary/LPS rows.
       const actual = (await tx.execute<{ role: AuthUser['role']; organizationId: string; type: string }>(sql`
         select a.role,a.organization_id as "organizationId",o.type from user_accounts a

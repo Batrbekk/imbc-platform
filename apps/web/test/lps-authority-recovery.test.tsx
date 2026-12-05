@@ -35,7 +35,7 @@ const refusal = (status: number) => response({ code: status === 403 ? "forbidden
 
 describe("LPS real shell authority and recovery", () => {
   it.each(shapes.flatMap(shape => [401, 404].map(status => ({ ...shape, status }))))("$path write$status hides table and private draft after a fresh Me success", async shape => {
-    const calls = stubLps("director", { [`PUT /api/v1/lps/${shape.api}/${shape.id}`]: () => refusal(shape.status) });
+    const calls = stubLps("expert", { [`PUT /api/v1/lps/${shape.api}/${shape.id}`]: () => refusal(shape.status) });
     const { user } = renderRoute(shape.path, { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.edit }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.save }));
@@ -49,7 +49,7 @@ describe("LPS real shell authority and recovery", () => {
   });
 
   it.each(shapes)("$path delete403 hides the retained name and all further actions", async shape => {
-    stubLps("director", { [`DELETE /api/v1/lps/${shape.api}/${shape.id}`]: problem(403, "forbidden") });
+    stubLps("expert", { [`DELETE /api/v1/lps/${shape.api}/${shape.id}`]: problem(403, "forbidden") });
     const { user } = renderRoute(shape.path, { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.delete }));
     // The delete confirmation is the prototype's alert panel.
@@ -62,8 +62,8 @@ describe("LPS real shell authority and recovery", () => {
 
   it.each(shapes)("$path keeps a hidden dirty draft through Me503 and restores only after a successful scoped read", async shape => {
     let meBusy = false, readBusy = false, failedReads = 0;
-    stubLps("director", {
-      "GET /api/auth/me": () => meBusy ? response({ code: "busy" }, 503) : response(lpsMe("director")),
+    stubLps("expert", {
+      "GET /api/auth/me": () => meBusy ? response({ code: "busy" }, 503) : response(lpsMe("expert")),
       [`GET /api/v1/lps/${shape.api}`]: () => {
         if (readBusy) { failedReads++; return response({ code: "busy" }, 503); }
         return response(shape.body("Fresh accepted record"));
@@ -94,7 +94,7 @@ describe("LPS real shell authority and recovery", () => {
   it.each(shapes)("$path never applies a pending old-organisation write to the new staff organisation", async shape => {
     let complete!: (value: Response) => void;
     let currentMarker = shape.marker;
-    const calls = stubLps("director", {
+    const calls = stubLps("expert", {
       [`GET /api/v1/lps/${shape.api}`]: () => response(shape.body(currentMarker)),
       [`PUT /api/v1/lps/${shape.api}/${shape.id}`]: () => new Promise(resolve => { complete = resolve; }),
     });
@@ -102,7 +102,7 @@ describe("LPS real shell authority and recovery", () => {
     await user.click(await screen.findByRole("button", { name: en.lps.edit }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.save }));
     currentMarker = "New organisation current record";
-    const me = lpsMe("director");
+    const me = lpsMe("expert");
     await act(async () => { client.setQueryData(meKey, { ...me, user: { ...me.user, organizationId: lpsId(9999) } }); });
     await screen.findAllByText(currentMarker);
     await act(async () => { complete(response(shape.record)); });
@@ -114,7 +114,7 @@ describe("LPS real shell authority and recovery", () => {
 
   it.each(shapes)("$path refuses a late read after an A-B-A transition even when React batches it", async shape => {
     let delayed = false, reads = 0, complete!: (value: Response) => void;
-    stubLps("director", { [`GET /api/v1/lps/${shape.api}`]: () => {
+    stubLps("expert", { [`GET /api/v1/lps/${shape.api}`]: () => {
       reads++;
       return delayed ? new Promise(resolve => { complete = resolve; }) : response(shape.body("Fresh A record"));
     } });
@@ -123,7 +123,7 @@ describe("LPS real shell authority and recovery", () => {
     delayed = true;
     await act(async () => { void client.invalidateQueries({ queryKey: ["lps"] }); });
     await waitFor(() => expect(reads).toBe(2));
-    const a = lpsMe("director"), b = { ...a, user: { ...a.user, organizationId: lpsId(9999) } };
+    const a = lpsMe("expert"), b = { ...a, user: { ...a.user, organizationId: lpsId(9999) } };
     await act(async () => { client.setQueryData(meKey, b); client.setQueryData(meKey, a); });
     await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
     await act(async () => { complete(response(shape.body("Forbidden late result"))); });
@@ -137,10 +137,10 @@ describe("LPS real shell authority and recovery", () => {
   });
 
   it.each(shapes.flatMap(shape => (["mfa", "responsibility"] as const).map(gate => ({ ...shape, gate }))))("$path hides cached facts when fresh $gate gate closes", async shape => {
-    stubLps("director");
+    stubLps("expert");
     renderRoute(shape.path, { routes, locale: "en" });
     await screen.findByRole("table");
-    const me = lpsMe("director");
+    const me = lpsMe("expert");
     await act(async () => { client.setQueryData(meKey, { ...me, gates: { ...me.gates, [shape.gate]: false } }); });
     await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
     expect(screen.queryByText(shape.marker)).toBeNull();

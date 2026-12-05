@@ -30,6 +30,7 @@ import { LpsDeleteDialog } from "@/features/lps/delete-dialog";
 import { LpsEntryEditor } from "@/features/lps/entry-editor";
 import { readOperatorLpsParams, operatorLpsRequest, changeOperatorLpsParams } from "@/features/lps-operator/params";
 import { LocalizationProjects, ProjectDetails, type ProjectDisplay } from "@/features/lps-operator/projects";
+import { busyRetryDelay, retryBusyRead } from "@/features/sme-tasks/busy-retry";
 import { ApiError } from "@/lib/api";
 import { meKey, useMe } from "@/lib/session";
 import { Button, buttonClass } from "@/portal/ui/button";
@@ -148,7 +149,9 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
     gcTime: 0,
     // Owner's remarks 03.12.2026: filters, sort and pages keep the shown rows until the answer (same proof and epoch).
     placeholderData: keepPreviousWithin([...scope, "list"]),
-    retry: false,
+    // ADM-02: `503 busy` is a bounded lock wait — repeated quietly twice before the error is shown.
+    retry: retryBusyRead,
+    retryDelay: busyRetryDelay,
     queryFn: async ({ signal }) => {
       const value = await read(url + "?" + listParams, signal);
       if (!observer) return lpsProjectListSchema.parse(value);
@@ -164,7 +167,8 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
     enabled: !verifying && allowed && !!query,
     gcTime: 0,
     placeholderData: keepPreviousWithin([...scope, "graph"]),
-    retry: false,
+    retry: retryBusyRead,
+    retryDelay: busyRetryDelay,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const value = await read(url + "/overview?" + params, signal);
       return (observer ? lpsObserverProjectOverviewSchema : lpsProjectOverviewSchema).parse(value);
@@ -209,6 +213,19 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
   };
   const error = [list, graph, facets, details, inner].find((q) => q.isError)?.error;
   const err = (e: unknown) => <ErrorState title={t(denied(e) ? "forbidden" : "unexpected")} onRetry={retry} />;
+  // ADM-02: a failed summary (overview or facets) stays in its own block with its own retry; the table, the search and
+  // the filters keep working on the list answer. A refusal (401/403/404/409) still closes the whole page above.
+  const summaryError = graph.error ?? facets.error;
+  const summaryFailure = summaryError ? (
+    <ErrorState
+      title={p("summaryError")}
+      action="lps-summary-retry"
+      onRetry={() => {
+        if (graph.isError) void graph.refetch();
+        if (facets.isError) void facets.refetch();
+      }}
+    />
+  ) : null;
   const close = () => {
     select(null);
     trigger.current?.focus({ preventScroll: true });
@@ -272,7 +289,8 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
               ]
             : undefined
         }
-        error={list.error || graph.error || facets.error ? err(error) : null}
+        error={list.error ? err(list.error) : null}
+        overviewError={summaryFailure}
         headerActions={
           editing ? (
             <div className="flex flex-wrap items-center gap-2">

@@ -103,7 +103,11 @@ export async function actorTransaction<T>(
   pool: pg.Pool,
   audit: AuditService,
   actor: AuthUser,
-  opts: { route: string; ip: string | null; action: Action; dataClass?: PolicyDataClass },
+  opts: {
+    route: string; ip: string | null; action: Action; dataClass?: PolicyDataClass;
+    /** Read-only work: the actor row is held FOR SHARE, so parallel reads of one actor do not queue (P1-12, ADM-02). */
+    read?: boolean;
+  },
   run: (tx: Database, queueDb: QueueDb) => Promise<T>,
 ): Promise<T> {
   return auditActorDenial(
@@ -115,7 +119,7 @@ export async function actorTransaction<T>(
       try {
         return await withQueueTransaction(pool, async (tx, queueDb) => {
           await boundLockWaits(tx);
-          await lockActor(tx, actor.id, undefined, opts.action,opts.dataClass);
+          await lockActor(tx, actor.id, undefined, opts.action,opts.dataClass, opts.read ? 'share' : 'no key update');
           return run(tx, queueDb);
         });
       } catch (error) {

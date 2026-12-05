@@ -22,19 +22,10 @@ const ref={id:r,code:'A',names:{en:'Group Alpha',ru:'Группа Альфа',kk
 const row={id,company:{id:r,name:'Fixture permitted company'},scopeDescription:'Full permitted product description\n'+ 'Long scope text. '.repeat(35),status:{...ref,code:'planning'},commodityGroups:[ref],regions:[],plannedLaunch:'Q4 2027 / Q1 2028',lastUpdatedOn:'2026-11-01'};
 const list={items:[row],total:1,offset:0,limit:50},dashboard={totalEntries:1,totalCompanies:1,statuses:[{reference:row.status,count:1}],commodityGroups:[{reference:ref,count:1}],regions:[{reference:null,count:1}]};
 const project={...row,potential:'high',manufacturerProfileId:null,commodityTypes:[ref]};
-// Owner decision 30.11.2026 (delta v1.4, instead of LPS-09): the operator's project card carries every field of the record.
-const details={sourceType:{...ref,code:'LC',names:{en:'Fixture programme',ru:'Программа',kk:'Бағдарлама'}},countries:[{...ref,code:'KZ',names:{en:'Fixture country',ru:'Страна',kk:'Ел'}}],
-  locations:[{city:'Fixture city',region:{...ref,code:'R1',names:{en:'Fixture region',ru:'Регион',kk:'Аймақ'}}}],investmentUsd:'1250000.5',newJobs:42,
-  contacts:[{fullName:'Fixture Contact',roleTitle:'Fixture manager',emails:['contact@fixture.local'],phones:['+77010000000']}],comment:'Fixture internal comment'};
-const projectDetail={...project,details};
-const sourceRow={rowId:r,batchId:id,sourceFilename:'Fixture LPS.xlsx',sourceSha256:'a'.repeat(64),rawSha256:'b'.repeat(64),
-  raw:{sheet:'LPS',row:7,cells:[{address:'B7',type:'s',value:'Fixture cell value',numericLexical:null,numberFormat:'',formula:null,comment:null,hyperlink:null}],flags:[],bin:null},
-  acceptedPlan:{id,outcome:'imported',reason:null,evidenceCells:['B7']}};
 const projectEndpoints={
  'GET /api/v1/lps/operator/projects':{body:{...list,items:[project]}},
  'GET /api/v1/lps/operator/projects/overview':{body:{...dashboard,commodityTypes:[{reference:ref,count:1}],potentialByStatus:[{statusId:row.status.id,potential:'high',count:1}]}},
- [`GET /api/v1/lps/operator/projects/${id}`]:{body:projectDetail},
- [`GET /api/v1/lps/operator/projects/${id}/source-evidence`]:{body:{entryId:id,total:1,offset:0,limit:50,items:[sourceRow]}},
+ [`GET /api/v1/lps/operator/projects/${id}`]:{body:project},
 };
 const me=(role:Role='operator',patch={})=>({user:{id,email:'fixture@lps.local',fullName:null,role,organizationId:r,organizationType:role==='operator'?'operator':role==='manufacturer'?'manufacturer':role==='observer'?'observer':'imbc',locale:'en',...patch},gates:{mfa:true,responsibility:true},homePath:role==='operator'?'/dashboard':'/catalog'});
 const routes=[{path:'/lps/operator',Component:OperatorLpsPage}];
@@ -103,36 +94,41 @@ describe('Human-approved LPS7 operator route',()=>{
   });
   it.each([{locale:'ru',i18n:ru},{locale:'kk',i18n:kk}] as const)('OP-04 localizes undecided launches on rows and in details ($locale)',async({locale,i18n})=>{
     const undecided={...project,plannedLaunch:'TBD'};
-    stub('operator',{...projectEndpoints,'GET /api/v1/lps/operator/projects':{body:{...list,items:[undecided]}},[`GET /api/v1/lps/operator/projects/${id}`]:{body:{...undecided,details}}});
+    stub('operator',{...projectEndpoints,'GET /api/v1/lps/operator/projects':{body:{...list,items:[undecided]}},[`GET /api/v1/lps/operator/projects/${id}`]:{body:undecided}});
     const {user}=renderRoute('/lps/operator',{locale});
     const table=await screen.findByRole('table');
     expect(within(table).getByText(i18n.lps.tbd)).toBeTruthy();
     await user.click(within(table).getByRole('button',{name:i18n.lpsOperator.openDetails.replace('{company}',row.company.name)}));
     const detail=await screen.findByRole('dialog',{name:row.company.name});
     expect(within(detail).getByText(i18n.lps.tbd)).toBeTruthy();
+    // P2-02: the localized «TBD» is shown whole in the table — the cell wraps instead of cutting it with «…».
+    expect(within(table).getByText(i18n.lps.tbd).closest('td')?.className).not.toContain('whitespace-nowrap');
   });
-  // Owner decision 30.11.2026 (delta v1.4): the server sums the financial fields for the operator too, so the tiles show.
-  it("shows the operator the portfolio tiles «Investment, USD» and «New jobs» from the server sums",async()=>{
-    const overview=projectEndpoints['GET /api/v1/lps/operator/projects/overview'].body;
-    stub("operator",{...projectEndpoints,'GET /api/v1/lps/operator/projects/overview':{body:{...overview,portfolio:{investmentUsd:'59000000',newJobs:350}}}});
-    renderRoute("/lps/operator",{locale:"en"});
-    const tile=await screen.findByText("350");
-    expect(tile.closest('[data-op04-metric="newJobs"]')).toBeTruthy();
-    expect(document.querySelector('[data-op04-metric="investmentUsd"] [data-op04-metric-value]')?.textContent).toContain("59");
+  // OBS-01 (owner decision 05.12.2026, instead of the server sums of 30.11.2026): the approved static «$59M+» and «350+»
+  // are the same on a full, a one-project and an empty selection, and no sum is read from the server.
+  it.each([['full',3],['one',1],['empty',0]] as const)("shows the static portfolio tiles «$59M+» and «350+» on a %s selection",async(_name,total)=>{
+    stub("operator",{...projectEndpoints,"GET /api/v1/lps/operator/projects":{body:{...list,items:total?[project]:[],total}}});
+    renderRoute("/lps/operator?q=Fixture",{locale:"en"});
+    await screen.findByText(en.lpsProjects.total);
+    await waitFor(()=>expect(document.querySelector('[data-op04-metric="investmentUsd"] [data-op04-metric-value]')?.textContent).toBe("$59M+"));
+    expect(document.querySelector('[data-op04-metric="newJobs"] [data-op04-metric-value]')?.textContent).toBe("350+");
+    expect(document.querySelector('[data-op04-metric="investmentUsd"]')?.textContent).toContain(en.lpsProjects.investment);
+    expect(document.querySelector('[data-op04-metric="newJobs"]')?.textContent).toContain(en.lpsProjects.jobs);
+    expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("7");
   });
   it("opens a project from the scope cell in the prototype detail panel and restores focus on Escape",async()=>{
-    stub("operator",projectEndpoints);const {user}=renderRoute("/lps/operator",{locale:"en"});
+    const calls=stub("operator",projectEndpoints);const {user}=renderRoute("/lps/operator",{locale:"en"});
     const table=await screen.findByRole("table");
     await user.click(within(table).getByText(/Full permitted product description/));
     const panel=await screen.findByRole("dialog",{name:row.company.name});
     expect(panel.getAttribute("data-panel-kind")).toBe("lps-detail");
-    // Owner decision 30.11.2026 (delta v1.4, instead of LPS-09): every field of the record and the project's attachments.
+    // P0-01 (owner decision 05.12.2026, instead of 30.11.2026): only the open projection — no record fields, no source
+    // workbook; the «Attachments» block names no file and no request for one is issued.
     expect(within(panel).getByRole("heading",{name:"Attachments"})).toBeTruthy();
-    expect((await within(panel).findAllByText("Fixture LPS.xlsx")).length).toBeGreaterThan(0);
-    expect(within(panel).getByText("Sheet LPS, row 7")).toBeTruthy();
-    expect(within(panel).getByText("Production site").nextElementSibling?.textContent).toBe("Fixture city, Fixture region");
-    for(const text of ["Fixture programme","Fixture country","Fixture Contact","Fixture manager","contact@fixture.local","+77010000000","Fixture internal comment","42"])
-      expect(within(panel).getByText(text),text).toBeTruthy();
+    expect(within(panel).getByText(en.lpsProjects.filesUnavailable)).toBeTruthy();
+    expect(within(panel).getByText("Production site").nextElementSibling?.textContent).toBe(en.lpsProjects.siteUnavailable);
+    expect(panel.textContent).not.toMatch(/xlsx|Sheet .*row|Fixture contact|@fixture\.local|\+7701/i);
+    expect(calls.mock.calls.some(([url])=>String(url).includes('source-evidence'))).toBe(false);
     expect(within(panel).getByText("01.11.2026")).toBeTruthy();
     expect(table.querySelector('th [data-op04-sort="updated"]')?.textContent).toBe("Updated");
     await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
@@ -156,16 +152,6 @@ describe('Human-approved LPS7 operator route',()=>{
     expect(total?.querySelector(".kpi-number")?.textContent).toBe("1");
     expect(document.querySelector("#op04-project-count")?.textContent).toMatch(/1/);
     expect(document.querySelector("#op04-project-count")?.textContent).not.toMatch(/12/);
-  });
-  it("has no portfolio tiles: the operator's projection carries no financial figures (roles-matrix 28.11, «Портфель»)", async () => {
-    stub("operator", projectEndpoints);
-    renderRoute("/lps/operator", { locale: "en" });
-    await screen.findByText(en.lpsProjects.total);
-    expect(screen.queryByText(en.lpsProjects.investment)).toBeNull();
-    expect(screen.queryByText(en.lpsProjects.jobs)).toBeNull();
-    expect(document.querySelector("[data-op04-metric]")).toBeNull();
-    expect(document.querySelector("#op04-kpi-strip")?.getAttribute("data-kpi-tiles")).toBe("5");
-    expect(document.body.textContent).not.toMatch(/\$59M|350\+/);
   });
   it("can reset a filtered empty project portfolio from its empty state",async()=>{
     stub("operator",{...projectEndpoints,"GET /api/v1/lps/operator/projects":{body:{...list,items:[],total:0}}});

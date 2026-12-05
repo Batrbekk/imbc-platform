@@ -863,18 +863,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect((await http.get(request, role)).status).toBe(403);
       }
 
-      // The guard permits this staff cookie; the persisted policy denies the write inside actorTransaction.
-      const updated = await pool.query(`update policy_rule set effect='deny'
-        where role='director' and data_class='g_lps' and action='lps.edit' and condition='none'`);
-      expect(updated.rowCount).toBe(1);
+      // P1-01 (owner decision 05.12.2026): the release has no director `lps.edit` row any more, so the staff cookie's
+      // write is refused by the persisted policy (before: a deny toggled on the director's allow row for this case).
+      const missing = await pool.query(`select 1 from policy_rule
+        where role='director' and data_class='g_lps' and action='lps.edit'`);
+      expect(missing.rowCount).toBe(0);
       const writePath = `/api/v1/lps/entries/${lps.entryId}`;
       const write = { companyId: randomUUID(), statusId: refs.planning, scopeDescription: 'Synthetic refusal' };
-      try {
-        expect((await http.send('PUT', writePath, 'director', write)).status).toBe(403);
-      } finally {
-        await pool.query(`update policy_rule set effect='allow'
-          where role='director' and data_class='g_lps' and action='lps.edit' and condition='none'`);
-      }
+      expect((await http.send('PUT', writePath, 'director', write)).status).toBe(403);
+      // Without the row the HTTP guard refuses before the service, with its own denial record.
+      expect(http.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+        userId: actors.director.id, action: 'lps.edit', objectType: 'route',
+        objectId: '/api/v1/lps/entries/:id', outcome: 'denied',
+      }));
       expect((await http.send('PUT', writePath, 'operator', write)).status).toBe(403);
       expect(http.audit.record).toHaveBeenCalledWith(expect.objectContaining({
         userId: actors.operator.id, action: 'lps.edit', objectType: 'route',
@@ -924,12 +925,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             return key(item.action, item.objectId);
           });
           const expected = getRoutes.filter(([role]) => role === targetRole).map(([, , route, action]) => key(action, route));
-          if (targetRole === 'director') expected.push(key('lps.edit', '/api/v1/lps/entries/:id'));
           for (const event of expected) expect(actual.filter((value: string) => value === event)).toHaveLength(1);
         }
       }
     });
-    it('appends full expert, administrator and director chronology without changing accepted evidence, resolutions or business values', async () => {
+    // P1-01 (owner decision 05.12.2026): the director reads the chronology but no longer records decisions; the third
+    // revision is the expert's again (before: the director's).
+    it('appends full expert and administrator chronology, read by the director too, without changing accepted evidence, resolutions or business values', async () => {
       const frozen = async () =>
         (
           await pool.query(
@@ -950,7 +952,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const decisions = [
         { role: 'expert', decision: 'First review of synthetic source discrepancy' },
         { role: 'administrator', decision: 'Administrative clarification of the source row' },
-        { role: 'director', decision: 'Final decision on this synthetic source row' },
+        { role: 'expert', decision: 'Final decision on this synthetic source row' },
       ] as const;
       const all: any[] = [];
       let first: ReturnType<typeof sourceDecision> | undefined;
@@ -970,11 +972,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         all.push(saved);
       }
       expect(await response(await http.send('POST', resolutionsPath(), 'expert', first))).toEqual(all[0]);
+      expect((await http.send('POST', resolutionsPath(), 'director', sourceDecision('director', 'Refused director decision', all[2].id))).status).toBe(403);
       const changed = await http.send('POST', resolutionsPath(), 'expert', { ...first, decision: 'Altered replay' });
       expect(changed.status).toBe(409);
       expect(await changed.json()).toMatchObject({ code: 'lps_evidence_operation_reused' });
       const stale = await http.send(
-        'POST', resolutionsPath(), 'director', sourceDecision('director', 'Outdated head', all[0].id),
+        'POST', resolutionsPath(), 'administrator', sourceDecision('administrator', 'Outdated head', all[0].id),
       );
       expect(stale.status).toBe(409);
       expect(await stale.json()).toMatchObject({ code: 'lps_evidence_conflict' });
@@ -1015,7 +1018,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const target = resolutionsPath(lps.mergedRowId);
       const writes = await Promise.all([
         http.send('POST', target, 'administrator', sourceDecision('administrator', 'First concurrent candidate')),
-        http.send('POST', target, 'director', sourceDecision('director', 'Second concurrent candidate')),
+        http.send('POST', target, 'expert', sourceDecision('expert', 'Second concurrent candidate')),
       ]);
       expect(writes.map((r) => r.status).sort()).toEqual([201, 409]);
       const settled = await response(writes.find((r) => r.status === 201)!);
@@ -1034,10 +1037,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         code: '23514',
       });
       await expect(pool.query('truncate lps_source_resolution')).rejects.toMatchObject({ code: '23514' });
-      expect((await http.send('DELETE', `/api/v1/lps/entries/${lps.entryId}`, 'director')).status).toBe(204);
+      // P1-01: the director cannot delete a project; the expert does.
+      expect((await http.send('DELETE', `/api/v1/lps/entries/${lps.entryId}`, 'director')).status).toBe(403);
+      expect((await http.send('DELETE', `/api/v1/lps/entries/${lps.entryId}`, 'expert')).status).toBe(204);
       expect((await http.get(evidencePath(), 'expert')).status).toBe(404);
       expect((await http.get(target, 'administrator')).status).toBe(404);
-      const afterDeletion = await http.send('POST', target, 'director', sourceDecision('director', 'Decision after deletion'));
+      const afterDeletion = await http.send('POST', target, 'expert', sourceDecision('expert', 'Decision after deletion'));
       expect(afterDeletion.status).toBe(404);
       expect(
         (await pool.query('select count(*)::int as n from lps_source_resolution where lps_entry_id=$1', [lps.entryId]))

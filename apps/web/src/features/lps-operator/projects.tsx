@@ -1,4 +1,4 @@
-import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectDetails, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
+import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
 import { Refreshing } from "@/portal/ui/refreshing";
 import { SkeletonTable } from "@/portal/ui/skeleton";
 import { Fragment, type ReactNode, type MouseEvent, type CSSProperties, useEffect, useEffectEvent, useState } from "react";
@@ -18,12 +18,12 @@ import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { PAGE_SIZES } from "@/portal/ui/table-layout";
 import { SortGlyph } from "@/portal/ui/data-table";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
-import { operatorLpsName, operatorProjectSite, useLaunchText, useStageName } from "./name";
+import { operatorLpsName, useLaunchText, useStageName } from "./name";
 
 export type ProjectDisplay = Pick<LpsProject,"id"|"scopeDescription"|"status"|"regions"|"commodityTypes"|"potential"|"plannedLaunch"|"manufacturerProfileId"> & {
   company: {name:string}; lastUpdatedOn?:LpsProject["lastUpdatedOn"];
 };
-type ProjectFigures = Pick<LpsProjectOverview,"totalEntries"|"statuses"|"regions"|"commodityTypes"|"potentialByStatus"|"portfolio">;
+type ProjectFigures = Pick<LpsProjectOverview,"totalEntries"|"statuses"|"regions"|"commodityTypes"|"potentialByStatus">;
 const stages = [
   ["planning", "calendar-blank"], ["in_process", "gear"], ["localized", "check-circle"], ["on_hold", "pause-circle"],
 ] as const;
@@ -31,7 +31,8 @@ const columns = ["company", "scopeDescription", "regions", "status", "potential"
 const tableCell = {
   company:"py-3.5 px-4 whitespace-nowrap", scopeDescription:"py-3.5 px-3.5 text-slate-900 font-medium max-w-[250px]",
   regions:"py-3.5 px-3.5 max-w-[260px]",status:"py-3.5 px-3.5 whitespace-nowrap",potential:"py-3.5 px-3.5 whitespace-nowrap",
-  plannedLaunch:"py-3.5 px-3.5 text-slate-800 font-medium tabular-nums whitespace-nowrap",lastUpdatedOn:"py-3.5 px-3.5 text-right text-slate-500 tabular-nums whitespace-nowrap text-[12.5px]",
+  // P2-02: «Срок не определён» / «Мерзімі анықталмаған» and quarter ranges are shown whole — they wrap, never end in «…».
+  plannedLaunch:"py-3.5 px-3.5 text-slate-800 font-medium tabular-nums [text-wrap:balance]",lastUpdatedOn:"py-3.5 px-3.5 text-right text-slate-500 tabular-nums whitespace-nowrap text-[12.5px]",
 };
 const pageButtons = ["table", "cards"] as const;
 type Facet = "commodityTypeIds" | "regionIds" | "statusIds" | "potentials";
@@ -76,23 +77,15 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
     return {code, icon, status, count, buckets};
   });
   const max = Math.max(1, ...groups.map(group=>group.count));
-  // Portfolio tiles: sums of the selected projects from the server — IMBC staff and, by the owner decisions 30.11.2026
-  // and 03.12.2026, the operator and the observer (only the totals: the observer's project card has no financial field).
-  const portfolio = overview.portfolio;
-  const investment = (value: string | null) => {
-    const amount = value === null ? NaN : Number(value);
-    if (!Number.isFinite(amount)) return "—";
-    const scaled = (divisor: number) => format.number(Math.round(amount / divisor * 10) / 10);
-    return amount >= 1e9 ? t("investmentBillions", { amount: scaled(1e9) })
-      : amount >= 1e6 ? t("investmentMillions", { amount: scaled(1e6) })
-        : t("investmentAmount", { amount: format.number(Math.round(amount)) });
-  };
+  // OBS-01 (owner decision 05.12.2026): the approved static portfolio figures of the design (`shared-views.js`), the same
+  // for every role and every selection — full, one project or empty. No sum of the selection: it disclosed closed figures.
+  const portfolio = [["investmentUsd", "investment", "currency-dollar", "$59M+"], ["newJobs", "jobs", "users", "350+"]] as const;
   const choose = (id: string, value?: LpsPotential) => change({statusIds:[id],potentials:value?[value]:null});
   const active = (id: string | undefined, level?: LpsPotential) => query.statusIds.length===1&&query.statusIds[0]===id
     && (level?query.potentials.length===1&&query.potentials[0]===level:!query.potentials.length);
   const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}</dl>;
   return <div id="op04-lps-summary" className="space-y-4"><div className="lps-dashboard" data-lps-dashboard="lps">
-    <div id="op04-kpi-strip" className="lps-kpi-grid" data-kpi-tiles={portfolio?7:5}>
+    <div id="op04-kpi-strip" className="lps-kpi-grid" data-kpi-tiles={7}>
       <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" onClick={clear}>
         <span className="project-kpi-label"><span>{t("total")}</span><Icon name="stack"/></span><span className="kpi-number">{format.number(total)}</span>
       </button>
@@ -100,14 +93,9 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
         <span className="project-kpi-label"><span>{status?stageName(status):t(`stages.${code}`)}</span><Icon name={icon}/></span>
         <span className="kpi-number">{format.number(count)}</span>
       </button>)}
-      {portfolio&&<>
-        <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric="investmentUsd" title={t("showAll")} onClick={clear}>
-          <span className="project-kpi-label"><span>{t("investment")}</span><Icon name="currency-dollar"/></span><span className="kpi-number" data-op04-metric-value="">{investment(portfolio.investmentUsd)}</span>
-        </button>
-        <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric="newJobs" title={t("showAll")} onClick={clear}>
-          <span className="project-kpi-label"><span>{t("jobs")}</span><Icon name="users"/></span><span className="kpi-number" data-op04-metric-value="">{portfolio.newJobs===null?"—":format.number(portfolio.newJobs)}</span>
-        </button>
-      </>}
+      {portfolio.map(([metric, label, icon, value])=><button key={metric} type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric={metric} title={t("showAll")} onClick={clear}>
+        <span className="project-kpi-label"><span>{t(label)}</span><Icon name={icon}/></span><span className="kpi-number" data-op04-metric-value="" translate="no">{value}</span>
+      </button>)}
     </div>
     <div className="lps-dashboard-lower">
       <div className="lps-dashboard-chart"><h3 className="font-heading text-[14.5px] font-bold text-slate-900">{t("progress")}</h3>
@@ -217,11 +205,13 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusin
   </>}</MobileFilterDrawer>;
 }
 
-export function LocalizationProjects({ query, items, total, overview, facets, pending, busy=false, cards, change, clear, open, error, hideBusinessDate=false, headerActions, navigation, rowActions }: {
+export function LocalizationProjects({ query, items, total, overview, facets, pending, busy=false, cards, change, clear, open, error, overviewError, hideBusinessDate=false, headerActions, navigation, rowActions }: {
   query: LpsProjectQuery; items: ProjectDisplay[]; total?: number; overview:ProjectFigures|null; facets:ProjectFigures|null;
   /** First answer missing: skeleton. `busy` — a new selection is loading over the shown rows (owner's remarks 03.12.2026). */
   pending:boolean; busy?:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
   open:(id:string,trigger:HTMLElement)=>void; error:ReactNode; hideBusinessDate?:boolean; headerActions?:ReactNode;
+  /** ADM-02: a failed summary in its own block, in place of the KPI and the stage chart; the register below keeps working. */
+  overviewError?:ReactNode;
   /** Вкладки раздела под заголовком (у администратора — «Производители / Локализация» каталога, прототип). */
   navigation?:ReactNode;
   /** Extra row-menu items of a role that edits the register (SME: «Изменить», «Удалить»). */
@@ -261,7 +251,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
     <div className="page-header flex flex-wrap items-center justify-between gap-4"><div><h1 className="page-title" id="op04-title">{t("title")}</h1><p id="op04-project-count" data-cabinet-result="lps-open-projects" className="section-subtitle">{total!==undefined?t("count",{count:total,total:format.number(total)}):t("subtitle")}</p></div>{headerActions}</div>
     {navigation}
     {error}
-    {overview&&facets&&total!==undefined&&<ProjectOverview overview={overview} facets={facets} total={total} query={query} change={change} clear={clear}/>}
+    {overviewError?<div data-lps-summary-error="">{overviewError}</div>:overview&&facets&&total!==undefined&&<ProjectOverview overview={overview} facets={facets} total={total} query={query} change={change} clear={clear}/>}
     <ProjectFilters query={query} facets={facets} change={change} clear={clear} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>
     <Refreshing busy={busy} dim className="imbc-card overflow-hidden"><div id="op04-data-container">
       {pending&&(isMobile?<MobileCardSkeleton cards={3}/>:<SkeletonTable rows={6} columns={visibleColumns.length}/>)}
@@ -312,10 +302,10 @@ function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:num
 }
 
 /**
- * `details` and `attachments` — the operator's full record (owner decision 30.11.2026, delta v1.4, instead of LPS-09):
- * the production site from the record's locations and the project's attachments in the design's «Вложения» block.
+ * P0-01 (owner decision 05.12.2026, instead of 30.11.2026): the operator's card is the open projection — no production
+ * site, investment, contacts, comment or source workbook; the «Вложения» block names no file it may not open.
  */
-export function ProjectDetails({ row, close, status, audience="operator", internal, actions, details, attachments }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode; details?:LpsProjectDetails; attachments?:ReactNode }) {
+export function ProjectDetails({ row, close, status, audience="operator", internal, actions }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), launch=useLaunchText(), locale=useLocale(), format=useFormat();
   const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ")||"—";
   return <Panel open onClose={close} title={row?.company.name??legacy("details")} kind="lps-detail" eyebrow={t("projectDetail")} icon="factory"
@@ -332,11 +322,11 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
         </div>
       </div>
       {/* OP-04/LPS-09: no absent field is evidence of an empty internal record. */}
-      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],...(audience==="operator"?[["site",details?operatorProjectSite(details,locale)||t("notSpecified"):t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
+      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],...(audience==="operator"?[["site",t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
       {internal}
-      {attachments??(audience!=="observer"&&<section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
+      {audience!=="observer"&&<section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
         <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><p className="p-4 text-xs text-slate-500">{t("filesUnavailable")}</p></div>
-      </section>)}
+      </section>}
     </div>:<p role="status">{legacy("loading")}</p>)}
   </Panel>;
 }

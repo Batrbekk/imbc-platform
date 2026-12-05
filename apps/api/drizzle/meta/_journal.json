@@ -883,6 +883,13 @@
       "when": 1796011063317,
       "tag": "0125_notice_self_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1796011064317,
+      "tag": "0126_lps_kk_wording",
+      "breakpoints": true
     }
   ]
 }

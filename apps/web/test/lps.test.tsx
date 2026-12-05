@@ -19,8 +19,9 @@ describe("LPS producer-independent register", () => {
     renderRoute("/lps", { routes, locale: "en" });
     if (["expert", "administrator", "director"].includes(role)) {
       expect(await screen.findByText(LPS_COMPANY.name)).toBeTruthy();
-      expect(Boolean(screen.queryByRole("button", { name: en.lps.newEntry }))).toBe(["expert", "administrator", "director"].includes(role));
-      expect(Boolean(screen.queryByRole("button", { name: en.lps.edit }))).toBe(["expert", "administrator", "director"].includes(role));
+      // P1-01 (owner decision 05.12.2026): the director reads the register without change controls.
+      expect(Boolean(screen.queryByRole("button", { name: en.lps.newEntry }))).toBe(["expert", "administrator"].includes(role));
+      expect(Boolean(screen.queryByRole("button", { name: en.lps.edit }))).toBe(["expert", "administrator"].includes(role));
       expect(screen.queryByText(/NDA/)).toBeNull();
     } else {
       expect(await screen.findByText(en.lps.errors.forbidden)).toBeTruthy();
@@ -43,7 +44,8 @@ describe("LPS producer-independent register", () => {
     expect(document.body.textContent).not.toContain(lpsId(40));
     expect(document.body.textContent).not.toContain("MISSING_MESSAGE");
   });
-  it.each(LPS_STAFF_ROLES.flatMap(role => (["en", "ru", "kk"] as const).map(locale => ({role,locale}))))("$role saves full staff business fields in $locale without replacing business date", async ({role,locale}) => {
+  // P1-01: only the LPS editors (SME, administrator) save; the director has no editor (before: all three staff roles).
+  it.each(LPS_STAFF_ROLES.filter(role => role !== "director").flatMap(role => (["en", "ru", "kk"] as const).map(locale => ({role,locale}))))("$role saves full staff business fields in $locale without replacing business date", async ({role,locale}) => {
     const t={en,ru,kk}[locale].lps;
     let current={...LPS_ENTRY};
     const calls=stubLps(role,{

@@ -42,13 +42,15 @@ const current = sql`n.archived_at is null and n.state='published' and(n.profile_
  * Company and object are the fields every news reader (operator, observer, director) already reads in the projects
  * (lps_observer_open_project, LPS-09). Read time only: stored items and the editorial copy are not changed.
  */
-const PROJECT_AUTO_HEADING = { kk: 'Оқшаулау жобасы жарияланды', ru: 'Опубликован проект локализации', en: 'Localization project published' };
+const PROJECT_AUTO_HEADING = { kk: 'Жергіліктендіру жобасы жарияланды', ru: 'Опубликован проект локализации', en: 'Localization project published' };
+// P2-02 (0124): the kk heading of 0068/0123 before «Жергіліктендіру»; an item stored with it is still the automatic heading.
+const PROJECT_AUTO_HEADING_0068 = { ...PROJECT_AUTO_HEADING, kk: 'Оқшаулау жобасы жарияланды' };
 const PROJECT_HEADING = { kk: 'Жаңа жергіліктендіру жобасы', ru: 'Новый проект по локализации', en: 'New localization project' };
 const projectTitle = (l: string) => sql`(select ${JSON.stringify(PROJECT_HEADING)}::jsonb->>${l}||': '||lc.name||' — '||
  left(regexp_replace(btrim(lp.scope_description),'[[:space:]]+',' ','g'),120)
  from lps_entry lp join lps_company lc on lc.id=lp.lps_company_id where 'project:'||lp.id::text=n.event_key)`;
 const publicTitle = (l: string) => sql`case when n.source='auto' and n.trigger_type='project'
- and n.title_i18n=${JSON.stringify(PROJECT_AUTO_HEADING)}::jsonb then coalesce(${projectTitle(l)},n.title_i18n->>${l}) else n.title_i18n->>${l} end`;
+ and n.title_i18n in(${JSON.stringify(PROJECT_AUTO_HEADING)}::jsonb,${JSON.stringify(PROJECT_AUTO_HEADING_0068)}::jsonb) then coalesce(${projectTitle(l)},n.title_i18n->>${l}) else n.title_i18n->>${l} end`;
 const publicItem = (
   l: string,
 ) => sql`jsonb_build_object('id',n.id,'category',n.category,'trigger',n.trigger_type,'source',n.source,'company',

@@ -4496,10 +4496,7 @@
     "count": "{count, plural, one {{total} project} other {{total} projects}}",
     "total": "Total Projects",
     "investment": "Investments, USD",
-    "investmentAmount": "${amount}",
-    "investmentMillions": "${amount}M",
-    "investmentBillions": "${amount}B",
-    "jobs": "New jobs",
+    "jobs": "New Jobs",
     "progress": "Progress by Stage",
     "guide": "Project Potential",
     "status": "Stage",
@@ -4564,9 +4561,7 @@
     "site": "Production site",
     "siteUnavailable": "Not provided",
     "filesUnavailable": "Attachment information is not available in this view.",
-    "emptyAttachments": "This project has no attachments yet",
-    "attachmentRow": "Sheet {sheet}, row {number}",
-    "attachmentsShown": "Shown {shown} of {total}"
+    "summaryError": "Could not load the project summary. The register below is available."
   },
   "lpsOperator": {
     "title": "Localization project register",

@@ -1092,8 +1092,7 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
       'tier.read': 'all', // Tier, AGAR, and CDP: view
       'tier.read_products': 'all',
       'focal_point.read': 'all',
-      'lps.read': 'all',
-      'lps.edit': 'all',
+      'lps.read': 'all', // P1-01 (owner decision 05.12.2026): extended reading of LPS projects, no editing
       'lps.dashboard': 'all',
       'imbc_assessment.read': 'all', // B12: the company percent and the band selection, no writing
       'imbc_assessment.filter': 'all',
@@ -1253,11 +1252,12 @@ describe('PolicyMatrix (раздел 4 v1.3; GEN-03, GEN-04, GEN-10, GEN-13)', (
     expect(PRE_ADMIN_PORTAL_POLICY_RULES.some((r) => r.action === 'external_sync.run')).toBe(false);
   });
 
-  it('директор изменяет только LPS, остальные записи только читает (GEN-04/LPS-03 073)', () => {
+  // P1-01 (owner decision 05.12.2026, instead of GEN-04/LPS-03 073): the director no longer edits LPS either.
+  it('директор только читает: ни одного действия записи, включая LPS (P1-01)', () => {
     const writes = Object.keys(POLICY_MATRIX.director).filter((a) =>
       /\.(edit|manage|verify|validate|write|send|answer|reply|take|assign|run|invite|request)$/.test(a),
     );
-    expect(writes).toEqual(['lps.edit']);
+    expect(writes).toEqual([]);
   });
 
   it('оператор видит только видимые профили и не видит прогноз (OPR-01)', () => {

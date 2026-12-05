@@ -4,6 +4,8 @@ import { POLICY_ACTIONS, policyDefaultClass } from '../src/policy-actions.js';
 import { POLICY_MATRIX } from '../src/policy.js';
 import {
   compilePolicyMatrix,
+  DIRECTOR_LPS_EDIT_RULE,
+  PRE_ADMIN_PORTAL_POLICY_RULES,
   policyRuleKey,
   policyScopeFor,
   RELEASE_POLICY_RULES,
@@ -30,14 +32,18 @@ describe('GEN-10 release policy dataset / LPS-01–09', () => {
       }
     },
   );
-  it('grants full LPS CRUD to all three IMBC staff, preserving operator read intent and other domains', () => {
+  // P1-01 (owner decision 05.12.2026): the director reads LPS projects but no longer edits them; SME and the administrator
+  // keep full CRUD. Replaces «full LPS CRUD to all three IMBC staff»; earlier stages keep the director's row.
+  it('grants LPS CRUD to the SME and the administrator, read only to the director, preserving operator read intent', () => {
     for (const role of ROLES) {
       expect(compiled[role]['lps.read']).toBe(['expert', 'administrator', 'operator', 'director'].includes(role) ? 'all' : undefined);
       expect(compiled[role]['lps.dashboard']).toBe(
         ['expert', 'administrator', 'operator', 'director'].includes(role) ? 'all' : undefined,
       );
-      expect(compiled[role]['lps.edit']).toBe(['expert', 'administrator', 'director'].includes(role) ? 'all' : undefined);
+      expect(compiled[role]['lps.edit']).toBe(['expert', 'administrator'].includes(role) ? 'all' : undefined);
     }
+    expect(compilePolicyMatrix(PRE_ADMIN_PORTAL_POLICY_RULES).director['lps.edit']).toBe('all');
+    expect(RELEASE_POLICY_RULES).not.toContain(DIRECTOR_LPS_EDIT_RULE);
     expect(policyScopeFor(RELEASE_POLICY_RULES, 'administrator', 'lps.edit', 'e_administration')).toBeNull();
     expect(policyScopeFor(RELEASE_POLICY_RULES, 'operator', 'lps.read', 'a_register')).toBeNull();
   });
