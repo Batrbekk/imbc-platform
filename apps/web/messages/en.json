@@ -1796,12 +1796,12 @@
     "resendIn": "Resend code in {time}",
     "deliveryHint": "If the email has not arrived, check your spam folder and the address above.",
     "developmentCode": "Test account: use code 000000. No email is sent.",
-    "developmentSentElsewhereWait": "Test account: code 000000 has not been issued for this sign-in yet — the previous sign-in requested a code less than a minute ago. You can refresh the code in {seconds}s.",
-    "developmentSentElsewhere": "Test account: code 000000 has not been issued for this sign-in yet. Select “Refresh code”.",
+    "developmentSentElsewhereWait": "Test account: code 000000 has not been issued for this sign-in yet — the previous sign-in requested a code less than a minute ago. You can resend the code in {seconds}s.",
+    "developmentSentElsewhere": "Test account: code 000000 has not been issued for this sign-in yet. Select “Resend code”.",
     "developmentSendError": "We could not prepare the code. Please try again.",
     "developmentTooSoon": "Codes have been requested too often. Please wait before trying again.",
-    "developmentResend": "Refresh code",
-    "developmentResendIn": "Refresh code in {seconds}s"
+    "developmentResend": "Resend code",
+    "developmentResendIn": "Resend code in {seconds}s"
   },
   "initialNda": {
     "title": "Non-disclosure agreement",
@@ -2919,7 +2919,7 @@
     "publishedEarlierNotice": "Operators see the previously accepted version of the profile. Corrected sections become visible after IMBC checks them again.",
     "surveyed": "Inspected by IMBC",
     "overview": "Overview",
-    "viewAsOperator": "View as an Operator",
+    "viewAsOperator": "View as Operators",
     "previewCard": "Preview company page",
     "previewPublished": "Preview mode: this is how Operators see your profile",
     "previewHidden": "Preview mode: this is how Operators will see your profile once IMBC completes its checks",
