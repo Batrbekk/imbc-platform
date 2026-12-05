@@ -160,7 +160,7 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
   // P1-09: the list's total tells before the request whether one CSV can hold the selection.
   const overLimit = !!data && data.total > AUDIT_EXPORT_MAX_ROWS;
   const exportFile = async () => {
-    if (!query || !data || overLimit || current.current || mobile) return;
+    if (!query || !data || !data.total || overLimit || current.current || mobile) return;
     const proof = catalogSessionProof(client, authority.identity, authority.proof);
     if (!proof) return;
     const req = new AbortController();
@@ -218,15 +218,25 @@ export function AdminAuditWorkspace({ authority }: { authority: CatalogAuthority
     }
   };
   // `desktopButton` прототипа: выгрузка только на компьютере (NFR-14).
+  // C-48 (SYS-05): an empty selection has nothing to export — the button is off and says why.
+  const nothing = !!data && data.total === 0;
   const exportButton =
     !mobile && data ? (
-      <Button
-        label={t(download === "pending" ? "exporting" : "export")}
-        icon="download-simple"
-        disabled={download === "pending" || overLimit}
-        aria-describedby={overLimit ? "admin-audit-export-limit" : undefined}
-        onClick={() => void exportFile()}
-      />
+      <>
+        <Button
+          label={t(download === "pending" ? "exporting" : "export")}
+          icon="download-simple"
+          disabled={download === "pending" || overLimit || nothing}
+          title={nothing ? t("exportEmpty") : undefined}
+          aria-describedby={overLimit ? "admin-audit-export-limit" : nothing ? "admin-audit-export-empty" : undefined}
+          onClick={() => void exportFile()}
+        />
+        {nothing ? (
+          <span id="admin-audit-export-empty" className="sr-only">
+            {t("exportEmpty")}
+          </span>
+        ) : null}
+      </>
     ) : undefined;
 
   const failed = (err: unknown, retry: () => void) => (
