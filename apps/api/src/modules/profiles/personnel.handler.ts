@@ -25,9 +25,14 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
 
   preserveOmitted(input: PersonnelWrite, stored: PersonnelWrite): PersonnelWrite {
     const parsed = this.parse({...input,citizenCount:input.citizenCount===undefined ? stored.citizenCount??null : input.citizenCount});
-    // P1-№6: the current editor no longer sends the residency count; the stored value is kept as it was, without
-    // re-checking it against a total the manufacturer can no longer relate it to on screen.
-    return { ...parsed, nonresidentCount: input.nonresidentCount === undefined ? (stored.nonresidentCount ?? null) : parsed.nonresidentCount };
+    if (input.nonresidentCount !== undefined) return parsed;
+    // P1-№6: the current editor no longer sends the residency count. The stored value is kept while it still fits the
+    // total; a lower total makes the retired figure impossible, so it is cleared instead of blocking the save with an
+    // error at a field the manufacturer no longer sees.
+    const counts = [parsed.managersCount, parsed.engineersCount, parsed.productionWorkersCount];
+    const total = counts.every((count) => count !== null) ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null;
+    const kept = stored.nonresidentCount ?? null;
+    return { ...parsed, nonresidentCount: kept !== null && total !== null && kept > total ? null : kept };
   }
 
   private async row(tx: Database, context: SectionContext) {
