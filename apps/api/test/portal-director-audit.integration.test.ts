@@ -147,7 +147,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
       const v = directorAuditDetailSchema.parse(await res.json());
       expect(v.actor).toMatchObject({ role: 'expert', name: oldName, identitySource: 'event' });
       expect(v.changes).toEqual([{ field: 'status', before: 'draft', after: 'verified' }]);
-      expect(JSON.stringify(v)).not.toMatch(/192\.0\.2|hidden-metadata|internal-only|private|Renamed/);
+      // P1-08 (owner's decision 05.12.2026): the director's event card carries the IP; never the hidden metadata.
+      expect(v.ip).toBe('192.0.2.1');
+      const { ip: _ip, ...rest } = v;
+      expect(JSON.stringify(rest)).not.toMatch(/192\.0\.2|hidden-metadata|internal-only|private|Renamed/);
     } finally {
       await pool.query("update user_accounts set role='expert',full_name=$2 where id=$1", [actors.expert.id, oldName]);
     }

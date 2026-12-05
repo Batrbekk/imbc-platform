@@ -264,8 +264,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     const notes = '/api/v1/profiles/' + profile + '/operator-activity';
     const input = { kind: 'note', text: 'Synthetic operator note', attachmentIds: [] };
     const note = workRowSchema.parse(await (await req('operator', '', 'POST', input, randomUUID())).json());
-    const denials = async (actor: AuthUser) => Number((await pool.query(
-      "select count(*) from audit_entries where user_id=$1 and outcome='denied' and object_type='route'", [actor.id])).rows[0].count);
+    // The HTTP stand records SessionGuard refusals in its audit stub (support/http.ts).
+    const denials = async (actor: AuthUser) => http.audit.record.mock.calls
+      .filter(([e]) => (e as { userId?: string; outcome?: string }).userId === actor.id && (e as { outcome?: string }).outcome === 'denied').length;
     for (const actor of ['expert', 'director'] as const) {
       const before = await denials(actors[actor]!);
       const response = await http.get(notes + '?kind=note', actor);

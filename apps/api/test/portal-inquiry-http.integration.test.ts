@@ -215,8 +215,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
     for (const role of ['administrator', 'observer']) expect((await req(role, '/' + id)).status).toBe(403);
     // P1-02 (owner's decision 05.12.2026, instead of IMBC-18 read-only of 01.12.2026): the IMBC General Director has no
     // register and no correspondence — every read and write is 403 with a denial record, and no body leaves.
-    const denials = async () => Number((await pool.query(
-      "select count(*) from audit_entries where user_id=$1 and outcome='denied'", [users.director!.id])).rows[0].count);
+    // The HTTP stand records SessionGuard refusals in its audit stub (support/http.ts).
+    const denials = async () => http.audit.record.mock.calls
+      .filter(([e]) => (e as { userId?: string; outcome?: string }).userId === users.director!.id && (e as { outcome?: string }).outcome === 'denied').length;
     const deniedBefore = await denials();
     const read = await req('director', '/' + id);
     expect(read.status).toBe(403);
