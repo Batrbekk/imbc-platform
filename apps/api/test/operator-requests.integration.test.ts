@@ -371,14 +371,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(row.replied_by).toBeNull();
       expect(row.section_kind).toBe("main_information");
       expect((await counts()).n).toBe(0);
-      const issues = (await s.reconciliation(actors.director, {})) as {
+      // P1-02 (owner's decision 05.12.2026): the reconciliation of the earlier register is the SME's; the director is refused.
+      const issues = (await s.reconciliation(actors.expert, {})) as {
         items: unknown[];
       };
       expect(issues.items).toHaveLength(3);
+      await expect(s.reconciliation(actors.director, {})).rejects.toMatchObject({ code: "forbidden" });
       const mapped=await s.read(actors.operator,"imbc_request","operator",String(legacy[4]!.id));expect(mapped).toMatchObject({reply:legacy[4]!.reply,repliedAt:"2026-10-02T01:02:03.654321Z"});
       const invalid=(await pool.query("select issue_codes from request_legacy_mapping where source_id=$1",[legacy[5]!.id])).rows[0];expect(invalid.issue_codes).toContain("timestamp_invalid");
     });
-    it("six-role HTTP list boundaries use explicit class and director cannot answer", async () => {
+    it("six-role HTTP list boundaries use explicit class; the director has no register and cannot answer (P1-02)", async () => {
       const h = await startHttp({
         controllers: Object.values(controllers),
         providers: [{ provide: OperatorRequestsService, useValue: s }],
@@ -392,10 +394,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(
           (await h.get("/api/v1/manufacturer/operator-requests", role)).status,
         ).toBe(role === "manufacturer" ? 200 : 403);
+        // P1-02 (owner's decision 05.12.2026, instead of IMBC-18 «director sees every request»): only the SME.
         expect((await h.get("/api/v1/imbc/imbc-requests", role)).status).toBe(
-          ["expert", "director"].includes(role) ? 200 : 403,
+          role === "expert" ? 200 : 403,
+        );
+        expect((await h.get("/api/v1/imbc/operator-requests", role)).status).toBe(
+          role === "expert" ? 200 : 403,
         );
       }
+      // Each refusal of the director is a denial record of the HTTP boundary (SessionGuard).
+      const directorDenials = h.audit.record.mock.calls.filter(([e]) =>
+        (e as { userId?: string; outcome?: string }).userId === actors.director.id && (e as { outcome?: string }).outcome === "denied");
+      expect(directorDenials.length).toBeGreaterThanOrEqual(4);
       const row = (await sendImbc()) as { id: string; updatedAt: string };
       expect(
         (
@@ -421,9 +431,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const visible=await s.list(actors.operator,'operator_request','operator',{capabilityProfileId:g.profile}) as {total:number;capabilities:{canSend:boolean;canReplay:boolean}};
       const absent=await s.list(actors.operator,'operator_request','operator',{capabilityProfileId:hidden.profile}) as typeof visible;
       expect(visible.capabilities.canSend).toBe(true);expect(absent.capabilities).toMatchObject({canSend:false,canReplay:true});expect(absent.total).toBe(visible.total);
-      await expect(s.list(actors.director,'operator_request','staff',{capabilityProfileId:g.profile})).rejects.toMatchObject({code:'validation'});
+      await expect(s.list(actors.expert,'operator_request','staff',{capabilityProfileId:g.profile})).rejects.toMatchObject({code:'validation'});
+      // P1-02 (05.12.2026): the director reads no request at all, before any validation.
+      await expect(s.list(actors.director,'operator_request','staff',{capabilityProfileId:g.profile})).rejects.toMatchObject({code:'forbidden'});
       await expect(s.list(actors.manufacturer,'operator_request','manufacturer',{capabilityProfileId:g.profile})).rejects.toMatchObject({code:'validation'});
-      const before=await counts();const read=await s.readCurrent(actors.director,'imbc_request','staff',String(legacy[4]!.id));expect(read.capabilities).toEqual({canSend:false,canReply:false,canAnswer:false,canReplay:false});expect(await counts()).toEqual(before);
+      const before=await counts();const read=await s.readCurrent(actors.expert,'imbc_request','staff',String(legacy[4]!.id));// The SME answers IMBC requests (imbc_request.answer), so a replay of an own answer stays possible; this closed request offers no new answer.
+expect(read.capabilities).toEqual({canSend:false,canReply:false,canAnswer:false,canReplay:true});expect(await counts()).toEqual(before);
+      const denied=async()=>(await pool.query("select count(*)::int n from audit_entries where user_id=$1 and outcome='denied'",[actors.director.id])).rows[0].n as number,refusedBefore=await denied();
+      await expect(s.readCurrent(actors.director,'imbc_request','staff',String(legacy[4]!.id))).rejects.toMatchObject({code:'forbidden'});expect(await denied()).toBeGreaterThan(refusedBefore);expect(await counts()).toEqual(before);
     });
     it("requester-only means user not operator organisation; producer DTO contains no party keys", async () => {
       const x = (await sendMfg()) as { id: string },
@@ -451,8 +466,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ])
         expect(producer).not.toHaveProperty(key);
       expect(
-        await s.read(actors.director, "operator_request", "staff", x.id),
+        await s.read(actors.expert, "operator_request", "staff", x.id),
       ).toHaveProperty("operatorOrganizationName", "NCOC");
+      // P1-02 (05.12.2026): the director reads no request body.
+      await expect(s.read(actors.director, "operator_request", "staff", x.id)).rejects.toMatchObject({ code: "forbidden" });
     });
     it("one immutable manufacturer reply closes, stale/concurrent reply rejected, profile unchanged", async () => {
       const x = (await sendMfg()) as { id: string; updatedAt: string },
@@ -604,7 +621,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ).toBe(actors.operator.organizationId);
     });
     it("reconciliation retains original text only for staff and rejects ignored filters", async()=> {
-      const h=stands[0]!;for(const role of ROLES)expect((await h.get("/api/v1/imbc/request-reconciliation",role)).status).toBe(["expert","director"].includes(role)?200:403);
+      // P1-02 (owner's decision 05.12.2026): the reconciliation is the SME's only; the director is refused.
+      const h=stands[0]!;for(const role of ROLES)expect((await h.get("/api/v1/imbc/request-reconciliation",role)).status).toBe(role==="expert"?200:403);
       expect((await h.get("/api/v1/imbc/request-reconciliation?status=open","expert")).status).toBe(400);
       const v=await(await h.get("/api/v1/imbc/request-reconciliation","expert")).json()as {items:{original:{message?:string}}[]};expect(v.items.some((x:{original:{message?:string}})=>x.original.message==="Original unresolved body")).toBe(true);
     });
