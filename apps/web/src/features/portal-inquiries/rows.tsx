@@ -27,6 +27,7 @@ export function InquiryRows({
   change,
   open,
   mark,
+  reset,
   small,
   isOperator,
   isExpert,
@@ -36,6 +37,8 @@ export function InquiryRows({
   change: (f: FilterModel) => void;
   open: (id: string) => void;
   mark: (r: PortalInquiryRow, read: boolean) => void;
+  /** C-32: a phone has no toolbar reset (the filters are a drawer) — there the empty state keeps it. */
+  reset: () => void;
   small: boolean;
   isOperator: boolean;
   isExpert: boolean;
@@ -100,7 +103,7 @@ export function InquiryRows({
   // C-53, C-32 (SYS-05): без условий — «Запросов пока нет» без сброса; при условиях — пояснение, а единственный общий
   // «Сбросить» — в тулбаре (`InquiryFilters`, `InlineReset`).
   const empty = filtered(f) ? (
-    <EmptyFiltered scope="ra" title={t("none")} subtitle={t("noneHint")} />
+    <EmptyFiltered scope="ra" title={t("none")} subtitle={t("noneHint")} onReset={small ? reset : undefined} />
   ) : (
     <EmptyState icon="envelope-simple" title={t("noneYet")} subtitle={t("noneYetHint")} />
   );

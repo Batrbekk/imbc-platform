@@ -123,7 +123,8 @@ describe("AGAR / CDP reads", () => {
       },
     });
     expect((await screen.findAllByText("Demo pressure vessels")).length).toBeGreaterThan(0);
-    expect((screen.getAllByRole("button", { name: en.agarCdp.previous })[1] as HTMLButtonElement).disabled).toBe(false);
+    // B-35 (SYS-05): a list of one page has no «Назад»/«Далее»; the only pager left is the product options' one.
+    expect((screen.getAllByRole("button", { name: en.agarCdp.previous }).at(-1) as HTMLButtonElement).disabled).toBe(false);
   });
   it("selected descriptor response cannot substitute another identity", async () => {
     stubApi({

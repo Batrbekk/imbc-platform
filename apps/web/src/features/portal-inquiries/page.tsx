@@ -348,6 +348,7 @@ function Mailbox({
           change={update}
           open={select}
           mark={(r, v) => void mark(r, v)}
+          reset={() => update({ ...defaults, direction: f.direction, sort: f.sort, order: f.order })}
           small={small}
           readOnly={readOnly}
         />
@@ -359,6 +360,7 @@ function Mailbox({
           change={update}
           open={select}
           mark={(r, v) => void mark(r, v)}
+          reset={() => update({ ...defaults, direction: f.direction })}
           small={small}
           isOperator={role === "operator"}
           isExpert={role === "expert"}

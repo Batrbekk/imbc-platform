@@ -132,6 +132,7 @@ export function ExpertInquiryRows({
   change,
   open,
   mark,
+  reset,
   small,
   readOnly = false,
 }: {
@@ -140,6 +141,8 @@ export function ExpertInquiryRows({
   change: (f: FilterModel) => void;
   open: (id: string) => void;
   mark: (r: PortalInquiryRow, read: boolean) => void;
+  /** C-32: a phone has no toolbar reset (the filters are a drawer) — there the empty state keeps it. */
+  reset: () => void;
   small: boolean;
   /** IMBC-18: the IMBC General Director reads without personal read marks. */
   readOnly?: boolean;
@@ -171,7 +174,7 @@ export function ExpertInquiryRows({
   );
   // C-32 (SYS-05): общий сброс — один, в тулбаре (`FilterChips`); пустое состояние только поясняет.
   const empty = filtered(f) ? (
-    <EmptyFiltered scope="sme-threads" title={s("none")} subtitle={s("noneHint")} />
+    <EmptyFiltered scope="sme-threads" title={s("none")} subtitle={s("noneHint")} onReset={small ? reset : undefined} />
   ) : (
     <EmptyState icon="envelope-simple" title={s("noneYet")} subtitle={s("noneYetHint")} />
   );
