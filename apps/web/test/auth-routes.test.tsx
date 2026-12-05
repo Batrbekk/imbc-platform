@@ -196,7 +196,7 @@ describe("рамка экранов входа по утверждённому �
         messages.authPanel.loginPoint3,
       ]);
       expect(panel.querySelector(".auth-panel-foot")?.textContent).toBe("© 2026 IMBCimbc.kz");
-      expect(panel.querySelector(".auth-panel-foot .auth-panel-site")?.textContent).toBe("imbc.kz");
+        expect(panel.querySelector(".auth-panel-foot .auth-panel-site")?.textContent).toBe("imbc.kz");
       expect(screen.queryByText(messages.authLayout.title)).toBeNull();
       cleanup();
     }
@@ -349,7 +349,7 @@ describe("переходы по состоянию сеанса (AUTH-03, AUTH-1
     expect(await screen.findByText(kk.verify.alreadyRequested)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: kk.verify.resend }));
 
-    const countdown = await screen.findByRole("button", { name: kk.verify.resendIn.replace("{seconds}", "30") });
+    const countdown = await screen.findByRole("button", { name: kk.verify.resendIn.replace("{time}", "0:30") });
     expect((countdown as HTMLButtonElement).disabled).toBe(true);
     // Рядом с сообщением в карточке есть пустое `p.auth-error[role=alert]` поля кода: ищем по тексту.
     expect(screen.getByText(kk.verify.tooSoon).getAttribute("role")).toBe("alert");
@@ -366,7 +366,7 @@ describe("переходы по состоянию сеанса (AUTH-03, AUTH-1
       });
       const { user } = renderRoute("/auth/verify?returnTo=%2Fcatalog", { locale: "ru" });
       expect(await screen.findByText(ru.verify.sentElsewhereWait.replace("{seconds}", "42"))).toBeTruthy();
-      const resend = screen.getByRole("button", { name: ru.verify.resendIn.replace("{seconds}", "42") });
+      const resend = screen.getByRole("button", { name: ru.verify.resendIn.replace("{time}", "0:42") });
       expect((resend as HTMLButtonElement).disabled).toBe(true);
       await act(async () => vi.advanceTimersByTimeAsync(2000));
       expect(await screen.findByText(ru.verify.sentElsewhereWait.replace("{seconds}", "40"))).toBeTruthy();
