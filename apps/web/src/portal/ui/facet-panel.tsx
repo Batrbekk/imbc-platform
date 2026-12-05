@@ -61,7 +61,8 @@ export function FacetPanel({
           />
         </div>
       </div>
-      <div className="max-h-60 overflow-y-auto thin-scroll p-1.5 space-y-0.5">
+      {/* SYS-01: варианты прокручиваются отдельно от заголовка, поиска и подвала «Сбросить / Готово». */}
+      <div className="max-h-60 overflow-y-auto thin-scroll p-1.5 space-y-0.5" data-pop-scroll="">
         {matches.length ? (
           matches.map((option) => {
             const checked = value.includes(option.value);

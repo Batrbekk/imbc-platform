@@ -52,3 +52,32 @@ export function dismissAllToasts() {
   items = [];
   emit();
 }
+
+/** Элементы, которые уведомление не закрывает: управление пагинацией реестров и явно помеченные зоны (SYS-03). */
+const KEEP_CLEAR = '.pagination :is(button, select, input, a, [role="combobox"]), [data-toast-avoid]';
+const CLEARANCE = 8;
+
+/**
+ * SYS-03 (A-08): на сколько поднять стопку над её местом по CSS, чтобы ни карточка, ни её кнопки не закрывали видимую
+ * пагинацию у правого нижнего угла. `lift` — текущий подъём (прямоугольник стопки уже сдвинут на него).
+ */
+export function toastLift(stack: HTMLElement, lift: number): number {
+  const rect = stack.getBoundingClientRect();
+  if (!rect.height) return 0;
+  const base = { top: rect.top + lift, bottom: rect.bottom + lift, left: rect.left, right: rect.right };
+  const boxes = [...document.querySelectorAll(KEEP_CLEAR)]
+    .map((element) => element.getBoundingClientRect())
+    .filter((box) => box.width && box.height && box.bottom > 0 && box.top < window.innerHeight && box.right > base.left && box.left < base.right);
+  // Подъём над одним элементом может упереть стопку в другой (стрелки над селектором размера): до устойчивого значения.
+  let next = 0;
+  for (let changed = true, round = 0; changed && round < 5; round += 1) {
+    changed = false;
+    for (const box of boxes) {
+      if (box.bottom <= base.top - next || box.top >= base.bottom - next) continue;
+      next = base.bottom - box.top + CLEARANCE;
+      changed = true;
+    }
+  }
+  // Не выше верхнего края окна.
+  return Math.max(0, Math.min(next, base.top - CLEARANCE));
+}

@@ -1,4 +1,7 @@
-import type { ReactNode } from "react";
+import { Autocomplete } from "@base-ui/react/autocomplete";
+import { type ReactNode, useState } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import { Input } from "@/components/ui/input";
 import {
   Combobox,
   ComboboxContent,
@@ -40,11 +43,14 @@ export function SearchCombobox<T>({
   itemLabel: (item: T) => string;
   itemDescription?: (item: T) => ReactNode;
   placeholder: string;
+  /** Текст пустой выдачи; по умолчанию общее «Ничего не найдено» (SYS-02). `null` — без текста. */
   empty?: ReactNode;
   disabled?: boolean;
   invalid?: boolean;
   maxLength?: number;
 }) {
+  const t = useTranslations("portal.ui");
+  const emptyText = empty === undefined ? t("nothingFound") : empty;
   return (
     <Combobox<T>
       items={items}
@@ -66,7 +72,8 @@ export function SearchCombobox<T>({
         className="portal-combobox-input w-full"
       />
       <ComboboxContent className="portal-combobox-content">
-        {empty ? <ComboboxEmpty>{empty}</ComboboxEmpty> : null}
+        {/* SYS-02: при пустой выдаче остаётся только эта строка — пустой listbox скрыт (overrides.css). */}
+        {emptyText ? <ComboboxEmpty>{emptyText}</ComboboxEmpty> : null}
         <ComboboxList>
           {(item: T) => {
             const description = itemDescription?.(item);
@@ -82,5 +89,63 @@ export function SearchCombobox<T>({
         </ComboboxList>
       </ComboboxContent>
     </Combobox>
+  );
+}
+
+/**
+ * B-30: текстовое поле с подсказками (должность контакта): варианты появляются при вводе, выбираются мышью и
+ * клавиатурой, но можно оставить и своё значение. Список — тот же `ComboboxContent` с общей границей SYS-01; без
+ * совпадений списка нет (SYS-02), свободный ввод — не ошибка.
+ */
+export function SuggestInput({
+  id,
+  value,
+  onChange,
+  suggestions,
+  invalid,
+  describedBy,
+  maxLength,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  suggestions: readonly string[];
+  invalid?: boolean;
+  describedBy?: string;
+  maxLength?: number;
+}) {
+  const locale = useLocale();
+  const [open, setOpen] = useState(false);
+  const query = value.trim().toLocaleLowerCase(locale);
+  const matches = suggestions.filter((item) => {
+    const text = item.toLocaleLowerCase(locale);
+    return !query || (text.includes(query) && text !== query);
+  });
+  return (
+    <Autocomplete.Root
+      items={suggestions}
+      filteredItems={matches}
+      value={value}
+      onValueChange={(next) => onChange(next)}
+      open={open && matches.length > 0}
+      onOpenChange={setOpen}
+    >
+      <Autocomplete.Input
+        id={id}
+        render={<Input />}
+        maxLength={maxLength}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+      />
+      <ComboboxContent className="portal-combobox-content">
+        <ComboboxList>
+          {(item: string) => (
+            <Autocomplete.Item key={item} value={item} className="portal-combobox-item">
+              {item}
+            </Autocomplete.Item>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Autocomplete.Root>
   );
 }

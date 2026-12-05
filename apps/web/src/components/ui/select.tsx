@@ -3,6 +3,9 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "cn"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
+import { OVERLAY_MARGIN } from "@/lib/overlay-geometry"
+import { useOverlayBoundary } from "@/lib/use-overlay-boundary"
+
 const Select = SelectPrimitive.Root
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
@@ -60,7 +63,8 @@ function SelectContent({
   sideOffset = 4,
   align = "center",
   alignOffset = 0,
-  alignItemWithTrigger = true,
+  // SYS-01: список под полем, как у остальных списков портала (`F.choice`), а не поверх кнопки.
+  alignItemWithTrigger = false,
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<
@@ -69,13 +73,12 @@ function SelectContent({
   >) {
   return (
     <SelectPrimitive.Portal>
-      <SelectPrimitive.Positioner
+      <SelectPositioner
         side={side}
         sideOffset={sideOffset}
         align={align}
         alignOffset={alignOffset}
         alignItemWithTrigger={alignItemWithTrigger}
-        className="isolate z-50"
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
@@ -87,8 +90,22 @@ function SelectContent({
           <SelectPrimitive.List>{children}</SelectPrimitive.List>
           <SelectScrollDownButton />
         </SelectPrimitive.Popup>
-      </SelectPrimitive.Positioner>
+      </SelectPositioner>
     </SelectPrimitive.Portal>
+  )
+}
+
+/** SYS-01: граница списка — общая для всплывающих поверхностей портала (окно, тело диалога, подвал диалога). */
+function SelectPositioner(props: SelectPrimitive.Positioner.Props) {
+  const [ref, boundary] = useOverlayBoundary<HTMLDivElement>()
+  return (
+    <SelectPrimitive.Positioner
+      ref={ref}
+      collisionBoundary={boundary ?? "clipping-ancestors"}
+      collisionPadding={OVERLAY_MARGIN}
+      className="isolate z-50"
+      {...props}
+    />
   )
 }
 

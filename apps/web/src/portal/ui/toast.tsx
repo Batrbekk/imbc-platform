@@ -2,7 +2,7 @@ import { type MouseEvent, useEffect, useRef, useSyncExternalStore } from "react"
 import { useTranslations } from "use-intl";
 
 import { Icon } from "./icon";
-import { dismissToast, getToasts, subscribeToasts, TOAST_ICONS, type ToastItem } from "./toast-store";
+import { dismissToast, getToasts, subscribeToasts, TOAST_ICONS, toastLift, type ToastItem } from "./toast-store";
 
 const inside = (rect: DOMRect, x: number, y: number) => x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
 
@@ -105,8 +105,30 @@ function ToastCard({ item, newest }: { item: ToastItem; newest: boolean }) {
 /** Контейнер `#sonner-toast` из index.html прототипа; карточки приходят из `toast()`. */
 export function ToastStack() {
   const items = useSyncExternalStore(subscribeToasts, getToasts, getToasts);
+  const stack = useRef<HTMLDivElement>(null);
+  const shown = items.length > 0;
+  // Пагинация двигается вместе с прокруткой и раскладкой: пока уведомление видно, подъём сверяется раз в кадр.
+  useEffect(() => {
+    const element = stack.current;
+    if (!shown || !element) return;
+    let frame = 0;
+    let lift = 0;
+    const tick = () => {
+      const next = toastLift(element, lift);
+      if (next !== lift) {
+        lift = next;
+        element.style.transform = lift ? `translateY(${-lift}px)` : "";
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(frame);
+      element.style.transform = "";
+    };
+  }, [shown]);
   return (
-    <div id="sonner-toast" className="toast-stack" aria-live="polite" aria-relevant="additions">
+    <div ref={stack} id="sonner-toast" className="toast-stack" aria-live="polite" aria-relevant="additions">
       {items.map((item, index) => (
         <ToastCard key={item.id} item={item} newest={index === items.length - 1} />
       ))}

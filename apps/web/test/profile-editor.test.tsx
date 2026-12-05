@@ -247,8 +247,9 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const region = dialog.getByRole("combobox", { name: ru.profileEditor.region });
     await waitFor(() => expect(disabled(region)).toBe(false));
     await user.click(region);
+    // A-02 (пакет №2): регионов 20 — список с поиском, без пустого пункта-заглушки.
     const options = (await screen.findAllByRole("option")).map((option) => option.textContent);
-    expect(options.slice(1)).toEqual(["Акмолинская область", "Алматы", "Павлодарская область"]);
+    expect(options).toEqual(["Акмолинская область", "Алматы", "Павлодарская область"]);
   });
 
   it.each(["rejected", "working"] as const)(

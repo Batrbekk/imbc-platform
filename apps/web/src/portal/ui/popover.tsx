@@ -10,6 +10,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { anchorVisible, OVERLAY_GAP, overlayBounds, placeOverlay } from "@/lib/overlay-geometry";
+
 /** Корень `#final-popover` из прототипа: всплывающие панели фильтров лежат в нём, от него зависит мобильный CSS. */
 function popoverRoot(): HTMLElement {
   let root = document.getElementById("final-popover");
@@ -21,38 +23,62 @@ function popoverRoot(): HTMLElement {
   return root;
 }
 
-const MARGIN = 12;
-
-/** `popAt`: под кнопкой с зазором 6px, в пределах окна. */
-function placeBelow(pop: HTMLElement, anchor: HTMLElement, width: number) {
-  const rect = anchor.getBoundingClientRect();
-  pop.style.left = `${Math.max(MARGIN, Math.min(rect.left, window.innerWidth - width - MARGIN))}px`;
-  pop.style.top = `${rect.bottom + 6}px`;
-  const height = pop.getBoundingClientRect().height;
-  pop.style.top = `${Math.max(MARGIN, Math.min(rect.bottom + 6, window.innerHeight - height - MARGIN))}px`;
+/** На телефоне меню строки и панели в мобильной шторке фильтров стоят по CSS (`mobile.css`), не у кнопки. */
+function placedByCss(pop: HTMLElement): boolean {
+  if (!window.matchMedia?.("(max-width: 768px)").matches) return false;
+  return Boolean(pop.querySelector("[data-row-actions]")) || document.body.classList.contains("mobile-filter-open");
 }
 
-/** `positionFieldChoice`: ограничивает высоту и откидывает вверх, если снизу тесно. Возвращает false, если кнопка ушла из окна диалога. */
-function placeField(pop: HTMLElement, anchor: HTMLElement): boolean {
-  const rect = anchor.getBoundingClientRect();
-  const body = anchor.closest(".dialog-body")?.getBoundingClientRect();
-  if (body && (rect.bottom <= body.top || rect.top >= body.bottom)) return false;
-  const gap = 6;
-  const above = rect.top - gap - MARGIN;
-  const below = window.innerHeight - rect.bottom - gap - MARGIN;
+/**
+ * SYS-01: позиция панели у кнопки по общей геометрии (`overlay-geometry.ts`) — граница окна, прокручиваемых предков
+ * и подвала диалога; вверх, если снизу тесно; высота по свободному месту с прокруткой внутри. false — кнопка ушла из вида.
+ */
+function place(pop: HTMLElement, anchor: HTMLElement, width: number): boolean {
+  const bounds = overlayBounds(anchor);
+  if (!anchorVisible(anchor, bounds)) return false;
+  if (placedByCss(pop)) {
+    pop.style.maxHeight = "";
+    return true;
+  }
+  pop.style.width = `${width}px`;
   pop.style.maxHeight = "";
-  const natural = pop.offsetHeight;
-  const up = below < natural && above > below;
-  pop.style.maxHeight = `${Math.max(40, up ? above : below)}px`;
-  pop.style.left = `${Math.max(MARGIN, Math.min(rect.left, window.innerWidth - pop.offsetWidth - MARGIN))}px`;
-  pop.style.top = `${up ? rect.top - gap - pop.offsetHeight : rect.bottom + gap}px`;
+  // Естественная высота с дробной частью вверх: иначе список на 1 px ниже содержимого и прокручивается.
+  const spot = placeOverlay(anchor, Math.ceil(pop.getBoundingClientRect().height) || pop.offsetHeight, width, bounds);
+  pop.style.width = `${spot.width}px`;
+  pop.style.maxHeight = `${spot.maxHeight}px`;
+  pop.style.left = `${spot.left}px`;
+  // Сверху нижний край панели — над кнопкой с зазором, по высоте после ограничения.
+  pop.style.top = `${spot.side === "top" ? anchor.getBoundingClientRect().top - OVERLAY_GAP - pop.offsetHeight : spot.top}px`;
+  pop.dataset.side = spot.side;
   return true;
+}
+
+/** Открытая панель одна (SYS-01): новая закрывает прежнюю. */
+let active: { close: () => void } | null = null;
+
+/** Элементы панели, которые сами отвечают на нажатие. */
+const INTERACTIVE = 'button, a[href], input, select, textarea, label, summary, [role="option"], [role="menuitem"], [tabindex]';
+
+/**
+ * Кнопка другого всплывающего списка, которую панель закрывает в точке нажатия. Нажатие по неактивной части
+ * панели (заголовок, сводка, поля) над такой кнопкой адресовано ей: панель не должна «съедать» этот клик.
+ */
+function coveredTrigger(pop: HTMLElement, anchor: HTMLElement | null, x: number, y: number): HTMLElement | null {
+  if (typeof document.elementsFromPoint !== "function") return null;
+  const root = pop.parentElement;
+  for (const element of document.elementsFromPoint(x, y)) {
+    if (root?.contains(element)) continue;
+    const trigger = element.closest<HTMLElement>('[aria-haspopup]:not([disabled])');
+    return trigger && trigger !== anchor && !trigger.closest("[inert]") ? trigger : null;
+  }
+  return null;
 }
 
 /**
  * Панель из `popAt` (js/ui.js): `.popover.faceted-popover.fixed` в `#final-popover`. Закрывается по Escape
  * (фокус возвращается на кнопку), по нажатию вне панели и кнопки; `closeOnTab` — как у выбора значения.
- * `fit` — позиционирование `positionFieldChoice` (высота по окну, откидывание вверх).
+ * Позиция — общая для всех панелей (SYS-01): пересчитывается при прокрутке, изменении окна, сдвиге кнопки
+ * и изменении содержимого; панель закрывается, когда кнопка уходит из вида. Открыта всегда одна панель.
  * Базовый поповер shadcn здесь не подходит: Portal + Positioner Base UI оборачивают панель своими
  * элементами и задают позицию сами, а CSS прототипа ждёт `#final-popover > [data-final-pop]` с `position: fixed`.
  */
@@ -60,7 +86,6 @@ export function PopoverPanel({
   anchor,
   onClose,
   width = 288,
-  fit = false,
   closeOnTab = false,
   panelProps,
   panelRef,
@@ -71,6 +96,7 @@ export function PopoverPanel({
   anchor: HTMLElement | null;
   onClose: () => void;
   width?: number;
+  /** Прежний признак `positionFieldChoice`: теперь так размещаются все панели. */
   fit?: boolean;
   closeOnTab?: boolean;
   panelProps?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string>;
@@ -81,16 +107,24 @@ export function PopoverPanel({
   const own = useRef<HTMLDivElement>(null);
   const panel = panelRef ?? own;
   const [root] = useState(popoverRoot);
-  const panelWidth = Math.min(width, window.innerWidth - 24);
 
   const close = useEffectEvent(onClose);
-  const place = useEffectEvent(() => {
+  const reposition = useEffectEvent(() => {
     const pop = panel.current;
     if (!pop || !anchor) return;
-    placeBelow(pop, anchor, width);
-    if (fit && !placeField(pop, anchor)) close();
+    if (!place(pop, anchor, width)) close();
   });
-  useLayoutEffect(() => place());
+  // Содержимое меняется с каждым рендером (поиск, подгрузка вариантов): размер и сторона — заново.
+  useLayoutEffect(() => reposition());
+
+  useEffect(() => {
+    const me = { close: () => close() };
+    active?.close();
+    active = me;
+    return () => {
+      if (active === me) active = null;
+    };
+  }, []);
 
   useEffect(() => {
     const dismiss = (restoreFocus: boolean) => {
@@ -111,20 +145,53 @@ export function PopoverPanel({
       if (panel.current?.contains(target) || anchor?.contains(target)) return;
       dismiss(false);
     };
-    const reposition = (event: Event) => {
-      if (fit && !(event.target instanceof Node && panel.current?.contains(event.target))) place();
+    const click = (event: MouseEvent) => {
+      const pop = panel.current;
+      const target = event.target;
+      if (!pop || !(target instanceof Element) || !pop.contains(target) || target.closest(INTERACTIVE)) return;
+      const trigger = coveredTrigger(pop, anchor, event.clientX, event.clientY);
+      if (!trigger) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      trigger.focus({ preventScroll: true });
+      trigger.click();
     };
+    const onScroll = (event: Event) => {
+      // Прокрутка списка внутри панели оставляет её на месте (A-07).
+      if (!(event.target instanceof Node && panel.current?.contains(event.target))) reposition();
+    };
+    // Сдвиг кнопки без прокрутки и изменения окна (подгрузка дайджеста над фильтром, A-07): сверка раз в кадр.
+    let frame = 0;
+    let last = "";
+    const watch = () => {
+      const rect = anchor?.getBoundingClientRect();
+      const key = rect ? `${rect.top}|${rect.left}|${rect.width}|${rect.height}|${window.innerWidth}|${window.innerHeight}` : "";
+      if (key !== last) {
+        last = key;
+        reposition();
+      }
+      frame = requestAnimationFrame(watch);
+    };
+    frame = requestAnimationFrame(watch);
+    const resized = typeof ResizeObserver === "function" ? new ResizeObserver(() => reposition()) : null;
+    if (panel.current) resized?.observe(panel.current);
+    if (anchor) resized?.observe(anchor);
     document.addEventListener("keydown", keydown, true);
     document.addEventListener("mousedown", mousedown);
+    document.addEventListener("click", click, true);
     window.addEventListener("resize", reposition);
-    document.addEventListener("scroll", reposition, true);
+    document.addEventListener("scroll", onScroll, true);
     return () => {
+      cancelAnimationFrame(frame);
+      resized?.disconnect();
       document.removeEventListener("keydown", keydown, true);
       document.removeEventListener("mousedown", mousedown);
+      document.removeEventListener("click", click, true);
       window.removeEventListener("resize", reposition);
-      document.removeEventListener("scroll", reposition, true);
+      document.removeEventListener("scroll", onScroll, true);
     };
-  }, [anchor, closeOnTab, fit, panel]);
+  }, [anchor, closeOnTab, panel]);
 
   return createPortal(
     <div
@@ -132,7 +199,6 @@ export function PopoverPanel({
       ref={panel}
       className="popover faceted-popover fixed z-[80] animate-pop overflow-hidden"
       data-final-pop=""
-      style={{ width: panelWidth }}
       onKeyDown={onKeyDown}
     >
       {children}
