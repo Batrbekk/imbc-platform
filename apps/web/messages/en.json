@@ -5739,6 +5739,8 @@
     "supportEmail": "Public support email",
     "all": "All",
     "translations": "To publish, enter a title and text in all three languages and select an audience.",
+    "textRequired": "Enter a title and text in at least one language.",
+    "draftRule": "A draft needs roles and a title with text in at least one language; publishing needs all three languages.",
     "copied": "Copied",
     "copyFailed": "Could not copy the address",
     "topic": {

@@ -256,7 +256,9 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
     [email, E] = useState(modal.kind === "contact" ? (modal.email ?? "") : ""),
     [failure, F] = useState(""),
     busyRef = useRef(false),
-    [busy, B] = useState(false);
+    [busy, B] = useState(false),
+    // A-33: errors under the exact fields (`roles`, `title-ru`, `content-kk`…); valid input is never cleared.
+    [errors, setErrors] = useState<Record<string, string>>({});
   const kind = modal.kind,
     editing = kind === "edit" || kind === "new",
     visibility = initial?.state === "published" ? "hidden" : "published",
@@ -277,10 +279,37 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
   async function save() {
     if (busyRef.current || window.matchMedia("(max-width: 768px)").matches) return;
     const art = kind === "visibility" ? { ...a, state: visibility } : a;
-    if ((editing || kind === "visibility") && !helpWrite.safeParse(art).success) {
-      F("translations");
+    const checked = editing || kind === "visibility" ? helpWrite.safeParse(art) : null;
+    if (checked && !checked.success) {
+      const next: Record<string, string> = {};
+      for (const issue of checked.error.issues) {
+        const [field, lang] = issue.path.map(String);
+        if (field === "roles") next.roles = t("rolesRequired");
+        else if ((field === "title" || field === "content") && lang)
+          next[field + "-" + lang] = t(field === "title" ? "titleRequired" : "bodyRequired");
+        else if (field === "title") {
+          // A draft needs one complete language: mark the empty fields of the open tab.
+          if (!art.title[tab].trim()) next["title-" + tab] = t("textRequired");
+          if (!art.content[tab].trim()) next["content-" + tab] = t("textRequired");
+        }
+      }
+      setErrors(next);
+      F(art.state === "published" ? "translations" : Object.keys(next).length === 1 && next.roles ? "rolesRequired" : "textRequired");
+      if (editing) {
+        const first = Object.keys(next)[0],
+          lang = first?.split("-")[1] as Lang | undefined;
+        if (lang) T(lang);
+        setTimeout(() => {
+          const target =
+            first === "roles"
+              ? document.querySelector<HTMLElement>('#editorial-form input[name="roles"]')
+              : document.getElementById("ed-" + (first?.startsWith("content") ? "body" : "title") + "-" + lang);
+          target?.focus();
+        });
+      }
       return;
     }
+    setErrors({});
     busyRef.current = true;
     B(true);
     F("");
@@ -385,7 +414,7 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                   }}
                 />
               </Field>
-              <fieldset className="editorial-field">
+              <fieldset className="editorial-field" aria-invalid={!!errors.roles || undefined} aria-describedby={errors.roles ? "ed-help-roles-error" : undefined}>
                 <legend>{t("roles")} *</legend>
                 <div className="editorial-chips">
                   {ROLES.map((role) => (
@@ -395,14 +424,16 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                         name="roles"
                         value={role}
                         checked={a.roles.includes(role)}
-                        onChange={(e) =>
-                          set({ ...a, roles: e.target.checked ? [...a.roles, role] : a.roles.filter((x) => x !== role) })
-                        }
+                        onChange={(e) => {
+                          set({ ...a, roles: e.target.checked ? [...a.roles, role] : a.roles.filter((x) => x !== role) });
+                          setErrors(({ roles: _, ...rest }) => rest);
+                        }}
                       />
                       {r(role)}
                     </label>
                   ))}
                 </div>
+                {errors.roles && <p id="ed-help-roles-error" className="admin-error">{errors.roles}</p>}
               </fieldset>
               <fieldset className="editorial-field">
                 <legend>{t("status")} *</legend>
@@ -420,6 +451,7 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                     </label>
                   ))}
                 </div>
+                <p className="admin-secondary">{t("draftRule")}</p>
               </fieldset>
             </>
           ) : null}
@@ -455,17 +487,24 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
             <section key={l} role="tabpanel" aria-labelledby={"ed-help-tab-" + l} id={"ed-help-fields-" + l} className="editorial-fields" hidden={tab !== l}>
               {editing ? (
                 <>
-                  <Field id={"ed-title-" + l} label={t("title") + " *"}>
+                  {/* A-33: «*» у полей языка — только для публикации; правило черновика — подсказка у статуса. */}
+                  <Field id={"ed-title-" + l} label={t("title") + (a.state === "published" ? " *" : "")}>
                     <input
                       id={"ed-title-" + l}
                       className={inputClass}
                       lang={l}
                       value={a.title[l]}
                       maxLength={240}
-                      onChange={(e) => set({ ...a, title: { ...a.title, [l]: e.target.value } })}
+                      aria-invalid={!!errors["title-" + l] || undefined}
+                      aria-describedby={errors["title-" + l] ? "ed-title-" + l + "-error" : undefined}
+                      onChange={(e) => {
+                        set({ ...a, title: { ...a.title, [l]: e.target.value } });
+                        setErrors(({ ["title-" + l]: _, ...rest }) => rest);
+                      }}
                     />
+                    {errors["title-" + l] && <p id={"ed-title-" + l + "-error"} className="admin-error">{errors["title-" + l]}</p>}
                   </Field>
-                  <Field id={"ed-body-" + l} label={t("body") + " *"}>
+                  <Field id={"ed-body-" + l} label={t("body") + (a.state === "published" ? " *" : "")}>
                     <textarea
                       id={"ed-body-" + l}
                       className={inputClass + " admin-textarea"}
@@ -473,8 +512,14 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                       rows={7}
                       value={a.content[l]}
                       maxLength={12000}
-                      onChange={(e) => set({ ...a, content: { ...a.content, [l]: e.target.value } })}
+                      aria-invalid={!!errors["content-" + l] || undefined}
+                      aria-describedby={errors["content-" + l] ? "ed-body-" + l + "-error" : undefined}
+                      onChange={(e) => {
+                        set({ ...a, content: { ...a.content, [l]: e.target.value } });
+                        setErrors(({ ["content-" + l]: _, ...rest }) => rest);
+                      }}
                     />
+                    {errors["content-" + l] && <p id={"ed-body-" + l + "-error"} className="admin-error">{errors["content-" + l]}</p>}
                   </Field>
                 </>
               ) : (

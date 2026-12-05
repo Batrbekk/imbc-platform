@@ -5,6 +5,7 @@ import { renderRoute } from "./support/render";
 import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
 import type { Me } from "@/lib/session";
+import en from "../messages/en.json";
 const actor = (role: Me["user"]["role"]): Me => ({
   user: {
     id: "10000000-0000-4000-8000-000000000001",
@@ -73,11 +74,37 @@ describe("Role help", () => {
     await user.click(await screen.findByRole("button", { name: "Add" }));
     const d = await screen.findByRole("dialog");
     // 01.12.2026: статус — чипы-переключатели прототипа (`editorial-check`), а не нативный select.
-    await user.type(within(d).getByRole("textbox", { name: "Title *" }), "New title");
+    // A-33: the language fields carry «*» only for publication; a draft names its own rule.
+    await user.type(within(d).getByRole("textbox", { name: "Title" }), "New title");
     await user.click(within(d).getByRole("radio", { name: "Published" }));
     await user.click(within(d).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(within(d).getByRole("alert").textContent).toContain("all three languages"));
     expect(fetch.mock.calls.some(([, i]) => i?.method === "PUT")).toBe(false);
+    expect(within(d).getByRole("textbox", { name: "Title *" })).toBeTruthy();
+  });
+  it("A-33: an empty draft is refused at the fields — roles first, then the text of the open tab; nothing is sent", async () => {
+    mockSmallScreen(false);
+    const fetch = stubApi({
+      "GET /api/auth/me": { body: actor("administrator") },
+      "GET /api/v1/admin/help": { body: { items: [], supportEmail: null, contactVersion: 0 } },
+    });
+    const { user } = renderRoute("/admin/content/help", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Add" }));
+    const d = await screen.findByRole("dialog");
+    await user.click(within(d).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(d).getByText(en.portalHelp.rolesRequired)).toBeTruthy());
+    const title = within(d).getByRole("textbox", { name: "Title" });
+    expect(title.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(title.getAttribute("aria-describedby")!)?.textContent).toBe(en.portalHelp.textRequired);
+    await waitFor(() => expect(document.activeElement?.getAttribute("name")).toBe("roles"));
+    expect(fetch.mock.calls.some(([, i]) => i?.method === "PUT")).toBe(false);
+    // Typed values stay; a role and one complete language are enough for a draft.
+    await user.click(within(d).getByRole("checkbox", { name: en.portal.roles.operator }));
+    await user.type(title, "Draft title");
+    await user.type(within(d).getByRole("textbox", { name: "Article text" }), "Draft text");
+    expect(within(d).queryByText(en.portalHelp.rolesRequired)).toBeNull();
+    await user.click(within(d).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fetch.mock.calls.some(([, i]) => i?.method === "PUT")).toBe(true));
   });
   it("keeps the admin registry read-only on the approved phone layout",async()=>{
     mockSmallScreen(true);stubApi({"GET /api/auth/me":{body:actor("administrator")},"GET /api/v1/admin/help":{body:{items:[],supportEmail:null,contactVersion:0}}});
