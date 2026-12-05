@@ -129,8 +129,8 @@ import { NdaPublicationService } from './modules/registration/nda-publication.se
 import { ManufacturerForecastController, StaffForecastController } from './modules/forecast/forecast-read.controller.js';
 import { ManufacturerForecastService } from './modules/forecast/forecast-read.service.js';
 import { ForecastAdministrationModule } from './modules/forecast/forecast-administration.module.js';
-import { ExpertForecastIntakeController } from './modules/forecast/forecast-intake.controller.js';
-import {ExpertForecastEditionsController,PortalForecastDocumentsController,ForecastPdfUploadGuard} from './modules/forecast/portal-forecast.controller.js';
+import { ExpertForecastIntakeController, ForecastIntakeController } from './modules/forecast/forecast-intake.controller.js';
+import {ExpertForecastEditionsController,PortalForecastAdminController,PortalForecastDocumentsController,ForecastPdfUploadGuard} from './modules/forecast/portal-forecast.controller.js';
 import {PortalForecastService} from './modules/forecast/portal-forecast.service.js';
 import { ForecastIntakeService } from './modules/forecast/forecast-intake.service.js';
 import { SmeTasksController, SmeTaskAssignmentsController } from './modules/sme-tasks/sme-tasks.controller.js';
@@ -219,7 +219,10 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     ManufacturerForecastController,
     StaffForecastController,
     ExpertForecastIntakeController,
-    ExpertForecastEditionsController, PortalForecastDocumentsController,
+    // P1-10 (решение владельца 05.12.2026): Администратор IMBC импортирует и публикует прогноз по своим маршрутам
+    // `/v1/admin/forecast/*` (forecast.manage), SME — по `/v1/imbc/forecast/*` (forecast.publish).
+    ForecastIntakeController,
+    ExpertForecastEditionsController, PortalForecastAdminController, PortalForecastDocumentsController,
     CatalogController,
     CatalogDeliveryController,
     PortalExportWorkspaceController,

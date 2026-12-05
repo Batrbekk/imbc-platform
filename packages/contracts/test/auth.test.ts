@@ -140,6 +140,9 @@ describe('страница после входа: destinationFor', () => {
       for (const writer of ['/imbc/forecast/publication', '/imbc/forecast/standards', '/imbc/forecast/standards/product?replace=str'])
         expect(destinationFor(role, writer)).toBe(role === 'expert' ? writer : roleHome(role));
       expect(destinationFor(role, '/admin/technical-requirements')).toBe(roleHome(role));
+      // P1-10: the administrator imports the forecast in «Контент»; STR/KTRE stay with the SME above.
+      for (const forecast of ['/admin/content/forecast', '/admin/content/forecast/00000000-0000-4000-8000-000000000003'])
+        expect(destinationFor(role, forecast)).toBe(role === 'administrator' ? forecast : roleHome(role));
     }
   });
 

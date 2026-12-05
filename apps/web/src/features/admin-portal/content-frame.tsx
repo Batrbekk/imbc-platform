@@ -5,6 +5,8 @@ import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Tabs } from "@/portal/ui/tabs";
 
 const paths = {
+  // P1-10: первая вкладка, как в прототипе (`roles/admin.js`, content: forecast, nda, help, news).
+  forecast: "/admin/content/forecast",
   nda: "/admin/nda",
   help: "/admin/content/help",
   news: "/admin/content/news",

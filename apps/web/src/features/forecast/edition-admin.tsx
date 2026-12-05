@@ -25,10 +25,10 @@ import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Pagination } from "@/portal/ui/pagination";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { PdfRows, PdfPanel } from "./edition-documents";
-import { fh, polling, type ForecastScope } from "./publication-session";
-const ep = "/v1/imbc/forecast/editions";
+import { fh, polling, useForecastRoutes, type ForecastScope } from "./publication-session";
 const hist = (scope: ForecastScope, offset = 0) => ["portal-forecast-history", scope, offset] as const;
 function useHistory(scope: ForecastScope, off = 0) {
+  const ep = useForecastRoutes().api + "/editions";
   return useQuery({
     queryKey: hist(scope, off),
     queryFn: ({ signal }) =>
@@ -52,6 +52,8 @@ export function ForecastAdminHome({
   children?: ReactNode;
 }) {
   const t = useTranslations("portalForecastEditions"),
+    routes = useForecastRoutes(),
+    ep = routes.api + "/editions",
     small = useSmallScreen(),
     fmt = usePortalFormat(),
     qc = useQueryClient(),
@@ -212,7 +214,7 @@ export function ForecastAdminHome({
           </div>
           {active.notes && <p>{active.notes}</p>}
           <ForecastEditionDesk scope={scope} version={active.versionId} readOnly />
-          <Link to={"/imbc/forecast/publication/" + active.versionId}>{t("review")}</Link>
+          <Link to={routes.pages + "/" + active.versionId}>{t("review")}</Link>
         </Panel>
       )}
       {active && view?.restore && !small && (
@@ -263,6 +265,8 @@ export function ForecastEditionDesk({
   actionsTarget?: HTMLElement | null;
 }) {
   const fieldId = useId();
+  const routes = useForecastRoutes(),
+    ep = routes.api + "/editions";
   const t = useTranslations("portalForecastEditions"),
     small = useSmallScreen(),
     fmt = usePortalFormat(),
@@ -295,7 +299,7 @@ export function ForecastEditionDesk({
   const review = useQuery({
     queryKey: ["portal-forecast-preview", scope, version],
     queryFn: ({ signal }) =>
-      api<unknown>("/v1/imbc/forecast/versions/" + version + "/preview?" + new URLSearchParams(scope), {
+      api<unknown>(routes.api + "/versions/" + version + "/preview?" + new URLSearchParams(scope), {
         signal,
         passive: true,
       }).then((v) => forecastAdminPreviewSchema.parse(v)),

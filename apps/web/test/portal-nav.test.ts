@@ -71,7 +71,7 @@ const EXPECTED: Record<Role, [string, string][]> = {
     ["overview","/admin/overview"],["users","/admin/accounts"],["catalog","/admin/catalog"],
     // Замечание IMBC 03.12.2026: проекты по локализации — свой пункт меню Администратора (ADM-03, LPS-03).
     ["localization", "/lps"],
-    ["content", "/admin/content/news"],
+    ["content", "/admin/content/forecast"],
     ["system", "/admin/system"],
     ["audit", "/admin/audit"],
   ],

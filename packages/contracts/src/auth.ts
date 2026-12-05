@@ -121,6 +121,9 @@ export function destinationFor(role: Role, saved: unknown): string {
   if (pathname.startsWith('/admin/audit/snapshots/') && role !== 'director') return home;
   if (pathname === '/news' && !can(role, 'news.read')) return home;
   if (pathname === '/admin/content/news' && !can(role, 'news.manage')) return home;
+  // P1-10 (решение владельца 05.12.2026): «Контент» → «Прогноз спроса» Администратора, импорт и история версий.
+  if ((pathname === '/admin/content/forecast' || pathname.startsWith('/admin/content/forecast/')) &&
+    (role !== 'administrator' || !can(role, 'forecast.manage', 'f_forecast'))) return home;
   if (pathname === '/admin/nda' && role !== 'administrator') return home;
   if (pathname === '/lps/operator') return role === 'operator' && can(role, 'lps.read', 'g_lps') ? target : home;
   if (role === 'operator' && (pathname === '/lps' || /^\/lps\/companies(?:\/|$)/.test(pathname))) return home;
