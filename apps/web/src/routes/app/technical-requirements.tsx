@@ -1,10 +1,9 @@
 import {
   can, isTechnicalRequirementsStaffRole, manufacturerTechnicalRequirementsPageSchema,
-  TECHNICAL_REQUIREMENTS_ZOOMS,
   type ManufacturerTechnicalRequirementsPage,
   type TechnicalRequirementsKind,
 } from "@imbc/contracts";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -13,8 +12,9 @@ import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Icon } from "@/portal/ui/icon";
-import { Button as PortalButton, GhostButton } from "@/portal/ui/button";
+import { Button as PortalButton } from "@/portal/ui/button";
 import { Panel } from "@/portal/ui/panel";
+import { ProtectedPageViewer } from "@/portal/ui/page-viewer";
 import { StandardsGrid } from "@/features/technical-requirements/standards-grid";
 import { Button, buttonVariants } from "@/components/ui/button";
 
@@ -29,7 +29,6 @@ import { meKey, useMe, type Me } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import "@/features/manufacturer-portal/manufacturer-portal.css";
 
-const zooms = TECHNICAL_REQUIREMENTS_ZOOMS;
 const freshAccess = {
   staleTime: 0,
   refetchOnMount: "always",
@@ -188,43 +187,14 @@ function PageReader({ scope, reader, product, document, kind, onAuthorityLoss }:
 }) {
   const t = useTranslations("technicalRequirements");
   const format = useFormat();
-  const [page, setPage] = useState(1);
-  const [scale, setScale] = useState(0);
-  const zoom = zooms[scale]!;
-  const image = useQuery({
-    queryKey: ["technical-requirements", "image", reader, scope.expectedAccountId, scope.expectedOrganizationId, product.id, document, page, zoom],
-    queryFn: ({ signal }) => readRequirementsPage(scope, product.id, document, page, zoom, signal, reader),
-    ...freshAccess,
-    gcTime: 0,
-    retry: false,
-  });
-  const error = image.error;
-  useLayoutEffect(() => { if (isAuthorityLoss(error)) onAuthorityLoss(error); }, [error, onAuthorityLoss]);
-  const view = image.fetchStatus === "idle" && !image.isError ? image.data : undefined;
-  const pages = view?.pages;
-  return <>
-    <div className="mfr-doc-toolbar">
-      <div className="mfr-doc-file"><Icon name="file-pdf"/><span translate="no">{t(kind)} · {product.label}</span></div>
-      <div className="mfr-doc-zoom">
-        <GhostButton icon="minus" label={t("zoomOut")} data-fa="mfr-document-zoom" data-fv="out" disabled={scale === 0} onClick={() => setScale(scale - 1)}/>
-        <PortalButton small label={t("fit")} data-fa="mfr-document-zoom" data-fv="fit" disabled={scale === 0} onClick={() => setScale(0)}/>
-        <GhostButton icon="plus" label={t("zoomIn")} data-fa="mfr-document-zoom" data-fv="in" disabled={scale === zooms.length - 1} onClick={() => setScale(scale + 1)}/>
-        <span className="sr-only" aria-live="polite">{t(zoom)}</span>
-      </div>
-    </div>
-    <div key={`${page}:${zoom}`} tabIndex={0} role="region" aria-label={t("pageViewport")} className="forecast-pdf-canvas mfr-doc-canvas" onContextMenu={(event) => event.preventDefault()}>
-      {image.isFetching && <p className="flex items-center gap-2 p-2" role="status"><Spinner />{t("loadingPage")}</p>}
-      {image.isError && <div className="p-4" role="alert">
-        {isAuthorityLoss(error) ? t("sessionChanged") : t("pageUnavailable")}
-        {!isAuthorityLoss(error) && <> <PortalButton small label={t("retry")} onClick={() => void image.refetch()}/></>}
-      </div>}
-      {view && <img src={view.src} draggable={false} onContextMenu={(event) => event.preventDefault()} className={cn("mx-auto h-auto", zoom === "fit" ? "max-w-full" : "max-w-none")}
-        alt={t("pageAlt", { kind: t(kind), page: format.number(page) })} />}
-    </div>
-    <div className="mfr-doc-meta">
-      <GhostButton icon="caret-left" label={t("previous")} disabled={page <= 1 || image.isFetching} onClick={() => setPage(page - 1)}/>
-      <span className="tabular-nums" aria-live="polite">{pages ? t("pageOf", { page: format.number(page), pages: format.number(pages) }) : t("pageIndex", { page: format.number(page) })}</span>
-      <GhostButton icon="caret-right" label={t("next")} disabled={!pages || page >= pages} onClick={() => setPage(page + 1)}/>
-    </div>
-  </>;
+  // SYS-04, A-39: общий просмотрщик страниц — панель страниц над подвалом окна, временный 503 — «Повторить».
+  return <ProtectedPageViewer
+    queryKey={["technical-requirements", "image", reader, scope.expectedAccountId, scope.expectedOrganizationId, product.id, document]}
+    read={(page, zoom, signal) => readRequirementsPage(scope, product.id, document, page, zoom, signal, reader)}
+    fileLabel={<>{t(kind)} · {product.label}</>}
+    alt={(page) => t("pageAlt", { kind: t(kind), page: format.number(page) })}
+    fatal={isAuthorityLoss}
+    fatalMessage={() => t("sessionChanged")}
+    onFatal={onAuthorityLoss}
+  />;
 }

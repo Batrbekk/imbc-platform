@@ -4,6 +4,8 @@ import type { PortalInquiryAttachment } from "@imbc/contracts";
 import { ApiError } from "@/lib/api";
 import { useFormat } from "@/i18n/format";
 import { Field, inputClass } from "@/portal/ui/field";
+import { Button } from "@/portal/ui/button";
+import { FileViewer, isViewable } from "@/portal/ui/file-viewer";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import type { Transport } from "./client";
@@ -286,8 +288,10 @@ export function ThreadFile({
   file: PortalInquiryAttachment;
 }) {
   const t = useTranslations("portalInquiries"),
+    ui = useTranslations("portal.ui"),
+    viewer = useTranslations("portal.viewer"),
     size = useFileSize(),
-    [preview, setPreview] = useState(""),
+    [open, setOpen] = useState(false),
     [error, setError] = useState(false),
     [busy, setBusy] = useState(false),
     controller = useRef<AbortController | null>(null);
@@ -297,13 +301,7 @@ export function ThreadFile({
     },
     [],
   );
-  useEffect(
-    () => () => {
-      if (preview) URL.revokeObjectURL(preview);
-    },
-    [preview],
-  );
-  async function run(view: boolean) {
+  async function download() {
     if (controller.current) return;
     const op = new AbortController();
     controller.current = op;
@@ -312,14 +310,7 @@ export function ThreadFile({
     try {
       const blob = await client.file(id, file.id, op.signal);
       if (op.signal.aborted) return;
-      const canPreview = ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.mimeType);
-      const url = URL.createObjectURL(
-        new Blob([blob], { type: canPreview ? file.mimeType : "application/octet-stream" }),
-      );
-      if (view && canPreview) {
-        setPreview(url);
-        return;
-      }
+      const url = URL.createObjectURL(new Blob([blob], { type: "application/octet-stream" }));
       const a = document.createElement("a");
       a.href = url;
       a.download = file.name;
@@ -334,6 +325,7 @@ export function ThreadFile({
       if (!op.signal.aborted) setBusy(false);
     }
   }
+  const viewable = isViewable(file.mimeType);
   return (
     <>
       <div className="conversation-file">
@@ -343,7 +335,7 @@ export function ThreadFile({
           className="conversation-file-name"
           data-file-preview=""
           title={t("viewFile")}
-          onClick={() => void run(true)}
+          onClick={() => (viewable ? setOpen(true) : void download())}
           disabled={busy}
         >
           <span translate="no">{file.name}</span>
@@ -354,7 +346,7 @@ export function ThreadFile({
           data-file-download=""
           className="conversation-file-action"
           aria-label={t("download", { name: file.name })}
-          onClick={() => void run(false)}
+          onClick={() => void download()}
           disabled={busy}
         >
           <Icon name="download-simple" />
@@ -365,13 +357,35 @@ export function ThreadFile({
           {t("unavailable")}
         </p>
       ) : null}
-      {preview ? (
-        <Panel open title={file.name} onClose={() => setPreview("")} dirty={false}>
-          {file.mimeType === "application/pdf" ? (
-            <iframe title={file.name} sandbox="" src={preview} className="w-full min-h-96" />
-          ) : (
-            <img src={preview} alt={file.name} className="max-w-full" />
-          )}
+      {open ? (
+        // SYS-04, A-04: сохранённый PDF и снимок — в общем просмотрщике (pdf.js и `data:` URL). Прежний iframe с
+        // `sandbox` и `blob:` не открывался: Chromium показывал значок ошибки, Safari — пустую рамку, у PNG
+        // naturalWidth = 0 (CSP `img-src 'self' data:`). Скачивание вложения разрешено — оно в подвале.
+        <Panel
+          open
+          title={file.name}
+          icon={file.mimeType === "application/pdf" ? "file-pdf" : "image"}
+          kind="file-viewer"
+          dirty={false}
+          onClose={() => setOpen(false)}
+          footer={
+            <>
+              <Button
+                label={viewer("download")}
+                icon="download-simple"
+                disabled={busy}
+                onClick={() => void download()}
+              />
+              <Button label={ui("close")} data-fa="close-panel" />
+            </>
+          }
+        >
+          <FileViewer
+            queryKey={["inquiry-file", id, file.id]}
+            read={(signal) => client.file(id, file.id, signal)}
+            mediaType={file.mimeType}
+            name={file.name}
+          />
         </Panel>
       ) : null}
     </>

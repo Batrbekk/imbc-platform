@@ -38,6 +38,7 @@ export function ProfileAttachments({
   uploadLabel,
   card = false,
   className,
+  nameInFile = false,
 }: {
   target: ProfileUploadTarget;
   path: string;
@@ -56,6 +57,8 @@ export function ProfileAttachments({
   card?: boolean;
   /** Ячейка сетки формы, например `formGridFull` (зона загрузки — на всю ширину). */
   className?: string;
+  /** Имя файла уже показано в `renderFile` (плитка снимка): строка не повторяет его (A-30). */
+  nameInFile?: boolean;
 }) {
   const Header = card ? "header" : "div";
   const fieldId = useProfileFieldId();
@@ -182,7 +185,9 @@ export function ProfileAttachments({
           <ProfileReviewNote kind="file" id={file?.versionId} objectId={id} />
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="mfr-file-name break-all text-sm font-medium">{file?.originalName ?? t("unnamed")}</p>
+              {nameInFile ? null : (
+                <p className="mfr-file-name break-all text-sm font-medium">{file?.originalName ?? t("unnamed")}</p>
+              )}
               <p className="text-xs text-muted-foreground">
                 {file?.byteSize != null
                   ? t("size", { size: format.number(file.byteSize / 1024 / 1024) })

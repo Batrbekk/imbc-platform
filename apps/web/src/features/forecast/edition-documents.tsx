@@ -1,68 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
-import { portalForecastReadSchema, type PortalForecastDesk, type TechnicalRequirementsZoom } from "@imbc/contracts";
+import { portalForecastReadSchema, type PortalForecastDesk } from "@imbc/contracts";
 import { Panel } from "@/portal/ui/panel";
 import { useFormat } from "@/i18n/format";
-import { Button, GhostButton } from "@/portal/ui/button";
+import { Button } from "@/portal/ui/button";
+import { ProtectedPageViewer } from "@/portal/ui/page-viewer";
 import { Icon } from "@/portal/ui/icon";
-import { api } from "@/lib/api";
+import { SearchInput } from "@/portal/ui/search-input";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { api, ApiError } from "@/lib/api";
 import { readProtectedPage } from "@/features/technical-requirements/page-image";
 import {fh,polling,useForecastRoutes,type ForecastScope} from "./publication-session";
 import { useForecastDocuments } from "./forecast-documents";
 export type { ForecastScope } from "./publication-session";
-function Bitmap({ src, label, scale, page }: { src: string; label: string; scale: number; page: number }) {
-  const t = useTranslations("portalForecastEditions"),
-    ref = useRef<HTMLCanvasElement>(null),
-    [status, mark] = useState<"loading" | "ready" | "error">("loading");
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    let alive = true;
-    const im = new Image();
-    mark("loading");
-    im.onload = () => {
-      if (!alive) return;
-      try {
-        const ctx = canvas.getContext("2d");
-        if (!ctx || !im.naturalWidth || !im.naturalHeight) throw Error();
-        canvas.width = im.naturalWidth;
-        canvas.height = im.naturalHeight;
-        ctx.drawImage(im, 0, 0);
-        mark("ready");
-      } catch {
-        mark("error");
-      }
-    };
-    im.onerror = () => {
-      if (alive) mark("error");
-    };
-    im.src = src;
-    return () => {
-      alive = false;
-      im.onload = im.onerror = null;
-      canvas.width = 0;
-      canvas.height = 0;
-    };
-  }, [src]);
-  return (
-    <>
-      {status !== "ready" && (
-        <div data-pdf-status role={status === "error" ? "alert" : "status"}>
-          {t(status === "error" ? "error" : "load")}
-        </div>
-      )}
-      <canvas
-        ref={ref}
-        data-pdf-page={page}
-        role="img"
-        aria-label={label}
-        hidden={status !== "ready"}
-        style={{ width: scale + "%", height: "auto" }}
-      />
-    </>
-  );
-}
 export function PdfPanel({
   scope,
   target,
@@ -79,28 +30,14 @@ export function PdfPanel({
   const routes = useForecastRoutes();
   const t = useTranslations("portalForecastEditions"),
     ui = useTranslations("portal.ui"),
-    fmt = useFormat(),
-    [page, set] = useState(1),
-    [scale, setScale] = useState(100);
-  const zoom: TechnicalRequirementsZoom = scale <= 100 ? "fit" : scale <= 150 ? "large" : "detail";
+    viewer = useTranslations("portal.viewer"),
+    fmt = useFormat();
   const path = admin
     ? `/api${routes.api}/editions/${target}/commodities/${item.commodityId}/page`
     : `/api/v1/forecast/commodity-documents/${target}/${item.commodityId}/page`;
-  const q = useQuery({
-    queryKey: ["portal-forecast-page", scope, target, item.commodityId, admin, page, zoom],
-    queryFn: ({ signal }) => readProtectedPage(path, scope, page, zoom, signal, fh(scope)),
-    ...polling,
-    refetchInterval: 15000,
-  });
-  const data = q.isError ? undefined : q.data,
-    caption = data ? t("page", { n: fmt.number(page), total: fmt.number(data.pages) }) : "—";
-  useEffect(() => {
-    const block = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") e.preventDefault();
-    };
-    window.addEventListener("keydown", block);
-    return () => window.removeEventListener("keydown", block);
-  }, []);
+  // SYS-04, A-32: общий просмотрщик страниц. Временный 503 не убирает показанный лист: причина и «Повторить» —
+  // в том же окне; повтор читает тот же документ с той же страницей и масштабом. Отказ в доступе (403/409) —
+  // без повтора, лист скрывается.
   return (
     <Panel
       open
@@ -120,76 +57,19 @@ export function PdfPanel({
         </>
       }
     >
-      <div className="mfr-doc-toolbar forecast-pdf-toolbar">
-        <div className="mfr-doc-zoom">
-          <GhostButton
-            data-fa="forecast-pdf-step"
-            data-fv="-1"
-            icon="caret-left"
-            label={t("prev")}
-            disabled={!data || page === 1}
-            onClick={() => set(page - 1)}
-          />
-          <span data-pdf-page aria-live="polite">
-            {caption}
-          </span>
-          <GhostButton
-            data-fa="forecast-pdf-step"
-            data-fv="1"
-            icon="caret-right"
-            label={t("more")}
-            disabled={!data || page >= data.pages}
-            onClick={() => set(page + 1)}
-          />
-        </div>
-        <div className="mfr-doc-zoom">
-          <GhostButton
-            data-fa="forecast-pdf-zoom"
-            data-fv="-25"
-            icon="minus"
-            label={t("zoomOut")}
-            disabled={!data || scale <= 75}
-            onClick={() => setScale(scale - 25)}
-          />
-          <span data-pdf-scale>{fmt.percent(scale / 100)}</span>
-          <GhostButton
-            data-fa="forecast-pdf-zoom"
-            data-fv="25"
-            icon="plus"
-            label={t("zoomIn")}
-            disabled={!data || scale >= 175}
-            onClick={() => setScale(scale + 25)}
-          />
-          <Button
-            small
-            data-fa="forecast-pdf-zoom"
-            data-fv="fit"
-            label={t("fit")}
-            disabled={!data}
-            onClick={() => setScale(100)}
-          />
-        </div>
-      </div>
-      <div className="forecast-pdf-canvas" onContextMenu={(e) => e.preventDefault()}>
-        {q.isError ? (
-          <div role="alert">{t("error")}</div>
-        ) : data ? (
-          <Bitmap
-            key={target + item.commodityId + page + zoom}
-            src={data.src}
-            page={page}
-            label={item.label + " — " + caption}
-            scale={scale}
-          />
-        ) : (
-          <div data-pdf-status role="status">
-            {t("load")}
-          </div>
-        )}
-      </div>
+      <ProtectedPageViewer
+        queryKey={["portal-forecast-page", scope, target, item.commodityId, admin]}
+        read={(page, zoom, signal) => readProtectedPage(path, scope, page, zoom, signal, fh(scope))}
+        alt={(page) => viewer("pageAlt", { name: item.label, page: fmt.number(page) })}
+        fatal={isAccessLoss}
+        fatalMessage={() => t("error")}
+        refetchInterval={15000}
+      />
     </Panel>
   );
 }
+const isAccessLoss = (error: unknown) =>
+  error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 409);
 export function PdfRows({
   items,
   open,
@@ -278,9 +158,14 @@ export function RowForecastDocument({
     );
   return (
     <Panel open title={label} icon="file-pdf" kind="forecast-pdf" dirty={false} onClose={close}>
-      <p role={q.isError ? "alert" : "status"}>
-        {t(q.isLoading ? "load" : q.isError || !current ? "error" : "missing")}
-      </p>
+      {/* A-13: у направления без опубликованного PDF — понятное пустое состояние, а не пустой просмотрщик. */}
+      {!q.isLoading && !q.isError && current ? (
+        <div role="status">
+          <EmptyState icon="file-pdf" title={t("missing")} subtitle={t("missingHint")} />
+        </div>
+      ) : (
+        <p role={q.isError ? "alert" : "status"}>{t(q.isLoading ? "load" : "error")}</p>
+      )}
     </Panel>
   );
 }
@@ -317,29 +202,7 @@ export function ReaderForecastDocuments({ scope, editionId }: { scope: ForecastS
           {!data ? (
             <p role={q.isError ? "alert" : "status"}>{t(q.isError || !!q.data ? "error" : "load")}</p>
           ) : (
-            <div className="pub-pdf-list">
-              {data.items.length ? (
-                data.items.map((i) => (
-                  <div className="pub-pdf-line" key={i.commodityId}>
-                    <span className="pub-pdf-icon">
-                      <Icon name="file-pdf" />
-                    </span>
-                    <div>
-                      <strong>{i.label}</strong>
-                      {i.available ? (
-                        <button type="button" className="pub-file-link" onClick={() => pick(i.commodityId)}>
-                          {t("view")}
-                        </button>
-                      ) : (
-                        <small>{t("missing")}</small>
-                      )}
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <p>{t("notAvailable")}</p>
-              )}
-            </div>
+            <CommodityDirectory items={data.items} open={(commodityId) => pick(commodityId)} />
           )}
         </Panel>
       )}
@@ -354,5 +217,65 @@ export function ReaderForecastDocuments({ scope, editionId }: { scope: ForecastS
         />
       )}
     </>
+  );
+}
+
+/**
+ * B-13: «PDF по направлениям» — направления с PDF первыми, поиск по названию и фильтр «Только с PDF»: единственный
+ * доступный документ виден с первого экрана, а не через 200 строк «PDF не приложен».
+ */
+function CommodityDirectory({
+  items,
+  open,
+}: {
+  items: { commodityId: string; label: string; available: boolean }[];
+  open: (commodityId: string) => void;
+}) {
+  const t = useTranslations("portalForecastEditions"),
+    fmt = useFormat();
+  const [query, setQuery] = useState(""),
+    [onlyPdf, setOnlyPdf] = useState(false);
+  if (!items.length) return <p>{t("notAvailable")}</p>;
+  const withPdf = items.filter((i) => i.available).length;
+  const needle = query.trim().toLocaleLowerCase();
+  const shown = items
+    .filter((i) => (!onlyPdf || i.available) && (!needle || i.label.toLocaleLowerCase().includes(needle)))
+    .sort((a, b) => Number(b.available) - Number(a.available));
+  return (
+    <div className="pub-pdf-directory">
+      <div className="pub-pdf-tools">
+        <SearchInput value={query} onChange={setQuery} placeholder={t("searchCommodity")} />
+        <label className="pub-pdf-only">
+          <input type="checkbox" checked={onlyPdf} onChange={(event) => setOnlyPdf(event.target.checked)} />
+          <span>{t("onlyWithPdf")}</span>
+        </label>
+        <small className="pub-pdf-count" aria-live="polite">
+          {t("withPdf", { count: withPdf, shown: fmt.number(withPdf), total: fmt.number(items.length) })}
+        </small>
+      </div>
+      <div className="pub-pdf-list">
+        {shown.length ? (
+          shown.map((i) => (
+            <div className="pub-pdf-line" key={i.commodityId} data-pdf-available={i.available || undefined}>
+              <span className="pub-pdf-icon">
+                <Icon name="file-pdf" />
+              </span>
+              <div>
+                <strong>{i.label}</strong>
+                {i.available ? (
+                  <button type="button" className="pub-file-link" onClick={() => open(i.commodityId)}>
+                    {t("view")}
+                  </button>
+                ) : (
+                  <small>{t("missing")}</small>
+                )}
+              </div>
+            </div>
+          ))
+        ) : (
+          <p role="status">{t("noCommodityMatch")}</p>
+        )}
+      </div>
+    </div>
   );
 }

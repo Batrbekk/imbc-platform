@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { useFormat } from "@/i18n/format";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
+import { FileName, FileThumbnail } from "@/portal/ui/file-viewer";
+import { ViewerError } from "@/portal/ui/page-viewer";
 import { ProfileAttachments } from "./attachments";
 import { canDownloadFile } from "./file-capabilities";
 import { ProfileTextField, ProfileChoiceField } from "./form-fields";
@@ -77,6 +79,7 @@ export function ProductionGallery({
           disabled={disabled}
           errors={errors}
           maxFiles={PRODUCTION_GALLERY_LIMIT}
+          nameInFile
           onChange={(photoIds) =>
             update((current) => ({
               ...current,
@@ -104,23 +107,34 @@ export function ProductionGallery({
               index = value.photoIds.indexOf(id),
               path = `photoDetails.${index}`;
             const title = row.caption || file?.originalName || t("photos");
-            // File reads are metered: only request the captured version after an explicit click.
+            const viewable = canDownloadFile(file) && isImage(file);
+            // A-30: миниатюра — точка предпросмотра без записи «скачано» (R17); оригинал читается по щелчку в окне.
+            // Имя файла — один раз, в подписи плитки, с целым расширением.
             return (
               <>
                 <button
                   type="button"
                   className="profile-gallery-preview w-full"
                   aria-label={t("openPhoto", { name: title })}
-                  disabled={!canDownloadFile(file) || !isImage(file)}
+                  disabled={!viewable}
                   onClick={() => {
                     if (file) setPreview({ file, saved: files.some((stored) => stored.fileId === id) });
                   }}
                 >
-                  <span className="profile-gallery-art" data-gallery-placeholder="">
-                    <Icon name="image" />
-                  </span>
+                  {viewable && file ? (
+                    <FileThumbnail
+                      fileId={file.fileId}
+                      version={file.versionNumber}
+                      mediaType={file.mediaType ?? "image/png"}
+                      byteSize={file.byteSize}
+                    />
+                  ) : (
+                    <span className="profile-gallery-art" data-gallery-placeholder="">
+                      <Icon name="file-image" />
+                    </span>
+                  )}
                   <span className="profile-gallery-caption">
-                    {title}
+                    <FileName name={file?.originalName ?? t("photos")} />
                     <Icon name="arrows-out" />
                   </span>
                 </button>
@@ -165,15 +179,47 @@ export function ProductionGallery({
             </Button>
           }
         >
-          <div className="profile-gallery-view">
-            <img
-              className="profile-gallery-art"
-              alt={entry(preview.fileId).caption || preview.originalName || t("photos")}
-              src={`/api/v1/files/${preview.fileId}/content?version=${preview.versionNumber}`}
-            />
-          </div>
+          <GalleryImage
+            key={preview.fileId + ":" + preview.versionNumber}
+            alt={entry(preview.fileId).caption || preview.originalName || t("photos")}
+            src={`/api/v1/files/${preview.fileId}/content?version=${preview.versionNumber}`}
+          />
         </Panel>
       )}
     </section>
+  );
+}
+
+/** Снимок в окне просмотра (SYS-04): загрузка, ошибка с «Повторить» — тот же адрес версии заново. */
+function GalleryImage({ src, alt }: { src: string; alt: string }) {
+  const viewer = useTranslations("portal.viewer");
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading"),
+    [attempt, setAttempt] = useState(0);
+  return (
+    <div className="profile-gallery-view">
+      {state === "loading" ? (
+        <p className="viewer-status" role="status">
+          {viewer("loading")}
+        </p>
+      ) : null}
+      {state === "error" ? (
+        <ViewerError
+          error={null}
+          onRetry={() => {
+            setState("loading");
+            setAttempt((n) => n + 1);
+          }}
+        />
+      ) : (
+        <img
+          key={attempt}
+          className="profile-gallery-art"
+          alt={alt}
+          src={src}
+          onLoad={(event) => setState(event.currentTarget.naturalWidth > 0 ? "ready" : "error")}
+          onError={() => setState("error")}
+        />
+      )}
+    </div>
   );
 }

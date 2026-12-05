@@ -22,7 +22,12 @@ import type { AcceptedUpload } from './upload.js';
 /** Маршруты файлов, как их пишет в аудит отказ SessionGuard (`req.route.path`). */
 export const FILE_ROUTES = {
   content: '/api/v1/files/:id/content',
+  preview: '/api/v1/files/:id/preview',
 } as const;
+
+/** Типы и предел размера предпросмотра снимка (A-30, R17): миниатюра — исходный снимок без записи «скачано». */
+export const FILE_PREVIEW_MEDIA_TYPES: readonly string[] = ['image/png', 'image/jpeg'];
+export const FILE_PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
 
 const forbidden = () => new ProblemException(403, 'forbidden', 'Нет прав на этот файл');
 /** Internal signal: unwind the read transaction before writing denial audit using the pool (GEN-09, AUD-01). */
@@ -201,6 +206,32 @@ export class FilesService {
       stream.once('end',release);stream.once('close',release);stream.once('error',release);
       return {stream,...description(result.row)};
     }catch(error){retained?.release();throw error;}
+  }
+
+  /**
+   * Предпросмотр снимка (A-30, решение R17 в delta-v1.4 OPR-12): те же права, тот же снимок полномочий, проверка
+   * байтов и бюджет чтения, что у `open`, но без аудита `file.downloaded` — миниатюра в сетке не скачивание.
+   * Отказ в правах пишется в аудит так же, как у `open`. Только PNG/JPEG до 10 МБ: тип и размер проверяются до
+   * чтения хранилища (415 `file_preview_unsupported`, 413 `file_preview_too_large`).
+   */
+  async preview(auth: AuthContext, fileObjectId: string, version: number | null, ip: string | null,
+    signal?: AbortSignal): Promise<OpenedFile> {
+    let retained: Awaited<ReturnType<FilesService['readVerified']>> | undefined;
+    try {
+      const result = await this.authorizedOperation(auth, fileObjectId, version, ip, async (_tx, row) => {
+        if (!FILE_PREVIEW_MEDIA_TYPES.includes(row.detectedMediaType ?? ''))
+          throw new ProblemException(415, 'file_preview_unsupported', 'Предпросмотр доступен только для снимков PNG и JPEG.');
+        if (row.byteSize > FILE_PREVIEW_MAX_BYTES)
+          throw new ProblemException(413, 'file_preview_too_large', 'Снимок слишком большой для предпросмотра.');
+        retained = await this.readVerified(row, auth.user.id, true, signal);
+        return { row, verified: retained };
+      });
+      const stream = Readable.from([result.verified.bytes!]);
+      const deadline = setTimeout(() => stream.destroy(), 120_000); deadline.unref();
+      const release = () => { clearTimeout(deadline); result.verified.release(); };
+      stream.once('end', release); stream.once('close', release); stream.once('error', release);
+      return { stream, ...description(result.row) };
+    } catch (error) { retained?.release(); throw error; }
   }
 
   /** HEAD authorizes and verifies complete bytes under the same current authority snapshot. */
