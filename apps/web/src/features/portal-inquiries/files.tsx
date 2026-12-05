@@ -3,7 +3,8 @@ import { useLocale, useTranslations } from "use-intl";
 import type { PortalInquiryAttachment } from "@imbc/contracts";
 import { ApiError } from "@/lib/api";
 import { useFormat } from "@/i18n/format";
-import { Field, inputClass } from "@/portal/ui/field";
+import { Field } from "@/portal/ui/field";
+import { FilePicker } from "@/portal/ui/file-picker";
 import { Button } from "@/portal/ui/button";
 import { FileViewer, isViewable } from "@/portal/ui/file-viewer";
 import { Icon } from "@/portal/ui/icon";
@@ -42,7 +43,6 @@ export function Uploads({
 }) {
   const t = useTranslations("portalInquiries"),
     size = useFileSize(),
-    input = useRef<HTMLInputElement>(null),
     alive = useRef<AbortController | null>(null),
     [err, setErr] = useState<"fileError" | "fileEncrypted" | null>(null),
     [failures, setFailures] = useState<string[]>([]),
@@ -53,8 +53,8 @@ export function Uploads({
     },
     [],
   );
-  async function upload(selected: FileList | null) {
-    if (!selected?.length || alive.current || locked) return;
+  async function upload(selected: File[]) {
+    if (!selected.length || alive.current || locked) return;
     const batch = Array.from(selected);
     if (files.length + batch.length > maxFiles || batch.some((f) => !f.size || f.size > 25 * 1024 * 1024)) {
       setErr("fileError");
@@ -82,15 +82,14 @@ export function Uploads({
         onBusy(false);
         alive.current = null;
       }
-      if (input.current) input.current.value = "";
     }
   }
   /**
    * `selectAttachments` прототипа: каждый файл проверяется отдельно; неподходящие не загружаются, ошибка — строкой
    * «имя: причина» по каждому; подходящие загружаются.
    */
-  async function uploadEach(selected: FileList | null) {
-    if (!selected?.length || alive.current || locked) return;
+  async function uploadEach(selected: File[]) {
+    if (!selected.length || alive.current || locked) return;
     const batch = Array.from(selected),
       problems: string[] = [],
       accepted: File[] = [];
@@ -102,12 +101,10 @@ export function Uploads({
     }
     if (files.length + accepted.length > maxFiles) {
       setFailures([t("fileLimit", { max: format.number(maxFiles) })]);
-      if (input.current) input.current.value = "";
       return;
     }
     setFailures(problems);
     if (!accepted.length) {
-      if (input.current) input.current.value = "";
       return;
     }
     const op = new AbortController();
@@ -133,25 +130,21 @@ export function Uploads({
         onBusy(false);
         alive.current = null;
       }
-      if (input.current) input.current.value = "";
     }
   }
   if (variant === "chips")
     return (
       <div className="profile-attachments">
-        <label htmlFor={id} className="section-nav-btn" aria-disabled={busy || locked || undefined}>
-          <Icon name="paperclip" />
-          <span>{t("addAttachment")}</span>
-        </label>
-        <input
+        {/* B-23: общий выбор файла — одна кнопка, состояние загрузки в ней и в подсказке под списком. */}
+        <FilePicker
           id={id}
-          ref={input}
-          type="file"
-          className="sr-only"
+          label={t("addAttachment")}
+          inputLabel={t("addAttachment")}
           multiple
           accept={ACCEPT.map((x) => "." + x).join(",")}
-          disabled={busy || locked}
-          onChange={(e) => void uploadEach(e.target.files)}
+          disabled={locked}
+          busy={busy}
+          onFiles={(selected) => void uploadEach(selected)}
         />
         <div className="profile-file-list" data-attachment-list="">
           {files.map((f) => (
@@ -184,16 +177,16 @@ export function Uploads({
     return (
       <div className="space-y-2">
         <Field id={id} label={t("attachmentLabel")}>
-          <input
+          {/* B-23: вместо нативного «Выбор файлов | Файлы не выбраны» — общая кнопка «Прикрепить файл». */}
+          <FilePicker
             id={id}
-            ref={input}
-            className={inputClass}
-            type="file"
+            label={t("attach")}
             multiple
             accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx,.pptx"
-            disabled={locked || busy}
-            aria-describedby={id + "-error " + id + "-hint"}
-            onChange={(e) => void upload(e.target.files)}
+            disabled={locked}
+            busy={busy}
+            describedBy={id + "-error " + id + "-hint"}
+            onFiles={(selected) => void upload(selected)}
           />
         </Field>
         <p className="text-xs text-slate-500" id={id + "-hint"}>
@@ -227,25 +220,17 @@ export function Uploads({
   return (
     <>
       <div className="conversation-upload">
-        <input
+        <FilePicker
           id={id}
-          ref={input}
-          hidden
-          type="file"
+          label={t("attach")}
+          inputLabel={t("attach")}
+          icon="plus"
           multiple
           accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx,.pptx"
-          onChange={(e) => void upload(e.target.files)}
+          disabled={locked}
+          busy={busy}
+          onFiles={(selected) => void upload(selected)}
         />
-        <button
-          type="button"
-          className="button button--secondary"
-          data-add-file=""
-          disabled={busy || locked}
-          onClick={() => input.current?.click()}
-        >
-          <Icon name="plus" />
-          {t("attach")}
-        </button>
         <small>{t(busy ? "uploading" : "chooseFileHint")}</small>
       </div>
       <p className="conversation-error" role="alert" data-upload-error="">

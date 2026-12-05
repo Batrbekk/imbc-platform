@@ -5019,7 +5019,9 @@
       "uploading": "Uploading…",
       "ready": "Uploaded",
       "remove": "Remove {name}",
-      "thumbnailFailed": "Thumbnail unavailable"
+      "thumbnailFailed": "Thumbnail unavailable",
+      "sizeMb": "{size} MB",
+      "pdfHint": "PDF, up to {size} MB"
     },
     "overview": {
       "registrySummary": "Registry indicators",

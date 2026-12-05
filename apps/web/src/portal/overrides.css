@@ -51,6 +51,19 @@
 .pub-pdf-count { margin-inline-start: auto; color: var(--muted-foreground); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .pub-pdf-directory .pub-pdf-list > [role="status"] { padding: var(--space-4) 0; color: var(--muted-foreground); font-size: var(--text-sm); }
 @media (max-width: 768px) { .pub-pdf-only { min-height: 44px; } .pub-pdf-count { margin-inline-start: 0; flex-basis: 100%; } }
+/* B-23 · общий выбор файла (`ui/file-picker.tsx`): кнопка «Прикрепить файл» / «Выбрать файл» и отдельная строка
+   выбранного файла вместо нативного «Выбор файлов | Файлы не выбраны» (в прототипе — нативное поле). */
+.file-picker { display: inline-flex; max-width: 100%; }
+.file-picker-field { display: grid; gap: var(--space-2); justify-items: start; }
+.file-picker-field > div { max-width: 100%; }
+.picked-file { display: flex; align-items: center; gap: var(--space-2); max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); font-size: var(--text-sm); }
+.picked-file > .ph { flex: none; color: var(--primary); }
+.picked-file[data-file-state="error"] { border-color: var(--destructive); }
+.picked-file[data-file-state="error"] > .ph { color: var(--destructive); }
+.picked-file-name { display: grid; min-width: 0; }
+.picked-file-title { font-weight: 500; overflow-wrap: anywhere; }
+.picked-file-name small { color: var(--muted-foreground); font-size: var(--text-xs); }
+@media (max-width: 768px) { .file-picker-trigger { min-height: var(--control-mobile-height); } }
 /* Документы «только просмотр» (STR/KTRE, PDF прогноза) не печатаются ни из какого окна (pattern-registry «Документы»). */
 @media print {
   body:has(.page-viewer[data-viewer-kind="pages"]) > * { display: none !important; }

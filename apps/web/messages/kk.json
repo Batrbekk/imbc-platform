@@ -5019,7 +5019,9 @@
       "uploading": "Жүктелуде…",
       "ready": "Жүктелді",
       "remove": "{name} жою",
-      "thumbnailFailed": "Шағын сурет қолжетімсіз"
+      "thumbnailFailed": "Шағын сурет қолжетімсіз",
+      "sizeMb": "{size} МБ",
+      "pdfHint": "PDF, {size} МБ-қа дейін"
     },
     "overview": {
       "registrySummary": "Тізілім көрсеткіштері",

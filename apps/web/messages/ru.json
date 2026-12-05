@@ -5019,7 +5019,9 @@
       "uploading": "Загрузка…",
       "ready": "Загружен",
       "remove": "Удалить {name}",
-      "thumbnailFailed": "Миниатюра недоступна"
+      "thumbnailFailed": "Миниатюра недоступна",
+      "sizeMb": "{size} МБ",
+      "pdfHint": "PDF, до {size} МБ"
     },
     "overview": {
       "registrySummary": "Показатели реестра",
