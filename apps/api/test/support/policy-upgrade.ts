@@ -9,8 +9,16 @@ export type StoredPolicy = {
   effect: string;
 };
 
-/** AUD-03 replaces one key; every other historical row, including its UUID, must survive verbatim. */
+/**
+ * AUD-03 replaces one key; P1-01 (owner decision 05.12.2026) retires the director's `lps.edit` row; every other
+ * historical row, including its UUID, must survive verbatim.
+ */
 export function expectCurrentPolicyUpgrade(before: StoredPolicy[], after: StoredPolicy[]) {
+  const directorEdit = (row: StoredPolicy) => row.role === 'director' && row.action === 'lps.edit';
+  expect(before.filter(directorEdit).map(({ id: _, ...row }) => row)).toEqual([
+    { role: 'director', data_class: 'g_lps', action: 'lps.edit', condition: 'none', effect: 'allow' },
+  ]);
+  expect(after.filter(directorEdit)).toEqual([]);
   const audit = (row: StoredPolicy) => row.role === 'administrator' && row.action === 'audit.read';
   const retired = before.filter(audit);
   const introduced = after.filter(audit);
@@ -23,7 +31,7 @@ export function expectCurrentPolicyUpgrade(before: StoredPolicy[], after: Stored
   const oldIds = new Set(before.map(row => row.id));
   expect(oldIds.has(introduced[0]!.id)).toBe(false);
   const retained = after.filter(row => oldIds.has(row.id));
-  const unchanged = before.filter(row => row.id !== retired[0]!.id);
+  const unchanged = before.filter(row => row.id !== retired[0]!.id && !directorEdit(row));
   expect(retained).toEqual(unchanged);
   return { retained, unchanged, retired: retired[0]!, introduced: introduced[0]! };
 }

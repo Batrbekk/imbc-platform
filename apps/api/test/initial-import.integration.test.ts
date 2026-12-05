@@ -871,6 +871,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const writePath = `/api/v1/lps/entries/${lps.entryId}`;
       const write = { companyId: randomUUID(), statusId: refs.planning, scopeDescription: 'Synthetic refusal' };
       expect((await http.send('PUT', writePath, 'director', write)).status).toBe(403);
+      // Without the row the HTTP guard refuses before the service, with its own denial record.
+      expect(http.audit.record).toHaveBeenCalledWith(expect.objectContaining({
+        userId: actors.director.id, action: 'lps.edit', objectType: 'route',
+        objectId: '/api/v1/lps/entries/:id', outcome: 'denied',
+      }));
       expect((await http.send('PUT', writePath, 'operator', write)).status).toBe(403);
       expect(http.audit.record).toHaveBeenCalledWith(expect.objectContaining({
         userId: actors.operator.id, action: 'lps.edit', objectType: 'route',
@@ -920,7 +925,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             return key(item.action, item.objectId);
           });
           const expected = getRoutes.filter(([role]) => role === targetRole).map(([, , route, action]) => key(action, route));
-          if (targetRole === 'director') expected.push(key('lps.edit', '/api/v1/lps/entries/:id'));
           for (const event of expected) expect(actual.filter((value: string) => value === event)).toHaveLength(1);
         }
       }
