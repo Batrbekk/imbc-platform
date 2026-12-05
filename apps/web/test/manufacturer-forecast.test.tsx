@@ -444,7 +444,8 @@ describe("approved 2026-12-01 forecast book", () => {
     });
     const { user } = renderRoute(directorRoute, { locale: "en" });
     await screen.findByText(item.description);
-    expect(document.querySelector('.forecast-table td[data-column="FPAL_code"]')?.textContent).toBe("FP-SYN-1");
+    // P1-№3: the compact staff table shows FPAL in the codes column.
+    expect(document.querySelector('.forecast-table td[data-column="Codes"]')?.textContent).toContain("FPAL FP-SYN-1");
     await user.click(screen.getByRole("button", { name: "Synthetic ball valve" }));
     const panel = await screen.findByRole("dialog");
     expect(panel.textContent).toContain("FP-SYN-1");
@@ -527,7 +528,8 @@ describe("every column of the approved book", () => {
     expect(FORECAST_BOOK_COLUMNS.map((c) => c.key)).toEqual(book);
     expect(FORECAST_BOOK_COLUMNS.filter((c) => c.staffOnly).map((c) => c.key)).toEqual(["FPAL_code"]);
   });
-  it("gives IMBC staff all ten columns, sorts by the server's columns and keeps FPAL a plain heading", async () => {
+  // P1-№3 (дизайнер, 06.12.2026): SME, ГД и Администратор видят компактные шесть столбцов; все поля книги — в карточке.
+  it("gives IMBC staff the compact six columns, sorts by the server's columns and keeps every book field in the item panel", async () => {
     const calls: URL[] = [];
     stubApi({
       "GET /api/auth/me": { body: director },
@@ -538,36 +540,31 @@ describe("every column of the approved book", () => {
     });
     const { user } = renderRoute(directorRoute, { locale: "en" });
     const table = await screen.findByRole("table");
+    const compact = ["Commodity_group", "Sub_commodity_name", "Full_Description", "Codes", "Total_Estimated_until_2031"];
     const headers = within(table).getAllByRole("columnheader");
-    expect(headers.map((h) => h.getAttribute("data-column"))).toEqual([...book, null]);
-    expect(headers.map((h) => h.textContent)).toEqual([...book.map(heading), en.portal.ui.rowActions.heading]);
-    expect(headers[0]!.className).toContain("forecast-pin-start");
-    expect(table.closest(".forecast-table-scroll")).toBeTruthy();
-    // FPAL has no server sort: no button and no aria-sort.
-    const fpal = headers[book.indexOf("FPAL_code")]!;
-    expect(within(fpal).queryByRole("button")).toBeNull();
-    expect(headers.filter((h) => within(h).queryByRole("button")).length).toBe(9);
-    const cells = within(table).getAllByRole("cell");
-    expect(cells.map((c) => c.getAttribute("data-column"))).toEqual([...book, null]);
-    const text = (key: string) => cells[book.indexOf(key)]!.textContent;
-    expect([text("Commodity_group"), text("KPVED_code"), text("KPVED_name"), text("TNVED_code"), text("FPAL_code")]).toEqual(
-      ["A", item.kpvedCode, item.kpvedName, item.tnVedCode, "FP-SYN-2"],
-    );
-    expect([text("Commodity_name"), text("Sub_commodity_name"), text("Unit_of_Measure")]).toEqual([
-      item.commodity.name,
-      "Synthetic ball valve",
-      item.unit.name,
+    expect(headers.map((h) => h.getAttribute("data-column"))).toEqual([...compact, null]);
+    expect(headers.map((h) => h.textContent)).toEqual([
+      en.forecastGrid.groupHeading,
+      en.forecastGrid.Sub_commodity_name,
+      en.forecastGrid.Full_Description,
+      en.forecastGrid.codesHeading,
+      "Total through 2031",
+      en.portal.ui.rowActions.heading,
     ]);
-    // Numbers: tabular figures on the right, with their heading.
-    expect(cells[book.indexOf("Total_Estimated_until_2031")]!.getAttribute("data-align")).toBe("number");
-    expect(headers[book.indexOf("Total_Estimated_until_2031")]!.getAttribute("data-align")).toBe("number");
-    // A long value is cut to three lines with the whole text in the hint.
-    const description = cells[book.indexOf("Full_Description")]!.querySelector(".forecast-clamp");
+    expect(headers[0]!.className).toContain("forecast-pin-start");
+    expect(headers.filter((h) => within(h).queryByRole("button")).length).toBe(5);
+    const cells = within(table).getAllByRole("cell");
+    expect(cells.map((c) => c.getAttribute("data-column"))).toEqual([...compact, null]);
+    const text = (key: string) => cells[compact.indexOf(key)]!.textContent;
+    expect(text("Commodity_group")).toBe("A");
+    expect(text("Sub_commodity_name")).toBe("Synthetic ball valve" + item.commodity.name);
+    expect(text("Codes")).toBe(item.kpvedCode + item.tnVedCode + "FPAL FP-SYN-2");
+    expect(text("Total_Estimated_until_2031")).toContain(item.unit.name);
+    expect(cells[compact.indexOf("Total_Estimated_until_2031")]!.getAttribute("data-align")).toBe("number");
+    const description = cells[compact.indexOf("Full_Description")]!.querySelector(".forecast-clamp");
     expect(description?.getAttribute("title")).toBe(line.description);
-    await user.click(within(table).getByRole("button", { name: /unit/i }));
-    await waitFor(() => expect(calls.at(-1)?.searchParams.get("sort")).toBe("unit"));
-    await user.click(within(table).getByRole("button", { name: /kpved name/i }));
-    await waitFor(() => expect(calls.at(-1)?.searchParams.get("sort")).toBe("kpvedName"));
+    await user.click(within(table).getByRole("button", { name: new RegExp(en.forecastGrid.codesHeading.replace("/", "\\/"), "i") }));
+    await waitFor(() => expect(calls.at(-1)?.searchParams.get("sort")).toBe("kpved"));
     await user.click(within(table).getByRole("button", { name: "Synthetic ball valve" }));
     const panel = await screen.findByRole("dialog");
     expect([...panel.querySelectorAll("[data-column]")].map((x) => x.getAttribute("data-column"))).toEqual(book);
