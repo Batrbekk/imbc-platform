@@ -238,8 +238,17 @@ describe("Choice (F.choice)", () => {
     expect(button.getAttribute("data-fv")).toBe("sort");
     expect(button.getAttribute("aria-haspopup")).toBe("listbox");
     expect(button.getAttribute("aria-expanded")).toBe("false");
+    // Замечание владельца 06.12.2026: подсказка не повторяет видимую подпись — только при обрезанной подписи.
+    expect(button.getAttribute("title")).toBeNull();
+    expect(button.getAttribute("aria-label")).toBe("Сортировка");
+    const text = button.querySelector<HTMLElement>("span[data-choice-label]")!;
+    expect(text.textContent).toBe("Сортировка: Бета");
+    fireEvent.pointerEnter(button);
+    expect(button.getAttribute("title")).toBeNull();
+    Object.defineProperty(text, "scrollWidth", { configurable: true, value: 240 });
+    Object.defineProperty(text, "clientWidth", { configurable: true, value: 180 });
+    fireEvent.pointerEnter(button);
     expect(button.getAttribute("title")).toBe("Сортировка");
-    expect(button.querySelector("span[data-choice-label]")?.textContent).toBe("Сортировка: Бета");
     expect(button.querySelector("svg.filter-chevron")).not.toBeNull();
     const hidden = document.getElementById("sort-value") as HTMLInputElement;
     expect(hidden.type).toBe("hidden");
