@@ -14,8 +14,8 @@ import {ErrorState} from '@/portal/ui/error-state';
 import {buttonClass} from '@/portal/ui/button';
 import type {ReactNode} from 'react';
 import {OverviewWorkspace} from '@/features/operator-overview/operator-overview';
-function Metric({title,value,icon,caption,to}:{title:string;value:string;icon:string;caption?:string;to?:string}){
- const inner=<><div className="admin-kpi-label"><h2>{title}</h2><span aria-hidden="true"><Icon name={icon}/></span></div><div className="kpi-value">{value}</div>{caption&&<div className="admin-kpi-caption">{caption}</div>}</>;
+function Metric({title,value,icon,caption,to,text}:{title:string;value:string;icon:string;caption?:string;to?:string;text?:boolean}){
+ const inner=<><div className="admin-kpi-label"><h2>{title}</h2><span aria-hidden="true"><Icon name={icon}/></span></div><div className="kpi-value" data-kpi-text={text?'':undefined}>{value}</div>{caption&&<div className="admin-kpi-caption">{caption}</div>}</>;
  return to?<Link className="kpi-card admin-kpi" to={to}>{inner}</Link>:<article className="kpi-card admin-kpi">{inner}</article>;
 }
 function CardTitle({children,action}:{children:ReactNode;action?:ReactNode}){
@@ -47,7 +47,7 @@ export function AdminOverview(){
  <div className="admin-kpis" data-account-count={d.metrics.activeUsers} data-organization-count={d.metrics.organizations} data-events-count={d.metrics.events24h}>
  <Metric title={t('activeUsers')} value={f.number(d.metrics.activeUsers)} icon="users" caption={t('activeContext',{roles:d.metrics.activeRoles,orgs:d.metrics.userOrganizations})} to="/admin/accounts?state=active"/>
  <Metric title={t('organizations')} value={f.number(d.metrics.organizations)} icon="buildings" caption={t('organizationContext',{keys:d.metrics.activeKeys})} to="/admin/accounts?tab=organizations"/>
- <Metric title={t('syncKpi')} value={t('state.'+status)} icon="arrows-clockwise" caption={sources||undefined}/>
+ <Metric title={t('syncKpi')} value={t('state.'+status)} icon="arrows-clockwise" caption={sources||undefined} text/>
  <Metric title={t('last24')} value={f.number(d.metrics.events24h)} icon="clipboard-text" to={'/admin/audit?'+auditQuery}/>
  </div><div className="admin-dashboard"><section className="imbc-card admin-section" data-admin-integrations><CardTitle>{t('integrations')}</CardTitle>
  {d.integrations.map(r=><div key={r.provider} className="admin-line"><div className="min-w-0"><div className="admin-inline"><strong>{provider(r.provider)}</strong><Badge tone={r.state==='accepted'?'success':r.state==='unavailable'?'danger':r.state==='working'?'info':'neutral'} label={t('state.'+r.state)}/></div><p className="admin-secondary">{t('updated')}, {r.observedAt?f.dateTime(r.observedAt):t('noDate')}</p></div></div>)}
