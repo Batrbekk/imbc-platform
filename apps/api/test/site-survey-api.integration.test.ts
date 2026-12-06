@@ -391,7 +391,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Survey records/requests with ac
     });
     await expect(surveys.create(expert, foreign.profile, input, key)).rejects.toMatchObject({ code: 'conflict' });
     expect(await counts()).toEqual(before);
-    expect(await surveys.read(director, g.profile, created.id)).toEqual(created);
+    // A-06: the director's read adds the visit assessment (imbc_assessment.read); the create receipt stays as it was.
+    expect(await surveys.read(director, g.profile, created.id)).toEqual({ ...created, assessmentPercent: null });
   });
   it.each(['pending', 'rejected', 'wrong_type'])(
     'refuses unsafe signed evidence %s without record/audit changes',

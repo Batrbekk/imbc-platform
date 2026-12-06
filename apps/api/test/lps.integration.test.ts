@@ -441,8 +441,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     expect(changed.lastUpdatedOn).toBe('2026-12-07');
     expect((await read()).lastUpdatedOn).toBe('2026-12-07');
     expect((await list('q=A-05')).items.find((value) => value.id === created.id)?.lastUpdatedOn).toBe('2026-12-07');
-    const stored = await pool.query("select last_updated_on::text day from lps_entry where id=$1", [created.id]);
-    expect(stored.rows[0].day).toBe('2026-12-07');
+    const stored = await pool.query("select last_updated_on::text as stored_on from lps_entry where id=$1", [created.id]);
+    expect(stored.rows[0].stored_on).toBe('2026-12-07');
     const cleared = lpsEntryReadSchema.parse(
       await json(await http.send('PUT', `${ROOT}/entries/${created.id}`, 'expert', { ...write(changed), lastUpdatedOn: null })),
     );
