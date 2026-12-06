@@ -265,6 +265,7 @@ export const routes: RouteObject[] = [
           },
           {path:"admin/system",handle:{title:"adminSystem.system"} satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/features/admin-portal/system"),m=>m.AdminSystem)},
           {path:"admin/catalog",handle:{title:"adminRegistry.title"} satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/features/admin-portal/registry"),m=>m.AdminRegistry)},
+          {path:"admin/catalog/localization",handle:{title:"lpsProjects.title"} satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/features/admin-portal/registry"),m=>m.AdminRegistry)},
           {path:"admin/overview",handle:{title:"adminPortal.overview"} satisfies AppRouteHandle,lazy:lazyPage(()=>import("@/features/admin-portal/overview"),m=>m.AdminOverview)},
           {
             // Организации и аккаунты для администратора (ADM-02, ADM-06).

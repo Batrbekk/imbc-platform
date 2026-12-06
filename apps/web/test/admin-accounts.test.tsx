@@ -265,9 +265,9 @@ describe("кабинет администратора: действия (ADM-01,
     // Блокировка — только после подтверждения; «Отмена» ничего не шлёт.
     await openMenu(user, en, "maker@maker.local");
     await user.click(screen.getByRole("menuitem", { name: t.block }));
-    let confirm = within(
-      await screen.findByRole("alertdialog", { name: fill(t.blockConfirmTitle, { email: "maker@maker.local" }) }),
-    );
+    // Прототип `admin-confirmation`: заголовок — действие, под именем — последствие (ADM-02).
+    let confirm = within(await screen.findByRole("alertdialog", { name: t.block }));
+    expect(confirm.getByText(t.blockBody)).toBeTruthy();
     expect(confirm.getByText(t.blockConfirmText)).toBeTruthy();
     await user.click(confirm.getByRole("button", { name: t.cancel }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -282,9 +282,13 @@ describe("кабинет администратора: действия (ADM-01,
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(sent(api, "POST", accountPath(MAKER_ID, "block"))).toHaveLength(1);
 
-    // Разблокировка — сразу; аккаунт, неактивный до блокировки, остаётся inactive — сказано, как вернуться.
+    // Разблокировка — через подтверждение прототипа; аккаунт, неактивный до блокировки, остаётся inactive — сказано, как вернуться.
     await openMenu(user, en, "operator@operator.local");
     await user.click(screen.getByRole("menuitem", { name: t.unblock }));
+    confirm = within(await screen.findByRole("alertdialog", { name: t.unblock }));
+    expect(confirm.getByText(t.unblockBody)).toBeTruthy();
+    expect(sent(api, "POST", accountPath(OPERATOR_ACCOUNT_ID, "unblock"))).toEqual([]);
+    await user.click(confirm.getByRole("button", { name: t.unblock }));
     expect(await screen.findByText(fill(t.unblockedInactive, { email: "operator@operator.local" }))).toBeTruthy();
     expect(sent(api, "POST", accountPath(OPERATOR_ACCOUNT_ID, "unblock"))).toEqual([undefined]);
     await waitFor(() => expect(listCalls(api)).toHaveLength(4));
@@ -393,7 +397,11 @@ describe("кабинет администратора: действия (ADM-01,
     // Запись занята — повтор безопасен; неизвестный код — общее сообщение.
     await openMenu(user, ru, "operator@operator.local");
     await user.click(screen.getByRole("menuitem", { name: t.unblock }));
-    expect(await screen.findByText(t.errors.busy)).toBeTruthy();
+    const unblockConfirm = within(await screen.findByRole("alertdialog"));
+    await user.click(unblockConfirm.getByRole("button", { name: t.unblock }));
+    expect(await unblockConfirm.findByText(t.errors.busy)).toBeTruthy();
+    await user.click(unblockConfirm.getByRole("button", { name: t.cancel }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
     await openMenu(user, ru, "expert@imbc.local");
     await user.click(screen.getByRole("menuitem", { name: t.changeRole }));
@@ -554,7 +562,8 @@ describe("кабинет администратора: действия (ADM-01,
       expect(await openMenu(user, m, "expert@imbc.local"), locale).toEqual([t.resendInvitation, t.changeRole, t.block]);
       await user.click(screen.getByRole("menuitem", { name: t.block }));
       const confirm = within(await screen.findByRole("alertdialog"));
-      expect(confirm.getByText(fill(t.blockConfirmTitle, { email: "expert@imbc.local" })), locale).toBeTruthy();
+      expect(confirm.getByRole("heading", { name: t.block }), locale).toBeTruthy();
+      expect(confirm.getByText(t.blockBody), locale).toBeTruthy();
       expect(confirm.getByText(t.blockConfirmText), locale).toBeTruthy();
       expect(confirm.getByRole("button", { name: t.cancel }), locale).toBeTruthy();
       cleanup();
@@ -591,6 +600,7 @@ describe("кабинет администратора: разделы и сос�
     await screen.findByText("Оператор (демо)");
     await openMenu(user, en, "operator@operator.local");
     await user.click(screen.getByRole("menuitem", { name: t.unblock }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: t.unblock }));
     const text = fill(t.unblockedInvited, { email: "operator@operator.local" });
     expect(await screen.findByText(text)).toBeTruthy();
     expect(text).toContain("Send the invitation again if the earlier link has expired.");

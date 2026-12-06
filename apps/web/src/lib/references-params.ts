@@ -26,6 +26,10 @@ export const referencesParsers = {
 /** Состояние из строки адреса (`?list=…`) теми же парсерами, что у полей. */
 export const loadReferences = createLoader(referencesParsers);
 
+/** «Система и API → Справочники»: как в прототипе (`adminDir: { kind: "types" }`), без `?list=` — виды продукции (ADM-08). */
+export const portalReferencesParsers = { ...referencesParsers, list: parseAsStringLiteral(DICTIONARY_CODES).withDefault("commodity_type") };
+export const loadPortalReferences = createLoader(portalReferencesParsers);
+
 export interface ReferencesState {
   list: DictionaryCode;
   q: string;

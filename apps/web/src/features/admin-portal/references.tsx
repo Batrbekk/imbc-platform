@@ -1,7 +1,8 @@
 // ADM-08, ADM-09, ADM-11: «Система и API → Справочники» по прототипу (`js/roles/admin.js` references): панель фильтров
 // с выбором справочника, поиском и «Добавить запись», таблица «Наименование / Товарная группа / Статус / ⋯» и карточка
 // записи в шторке. Функции ТЗ, которых в прототипе нет, сохранены в той же вёрстке: код значения, отбор по состоянию,
-// переключатель «Обязательный» (ADM-09) и образец оргструктуры (ADM-11). Состояние — в адресе, как у `/references`.
+// переключатель «Обязательный» (ADM-09) и образец оргструктуры (ADM-11, блоком после «Статуса интеграций», см. system.tsx).
+// Код значения — в карточке записи, в строке таблицы только наименование, как в прототипе. Состояние — в адресе.
 import { can, DICTIONARY_CODES, DICTIONARY_ENTRY_STATUSES, type DictionaryEntriesPage, type DictionaryEntry } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { debounce, useQueryStates } from "nuqs";
@@ -10,7 +11,7 @@ import { useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { api } from "@/lib/api";
-import { entriesPath, hasMandatoryMark, isClosedDictionary, loadReferences, parentDictionaryOf, referencesParsers } from "@/lib/references-params";
+import { entriesPath, hasMandatoryMark, isClosedDictionary, loadPortalReferences, parentDictionaryOf, portalReferencesParsers } from "@/lib/references-params";
 import { useMe } from "@/lib/session";
 import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
@@ -28,7 +29,6 @@ import { SearchInput } from "@/portal/ui/search-input";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { ActionStatus } from "@/routes/app/action-status";
 import { AnnounceContext, useActionStatus } from "@/routes/app/admin-actions";
-import { OrgChartSampleCard } from "@/routes/app/org-chart-sample-card";
 import { REFERENCES_KEY, useEntryName } from "@/routes/app/references-actions";
 import { AddEntryDialog } from "@/routes/app/references-dialogs";
 import { EntryActions, GroupBadge, MandatoryCell } from "@/routes/app/references-entries";
@@ -43,8 +43,8 @@ export function PortalReferences() {
   const role = me.data?.user.role;
   const canManage = role !== undefined && can(role, "reference.manage") !== null && !small;
   const { status, announce, dismiss } = useActionStatus();
-  const [params, setParams] = useQueryStates(referencesParsers, { history: "push", shallow: false });
-  const applied = loadReferences(useLocation().search);
+  const [params, setParams] = useQueryStates(portalReferencesParsers, { history: "push", shallow: false });
+  const applied = loadPortalReferences(useLocation().search);
   const list = applied.list;
   const anchor = useRef<HTMLDivElement>(null);
   const [opened, open] = useState<DictionaryEntry | null>(null);
@@ -166,7 +166,6 @@ export function PortalReferences() {
                       <button type="button" className="font-medium text-primary hover:underline text-left" data-fa="admin-directory-detail" data-fv={e.id} onClick={() => open(e)}>
                         {entryName(e)}
                       </button>
-                      <p className="admin-secondary font-mono">{e.code}</p>
                     </div>
                   ),
                 },
@@ -186,7 +185,6 @@ export function PortalReferences() {
         {small && data && data.total > data.pageSize && (
           <Pagination scope="adminDir" page={data.page} pageSize={data.pageSize} total={data.total} onPage={(page) => void setParams({ page: page === 1 ? null : page })} />
         )}
-        <OrgChartSampleCard canManage={canManage} />
         {opened && (
           <Panel open kind="directory-detail" icon="book-open" title={entryName(opened)} onClose={() => open(null)}>
             <div className="space-y-4">
