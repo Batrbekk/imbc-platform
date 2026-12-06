@@ -1,12 +1,14 @@
 // SYS-01, SYS-02, SYS-03 (пакет дизайнера №2, 06.12.2026): одна геометрия всплывающих поверхностей, одна открытая
-// панель, клик по кнопке под панелью, пустой список без listbox, тост не закрывает пагинацию.
+// панель, клик по кнопке под панелью, пустой список без listbox, тост не закрывает пагинацию, закрытие списка вверх.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { IntlProvider } from "use-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { overlayBounds, placeOverlay } from "@/lib/overlay-geometry";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { overlayBounds, placeOverlay, roomyBounds } from "@/lib/overlay-geometry";
+import { useOverlayBoundary } from "@/lib/use-overlay-boundary";
 import { Choice } from "@/portal/ui/choice";
 import { Filter } from "@/portal/ui/filter";
 import { ToastStack } from "@/portal/ui/toast";
@@ -62,6 +64,16 @@ describe("overlay-geometry (SYS-01)", () => {
     const spot = placeOverlay(anchor, 100, 248, { top: 0, left: 0, right: 1280, bottom: 800 });
     expect(spot.left + spot.width).toBe(1280 - 8);
     expect(placeOverlay(anchor, 100, 2000, { top: 0, left: 0, right: 390, bottom: 800 }).width).toBe(390 - 16);
+  });
+
+  it("маленький диалог: при тесноте с обеих сторон поверхность может подняться над шапкой, подвал остаётся границей", () => {
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    box(anchor, 400, 300, 400, 36);
+    const tight = { top: 340, left: 0, right: 1024, bottom: 520 };
+    expect(roomyBounds(anchor, tight, 600)).toMatchObject({ top: 0, bottom: 520 });
+    const roomy = { top: 100, left: 0, right: 1024, bottom: 700 };
+    expect(roomyBounds(anchor, roomy, 600)).toBe(roomy);
   });
 
   it("закреплённый подвал диалога и шапка — граница области", () => {
@@ -218,3 +230,99 @@ describe("тост и пагинация (SYS-03)", () => {
   });
 });
 
+
+describe("список Base UI у подвала диалога (SYS-01)", () => {
+  function DialogWithSelect() {
+    return (
+      <section role="dialog">
+        <div className="dialog-body">
+          <Select defaultValue="a">
+            <SelectTrigger aria-label="Тип">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["a", "b", "c", "d", "e"].map((v) => (
+                <SelectItem key={v} value={v}>
+                  {v}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <footer>
+          <button type="button">Сохранить</button>
+        </footer>
+      </section>
+    );
+  }
+
+  it("открывается вверх; Escape закрывает, сторона при закрытии не меняется", async () => {
+    render(intl(<DialogWithSelect />));
+    const dialog = document.querySelector("section")!;
+    box(dialog, 60, 200, 880, 680);
+    box(dialog.querySelector(".dialog-body")!, 60, 200, 880, 610);
+    box(dialog.querySelector("footer")!, 670, 200, 880, 70);
+    const trigger = screen.getByRole("combobox", { name: "Тип" });
+    box(trigger, 620, 230, 400, 36);
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.matches('[data-slot="select-content"]') ? 200 : 0;
+      },
+    });
+    await userEvent.click(trigger);
+    const positioner = () => document.querySelector<HTMLElement>("[data-side]:has([data-slot='select-content'])");
+    await vi.waitFor(() => expect(positioner()?.dataset.side).toBe("top"));
+    const sides: string[] = [];
+    const watch = new MutationObserver(() => {
+      const side = positioner()?.dataset.side;
+      if (side) sides.push(side);
+    });
+    watch.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["data-side", "data-closed"] });
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    watch.disconnect();
+    expect(sides.every((side) => side === "top")).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("useOverlayBoundary (SYS-01): сторона фиксируется при открытии и не трогается при закрытии", () => {
+  let seen: Array<string | undefined> = [];
+  function Probe({ open }: { open: boolean }) {
+    const [ref, boundary] = useOverlayBoundary<HTMLDivElement>();
+    seen.push(boundary?.side);
+    return (
+      <>
+        <button type="button" id="anchor" aria-controls="list" aria-expanded={open}>Тип</button>
+        <div ref={ref} {...(open ? { "data-open": "" } : { "data-closed": "" })}>
+          <div id="list" />
+        </div>
+      </>
+    );
+  }
+
+  it("закрывающийся список (data-closed) сохраняет сторону — смена side во время закрытия вешала страницу", async () => {
+    seen = [];
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.id === "list" ? 300 : 0;
+      },
+    });
+    const rect = Element.prototype.getBoundingClientRect;
+    const top = Math.min(window.innerHeight, 768) - 60;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.id === "anchor"
+        ? ({ top, left: 100, width: 300, height: 36, right: 400, bottom: top + 36, x: 100, y: top, toJSON: () => ({}) } as DOMRect)
+        : rect.call(this);
+    });
+    const view = render(<Probe open />);
+    await vi.waitFor(() => expect(seen.at(-1)).toBe("top"));
+    view.rerender(<Probe open={false} />);
+    document.getElementById("anchor")!.removeAttribute("aria-controls");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(seen.at(-1)).toBe("top");
+  });
+});

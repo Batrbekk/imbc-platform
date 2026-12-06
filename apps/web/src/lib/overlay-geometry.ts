@@ -61,6 +61,22 @@ export function overlayBounds(anchor: Element): Box {
   return box;
 }
 
+/** Меньше этой высоты список у кнопки неудобен (2–3 строки). */
+const COMFORT_HEIGHT = 160;
+
+/**
+ * Небольшой диалог (площадка: регион и адрес) не оставляет у поля места ни снизу до подвала, ни сверху до шапки.
+ * Тогда поверхность может подняться над шапкой диалога до края окна: шапка без действий, а подвал и край окна
+ * остаются жёсткой границей снизу. Если места хватает в теле диалога — область не меняется.
+ */
+export function roomyBounds(anchor: Element, bounds: Box, natural: number): Box {
+  const rect = anchor.getBoundingClientRect();
+  const below = bounds.bottom - OVERLAY_MARGIN - rect.bottom - OVERLAY_GAP;
+  const above = rect.top - OVERLAY_GAP - bounds.top - OVERLAY_MARGIN;
+  if (Math.max(below, above) >= Math.min(natural, COMFORT_HEIGHT)) return bounds;
+  return { ...bounds, top: viewport().top };
+}
+
 /** Кнопка видна в своей области: иначе поверхность закрывается (A-07: «при уходе триггера закрывать»). */
 export function anchorVisible(anchor: Element, bounds = overlayBounds(anchor)): boolean {
   if (!anchor.isConnected) return false;
@@ -95,12 +111,6 @@ export function placeOverlay(anchor: Element, natural: number, width: number, bo
     left,
     top: side === "bottom" ? rect.bottom + OVERLAY_GAP : rect.top - OVERLAY_GAP - height,
   };
-}
-
-/** Для `collisionBoundary` Base UI (`Select`, `Combobox`): та же область прямоугольником `{x, y, width, height}`. */
-export function boundaryRect(anchor: Element): { x: number; y: number; width: number; height: number } {
-  const box = overlayBounds(anchor);
-  return { x: box.left, y: box.top, width: Math.max(0, box.right - box.left), height: Math.max(0, box.bottom - box.top) };
 }
 
 /**

@@ -10,7 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { anchorVisible, OVERLAY_GAP, overlayBounds, placeOverlay } from "@/lib/overlay-geometry";
+import { anchorVisible, OVERLAY_GAP, overlayBounds, placeOverlay, roomyBounds } from "@/lib/overlay-geometry";
 
 /** Корень `#final-popover` из прототипа: всплывающие панели фильтров лежат в нём, от него зависит мобильный CSS. */
 function popoverRoot(): HTMLElement {
@@ -43,7 +43,8 @@ function place(pop: HTMLElement, anchor: HTMLElement, width: number): boolean {
   pop.style.width = `${width}px`;
   pop.style.maxHeight = "";
   // Естественная высота с дробной частью вверх: иначе список на 1 px ниже содержимого и прокручивается.
-  const spot = placeOverlay(anchor, Math.ceil(pop.getBoundingClientRect().height) || pop.offsetHeight, width, bounds);
+  const natural = Math.ceil(pop.getBoundingClientRect().height) || pop.offsetHeight;
+  const spot = placeOverlay(anchor, natural, width, roomyBounds(anchor, bounds, natural));
   pop.style.width = `${spot.width}px`;
   pop.style.maxHeight = `${spot.maxHeight}px`;
   pop.style.left = `${spot.left}px`;

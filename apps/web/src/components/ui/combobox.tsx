@@ -126,10 +126,12 @@ function ComboboxPositioner(props: ComboboxPrimitive.Positioner.Props) {
   return (
     <ComboboxPrimitive.Positioner
       ref={ref}
-      collisionBoundary={boundary ?? "clipping-ancestors"}
       collisionPadding={OVERLAY_MARGIN}
       className="isolate z-50"
       {...props}
+      collisionBoundary={boundary?.rect ?? "clipping-ancestors"}
+      side={boundary?.side ?? props.side}
+      collisionAvoidance={boundary ? { side: "none", align: "shift", fallbackAxisSide: "none" } : undefined}
     />
   )
 }
