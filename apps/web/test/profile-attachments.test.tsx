@@ -198,11 +198,6 @@ function sectionApi<
   };
 }
 const chartRegion = () => screen.getByRole("region", { name: en.profilePersonnel.organisationCharts });
-const documentCard = (index: number) => {
-  const card = document.getElementById(`profile-documents-${index}`);
-  if (!card) throw new Error(`Document ${index} not rendered`);
-  return card;
-};
 const equipmentCard = (index: number) => {
   const card = document.getElementById(`profile-equipment-${index}`);
   if (!card) throw new Error(`Equipment ${index} not rendered`);
