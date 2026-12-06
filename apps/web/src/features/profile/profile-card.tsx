@@ -56,15 +56,17 @@ export function ProfileNotice({
   title,
   text,
   warning = false,
+  role,
   children,
 }: {
   title: ReactNode;
   text?: ReactNode;
   warning?: boolean;
+  role?: "status" | "alert";
   children?: ReactNode;
 }) {
   return (
-    <div className={warning ? "mfr-notice mfr-notice-warning" : "mfr-notice"}>
+    <div className={warning ? "mfr-notice mfr-notice-warning" : "mfr-notice"} role={role}>
       <Icon name={warning ? "warning" : "info"} />
       <div>
         <p>{title}</p>
