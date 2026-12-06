@@ -79,8 +79,6 @@ function ApprovalForm({
           if (!pending && !disabled) onSubmit(tier);
         }}
       >
-        {/* REV-07: что произойдёт после отправки — подсказка из прежнего окна подтверждения. */}
-        <p className="section-subtitle">{t("confirmText.initial_approve", { sections: "—" })}</p>
         <fieldset>
           <legend className="text-sm font-medium">{r("tier")} *</legend>
           <div className="radio-group mt-2">

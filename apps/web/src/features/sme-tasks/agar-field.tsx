@@ -1,7 +1,7 @@
 import { AGAR_PROGRAM_STATUSES, smeAgarDecisionInputSchema, type SmeAgarDecisionInput } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
-import { Link, Navigate, useLocation, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { useFormat } from "@/i18n/format";
@@ -20,6 +20,7 @@ import { Report } from "@/features/agar-cdp/report";
 import { isReviewQueueOrigin } from "@/features/reviews/params";
 import { ApiError } from "@/lib/api";
 import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
+import { toast } from "@/portal/ui/toast-store";
 import { useSmeActor, useSmeClient } from "./client";
 export function AgarFieldPage() {
   const me = useSmeActor(),
@@ -36,6 +37,11 @@ export function AgarFieldPage() {
     />
   );
 }
+/** js/sme-field-review.js `error(key, text)`: одна ошибка за раз — под своим полем, фокус на нём. */
+type FieldError = {
+  field: "fr-status" | "fr-report" | "fr-plan";
+  text: "strRequired" | "agarReportHint" | "pdfInvalid" | "required";
+};
 const tone = {
   under_assessment: "assessment",
   recommendations_issued: "recommended",
@@ -52,7 +58,8 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
     common = useTranslations("common"),
     lang = useLocale(),
     f = useFormat();
-  const origin = (useLocation().state as { from?: unknown } | null)?.from,
+  const navigate = useNavigate(),
+    origin = (useLocation().state as { from?: unknown } | null)?.from,
     back = isReviewQueueOrigin(origin) ? origin : "/reviews?tab=mine";
   const [status, setStatus] = useState<SmeAgarDecisionInput["status"]>("under_assessment"),
     [plan, setPlan] = useState(""),
@@ -62,7 +69,8 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
     [draftProof, setDraftProof] = useState<string | null>(null),
     [clearId, clear] = useState(0),
     [pending, setPending] = useState(false),
-    [error, fail] = useState<"plan" | "report" | "error" | null>(null),
+    [invalid, setInvalid] = useState<FieldError | null>(null),
+    [failed, fail] = useState(false),
     [deny, setDeny] = useState(false),
     [openStr, showStr] = useState<string | null>(null);
   const inFlight = useRef(false),
@@ -105,7 +113,8 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
     setDraftProof(null);
     clear((x) => x + 1);
     intent.current = null;
-    fail(null);
+    setInvalid(null);
+    fail(false);
   }
 
   const lost = useCallback((e: unknown) => {
@@ -121,23 +130,22 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
   }, [refresh]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (
-      inFlight.current ||
-      !task ||
-      !v ||
-      !v.str ||
-      !edit ||
-      stale ||
-      window.matchMedia(SMALL_SCREEN_QUERY).matches ||
-      uploading
-    )
+    if (inFlight.current || !task || !v || !edit || stale || window.matchMedia(SMALL_SCREEN_QUERY).matches || uploading)
       return;
-    if (!plan.trim()) {
-      fail("plan");
-      return;
-    }
-    if (fileInvalid || (status === "recommendations_issued" && !file)) {
-      fail("report");
+    // js/sme-field-review.js `submit`: STR, файл при «Выставлены рекомендации», затем план.
+    const first: FieldError | null = !v.str
+      ? { field: "fr-status", text: "strRequired" }
+      : status === "recommendations_issued" && !file
+        ? { field: "fr-report", text: "agarReportHint" }
+        : fileInvalid
+          ? { field: "fr-report", text: "pdfInvalid" }
+          : !plan.trim()
+            ? { field: "fr-plan", text: "required" }
+            : null;
+    fail(false);
+    setInvalid(first);
+    if (first || !v.str) {
+      if (first) document.getElementById(first.field)?.focus();
       return;
     }
     const body = smeAgarDecisionInputSchema.safeParse({
@@ -150,20 +158,24 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
       reportFileId: file,
     });
     if (!body.success) {
-      fail("error");
+      fail(true);
       return;
     }
     const payload = JSON.stringify(body.data);
     if (intent.current?.payload !== payload) intent.current = { payload, key: crypto.randomUUID() };
     inFlight.current = true;
     setPending(true);
-    fail(null);
     try {
       await c.assess(profile, id, body.data, intent.current.key);
       await cache.invalidateQueries({ queryKey: c.key });
+      // Прототип: после сохранения — к задачам с тостом «Оценка AGAR сохранена».
+      if (c.current()) {
+        navigate(back);
+        toast(t("savedAgar"));
+      }
     } catch (e) {
       lost(e);
-      fail("error");
+      fail(true);
       await data.refetch();
     } finally {
       inFlight.current = false;
@@ -194,6 +206,15 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
       </div>
     </section>
   );
+  const err = (field: FieldError["field"]) =>
+    invalid?.field === field ? (
+      <p className="field-review-error" role="alert">
+        {t(invalid.text)}
+      </p>
+    ) : null;
+  const edited = (field: FieldError["field"]) => {
+    if (invalid?.field === field) setInvalid(null);
+  };
   const decisionHeader = (
     <header className="field-review-card-head">
       <Icon name="clipboard-text" />
@@ -238,8 +259,10 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
                     onChange={(k) => {
                       markDraft();
                       if (AGAR_PROGRAM_STATUSES.some((s) => s === k)) setStatus(k as typeof status);
+                      edited("fr-status");
                     }}
                   />
+                  {err("fr-status")}
                 </Field>
                 <Field
                   id="fr-report"
@@ -258,7 +281,10 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
                     required={status === "recommendations_issued"}
                     allowRemove
                     disabled={pending}
-                    onChange={setFile}
+                    onChange={(next) => {
+                      setFile(next);
+                      edited("fr-report");
+                    }}
                     onWorking={(active) => {
                       if (active) markDraft();
                       upload(active);
@@ -266,6 +292,7 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
                     onBlocked={fileBlock}
                     authorityLost={lost}
                   />
+                  {err("fr-report")}
                 </Field>
               </div>
               <Field id="fr-plan" label={t("plan") + " *"}>
@@ -275,11 +302,14 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
                   maxLength={10000}
                   placeholder={t("planHint")}
                   value={plan}
+                  aria-invalid={invalid?.field === "fr-plan" || undefined}
                   onChange={(e) => {
                     markDraft();
                     setPlan(e.currentTarget.value);
+                    edited("fr-plan");
                   }}
                 />
+                {err("fr-plan")}
               </Field>
             </fieldset>
           </section>
@@ -297,13 +327,13 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
               primary
               type="submit"
               icon="check"
-              label={t("saveAgar")}
+              label={pending ? t("saving") : t("saveAgar")}
               disabled={pending || uploading || stale || !v.str || !v.product.current}
             />
           </footer>
-          {error && (
+          {failed && (
             <p className="field-review-error" role="alert">
-              {error === "plan" ? t("planHint") : error === "report" ? t("agarReportHint") : t("error")}
+              {t("failed")}
             </p>
           )}
         </form>

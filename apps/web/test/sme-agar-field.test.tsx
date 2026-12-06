@@ -4,6 +4,8 @@ import { catalogDownloadContext } from "@imbc/contracts";
 import { renderRoute } from "./support/render";
 import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
+import { dismissAllToasts, getToasts } from "@/portal/ui/toast-store";
+import en from "../messages/en.json";
 const id = (n: number) => "71000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const actor = {
   id: id(1),
@@ -81,8 +83,9 @@ function setup(str = true, version = () => id(8)) {
   return requests;
 }
 it("saves the plan on this assignment with the current product and published STR only", async () => {
+  dismissAllToasts();
   const sent = setup();
-  const { user } = renderRoute(page, { locale: "en" });
+  const { user, router } = renderRoute(page, { locale: "en" });
   await screen.findByText("Pump 15");
   await user.type(screen.getByRole("textbox"), "Test pilot production");
   await user.click(screen.getByRole("button", { name: "Save AGAR assessment" }));
@@ -99,8 +102,24 @@ it("saves the plan on this assignment with the current product and published STR
       plan: "Test pilot production",
     },
   });
-  await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
-  expect(await screen.findByText("Test pilot production")).toBeTruthy();
+  // js/sme-field-review.js: после сохранения — к задачам с тостом «Оценка AGAR сохранена».
+  await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe("/reviews?tab=mine"));
+  expect(getToasts().map((item) => item.message)).toContain(en.smeAgarField.savedAgar);
+});
+it("checks the report for issued recommendations, then the plan, each under its own field", async () => {
+  const sent = setup();
+  const { user } = renderRoute(page, { locale: "en" });
+  await screen.findByText("Pump 15");
+  const save = screen.getByRole("button", { name: en.smeAgarField.saveAgar });
+  await user.click(save);
+  expect((await screen.findByRole("alert")).textContent).toBe(en.smeAgarField.required);
+  expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  await user.click(screen.getByRole("button", { name: en.smeAgarField.status }));
+  await user.click(await screen.findByRole("option", { name: en.portal.overview.agar.status.recommendations_issued }));
+  await user.click(save);
+  expect((await screen.findByRole("alert")).textContent).toBe(en.smeAgarField.agarReportHint);
+  expect(screen.getByText(en.smeAgarField.agarReport + " *")).toBeTruthy();
+  expect(sent).toEqual([]);
 });
 it("shows the subject on a phone without a form and does not invent a missing STR", async () => {
   mockSmallScreen(true);

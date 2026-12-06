@@ -2,6 +2,7 @@ import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { renderRoute } from "./support/render";
 import { stubApi } from "./support/api";
+import { dismissAllToasts } from "@/portal/ui/toast-store";
 import { mockSmallScreen } from "./support/media";
 import en from "../messages/en.json";
 const id = (n: number) => "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -297,52 +298,84 @@ it("SME-06: expert selects real XLSX and direction PDF workflows; standards show
   const scope={expectedAccountId:id(1),expectedOrganizationId:id(2)};
   const calls=stubApi({
     "GET /api/auth/me": {body:me},
-    "GET /api/v1/imbc/forecast/versions": {body:{reviewer:scope,rows:[],nextBefore:null}},
+    "GET /api/v1/imbc/forecast/editions": {body:{current:null,items:[],total:0,offset:0}},
     "GET /api/v1/staff/technical-requirements": {body:{groups:[{id:id(20),label:"QA Pumps",products:[
       {id:id(21),label:"QA Component",files:[{id:id(22),kind:"str",publication:{filename:"confirmed-pump.pdf",uploadedAt:"2026-11-29T14:01:00Z"}}]}]}],nextCursor:null}},
+    ["GET /api/v1/imbc/technical-requirements/products/"+id(21)]: {body:{mode:"product",reviewer:scope,nextAfter:null,history:[],
+      product:{id:id(21),commodityGroupId:id(20),productLabel:"QA Component",createdAt:"2026-11-01T00:00:00Z",retiredAt:null,files:[{id:id(22),kind:"str",uploadedAt:"2026-11-29T14:01:00Z",removedAt:null}]}}},
+    ["POST /api/v1/imbc/technical-requirements/products/"+id(21)+"/files/str/upload"]: {body:{productId:id(21),kind:"str",file:{id:id(23),kind:"str",uploadedAt:"2026-12-06T10:00:00Z",removedAt:null}}},
   });
   const {user,router}=renderRoute("/imbc/forecast",{locale:"en"});
   await user.click(await screen.findByRole("button",{name:"Upload forecast version (XLSX)"}));
   expect(await screen.findByRole("dialog")).toBeTruthy();
   await user.keyboard("{Escape}");
   await user.click(await screen.findByRole("button",{name:"Update commodity PDF"}));
-  expect(await screen.findByText(/There are no draft versions on this page/)).toBeTruthy();
+  // Нет опубликованного выпуска — PDF направления добавить некуда (сервер хранит его в выпуске).
+  expect(await screen.findByText("No published forecast")).toBeTruthy();
   await user.keyboard("{Escape}");
   await user.click(await screen.findByRole("tab",{name:/STR/}));
   expect(await screen.findByRole("heading",{name:"Group QA Pumps"})).toBeTruthy();
   expect(await screen.findByText("confirmed-pump.pdf")).toBeTruthy();
-  expect(await screen.findByText(/Verified,/)).toBeTruthy();
+  expect(await screen.findByText(/Published,/)).toBeTruthy();
+  // SME-06, флоу прототипа: «Документы» и переход на отдельную страницу нет; замена — окно из меню строки во вкладке.
+  expect(screen.queryByRole("button",{name:/manage documents/i})).toBeNull();
   await user.click(await screen.findByRole("button",{name:/QA Component/i,expanded:false}));
-  await user.click(await screen.findByRole("menuitem",{name:"Replace STR"}));
-  await waitFor(()=>expect(router.state.location.pathname).toBe("/imbc/forecast/standards/"+id(21)));
-  expect(calls.mock.calls.some(([url])=>String(url).includes("/api/v1/imbc/forecast/versions"))).toBe(true);
+  expect((await screen.findAllByRole("menuitem")).map(i=>i.textContent)).toEqual(["Open STR","Upload / replace STR","Upload / replace KTRE"]);
+  await user.click(screen.getByRole("menuitem",{name:"Upload / replace STR"}));
+  const dlg=within(await screen.findByRole("dialog",{name:"Upload / replace STR"}));
+  expect(dlg.getByText("STR / QA Component")).toBeTruthy();
+  await user.upload(dlg.getByLabelText(/Attachment/),new File(["%PDF-1.4\nsynthetic"],"next-str.pdf",{type:"application/pdf"}));
+  await user.click(dlg.getByRole("checkbox"));
+  await user.click(dlg.getByRole("button",{name:"Upload"}));
+  expect(await screen.findByText("Saved")).toBeTruthy();
+  await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+  expect(router.state.location.pathname).toBe("/imbc/forecast");
+  const upload=calls.mock.calls.find(([url,init])=>String(url).includes("/files/str/upload")&&init?.method==="POST");
+  expect(Object.fromEntries([...(upload![1]!.body as FormData).entries()].filter(([k])=>k!=="file"))).toEqual({...scope,expectedCurrentFileId:id(22),statement:"imbc_technical_requirements_prepared_pdf_v1"});
+  expect(calls.mock.calls.some(([url])=>String(url).includes("/api/v1/imbc/forecast/editions"))).toBe(true);
 });
 
-it("SME-06 (замечания 06.12.2026): PDF dialog lists versions as equal-width radio choices with state apart from the title", async () => {
+it("SME-06 (решение владельца 06.12.2026, «как у Руслана»): one form — commodity and attachment, the current edition is taken by itself", async () => {
   mockSmallScreen(false);
-  const scope={expectedAccountId:id(1),expectedOrganizationId:id(2)};
+  const release={id:id(30),versionId:id(32),previousId:null,restoredFrom:null,title:"Synthetic edition",notes:"",at:"2026-12-01T13:36:00Z",current:true,documents:1,rowCount:3};
+  const desk=(attached:boolean)=>({versionId:id(32),state:"current",revision:3,title:"Synthetic edition",notes:"",items:[
+    {commodityId:id(41),label:"Synthetic valves",available:attached,document:attached?{fileVersionId:id(51),name:"valves.pdf",sizeBytes:150}:null},
+    {commodityId:id(42),label:"Synthetic cables",available:true,document:{fileVersionId:id(52),name:"cables.pdf",sizeBytes:150}},
+  ]});
+  const posted:string[]=[];
+  dismissAllToasts();
   stubApi({
     "GET /api/auth/me": {body:me},
-    "GET /api/v1/imbc/forecast/versions": {body:{reviewer:scope,nextBefore:null,rows:[
-      {id:id(31),horizonEndYear:2031,sourceRows:3,importedAt:"2026-12-06T01:07:00Z",state:"draft",publishedAt:null},
-      {id:id(32),horizonEndYear:2031,sourceRows:3,importedAt:"2026-12-01T13:30:00Z",state:"current",publishedAt:"2026-12-01T13:36:00Z"},
-      {id:id(33),horizonEndYear:2030,sourceRows:3,importedAt:"2026-11-30T05:02:00Z",state:"superseded",publishedAt:"2026-11-30T05:10:00Z"},
-    ]}},
+    "GET /api/v1/imbc/forecast/editions": {body:{current:release,items:[release],total:1,offset:0}},
+    ["GET /api/v1/imbc/forecast/editions/"+id(32)]: {body:desk(false)},
+    ["POST /api/v1/imbc/forecast/editions/"+id(32)+"/commodities/"+id(41)+"/pdf"]: (u,init)=>{
+      posted.push(u.pathname+" r"+new Headers(init?.headers).get("x-imbc-forecast-revision"));
+      return Response.json(desk(true));
+    },
   });
   const {user}=renderRoute("/imbc/forecast",{locale:"en"});
   await user.click(await screen.findByRole("button",{name:"Update commodity PDF"}));
-  const dialog=within(await screen.findByRole("dialog"));
-  const choices=await dialog.findAllByRole("radio");
-  // Superseded releases are not offered; the draft and the current publication are.
-  expect(choices).toHaveLength(2);
-  expect(dialog.getAllByText("Forecast through 2031")).toHaveLength(2);
-  expect(dialog.getByText(en.forecastAdmin.versionStates.current)).toBeTruthy();
-  expect(dialog.getByText(en.forecastAdmin.versionStates.draft)).toBeTruthy();
-  expect(dialog.queryByText(/Current publication ·|· Current publication/)).toBeNull();
-  const go=dialog.getByRole("button",{name:en.expertPublication.continue}) as HTMLButtonElement;
-  expect(go.disabled).toBe(true);
+  const dialog=within(await screen.findByRole("dialog",{name:"Update commodity PDF"}));
+  // Без шага выбора выпуска: ни радиокнопок, ни «Продолжить».
+  const commodity=await dialog.findByRole("combobox",{name:/Commodity/});
+  expect(dialog.queryAllByRole("radio")).toHaveLength(0);
+  expect(dialog.queryByText(/Synthetic edition|Forecast through/)).toBeNull();
+  expect(dialog.getByText(en.portalForecastEditions.pdfLater)).toBeTruthy();
   expect(dialog.getByRole("button",{name:en.portal.ui.cancel})).toBeTruthy();
-  await user.click(choices[1]!);
-  expect(go.disabled).toBe(false);
-  expect(screen.getByRole("dialog").getAttribute("data-panel-kind")).toBe("forecast-pdf-drafts");
+  await user.click(dialog.getByRole("button",{name:"Upload"}));
+  expect(dialog.getByText("Choose an item from the list",{selector:"p"})).toBeTruthy();
+  expect(dialog.getByText(en.portalForecastEditions.badPdf)).toBeTruthy();
+  expect(posted).toEqual([]);
+  await user.click(commodity);
+  const options=await screen.findAllByRole("option");
+  // Sorted by name as in the prototype; a published PDF is not replaced, so its commodity cannot be chosen.
+  expect(options.map(o=>o.textContent)).toEqual(["Synthetic cablesPDF already published","Synthetic valves"]);
+  expect(options[0]!.getAttribute("aria-disabled")).toBe("true");
+  await user.click(options[1]!);
+  expect((commodity as HTMLInputElement).value).toBe("Synthetic valves");
+  await user.upload(dialog.getByLabelText(/Attachment/),new File(["%PDF-1.4"],"valves.pdf",{type:"application/pdf"}));
+  await user.click(dialog.getByRole("button",{name:"Upload"}));
+  expect(await screen.findByText("Saved")).toBeTruthy();
+  await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+  expect(posted).toEqual(["/api/v1/imbc/forecast/editions/"+id(32)+"/commodities/"+id(41)+"/pdf r3"]);
 });
