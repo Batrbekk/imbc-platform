@@ -2976,7 +2976,7 @@
     "productIds": "Байланыстырылған өнім",
     "emptyEquipment": "Жабдық әлі қосылмаған",
     "gallery": "Өндіріс фотосуреттері",
-    "galleryCount": "Фото: {count}/10. Қосу міндетті емес",
+    "galleryCount": "Фото: {count}/{limit}",
     "outside": "Сырты",
     "plan": "Цех жоспары",
     "inside": "Іші",
@@ -2997,7 +2997,10 @@
     "absenceHint": "Бұл сертификаттың жоқтығы туралы мәлімдеме. Ол сертификаттауды растамайды",
     "certExpired": "Мерзімі өткен",
     "certExpiring": "Мерзімі аяқталады",
-    "notProvided": "Көрсетілмеген"
+    "notProvided": "Көрсетілмеген",
+    "photoOutside": "Сырты",
+    "photoPlan": "Цех жоспары",
+    "photoInside": "Іші"
   },
   "manufacturerNda": {
     "open": "Келісімді ашу",
@@ -3300,7 +3303,8 @@
       "equipment_name_required": "Жабдық атауын көрсетіңіз",
       "production_photo_required": "Өндірістің кемінде бір фотосуретін қосыңыз."
     },
-    "descriptionLabel": "Компания туралы"
+    "descriptionLabel": "Компания туралы",
+    "focalShort": "Негізгі"
   },
   "profileAttachments": {
     "previewLoading": "Файл ашылуда…",

@@ -850,7 +850,8 @@ it("edits gallery captions and categories in the versioned draft and requests on
   const caption=row.getByRole("textbox",{name:en.profileProduction.caption});
   await user.clear(caption); await user.type(caption,"North entrance");
   await user.click(row.getByRole("button",{name:en.profileProduction.category}));
-  await user.click(await screen.findByRole("option",{name:en.profileProduction.outside}));
+  // Подписи категорий прототипа (`option.outside`, PP:450): «Exterior».
+  await user.click(await screen.findByRole("option",{name:en.profileView.photoOutside}));
   expect(api.writes).toHaveLength(0);
   await user.click(screen.getByRole("button",{name:en.profileEditor.save})); await screen.findByText(en.profileEditor.saved);
   expect(api.writes[0]?.data.photoDetails).toEqual([{fileId:OLD_FILE,category:"outside",caption:"North entrance"},editable.photoDetails[1]]);

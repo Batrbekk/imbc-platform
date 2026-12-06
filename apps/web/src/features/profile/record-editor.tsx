@@ -56,6 +56,7 @@ export function RecordEditor<T>({
   footer,
   flagged = false,
   cardId,
+  columnWidths,
 }: {
   title: string;
   hint?: string;
@@ -65,6 +66,8 @@ export function RecordEditor<T>({
   members: Member<T>[];
   path: string;
   columns: string[];
+  /** Ширины столбцов в процентах вместе со столбцом «Действия» (`widths` прототипа, PP:345); иначе поровну. */
+  columnWidths?: number[];
   describe: (row: T, index: number) => string;
   cells: (row: T, index: number) => ReactNode[];
   create?: () => T;
@@ -277,28 +280,35 @@ export function RecordEditor<T>({
             ))}
           </MobileCardList>
         ) : (
+          // `F.table` прототипа (js/ui.js): карточка-рамка, фиксированная раскладка столбцов, строки 13 px.
+          <div className="imbc-card overflow-hidden">
           <div className="w-full overflow-x-auto thin-scroll">
-            <table className="data-table w-full text-left mfr-record-table" aria-label={title}>
+            <table className="data-table w-full table-fixed border-collapse text-left" data-record-table="" aria-label={title}>
+              <colgroup>
+                {tableWidths(columns.length + 1, columnWidths).map((width, i) => (
+                  <col key={i} style={{ width: `${width}%` }} />
+                ))}
+              </colgroup>
               <thead>
-                <tr>
+                <tr className="border-b border-border bg-slate-50/80 text-[12px] font-medium text-slate-500">
                   {columns.map((label) => (
-                    <th key={label} scope="col">
+                    <th key={label} scope="col" className="py-3 px-3.5 font-medium">
                       {label}
                     </th>
                   ))}
                   {/* P2-21: «Действия» в таблицах профиля выровнены вправо. */}
-                  <th scope="col" className="row-actions-cell text-right">
+                  <th scope="col" className="py-3 px-3.5 font-medium row-actions-cell text-right">
                     {w("actions")}
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
                 {members.map((item) => (
-                  <tr key={item.id} id={active?.id === item.id ? undefined : fieldId(`${path}.${item.index}`)}>
+                  <tr key={item.id} id={active?.id === item.id ? undefined : fieldId(`${path}.${item.index}`)} className="hover:bg-slate-50/90 transition-colors">
                     {cells(item.row, item.index).map((cell, i) => (
-                      <td key={i}>{cell}</td>
+                      <td key={i} className={i ? "py-3.5 px-3.5 break-words" : "py-3.5 px-3.5 break-words font-medium text-slate-900"}>{cell}</td>
                     ))}
-                    <td className="row-actions-cell text-right">
+                    <td className="py-3.5 px-3.5 row-actions-cell text-right">
                       {menu(item)}
                       {issues(item.index) && (
                         <Button small label={w("rowErrors")} onClick={() => show(disabled ? "view" : "edit", item)} />
@@ -308,6 +318,7 @@ export function RecordEditor<T>({
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
         )}
         {footer}
@@ -372,4 +383,11 @@ export function RecordEditor<T>({
   ) : (
     card
   );
+}
+
+/** Ширины столбцов `F.table`: заданные (сумма 100) или поровну. */
+function tableWidths(count: number, widths?: number[]): number[] {
+  if (widths && widths.length === count && Math.abs(widths.reduce((a, b) => a + b, 0) - 100) < 1e-6) return widths;
+  const unit = Math.floor(10000 / count);
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? 10000 - unit * i : unit) / 100);
 }

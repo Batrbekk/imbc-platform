@@ -162,7 +162,10 @@ describe("additional profile editors", () => {
     prompt=within(await screen.findByRole("alertdialog"));await user.click(prompt.getByRole("button",{name:en.profileCertificates.confirmAbsent}));
     expect(screen.queryByText("N-1")).toBeNull();
     expect((screen.getByRole("checkbox",{name:en.profileCertificates.notHeld}) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText(en.profileRecords.status.not_held)).toBeTruthy();
+    // PP:521: отсутствие видно по флажку; в шапке карточки снова «Добавить сертификат», без отдельной плашки.
+    expect(screen.queryByText(en.profileRecords.status.not_held)).toBeNull();
+    const isoCard = screen.getByRole("checkbox", { name: en.profileCertificates.notHeld }).closest(".mfr-card") as HTMLElement;
+    expect(within(isoCard).getByRole("button", { name: en.profileCertificates.add })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
     expect((api.writes[0].data.certificates as unknown[])[0]).toEqual({ ...row, notHeld: true, number: null, issuingBody: null, issuedOn: null });
   });

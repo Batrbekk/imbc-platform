@@ -2976,7 +2976,7 @@
     "productIds": "Linked products",
     "emptyEquipment": "No equipment has been added",
     "gallery": "Production photos",
-    "galleryCount": "{count} of 10 photos. Photos are optional",
+    "galleryCount": "{count} of {limit} photos",
     "outside": "Exterior",
     "plan": "Workshop plan",
     "inside": "Interior",
@@ -2997,7 +2997,10 @@
     "absenceHint": "This declares absence and does not confirm certification",
     "certExpired": "Expired",
     "certExpiring": "Expiring soon",
-    "notProvided": "Not provided"
+    "notProvided": "Not provided",
+    "photoOutside": "Exterior",
+    "photoPlan": "Workshop plan",
+    "photoInside": "Interior"
   },
   "manufacturerNda": {
     "open": "Open the agreement",
@@ -3300,7 +3303,8 @@
       "equipment_name_required": "Enter the equipment name",
       "production_photo_required": "Add at least one production photo."
     },
-    "descriptionLabel": "About the company"
+    "descriptionLabel": "About the company",
+    "focalShort": "Primary"
   },
   "profileAttachments": {
     "previewLoading": "Opening file…",

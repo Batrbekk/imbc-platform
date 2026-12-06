@@ -47,6 +47,7 @@ export function ProductionForm({
   const references = useDraftReferences();
   const t = useTranslations("profileProduction");
   const records = useTranslations("profileRecords");
+  const view = useTranslations("profileView");
   const format = useFormat();
   const locale = useLocale();
   // Equipment has no business identity. Keep a UI key across local edits and reorders, outside the write DTO.
@@ -275,7 +276,7 @@ export function ProductionForm({
 
         <RecordEditor<Equipment>
           title={t("equipment")}
-          empty={t("emptyEquipment")}
+          empty={view("emptyEquipment")}
           addLabel={t("add")}
           count={value.equipment.length}
           path="equipment"
@@ -283,7 +284,9 @@ export function ProductionForm({
           errors={errors}
           members={value.equipment.map((row, index) => ({ row, index, id: key(row) }))}
           describe={(row, index) => row.name || t("number", { number: format.number(index + 1) })}
-          columns={[t("name"), t("type"), t("quantity")]}
+          // PP:343 `columns.equipmentRows`: наименование, тип, количество, связанные товары (`widths`, PP:345).
+          columns={[t("name"), t("type"), t("quantity"), t("products")]}
+          columnWidths={[25, 25, 13, 25, 12]}
           cells={(row, index) => {
             const type =
               source.selectedReferences.equipmentTypes.find((type) => type.id === row.typeId) ??
@@ -292,6 +295,7 @@ export function ProductionForm({
               row.name || t("number", { number: format.number(index + 1) }),
               type ? entryDisplayName(type.names, locale as "en" | "ru" | "kk", type.code) : "—",
               row.quantity === null ? "—" : format.number(row.quantity),
+              row.productIdentityIds.map((id) => productChoices.find((item) => item.value === id)?.label).filter(Boolean).join(", ") || "—",
             ];
           }}
           create={() => ({ name: null, typeId: null, quantity: null, photoId: null, productIdentityIds: [] })}

@@ -99,7 +99,7 @@ export function DocumentsForm({
       list: { id: string; row: Document; index: number }[],
       actions: RecordListActions<Document>,
     ) {
-      if (!list.length) return required ? <ProfileFileLine title={view("missing")} /> : <Note>{view("emptyDocuments")}</Note>;
+      if (!list.length) return required ? <ProfileFileLine icon={false} title={view("missing")} /> : <Note>{view("emptyDocuments")}</Note>;
       return list.map((item) => {
         const saved = savedFile(item.row);
         const file = saved ?? (item.row.fileId ? actions.files[item.row.fileId] : undefined);
@@ -109,6 +109,7 @@ export function DocumentsForm({
           <ProfileFileLine
             key={item.id}
             id={item.id}
+            icon={!required}
             title={name ?? view("missing")}
             // Имя файла в подробностях — только когда заголовок строки уже занят типом документа.
             details={[required || name === file?.originalName ? null : file?.originalName, meta(file)]}

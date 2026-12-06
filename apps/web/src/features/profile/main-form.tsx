@@ -281,6 +281,7 @@ function ProductionSites({
         members={value.sites.map((row, index) => ({ row, index, id: key(row) }))}
         describe={describe}
         columns={[t("region"), t("siteLocation")]}
+        columnWidths={[33, 53, 14]}
         cells={(row) => [regionName(row.regionId) ?? "—", siteLocation(row) || "—"]}
         create={() => ({ identityId: null, address: null, city: null, regionId: null })}
         commit={(id, row, isNew) =>

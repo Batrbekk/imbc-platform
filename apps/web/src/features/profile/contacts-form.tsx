@@ -216,26 +216,34 @@ export function ContactsForm({
             ))}
           </MobileCardList>
         ) : (
+          // `F.table` прототипа (js/ui.js) с ширинами `widths.contacts` (PP:345).
+          <div className="imbc-card overflow-hidden">
           <div className="w-full overflow-x-auto thin-scroll">
-            <table className="data-table w-full text-left mfr-contact-table">
+            <table className="data-table w-full table-fixed border-collapse text-left mfr-contact-table">
+              <colgroup>
+                {[21, 15, 17, 21, 16, 10].map((width, i) => (
+                  <col key={i} style={{ width: `${width}%` }} />
+                ))}
+              </colgroup>
               <thead>
-                <tr>
+                <tr className="border-b border-border bg-slate-50/80 text-[12px] font-medium text-slate-500">
                   {[t("fullName"), t("role"), t("position"), t("email"), t("phone")].map((label) => (
-                    <th key={label} scope="col">
+                    <th key={label} scope="col" className="py-3 px-3.5 font-medium">
                       {label}
                     </th>
                   ))}
                   {/* P2-21: «Действия» в таблицах профиля выровнены вправо. */}
-                  <th scope="col" className="row-actions-cell text-right">
+                  <th scope="col" className="py-3 px-3.5 font-medium row-actions-cell text-right">
                     {w("actions")}
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
                 {value.contacts.map((row, index) => (
-                  <tr data-manufacturer-profile-row={index} key={index}>
+                  <tr data-manufacturer-profile-row={index} key={index} className="hover:bg-slate-50/90 transition-colors">
                     {(["fullName", "roleId", "position", "email", "phone"] as const).map((key) => (
-                      <td key={key} id={panel?.index === index ? undefined : fieldId(path(index) + "." + key)}>
+                      <td key={key} className={key === "fullName" ? "py-3.5 px-3.5 break-words font-medium text-slate-900" : "py-3.5 px-3.5 break-words"}
+                        id={panel?.index === index ? undefined : fieldId(path(index) + "." + key)}>
                         {key === "roleId"
                           ? role(row)
                           : key === "fullName"
@@ -243,16 +251,20 @@ export function ContactsForm({
                             : (key === "phone" ? formatPhone(row.phone) : row[key]) || "—"}
                         {panel?.index !== index && <ProfileFieldRemark path={path(index) + "." + key}/>}
                         {panel?.index !== index && key === "roleId" && <ProfileFieldRemark path={path(index) + ".isFocalPoint"}/>}
+                        {/* PP:376 `cell('category')`: под ролью — значок «Основной» (`focal`). */}
                         {key === "roleId" && row.isFocalPoint && (
-                          <span className="badge badge--info">{t("focalPoint")}</span>
+                          <div>
+                            <span className="badge badge--info">{t("focalShort")}</span>
+                          </div>
                         )}
                       </td>
                     ))}
-                    <td className="row-actions-cell text-right">{menu(row, index)}</td>
+                    <td className="py-3.5 px-3.5 row-actions-cell text-right">{menu(row, index)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
         )}
       </div>

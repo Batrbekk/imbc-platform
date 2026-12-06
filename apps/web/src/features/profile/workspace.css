@@ -89,34 +89,13 @@
   }
 }
 
-/* Таблицы разделов в режиме правки (контакты и строки RecordEditor: товары, оборудование) — один вид:
-   заголовок 12 px на приглушённом фоне, строки 13 px с разделителем, как таблицы макета. */
-[data-manufacturer-profile] :is(.mfr-contact-table, .mfr-record-table) {
-  color: var(--foreground);
-}
-[data-manufacturer-profile] :is(.mfr-contact-table, .mfr-record-table) th {
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-  font-weight: 550;
-  padding: 0.65rem 0.5rem;
-}
-[data-manufacturer-profile] :is(.mfr-contact-table, .mfr-record-table) td {
-  vertical-align: top;
-  padding: 0.7rem 0.45rem;
-  overflow-wrap: anywhere;
-  /* Размер текста строк таблиц макета (13 px); без него ячейки наследовали 16 px страницы. */
-  font-size: var(--text-sm);
-}
-/* «Ответственное контактное лицо» в узкой колонке роли: бейдж переносится, а не обрезается рамкой ячейки. */
+/* Таблицы разделов (контакты, площадки, товары, оборудование) — `F.table` прототипа: вид задают классы разметки
+   (record-editor.tsx, contacts-form.tsx); здесь только перенос значка «Основной» в узкой колонке роли. */
 [data-manufacturer-profile] .mfr-contact-table td .badge {
   display: inline-flex;
   max-width: 100%;
   margin-top: 4px;
   white-space: normal;
-}
-[data-manufacturer-profile] :is(.mfr-contact-table, .mfr-record-table) tr {
-  border-bottom: 1px solid var(--border);
 }
 [data-manufacturer-profile] .mfr-contact-table [data-slot="field"]:not(.mfr-focal) > [data-slot="field-label"] {
   position: absolute;
@@ -205,4 +184,10 @@
 /* MAN-44: поле с замечанием SME — янтарная рамка, как `.mfr-flagged` прототипа (manufacturer-profile.css:67). */
 .form-field:has(> [data-review-field]) :is(input:not([type="checkbox"]), textarea, .filter-btn) {
   border-color: var(--lps-at-risk);
+}
+
+/* «Образец оргструктуры» — на всю ширину над парой «Оргструктура | Резюме» (`staffDocuments`, PP:495): без одинокой
+   карточки во втором ряду (apps/web/AGENTS.md «Widths and grids»). */
+[data-manufacturer-profile] .mfr-staff-docs > [data-org-chart-sample] {
+  grid-column: 1 / -1;
 }

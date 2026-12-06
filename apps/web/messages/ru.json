@@ -2976,7 +2976,7 @@
     "productIds": "Связанная продукция",
     "emptyEquipment": "Оборудование ещё не добавлено",
     "gallery": "Фотографии производства",
-    "galleryCount": "Фото: {count} из 10. Добавление необязательно",
+    "galleryCount": "Фото: {count} из {limit}",
     "outside": "Снаружи",
     "plan": "План цеха",
     "inside": "Внутри",
@@ -2997,7 +2997,10 @@
     "absenceHint": "Это заявление об отсутствии, а не подтверждение сертификации",
     "certExpired": "Срок истёк",
     "certExpiring": "Срок истекает",
-    "notProvided": "Не указано"
+    "notProvided": "Не указано",
+    "photoOutside": "Снаружи",
+    "photoPlan": "План цеха",
+    "photoInside": "Внутри"
   },
   "manufacturerNda": {
     "open": "Открыть соглашение",
@@ -3300,7 +3303,8 @@
       "equipment_name_required": "Укажите наименование оборудования",
       "production_photo_required": "Добавьте хотя бы одну фотографию производства."
     },
-    "descriptionLabel": "О компании"
+    "descriptionLabel": "О компании",
+    "focalShort": "Основной"
   },
   "profileAttachments": {
     "previewLoading": "Открываем файл…",

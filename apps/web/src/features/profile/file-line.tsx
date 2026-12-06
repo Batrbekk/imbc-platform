@@ -22,7 +22,10 @@ export function ProfileFileLine({
   actions,
   children,
   flagged = false,
+  icon = true,
 }: {
+  /** Значок файла: есть в списках (`fileList`), нет в карточке ISO и обязательного документа (PP:517, PP:535). */
+  icon?: boolean;
   id?: string;
   title?: ReactNode;
   details?: ReactNode[];
@@ -35,9 +38,11 @@ export function ProfileFileLine({
 }) {
   return (
     <div className={flagged ? "mfr-file mfr-row-flagged" : "mfr-file"} data-profile-item={id}>
-      <span className="mfr-file-icon">
-        <Icon name="file-text" />
-      </span>
+      {icon ? (
+        <span className="mfr-file-icon">
+          <Icon name="file-text" />
+        </span>
+      ) : null}
       <div className="min-w-0">
         {title ? <b className="break-words">{title}</b> : null}
         {details.filter(Boolean).map((detail, index) => (

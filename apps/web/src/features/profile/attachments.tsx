@@ -171,7 +171,10 @@ export function ProfileAttachments({
   className,
   nameInFile = false,
   required = false,
+  description,
 }: {
+  /** Описание под заголовком карточки (`card(title, body, action, description)`, PP:351). */
+  description?: string;
   target: ProfileUploadTarget;
   path: string;
   label: string;
@@ -211,14 +214,10 @@ export function ProfileAttachments({
     const name = file?.originalName ?? t("unnamed");
     const unsaved = files$.isUnsaved(id);
     const flagged = rejected("file", file?.versionId, id);
+    // Порядок действий прототипа (PP:507): «Просмотреть», «Заменить», корзина.
     const actions = (
       <>
-        <FileActions
-          view={canDownloadFile(file) ? () => setPreviewId(id) : undefined}
-          name={name}
-          remove={disabled ? undefined : () => onChange(ids.filter((value) => value !== id))}
-          disabled={uploading}
-        />
+        <FileActions view={canDownloadFile(file) ? () => setPreviewId(id) : undefined} name={name} disabled={uploading} />
         {!disabled && (staff || !multiple) ? (
           <FilePicker
             id={`${fieldId(path)}-replace-${id}`}
@@ -230,6 +229,7 @@ export function ProfileAttachments({
             onFiles={(selected) => void files$.upload(selected, id)}
           />
         ) : null}
+        <FileActions name={name} remove={disabled ? undefined : () => onChange(ids.filter((value) => value !== id))} disabled={uploading} />
       </>
     );
     const extra = (
@@ -338,6 +338,7 @@ export function ProfileAttachments({
         <header className="profile-card-header">
           <div>
             <h3>{title}</h3>
+            {description ? <Note>{description}</Note> : null}
           </div>
           {picker}
         </header>

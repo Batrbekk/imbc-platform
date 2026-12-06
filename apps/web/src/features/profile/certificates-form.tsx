@@ -259,6 +259,7 @@ export function CertificatesForm({
           <ProfileFileLine
             key={item.id}
             id={item.id}
+            icon={!iso}
             title={name || file?.originalName}
             details={[
               iso ? t("expiresOn") + " " + (item.row.expiresOn ? format.dateNumeric(item.row.expiresOn) : view("notProvided")) : null,
@@ -272,7 +273,6 @@ export function CertificatesForm({
               <FileActions
                 view={canDownloadFile(file) ? () => setPreview(file) : undefined}
                 replace={disabled ? undefined : () => actions.edit(item)}
-                replaceLabel={view("edit")}
                 remove={disabled ? undefined : () => actions.remove(item)}
                 name={name || undefined}
               />
@@ -299,7 +299,7 @@ export function CertificatesForm({
       hint={options.description}
       empty={view("emptyCertificates")}
       addLabel={options.addLabel}
-      editLabel={view("edit")}
+      editLabel={view("replace")}
       icon={options.fixedType ? "certificate" : "plus"}
       members={list}
       path="certificates"
@@ -354,7 +354,8 @@ export function CertificatesForm({
           cardId: index === undefined ? undefined : fieldId(`requiredTypes.${index}`),
           description: isoDescription(type.code),
           addLabel: held.length ? undefined : t("add"),
-          action: held.length ? statusBadge(held[0]!.row) : absent ? <Badge label={records("status.not_held")} /> : null,
+          // PP:521: без сертификата в шапке — только «Добавить сертификат», отсутствие видно по флажку.
+          action: held.length ? statusBadge(held[0]!.row) : null,
           footer: (
             <div data-review-group={type.code}>
               <ProfileCheck
