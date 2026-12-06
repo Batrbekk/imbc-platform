@@ -133,7 +133,7 @@ export function RegionsList({ rows, selected, toggle, preview, collapsed = false
             <span className={`w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${active ? "bg-primary border-primary text-white" : "border-slate-300 bg-white"}`}>
               {active && <Icon name="check" className="text-[10px]" />}
             </span>
-            <span className={`w-[126px] text-xs truncate shrink-0 ${active ? "font-semibold text-primary" : "text-slate-700 font-medium"}`} title={label}>{label}</span>
+            <span className={`region-bar-label w-[126px] text-xs truncate shrink-0 ${active ? "font-semibold text-primary" : "text-slate-700 font-medium"}`} title={label}>{label}</span>
             <span className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
               <span className="block h-full rounded-full transition-all duration-200"
                 style={{ width: `${count ? Math.max(6, count / max * 100) : 0}%`, background: active ? "var(--primary)" : "var(--chart-blue)" }} />

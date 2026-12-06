@@ -90,7 +90,7 @@ export function ProfileProducts({
                     title={name}
                     open={openable(row) ? { onClick: () => setOpenId(row.id), fa: "profile-product-details", fv: row.id } : undefined}
                     badges={badges(row).filter(Boolean)}
-                    menu={openable(row) ? menu(row, name) : undefined}
+                    // B-25: на телефоне карточку открывает нажатие (CaretRight); меню повторяло бы тот же переход.
                     fields={[
                       // Карточка телефона (`mobile-cards.js`): подпись «Категория», коды ТН ВЭД/КПВЭД — в значении.
                       { label: t("kv.productCategoryShort"), value: <Category row={row} /> },

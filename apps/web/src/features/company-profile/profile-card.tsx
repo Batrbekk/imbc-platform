@@ -59,7 +59,7 @@ export function KvNote({ children }: { children: ReactNode }) {
 }
 
 /** `profileContactLink`: безопасная ссылка или значение с пометкой «Контакт недоступен». */
-export function ContactLink({ value, kind }: { value: string; kind: "email" | "website" }) {
+export function ContactLink({ value, kind, bare = false }: { value: string; kind: "email" | "website"; bare?: boolean }) {
   const t = useTranslations("portal.company");
   const href = contactHref(value, kind);
   return href ? (
@@ -69,7 +69,8 @@ export function ContactLink({ value, kind }: { value: string; kind: "email" | "w
       {...(kind === "website" ? { target: "_blank", rel: "noopener noreferrer" } : {})}
     >
       {value}
-      <Icon name={kind === "email" ? "envelope-simple" : "arrow-up-right"} />
+      {/* `bare`: иконка уже стоит перед строкой (карточка контакта, P1-№7) — второй не нужно. */}
+      {bare ? null : <Icon name={kind === "email" ? "envelope-simple" : "arrow-up-right"} />}
     </a>
   ) : (
     <span className="profile-contact-unavailable">

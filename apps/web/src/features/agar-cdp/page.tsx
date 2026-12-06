@@ -4,6 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
+import { Badge as PortalBadge } from "@/portal/ui/badge";
+import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -60,6 +62,8 @@ function Workbench({
 }) {
   const t = useTranslations("agarCdp"),
     request = useTranslations("agarRequests"),
+    records = useTranslations("imbcRecords"),
+    roster = useTranslations("agarRoster"),
     locale = useLocale(),
     format = useFormat(),
     client = useQueryClient(),
@@ -260,9 +264,16 @@ function Workbench({
     sessionError !== null ||
     barrier !== null ||
     [list.error, options.error, selected.error, names.error].some(terminal);
-  const from = (location.state as { from?: unknown } | null)?.from;
+  const state = location.state as { from?: unknown; catalogued?: unknown } | null;
+  const from = state?.from;
   const backToInbox = typeof from === "string" && (from === "/reviews" || from.startsWith("/reviews?"));
-  const back = backToInbox || from === `/companies/${profileId}` ? from : `/imbc/profiles/${profileId}/records`;
+  // B-05: из реестра AGAR/CDP — назад в него с теми же условиями, страницей и размером; при прямом входе — реестр
+  // по умолчанию. Внутренние записи IMBC — отдельная подписанная ссылка.
+  const fromRoster = typeof from === "string" && (from === "/imbc/agar-cdp" || from.startsWith("/imbc/agar-cdp?"));
+  const fromCompany = from === `/companies/${profileId}`;
+  const back = backToInbox || fromCompany || fromRoster ? (from as string) : "/imbc/agar-cdp";
+  // B-41: строка реестра знает, видна ли компания операторам; страница компании показывает ту же метку.
+  const hidden = state?.catalogued === false;
   function page(key: "offset" | "productOffset", value: number) {
     const next = new URLSearchParams(search);
     next.set(key, String(value));
@@ -285,12 +296,24 @@ function Workbench({
       scope={smeScope} checking={sessionChecking} close={() => setApplicability(null)} />
   );
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-5">
+    <section className="space-y-5" data-screen="AGAR-CO">
       <PageTitle title={t("title")} />
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
-      <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-fit")} to={back}>
-        {backToInbox ? request("backToInbox") : t("back")}
-      </Link>
+      <PortalPageTitle
+        title={t("title")}
+        actions={
+          <>
+            <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "agar-co-link")} to={back}>
+              {backToInbox ? request("backToInbox") : fromCompany ? t("back") : t("backRoster")}
+            </Link>
+            <Link
+              className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "agar-co-link")}
+              to={`/imbc/profiles/${profileId}/records`}
+            >
+              {records("title")}
+            </Link>
+          </>
+        }
+      />
       {!parsed.valid ? (
         <>
           <Failure error={new ApiError(400, "validation", "")} />
@@ -309,9 +332,14 @@ function Workbench({
           ) : (
             list.data && (
               <>
-                <h2 className="whitespace-pre-wrap break-words text-lg font-medium">{list.data.organizationName}</h2>
-                <p className="text-sm text-muted-foreground">{t("privateHint")}</p>
-                {!canEdit && <p className="text-sm">{t("readOnly")}</p>}
+                <div className="imbc-card agar-co-card space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="whitespace-pre-wrap break-words text-lg font-semibold">{list.data.organizationName}</h2>
+                    {hidden ? <PortalBadge label={roster("notCatalogued")} tone="warning" /> : null}
+                  </div>
+                  <p className="text-sm text-muted-foreground">{t("privateHint")}</p>
+                  {!canEdit && <p className="text-sm">{t("readOnly")}</p>}
+                </div>
                 {failure !== null && <Failure error={failure} />}{" "}
                 {receipt && (
                   <details className="rounded-xl border p-3">
@@ -323,7 +351,7 @@ function Workbench({
                     <Report file={receipt.report} authority={authority} />
                   </details>
                 )}
-                <section className="space-y-3" aria-label={t("records")}>
+                <section className="imbc-card agar-co-card space-y-3" aria-label={t("records")}>
                   <h2 className="text-lg font-semibold">{t("records")}</h2>
                   {!list.data.items.length && <p className="text-sm text-muted-foreground">{t("empty")}</p>}
                   {names.isError ? (
@@ -364,9 +392,10 @@ function Workbench({
                     change={(value) => page("offset", value)}
                   />
                 </section>
-                <section className="space-y-3" aria-label={t("products")}>
+                <section className="imbc-card agar-co-card space-y-3" aria-label={t("products")}>
                   <h2 className="text-lg font-semibold">{t("products")}</h2>
-                  <p className="text-sm text-muted-foreground">{t("productHint")}</p>
+                  {/* B-41: подсказка выбора — только тому, кто может создать запись; в чтении её нет. */}
+                  {canEdit ? <p className="text-sm text-muted-foreground">{t("productHint")}</p> : null}
                   {selectedId &&
                     (selected.isError ? (
                       <Failure error={selected.error} />
@@ -456,6 +485,6 @@ function Workbench({
           )}
         </>
       )}
-    </div>
+    </section>
   );
 }

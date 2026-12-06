@@ -5,6 +5,7 @@ import { Button } from "@/portal/ui/button";
 import { inputClass } from "@/portal/ui/field";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
 type Types = CatalogOverview["production"]["types"];
 export function CommodityTypesPanel({
@@ -24,6 +25,7 @@ export function CommodityTypesPanel({
 }) {
   const t = useTranslations("portal.overview"),
     p = useTranslations("portal.overview.typePanel"),
+    small = useSmallScreen(),
     locale = useLocale();
   const [draft, setDraft] = useState(selected),
     [group, setGroup] = useState(""),
@@ -74,12 +76,13 @@ export function CommodityTypesPanel({
               disabled={pending || !!error}
               onClick={() => commit(false)}
             />
+            {/* B-17: на телефоне — короткое «В реестр» без стрелки в одну строку. */}
             <Button
               primary
-              icon="arrow-right"
+              {...(small ? {} : { icon: "arrow-right" })}
               data-fa="commodity-types-apply"
               data-fv="catalogue"
-              label={p("open")}
+              label={small ? p("openShort") : p("open")}
               disabled={pending || !!error}
               onClick={() => commit(true)}
             />

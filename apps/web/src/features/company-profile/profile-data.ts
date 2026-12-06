@@ -16,6 +16,8 @@ import {
   type UpdateStatus,
 } from "@imbc/contracts";
 
+import { contactCards } from "./contact-display";
+
 /** Разделы профиля в порядке прототипа (`PROFILE_TABS` без `work`: «Работа с компанией» — фаза 1в). */
 export type ProfileTab = "about" | "products" | "production" | "docs" | "contacts" | "work" | "history" | "interactions";
 export const PROFILE_TABS: readonly ProfileTab[] = ["about", "products", "production", "docs", "contacts"];
@@ -288,9 +290,12 @@ export function extraTier3(company: CompanyPage | CatalogPublicCompany, verified
   return (company.tier3Products ?? []).filter((product) => !ids.has(product.productLineIdentityId.toLowerCase()));
 }
 
-/** Список контактов, показанных этой роли: основной (если права есть) и контакты раздела. */
+/**
+ * Число карточек контактов, показанных этой роли: основной (если права есть) и карточки раздела. Склеенные
+ * в источнике записи — одна карточка (`contactCards`), чтобы счётчик совпадал с видимым (A-11, SYS-07).
+ */
 export function contactCount(company: CompanyPage | CatalogPublicCompany, verified: CatalogVerifiedSections | null, rights: ProfileRights) {
-  return (rights.focalPoint && company.focalPoint ? 1 : 0) + (verified?.contacts.contacts.length ?? 0);
+  return (rights.focalPoint && company.focalPoint ? 1 : 0) + contactCards((verified?.contacts.contacts ?? []).map((item) => ({ ...item, role: item.role?.code ?? null }))).length;
 }
 
 /** `contactHref` прототипа: безопасная ссылка `mailto:`/`https:` или пустая строка (`shared-views.js:3782`). */

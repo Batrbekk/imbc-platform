@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale } from "use-intl";
 
 import { type CatalogAuthority, currentAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
+import { withoutEditorHint } from "@/lib/reference-label";
 import type { FilterOption } from "@/portal/ui/filter-state";
 
 export type CatalogueLabels = {
@@ -27,7 +28,7 @@ function useDictionary(authority: CatalogAuthority, code: "region" | "certificat
         `/v1/dictionaries/${code}/choices?${new URLSearchParams({ lang: locale, q: "", pageSize: "100" })}`,
         signal,
       ),
-    select: (page): FilterOption[] => page.items.map((item) => ({ value: item.code, label: item.name })),
+    select: (page): FilterOption[] => page.items.map((item) => ({ value: item.code, label: withoutEditorHint(item.name) })),
     enabled,
     staleTime: 5 * 60_000,
   });

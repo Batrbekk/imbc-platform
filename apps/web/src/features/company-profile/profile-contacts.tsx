@@ -5,47 +5,68 @@ import { useId, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { useFormat } from "@/i18n/format";
-import { Button } from "@/portal/ui/button";
+import { Button, GhostButton } from "@/portal/ui/button";
 import { useCopyValue } from "@/portal/ui/copy-value";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { Icon } from "@/portal/ui/icon";
 
 import { ContactLink, ProfileCard } from "./profile-card";
 import { ClarifySection } from "./profile-header";
-import { contactHref, joinParts, type ProfileRights, type ProfileView, personInitials, refLabel } from "./profile-data";
+import { contactCards, type ContactCardModel } from "./contact-display";
+import { contactHref, type ProfileRights, type ProfileView, personInitials, refLabel } from "./profile-data";
 import { Missing } from "@/features/catalogue/catalogue-cells";
-
-type Contact = { key: string; name: string; role: string | null; email: string | null; phone: string | null; primary: boolean };
 
 const VISIBLE = 6;
 
-function ContactCard({ contact }: { contact: Contact }) {
+function ContactCard({ contact }: { contact: ContactCardModel }) {
   const t = useTranslations("portal.company");
   const copy = useCopyValue();
-  const mail = contactHref(contact.email, "email");
+  const [lead, ...others] = contact.people;
+  const email = contact.emails[0] ?? null;
+  const mail = contactHref(email, "email");
   return (
-    <article className={`profile-card profile-contact-card${contact.primary ? " profile-contact-primary" : ""}`}>
+    <article
+      className={`profile-card profile-contact-card${contact.primary ? " profile-contact-primary" : ""}`}
+      data-contact-merged={contact.merged ? "" : undefined}
+    >
       {contact.primary ? <span className="profile-contact-primary-badge">{t("focal")}</span> : null}
       <div className="profile-contact-heading">
         <span className="profile-contact-avatar" aria-hidden="true">
-          {personInitials(contact.name)}
+          {personInitials(lead?.name ?? null)}
         </span>
         <div className="min-w-0">
-          <h3>{contact.name || <Missing />}</h3>
-          <p>{contact.role || <Missing />}</p>
+          <h3>{lead?.name || <Missing />}</h3>
+          <p>{lead?.role || <Missing />}</p>
+          {others.map((person, index) => (
+            <div key={index} className="profile-contact-person">
+              <h3>{person.name}</h3>
+              <p>{person.role || <Missing />}</p>
+            </div>
+          ))}
         </div>
       </div>
       <div className="profile-contact-details">
-        <span>
-          <Icon name="envelope-simple" />
-          {contact.email ? <ContactLink value={contact.email} kind="email" /> : <Missing />}
-        </span>
-        <span className="tabular-nums">
-          <Icon name="phone" />
-          {contact.phone ?? <Missing />}
-        </span>
+        {(contact.emails.length ? contact.emails : [null]).map((value, index) => (
+          <span key={`e${index}`}>
+            <Icon name="envelope-simple" />
+            {/* Одна иконка конверта на строку: у ссылки своей нет (P1-№7). */}
+            {value ? <ContactLink value={value} kind="email" bare /> : <Missing />}
+          </span>
+        ))}
+        {(contact.phones.length ? contact.phones : [null]).map((value, index) => (
+          <span key={`p${index}`} className="tabular-nums">
+            <Icon name="phone" />
+            {value ?? <Missing />}
+            {value && contact.phones.length > 1 ? (
+              <GhostButton icon="copy" label={`${t("copyPhone")}: ${value}`} data-fa="profile-contact-copy" data-fv={value} onClick={() => void copy(value)} />
+            ) : null}
+          </span>
+        ))}
+        {contact.merged && contact.phones.length + contact.emails.length > 0 ? (
+          <small className="profile-contact-note">{t("contactPhonesUnlinked")}</small>
+        ) : null}
       </div>
-      {contact.email || contact.phone ? (
+      {mail || contact.phones.length ? (
         <div className="profile-contact-actions">
           {mail ? (
             <a href={mail} className="profile-contact-action">
@@ -53,9 +74,15 @@ function ContactCard({ contact }: { contact: Contact }) {
               <span>{t("write")}</span>
             </a>
           ) : null}
-          {contact.phone ? (
+          {contact.phones.length === 1 ? (
             // Одна высота и кегль с «Написать» (`profile-contact-action`), как в макете.
-            <button type="button" className="profile-contact-action" data-fa="profile-contact-copy" data-fv={contact.phone} onClick={() => void copy(contact.phone!)}>
+            <button
+              type="button"
+              className="profile-contact-action"
+              data-fa="profile-contact-copy"
+              data-fv={contact.phones[0]}
+              onClick={() => void copy(contact.phones[0]!)}
+            >
               <Icon name="copy" />
               <span>{t("copy")}</span>
             </button>
@@ -84,16 +111,20 @@ export function ProfileContacts({
   const moreId = useId();
 
   const focal = rights.focalPoint ? company.focalPoint : null;
-  const contacts: Contact[] = [
-    ...(focal ? [{ key: "focal", name: focal.fullName, role: focal.position, email: focal.email, phone: focal.phone, primary: true }] : []),
-    ...(view.verified?.contacts.contacts ?? []).map((item, index) => ({
-      key: `contact-${index}`,
-      name: item.fullName ?? "",
-      role: joinParts([item.position, refLabel(item.role, locale)]),
-      email: item.email,
-      phone: item.phone,
-      primary: false,
-    })),
+  const contacts: ContactCardModel[] = [
+    ...(focal
+      ? [{
+          key: "focal",
+          people: [{ name: focal.fullName, role: focal.position }],
+          emails: focal.email ? [focal.email] : [],
+          phones: focal.phone ? [focal.phone] : [],
+          primary: true,
+          merged: false,
+        }]
+      : []),
+    ...contactCards(
+      (view.verified?.contacts.contacts ?? []).map((item) => ({ ...item, role: refLabel(item.role, locale) })),
+    ),
   ];
   const remaining = Math.max(0, contacts.length - VISIBLE);
   const heading = (

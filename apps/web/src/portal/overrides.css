@@ -640,3 +640,56 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
   /* Каталог (все роли): kk ≥ 220 px — первая дорожка строки поиска не уже 330 px. */
   [data-catalogue-toolbar-row="1"] { grid-template-columns: minmax(330px, 1fr) repeat(3, minmax(0, 1fr)); }
 }
+
+/* A-11 (пакет №2): склеенная в источнике строка контакта — одна карточка; люди и телефоны отдельными строками,
+ * пометка, что телефон не привязан к человеку. Отступы — как у заголовка карточки контакта. */
+.profile-contact-person { margin-top: 8px; }
+.profile-contact-note { display: block; font-size: 12px; line-height: 1.5; color: var(--muted-foreground); }
+.profile-contact-details > span .button--ghost { margin-left: auto; }
+/* A-14 (пакет №2, SYS-07): «Итого» Adata расходится с суммой столбцов из-за округления провайдера — отметка у суммы
+ * и пояснение под таблицей. Цвет и кегль — как у `.adata-note`. */
+.adata-rounding-mark { margin-left: 2px; color: var(--muted-foreground); font-weight: 600; cursor: help; }
+[data-tax-rounding-note] { margin-top: 8px; }
+
+/* P1-№2 (пакет №1): в реестре AGAR/CDP открывает карточку вся строка, а не только название. Общая таблица
+ * (`DataTable`) щелчка по строке не знает, поэтому ссылка названия растягивается на строку (одна ссылка на строку,
+ * без второго обработчика): таблица и карточка телефона. */
+[data-screen="AGAR-REG"] .data-table tbody tr,
+[data-screen="AGAR-REG"] .mobile-row-card { position: relative; cursor: pointer; }
+[data-screen="AGAR-REG"] :is(.data-table tbody, .mobile-row-card) .sme-link::after { content: ""; position: absolute; inset: 0; }
+[data-screen="AGAR-REG"] .data-table tbody tr:has(.sme-link:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+/* B-41 (пакет №2): страница компании AGAR/CDP — на оси реестра (без `max-w-5xl mx-auto`), блоки — белые карточки
+ * `.imbc-card` с теми же внутренними отступами, что у карточек реестра; ссылки возврата на телефоне ≥ 44 px. */
+[data-screen="AGAR-CO"] .agar-co-card { padding: 20px; }
+@media (max-width: 768px) {
+  [data-screen="AGAR-CO"] .agar-co-card { padding: 16px; }
+  [data-screen="AGAR-CO"] .agar-co-link { min-height: 44px; }
+}
+
+/* B-19 (пакет №2): на 1280 px якоря липкой панели профиля не помещались, а `justify-content: center` срезал края
+ * без возможности дотянуться до первого. `safe center` при нехватке места прижимает ряд к началу (край виден и
+ * прокручивается), а на 1101–1365 px ряд и подписи плотнее, чтобы оба крайних якоря помещались целиком. */
+.profile-sticky-tabs { justify-content: safe center; }
+@media (min-width: 1101px) and (max-width: 1365px) {
+  .profile-sticky-inner { gap: 12px; }
+  .profile-sticky-tabs { gap: 10px; }
+  .profile-sticky-tabs a { font-size: 12px; }
+  .profile-sticky-name { max-width: 150px; }
+}
+
+/* B-39 (пакет №2): в списке «Производители по регионам» длинные названия («Восточно-Казахстанская область»,
+ * kk «Шығыс Қазақстан облысы») не режутся многоточием: подпись шире и переносится по словам до двух строк;
+ * полоса и число справа остаются, полное имя — в тексте кнопки (диктор) и в `title`. */
+#region-bars-list .region-bar-label {
+  width: 142px;
+  white-space: normal;
+  overflow: hidden;
+  text-overflow: clip;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
