@@ -280,7 +280,8 @@
     ],
     "overview_read": [
       "test/overview-read.integration.test.ts",
-      "test/catalog-projection-cache.integration.test.ts"
+      "test/catalog-projection-cache.integration.test.ts",
+      "test/catalog-reproject.integration.test.ts"
     ]
   },
   "separateSeed31Process": "Immutable175-member archive, actual old source and original policy76; no-reset phase preserves all hashes and exactly approved policy4",
