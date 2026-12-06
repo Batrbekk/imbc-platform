@@ -10,7 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { isOwnProfileScopeCurrent, useOwnProfileScope } from "./scope";
 import { cn } from "@/lib/utils";
 import { ProfileUnsavedUploads, ProfileUploadActivity } from "./upload-activity";
-import { canDownloadFile } from "./file-capabilities";
+import { canDownloadFile, hasFileContent } from "./file-capabilities";
 import { useProfileFieldId, useFieldMessage } from "./form-data";
 import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 import { Badge } from "@/portal/ui/badge";
@@ -241,7 +241,8 @@ export function ProfileAttachments({
     const badges = (
       <>
         {unsaved ? <Badge tone="warning" label={t("unsaved")} /> : null}
-        {file && !canDownloadFile(file) ? <Badge label={t("state.unavailable")} /> : null}
+        {/* «Файл недоступен» — только когда содержимого нет; свежая загрузка до «Сохранить» скачать нельзя, но она есть. */}
+        {file && !hasFileContent(file) ? <Badge label={t("state.unavailable")} /> : null}
       </>
     );
     return {
