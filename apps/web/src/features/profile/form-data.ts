@@ -35,6 +35,8 @@ export function useFieldMessage(code: string | undefined) {
     // SYS-06 (A-17, A-18, A-31): пустая запись и обязательные поля окна записи — точная причина под полем.
     "empty_entry", "contact_name_required", "contact_method_required", "site_region_required", "site_location_required",
     "product_name_ru_required", "product_name_en_required", "equipment_name_required",
+    // Решение владельца 06.12.2026: «Производство» обязательно — хотя бы одна фотография (MAN-41).
+    "production_photo_required",
   ];
   return code ? t(`errors.${known.includes(code) ? code : "validation"}`) : null;
 }

@@ -23,7 +23,13 @@ const empty = (): ProductionWrite => ({ areaSqm: null, workshopCount: null, util
 const equipment = () => ({ name: null as string | null, typeId: null as string | null, quantity: null as number | null,
   photoId: null as string | null, productIdentityIds: [] as string[] });
 
-describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production actual HTTP and PostgreSQL', () => {
+/** Решение владельца 06.12.2026 (MAN-41): «Производство» обязательно — площадь, цеха, загрузка, процесс и фото. */
+const EMPTY_MISSING = [
+  { path: 'areaSqm', code: 'required' }, { path: 'workshopCount', code: 'required' },
+  { path: 'utilisationPercent', code: 'required' }, { path: 'processEntryIds', code: 'required' },
+  { path: 'photoIds', code: 'production_photo_required' },
+];
+describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 required production actual HTTP and PostgreSQL', () => {
   vi.setConfig({ testTimeout: 30000 });
   let pool: pg.Pool; let db: Database; let http: HttpStand;
   let profile: typeof s.manufacturerProfile.$inferSelect;
@@ -86,9 +92,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     });
   };
 
-  it('an empty optional section has no root row, no invented source prefill and 100% completeness', async () => {
+  it('an empty required section has no root row, no invented source prefill and 0% completeness with five missing inputs', async () => {
     const initial = await read();
-    expect(initial.completeness).toEqual({ percent: 100, missing: [] });
+    expect(initial.completeness).toEqual({ percent: 0, missing: EMPTY_MISSING });
     expect(initial.data).toEqual({ editable: empty(), photos: [], equipmentPhotos: [],
       selectedReferences: { processes: [], equipmentTypes: [] }, productChoices: [] });
     expect(await db.select().from(s.production).where(eq(s.production.sectionRevisionId, initial.revisionId))).toHaveLength(0);
@@ -100,7 +106,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     // SYS-06, A-31: unfinished, not empty — a named row without type or quantity (an empty row is refused below).
     const unfinished = { ...equipment(), name: 'Unfinished equipment' };
     const saved = ownProductionSchema.parse(await (await save({ ...empty(), equipment: [unfinished] })).json());
-    expect(saved.completeness).toEqual({ percent: 100, missing: [] });
+    // Оборудование не входит в обязательные данные раздела: незаконченная строка не меняет заполненность.
+    expect(saved.completeness).toEqual({ percent: 0, missing: EMPTY_MISSING });
     expect(saved.data.editable.equipment).toEqual([unfinished]);
     expect(saved.data.equipmentPhotos).toEqual([null]);
     expect(await db.select().from(s.production).where(eq(s.production.sectionRevisionId, saved.revisionId))).toHaveLength(0);
@@ -117,7 +124,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     const second = ownProductionSchema.parse(await (await save({ ...first.data.editable,
       workshopCount: 2_147_483_647, utilisationPercent: '099.9900', equipment: [{ ...equipment(), quantity: 2_147_483_647 }] }, first.editVersion)).json());
     expect(second.data.editable).toMatchObject({ workshopCount: 2_147_483_647, utilisationPercent: '99.99', equipment: [{ quantity: 2_147_483_647 }] });
-    expect(second.completeness.percent).toBe(100);
+    // Площадь, цеха и загрузка заданы; без процесса и фотографии раздел заполнен на 3/5.
+    expect(second.completeness).toEqual({ percent: 60, missing: [
+      { path: 'processEntryIds', code: 'required' }, { path: 'photoIds', code: 'production_photo_required' },
+    ] });
   });
   it.each(['100.01', '0.001', '99.999', '-1', '1e1', 50])('rejects invalid/lossy utilisation %s without writing', async (value) => {
     const response = await save({ ...empty(), utilisationPercent: value });
@@ -168,11 +178,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     const extra=(await file()).object.id;
     expect((await save({...legacy.data.editable,photoIds:[...ids,extra]},legacy.editVersion)).status).toBe(400);
   });
-  it.each(['pending', 'rejected'] as const)('%s photographs remain valid partial drafts and never lower optional completeness', async (state) => {
+  it.each(['pending', 'rejected'] as const)('%s photographs remain valid partial drafts but do not satisfy the required photograph', async (state) => {
     const photo = await file(state);
     const saved = ownProductionSchema.parse(await (await save({ ...empty(), photoIds: [photo.object.id],
       equipment: [{ ...equipment(), photoId: photo.object.id }] })).json());
-    expect(saved.completeness).toEqual({ percent: 100, missing: [] });
+    expect(saved.completeness).toEqual({ percent: 0, missing: EMPTY_MISSING });
     expect(saved.data.photos[0]).toMatchObject({ contentAvailable: false, canDownload: false });
     expect(saved.data.equipmentPhotos[0]).toMatchObject({ contentAvailable: false, canDownload: false });
   });
@@ -249,12 +259,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
       expect(await response.json()).toMatchObject({ errors: [{ code: 'reference_invalid' }] });
     }
   });
-  it('clearing saved content removes the root, equipment and child links without lowering completeness', async () => {
+  it('clearing saved content removes the root, equipment and child links and returns the required inputs as missing', async () => {
     const photo = await file(); const goods = await product(); const process = await reference('process');
     const initial = ownProductionSchema.parse(await (await save({ ...empty(), areaSqm: '10', processEntryIds: [process.id],
       photoIds: [photo.object.id], equipment: [{ ...equipment(), photoId: photo.object.id, productIdentityIds: [goods.identity.id] }] })).json());
     const removed = ownProductionSchema.parse(await (await save(empty(), initial.editVersion)).json());
-    expect(removed.completeness).toEqual({ percent: 100, missing: [] });
+    expect(initial.completeness).toEqual({ percent: 60, missing: [
+      { path: 'workshopCount', code: 'required' }, { path: 'utilisationPercent', code: 'required' },
+    ] });
+    expect(removed.completeness).toEqual({ percent: 0, missing: EMPTY_MISSING });
     expect(removed.data.editable).toEqual(empty());
     expect(await db.select().from(s.production).where(eq(s.production.sectionRevisionId, removed.revisionId))).toHaveLength(0);
     expect(await db.select().from(s.equipmentItem).where(eq(s.equipmentItem.sectionRevisionId, removed.revisionId))).toHaveLength(0);
@@ -292,7 +305,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     await verify('production', initial.revisionId, false);
     const frozen = await read();
     expect(frozen.data.equipmentPhotos[0]).toMatchObject({ fileId: photo.object.id, versionId: null, canDownload: false });
-    expect(frozen.completeness.percent).toBe(100);
+    expect(frozen.completeness).toEqual({ percent: 0, missing: EMPTY_MISSING });
   });
   it('returns current editor product candidates before the first COW save without changing frozen read data', async () => {
     const original = await product();
@@ -331,11 +344,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     const saved = ownProductionSchema.parse(await response.json());
     expect(saved.data.editable.equipment).toHaveLength(1001);
     expect(saved.data.editable.equipment[1000]?.name).toBe('Fixture equipment 1000');
-    expect(saved.completeness.percent).toBe(100);
+    expect(saved.completeness).toEqual({ percent: 0, missing: EMPTY_MISSING });
     expect(await db.select().from(s.equipmentItem).where(eq(s.equipmentItem.sectionRevisionId, saved.revisionId))).toHaveLength(1001);
     expect(await db.select().from(s.equipmentProductLine).where(eq(s.equipmentProductLine.organizationId, profile.organizationId))).toHaveLength(1001);
   });
-  it('A-31: refuses an empty or blank-only equipment row although the section itself is optional', async () => {
+  it('A-31: refuses an empty or blank-only equipment row (equipment itself stays optional)', async () => {
     const before = await read();
     for (const blank of [equipment(), { ...equipment(), name: '   ' }]) {
       const response = await save({ ...empty(), equipment: [blank] });

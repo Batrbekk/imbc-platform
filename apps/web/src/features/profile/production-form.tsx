@@ -16,6 +16,8 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { FormGrid, NumberInput } from "@/portal/ui/form-grid";
 import { formGridClass, formGridFull } from "@/portal/ui/form-grid-class";
 import { Textarea } from "@/components/ui/textarea";
+import { RequiredMark } from "@/portal/ui/field";
+import { ProfileNotice } from "./profile-card";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { ProductionGallery } from "./production-gallery";
@@ -187,7 +189,9 @@ export function ProductionForm({
   return (
     <ProfileEntryReferences value={references}>
       <div className="mfr-stack">
-        <div className="mfr-notice"><p>{t("optionalHint")}</p></div>
+        {/* PP:553 `alert(t('productionHint'))`. Решение владельца 06.12.2026: раздел обязателен (MAN-41) — площадь, цеха,
+            загрузка, процессы и хотя бы одна фотография производства; оборудование необязательно. */}
+        <ProfileNotice title={t("productionHint")} />
         <section className="profile-card mfr-card">
           <header className="profile-card-header">
             <h3>{t("base")}</h3>
@@ -198,7 +202,10 @@ export function ProductionForm({
             <FormGrid cols={3} className="form-grid--bottom">
               {(["areaSqm", "workshopCount", "utilisationPercent"] as const).map((path) => (
                 <Field key={path}>
-                  <FieldLabel htmlFor={fieldId(path)}>{t(path)}</FieldLabel>
+                  <FieldLabel htmlFor={fieldId(path)}>
+                    {t(path)}
+                    {!disabled && <RequiredMark />}
+                  </FieldLabel>
                   {disabled ? (
                     <Textarea
                       id={fieldId(path)}
@@ -215,6 +222,8 @@ export function ProductionForm({
                   ) : (
                     <NumberInput
                       id={fieldId(path)}
+                      aria-required
+                      aria-invalid={errors[path] ? true : undefined}
                       suffix={path === "areaSqm" ? t("unitSqm") : path === "utilisationPercent" ? "%" : undefined}
                       type={path === "workshopCount" ? "number" : "text"}
                       inputMode={path === "workshopCount" ? "numeric" : "decimal"}
@@ -243,6 +252,7 @@ export function ProductionForm({
               kind="process"
               path="processEntryIds"
               label={t("processes")}
+              required
               ids={value.processEntryIds}
               selected={source.selectedReferences.processes}
               disabled={disabled}
@@ -305,7 +315,7 @@ export function ProductionForm({
           savedFileIds={photos.map((photo) => photo.fileId)}
           validate={(row, index) => {
             const parsed = productionEquipmentWriteSchema.safeParse(row);
-            // A-31, SYS-06: оборудование опознаётся по наименованию; пустая строка не добавляется, хотя раздел необязателен.
+            // A-31, SYS-06: оборудование опознаётся по наименованию; пустая строка не добавляется (оборудование необязательно).
             return {
               ...requiredErrors(`equipment.${index}`, [["name", row.name, "equipment_name_required"]]),
               ...(parsed.success

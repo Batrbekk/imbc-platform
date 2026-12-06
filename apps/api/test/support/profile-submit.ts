@@ -124,6 +124,11 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
     .update(s.personnel)
     .set({ managersCount: 0, engineersCount: 0, productionWorkersCount: 0, nonresidentCount: 0 })
     .where(eq(s.personnel.id, String(graph.rows.personnel!.id)));
+  // Решение владельца 06.12.2026: «Производство» обязательно — площадь, цеха, загрузка (процесс и фото уже в графе).
+  await db
+    .update(s.production)
+    .set({ areaSqm: '1200', workshopCount: 2, utilisationPercent: '75' })
+    .where(eq(s.production.id, String(graph.rows.production!.id)));
   await db
     .update(s.productLine)
     .set({

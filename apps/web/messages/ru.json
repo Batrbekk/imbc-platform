@@ -3294,7 +3294,8 @@
       "site_location_required": "Укажите город и адрес площадки",
       "product_name_ru_required": "Укажите наименование товара на русском",
       "product_name_en_required": "Укажите наименование товара на английском",
-      "equipment_name_required": "Укажите наименование оборудования"
+      "equipment_name_required": "Укажите наименование оборудования",
+      "production_photo_required": "Добавьте хотя бы одну фотографию производства."
     }
   },
   "profileAttachments": {
@@ -3516,7 +3517,8 @@
     "equipmentPhoto": "Фотография оборудования",
     "products": "Связанные товары",
     "productNumber": "Связанный товар {number}",
-    "addProduct": "Выбрать товар"
+    "addProduct": "Выбрать товар",
+    "productionHint": "Укажите параметры площадки, производственные процессы и оборудование"
   },
   "profileOrgChartSample": {
     "title": "Образец организационной структуры",

@@ -3294,7 +3294,8 @@
       "site_location_required": "Enter the city and address of the site",
       "product_name_ru_required": "Enter the product name in Russian",
       "product_name_en_required": "Enter the product name in English",
-      "equipment_name_required": "Enter the equipment name"
+      "equipment_name_required": "Enter the equipment name",
+      "production_photo_required": "Add at least one production photo."
     }
   },
   "profileAttachments": {
@@ -3516,7 +3517,8 @@
     "equipmentPhoto": "Equipment photograph",
     "products": "Linked products",
     "productNumber": "Linked product {number}",
-    "addProduct": "Select a product"
+    "addProduct": "Select a product",
+    "productionHint": "Enter the site details, production processes and equipment"
   },
   "profileOrgChartSample": {
     "title": "Organisation chart sample",

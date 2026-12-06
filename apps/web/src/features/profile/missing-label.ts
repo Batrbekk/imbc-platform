@@ -44,7 +44,13 @@ export function useMissingLabelFor() {
       return list === "products" && /^\d+$/.test(index ?? "")
         ? products("number", { number: format.number(Number(index) + 1) })
         : products("title");
-    if (kind === "production") return production("equipment");
+    // Решение владельца 06.12.2026: обязательные данные «Производства» (MAN-41).
+    if (kind === "production")
+      return ["areaSqm", "workshopCount", "utilisationPercent", "processes"].includes(list === "processEntryIds" ? "processes" : list!)
+        ? production(list === "processEntryIds" ? "processes" : (list as "areaSqm" | "workshopCount" | "utilisationPercent"))
+        : list === "photoIds"
+          ? production("gallery")
+          : production("equipment");
     return t(path === "companyPhone" ? "companyPhone" : kind === "contacts" ? "contactsTitle" : "sitesTitle");
   };
 }

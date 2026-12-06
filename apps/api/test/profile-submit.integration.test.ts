@@ -528,7 +528,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(await state()).toEqual(before);
       },
     );
-    it('keeps optional unfinished production complete but rejects its rejected shared photo', async () => {
+    it('refuses a production photograph whose stored content is unavailable (production is required)', async () => {
       const [photo] = await db
         .select()
         .from(s.fileObject)

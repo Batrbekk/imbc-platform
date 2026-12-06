@@ -3294,7 +3294,8 @@
       "site_location_required": "Алаңның қаласы мен мекенжайын көрсетіңіз",
       "product_name_ru_required": "Өнімнің орысша атауын көрсетіңіз",
       "product_name_en_required": "Өнімнің ағылшынша атауын көрсетіңіз",
-      "equipment_name_required": "Жабдық атауын көрсетіңіз"
+      "equipment_name_required": "Жабдық атауын көрсетіңіз",
+      "production_photo_required": "Өндірістің кемінде бір фотосуретін қосыңыз."
     }
   },
   "profileAttachments": {
@@ -3516,7 +3517,8 @@
     "equipmentPhoto": "Жабдық фотосуреті",
     "products": "Байланыстырылған өнімдер",
     "productNumber": "Байланыстырылған өнім {number}",
-    "addProduct": "Өнімді таңдау"
+    "addProduct": "Өнімді таңдау",
+    "productionHint": "Алаңның параметрлерін, өндірістік процестер мен жабдықты көрсетіңіз"
   },
   "profileOrgChartSample": {
     "title": "Ұйымдық құрылым үлгісі",

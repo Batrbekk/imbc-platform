@@ -1,3 +1,4 @@
+import { RequiredMark } from "@/portal/ui/field";
 import {
   PRODUCTION_GALLERY_LIMIT,
   productionPhotoCategories,
@@ -60,7 +61,11 @@ export function ProductionGallery({
   return (
     <section className="profile-card mfr-card">
       <header className="profile-card-header">
-        <h3>{t("gallery")}</h3>
+        {/* Решение владельца 06.12.2026: хотя бы одна фотография производства обязательна (MAN-41, SYS-06). */}
+        <h3>
+          {t("gallery")}
+          {!disabled && <RequiredMark />}
+        </h3>
         <small>
           {t("galleryCount", {
             count: format.number(value.photoIds.length),

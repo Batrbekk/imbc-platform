@@ -532,7 +532,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
     expect(new Set(three.data.contacts.map(({ roleId }) => roleId)).size).toBe(1);
     await mainSave(main());
     const overview = ownSectionsOverviewSchema.parse(await (await http.get(ROOT, 'manufacturer')).json());
-    expect(displayCompleteness(overview.completenessPct)).toBe(33);
+    // Семь равных весов (решение владельца 06.12.2026: «Производство» обязательно): 2 из 7 разделов.
+    expect(displayCompleteness(overview.completenessPct)).toBe(28);
   });
 
   it('more than fifty contacts are supported and their saved order is retained', async () => {
