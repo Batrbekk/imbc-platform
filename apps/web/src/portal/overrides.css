@@ -947,3 +947,10 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
  * профиля», не под ней. Здесь, а не в styles/manufacturer-development.css: CSS прототипа не правится. */
 .mfr-dev-status:has(> .mfr-dev-status-error) { flex-wrap: wrap; }
 .mfr-dev-status-error { flex-basis: 100%; font-size: var(--text-sm); color: var(--destructive); }
+
+/* Решение владельца 06.12.2026: «Компании проектов по локализации» (экрана нет в прототипе) — как реестр
+ * «Локализация»: «Изменить» и «Удалить» в ячейке действий по ширине подписей, без переноса строки таблицы. */
+[data-screen="LPS-CO"] .lps-company-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* На телефоне у общего тулбара нет правил ширины (реестры там открывают шторку фильтров): здесь фильтров нет, и поиск
+ * занимает строку целиком. */
+@media (max-width: 768px) { [data-screen="LPS-CO"] .list-toolbar-search { flex: 1 1 100%; } }
