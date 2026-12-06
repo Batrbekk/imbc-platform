@@ -161,14 +161,16 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     });
   };
   const dirty = Object.values(blockedKinds).some(Boolean),
-    navigating = dirty || submit.isPending;
-  // js/sme-profile-review.js `back()`: после отправки результата — к списку задач (флоу прототипа).
-  useEffect(() => {
-    if (closed && !submit.isPending) void navigate(back);
-  }, [closed, submit.isPending, navigate, back]);
+    // После отправки результата черновиков нет: уход к задачам не спрашивает «Уйти без сохранения?».
+    navigating = !closed && (dirty || submit.isPending);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) => navigating && currentLocation.pathname !== nextLocation.pathname,
   );
+  // js/sme-profile-review.js `back()`: после отправки результата — к списку задач (флоу прототипа). Эффект объявлен после
+  // useBlocker: тот обновляет условие в своём эффекте, и переход проверяется уже по текущему условию.
+  useEffect(() => {
+    if (closed && !submit.isPending) void navigate(back);
+  }, [closed, submit.isPending, navigate, back]);
   useBeforeUnload(
     useCallback(
       (event) => {
