@@ -7,7 +7,6 @@ import { CompanyWorkHeader } from '@/features/company-work/header';
 import { EmptyState } from '@/portal/ui/empty-state';
 import { Icon } from '@/portal/ui/icon';
 import { buttonClass, Button as PortalButton } from '@/portal/ui/button';
-import { Button } from '@/components/ui/button';
 import { useMe } from '@/lib/session';
 import { ApiError } from '@/lib/api';
 import { readSurvey, readSurveys, surveyKeys } from './api';
@@ -76,9 +75,9 @@ function SurveyCollection({ profileId, actorId, expert }: { profileId: string; a
   return <section className="min-w-0 space-y-5" data-screen="SME-SURVEYS">
     <CompanyWorkHeader profileId={profileId} page="surveys" title={t('title')} company={list.data && authority === null ? list.data.organizationName : undefined}
       back={{ to: back.to, label: t(back.label) }} from={location.state?.from} actions={<>
-      {expert && !small && search.get('archive')==='1' && <Button disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }}>{t('newRecord')}</Button>}
+      {expert && !small && search.get('archive')==='1' && <PortalButton primary icon="plus" label={t('newRecord')} disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }} />}
       {canEdit && search.get('archive')!=='1' && !small && <Link className={buttonClass({ primary: true })} to={'/imbc/profiles/'+profileId+'/inspections/new'}><Icon name="plus" /><span>{field('recordAction')}</span></Link>}</>} />
-    {!params.valid ? <><SurveyFailure error="invalid_filters" /><Button variant="outline" onClick={() => setSearch({ offset: '0', limit: '50' })}>{t('resetFilters')}</Button></> : <>
+    {!params.valid ? <><SurveyFailure error="invalid_filters" /><PortalButton label={t('resetFilters')} onClick={() => setSearch({ offset: '0', limit: '50' })} /></> : <>
       {list.isPending && authority === null && <p role="status">{t('loading')}</p>}
       {authority !== null && <SurveyFailure error={authority} retry={() => { if (!editor) { setAuthority(null); void list.refetch(); } }} />}
       {list.isError && authority === null && <SurveyFailure error={list.error} retry={() => void list.refetch()} />}

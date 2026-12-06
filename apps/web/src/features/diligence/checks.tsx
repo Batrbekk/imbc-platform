@@ -1,9 +1,10 @@
 import { DILIGENCE_CHECK_GROUPS, type DiligenceCheckRead } from "@imbc/contracts";
+import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
 import { Badge, type BadgeTone } from "@/portal/ui/badge";
-import { Disclosure } from "@/portal/ui/disclosure";
 import { EmptyState } from "@/portal/ui/empty-state";
+import { Icon } from "@/portal/ui/icon";
 import { useAdataValue, useCheckName } from "./check-names";
 
 type Check = Pick<DiligenceCheckRead, "id" | "groupName" | "subjectName" | "checkName" | "adataValue" | "mark" | "attention">;
@@ -44,6 +45,17 @@ export function DiligenceCheckList({ checks, showGroup = false }: { checks: read
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Строка группы: `<details>` прототипа; список проверок монтируется только в открытой группе. */
+function CheckGroup({ group, rows, children }: { group: string; rows: readonly Check[]; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details data-report-group={group} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      {children}
+      {open ? <DiligenceCheckList checks={rows} /> : null}
+    </details>
   );
 }
 
@@ -97,26 +109,35 @@ export function DiligenceChecks({ checks }: { checks: readonly Check[] }) {
         {attention.length ? <DiligenceCheckList checks={attention} showGroup /> : <EmptyState variant="inline" title={t("noAttention")} />}
       </Block>
       {grouped.length ? (
-        <section className="space-y-3" aria-label={t("allChecks")}>
-          <div>
-            <h2 className="section-title">{t("allChecks")}</h2>
-            <p className="section-subtitle">{t("allChecksHint")}</p>
-          </div>
-          <div className="dd-all">
-            {grouped.map(({ group, checks: rows }) => (
-              <Disclosure
-                key={group}
-                className="dd-disclosure"
-                title={
-                  <span className="dd-disclosure-title">
-                    <span>{t(`groups.${group}`)}</span>
-                    <span className="dd-count tabular-nums">{format.number(rows.length)}</span>
-                  </span>
-                }
-              >
-                <DiligenceCheckList checks={rows} />
-              </Disclosure>
-            ))}
+        // Группы проверок — раскрывающиеся строки отчёта Adata прототипа (`.adata-groups details`, shared-views.js
+        // `reportRegistries`): название, счётчик и стрелка `caret-down`; все закрыты, пока их не откроют.
+        <section className="imbc-card sme-block" aria-label={t("allChecks")}>
+          <header>
+            <div>
+              <h2 className="section-title">{t("allChecks")}</h2>
+              <p className="section-subtitle">{t("allChecksHint")}</p>
+            </div>
+          </header>
+          <div className="adata-groups dd-all">
+            {grouped.map(({ group, checks: rows }) => {
+              const findings = rows.filter((check) => check.mark === "finding").length,
+                notes = rows.filter((check) => check.attention).length;
+              return (
+                <CheckGroup key={group} group={group} rows={rows}>
+                  <summary>
+                    <div>
+                      <strong>{t(`groups.${group}`)}</strong>
+                    </div>
+                    <span className="adata-group-status">
+                      {findings ? <Badge label={`${t("marks.finding")}: ${format.number(findings)}`} tone="danger" /> : null}
+                      {notes ? <Badge label={t("attentionCount", { count: notes, total: format.number(notes) })} tone="warning" /> : null}
+                      <span className="dd-count tabular-nums">{format.number(rows.length)}</span>
+                    </span>
+                    <Icon name="caret-down" />
+                  </summary>
+                </CheckGroup>
+              );
+            })}
           </div>
         </section>
       ) : null}

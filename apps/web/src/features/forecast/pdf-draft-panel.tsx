@@ -48,7 +48,7 @@ export function PdfDraftPanel({scope,checking,close}:{scope:ForecastScope;checki
         {!drafts.length ? <EmptyState icon="file-xls" title={t("noDraftsTitle")} subtitle={t("noDrafts")} /> :
         <fieldset className="pdf-draft-list">
           <legend className="section-subtitle">{t("draftHint")}</legend>
-          {drafts.map(v=><label key={v.id} className="pdf-draft-option" data-fv={v.state}>
+          {drafts.map(v=><label key={v.id} className="task-assignee pdf-draft-option" data-fv={v.state}>
             <input type="radio" name={name} value={v.id} checked={choice===v.id} onChange={()=>choose(v.id)} />
             <span className="pdf-draft-text">
               <strong>{t("draftTitle",{year:String(v.horizonEndYear)})}</strong>

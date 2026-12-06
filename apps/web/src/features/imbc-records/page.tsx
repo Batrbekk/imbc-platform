@@ -10,7 +10,6 @@ import { Badge } from "@/portal/ui/badge";
 import { Button as PortalButton } from "@/portal/ui/button";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { Tabs } from "@/portal/ui/tabs";
-import { Button } from "@/components/ui/button";
 import { useMe, meKey } from "@/lib/session";
 import { ApiError } from "@/lib/api";
 import {
@@ -237,9 +236,7 @@ function RecordsWorkbench({
       {!params.valid ? (
         <>
           <RecordsFailure error="validation" />
-          <Button variant="outline" onClick={() => setSearch({ view: "notes" }, { state: location.state })}>
-            {t("resetFilters")}
-          </Button>
+          <PortalButton label={t("resetFilters")} onClick={() => setSearch({ view: "notes" }, { state: location.state })} />
         </>
       ) : (
         <>

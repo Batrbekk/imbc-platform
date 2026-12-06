@@ -1,10 +1,7 @@
 import type { DiligenceRead, ProfileFile } from "@imbc/contracts";
-import { cn } from "cn";
-import { DownloadIcon } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { Badge as PortalBadge } from "@/portal/ui/badge";
+import { buttonClass } from "@/portal/ui/button";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { Icon } from "@/portal/ui/icon";
 import { Kv, ProfileCard } from "@/features/company-profile/profile-card";
@@ -17,27 +14,31 @@ export function DiligenceReport({ file, label }: { file: ProfileFile | null; lab
     files = useTranslations("profileAttachments"),
     format = useFormat();
   if (!file) return null;
+  // Строка документа карточки компании прототипа (`profile-document-item`).
   return (
-    <section aria-label={label} className="min-w-0 space-y-2 rounded-lg border p-3">
-      <p className="whitespace-pre-wrap wrap-anywhere text-sm font-medium">{file.originalName ?? label}</p>
-      <Badge variant="secondary">{files(`state.${fileAvailabilityKey(file)}`)}</Badge>
-      <p className="text-xs text-muted-foreground">
-        {file.byteSize !== null
-          ? files("size", { size: format.number(file.byteSize / 1024 / 1024) })
-          : files("sizeUnknown")}{" "}
-        · {format.dateTime(file.uploadedAt)}
-      </p>
-      {canDownloadFile(file) && (
-        <a
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-auto max-w-full whitespace-normal")}
-          href={diligenceReportUrl(file.fileId, file.versionNumber!)}
-        >
-          <DownloadIcon />
-          {t("download", { label, version: format.number(file.versionNumber!) })}
-        </a>
-      )}
+    <section aria-label={label} className="min-w-0">
+      <article className="profile-document-item">
+        <span className="profile-document-icon">
+          <Icon name="file-pdf" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3>{file.originalName ?? label}</h3>
+          <p>
+            <span>{files(`state.${fileAvailabilityKey(file)}`)}</span> ·{" "}
+            {file.byteSize !== null ? files("size", { size: format.number(file.byteSize / 1024 / 1024) }) : files("sizeUnknown")} ·{" "}
+            {format.dateTime(file.uploadedAt)}
+          </p>
+        </div>
+        {canDownloadFile(file) && (
+          <a className={buttonClass({ small: true })} href={diligenceReportUrl(file.fileId, file.versionNumber!)}>
+            <Icon name="download-simple" />
+            <span>{t("download", { label, version: format.number(file.versionNumber!) })}</span>
+          </a>
+        )}
+      </article>
     </section>
   );
+
 }
 const RESULT_TONE = { green: "success", amber: "warning", red: "danger" } as const;
 /**

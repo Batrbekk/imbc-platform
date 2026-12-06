@@ -1,5 +1,5 @@
 import { useTranslations } from 'use-intl';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/portal/ui/button';
 import { useFormat } from '@/i18n/format';
 
 /**
@@ -13,7 +13,7 @@ export function SurveyPaging({ offset, limit, total, disabled, change }: {
   const single = offset === 0 && total <= limit;
   return <nav aria-label={t('pagination')} className="flex min-w-0 flex-wrap items-center justify-between gap-3">
     <p data-cabinet-result="survey-count" className="text-sm text-muted-foreground">{t('recordCount', { total: format.number(total) })}</p>
-    {!single && <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={disabled || offset === 0} onClick={() => change(Math.max(0, offset - limit))}>{t('previous')}</Button>
-      <Button variant="outline" disabled={disabled || offset + limit >= total} onClick={() => change(offset + limit)}>{t('next')}</Button></div>}
+    {!single && <div className="flex flex-wrap gap-2"><Button small icon="caret-left" label={t('previous')} disabled={disabled || offset === 0} onClick={() => change(Math.max(0, offset - limit))} />
+      <Button small label={t('next')} disabled={disabled || offset + limit >= total} onClick={() => change(offset + limit)} /></div>}
   </nav>;
 }

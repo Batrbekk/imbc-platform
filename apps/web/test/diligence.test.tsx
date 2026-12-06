@@ -126,15 +126,14 @@ describe("Due diligence business screen", () => {
       expect(within(attention).queryByText("Demo shown zero")).toBeNull();
       expect(within(attention).queryByText("Demo source timeout")).toBeNull();
       expect(within(attention).getByText(DD_DATA.checks[1].adataValue!)).toBeTruthy();
-      // The report groups are the portal Collapsible (no native <details>), each closed until asked for.
-      expect(document.querySelectorAll("details")).toHaveLength(0);
+      // Owner ruling 06.12.2026: the groups are the prototype's report rows (`.adata-groups details`), each closed until asked for.
       const all = screen.getByRole("region", { name: t.allChecks });
-      const groups = within(all).getAllByRole("button");
+      const groups = [...all.querySelectorAll<HTMLDetailsElement>(".adata-groups > details")];
       expect(groups).toHaveLength(5);
-      expect(groups.every((group) => group.getAttribute("aria-expanded") === "false")).toBe(true);
-      const tax = groups.find((group) => group.textContent?.includes(t.groups.company_tax))!;
-      await user.click(tax);
-      expect(tax.getAttribute("aria-expanded")).toBe("true");
+      expect(groups.every((group) => !group.open)).toBe(true);
+      const tax = groups.find((group) => group.querySelector("summary")!.textContent?.includes(t.groups.company_tax))!;
+      await user.click(tax.querySelector("summary")!);
+      expect(tax.open).toBe(true);
       // SYS-07: the exact source decimal goes through the formatter — grouped, every digit kept, never rounded.
       // Text matchers collapse the no-break space of ru/kk digit groups, so compare the exact node text.
       expect([...all.querySelectorAll(".dd-check-value dd")].map((node) => node.textContent)).toContain(
