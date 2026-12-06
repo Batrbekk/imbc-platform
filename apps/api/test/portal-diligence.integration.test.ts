@@ -297,7 +297,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const publication = await request('expert', path + '/reports', 'POST', draft, publicationKey);
       expect(publication.status).toBe(201);
       const report = portalDiligenceReportSchema.parse(await publication.json());
-      expect(report).toMatchObject({ risk: 'green', taxPayments: [], contracts: null, reliabilityIndex: null });
+      expect(report).toMatchObject({ risk: 'green', taxPayments: [], contracts: null });
+      expect(report).not.toHaveProperty('reliabilityIndex');
       expect(report.overview.manualFields).toBeUndefined();
       const { id: _published, ...stored } = report;
       expect(stored).toEqual(preview.report);
@@ -374,12 +375,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       );
       const attempt = (
         await pool.query(
-          "insert into external_check_attempt(external_check_id,trigger,state,bin,requested_at,request_sent_at,completed_at) select id,'sme_rerun','received',$2,now(),now(),now() from external_check where profile_id=$1 and connector='adata' returning id",
+          "insert into external_check_attempt(external_check_id,trigger,state,bin,requested_at,request_sent_at,completed_at,value) select id,'sme_rerun','received',$2,now(),now(),now(),jsonb_build_object('basic',jsonb_build_object('biin',$2::text)) from external_check where profile_id=$1 and connector='adata' returning id",
           [g.profile, org.b],
         )
       ).rows[0].id;
       await pool.query(
-        `insert into adata_main_snapshot(profile_id,organization_id,bin,attempt_id,observed_at,content_hash,legal) values($1,$2,$3,$4,now(),repeat('b',64),$5::jsonb)`,
+        `insert into adata_main_snapshot(profile_id,organization_id,bin,attempt_id,observed_at,content_hash,legal,phones,emails) select $1,$2,$3,id,completed_at,repeat('b',64),$5::jsonb,'{}'::text[],'{}'::text[] from external_check_attempt where id=$4`,
         [g.profile, org.o, org.b, attempt, JSON.stringify({ legalName: 'Legal', legalForm: 'LLP', directorFullName: 'Synthetic Director', stateRegisteredOn: '2009-11-23', legalAddress: 'Hidden address', founders: ['Synthetic Founder LLP'], oked: [] })],
       );
       const before = await usage();

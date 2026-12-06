@@ -30,7 +30,7 @@ describe('portal diligence projection', () => {
       ['company_procurement.01', 'shown_only', false],
     ]);
     expect(r.overview).not.toHaveProperty('manualFields');
-    expect(r.reliabilityIndex).toBeNull();
+    expect(r).not.toHaveProperty('reliabilityIndex');
   });
 
   it('adds the director, founders, registration date and legal form only as Adata returned them', () => {

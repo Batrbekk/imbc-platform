@@ -126,8 +126,8 @@ export function sanitizeDiligenceReport(
     id: src.id,
     checkedAt: src.checkedAt,
     risk: src.risk,
-    // Adata `trustworthy-index` is not called (owner 06.12.2026); no value is derived or invented.
-    reliabilityIndex: null,
+    // `reliabilityIndex` is omitted: Adata `trustworthy-index` is not called (owner 06.12.2026), and the stored
+    // projection shape (portal_dd_report_shape) accepts no extra top-level key without an expand migration.
     overview: {
       bin: src.bin,
       companyName: src.companyName,
