@@ -145,7 +145,9 @@ it("P1-10: three steps — format error, required data, preview, back and next, 
   await within(dlg).findByText("Synthetic valves");
   expect(current()).toContain(t.step3);
   expect(within(dlg).getByText("PDF not attached")).toBeTruthy();
-  await user.click(within(dlg).getByRole("button", { name: t.save }));
+  // A-22: the title from step 1 is stored with the staged draft without a separate «Save».
+  await waitFor(() => expect(title).toBe("Synthetic edition 01.12.2026"));
+  expect(within(dlg).getByText(t.laterHint)).toBeTruthy();
   const footer = dlg.querySelector("footer")!;
   const attest = await within(footer).findByRole<HTMLInputElement>("checkbox");
   await waitFor(() => expect(attest.disabled).toBe(false));

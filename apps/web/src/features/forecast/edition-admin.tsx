@@ -1,5 +1,5 @@
 import { DataTable } from "@/portal/ui/data-table";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -306,6 +306,26 @@ export function ForecastEditionDesk({
     ...polling,
     enabled: editable,
   });
+  // A-22 (дизайнер, 06.12.2026): the title and notes typed on step 1 of the import are stored with the staged draft at
+  // once, so «Prepared books» and the draft desk show them after F5. Once per desk; a failure leaves the usual
+  // «Save» with the same text in the form.
+  const seeded = useRef(false),
+    seed = initial?.title.trim() ? initial : undefined;
+  useEffect(() => {
+    if (seeded.current || !seed || !d || d.versionId !== version || d.state !== "draft" || d.title || d.revision !== 0) return;
+    if (readOnly || small) return;
+    seeded.current = true;
+    api<unknown>(ep + "/" + version, {
+      method: "PUT",
+      headers: fh(scope),
+      json: { title: seed.title.trim(), notes: seed.notes, revision: 0 },
+    })
+      .then((value) => {
+        const saved = portalForecastDeskSchema.parse(value);
+        if (saved.versionId === version) qc.setQueryData(qs, saved);
+      })
+      .catch(() => undefined);
+  }, [seed, d, version, readOnly, small, ep, scope, qc, qs]);
   if (!d) return <p role={q.isError ? "alert" : "status"}>{t(q.isError ? "error" : "load")}</p>;
   const missingPdf = d.items.filter((i) => !i.available).length;
   const item = d.items.find((i) => i.commodityId === view && i.available),

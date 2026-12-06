@@ -278,7 +278,8 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
     const preview=review?.data.preview;
     const previewKeys=preview?.hasGroup?rowKeys:rowKeys.filter(k=>k!=='group');
     return <Panel open title={p('import')} icon="file-xls" kind="forecast-import" onClose={()=>{if(!busy)portalClose();}} footer={<>
-      <PortalButton label={u('cancel')} data-fa="close-panel" disabled={busy}/>
+      {/* A-22: at step 3 the draft is already stored — closing keeps it, so the button says so. */}
+      <PortalButton label={step===3?p('later'):u('cancel')} data-fa="close-panel" disabled={busy}/>
       {step===2&&<PortalButton label={p('back')} disabled={busy} onClick={()=>clearReview()}/>}
       {step===1&&<PortalButton form={ids+'-source'} type="submit" primary label={p('next')} disabled={busy||!ready}/>}
       {step===2&&<PortalButton primary label={p('next')} disabled={!acknowledged||busy||!review?.data.sourceRows} onClick={()=>void submitDraft()}/>}
@@ -300,8 +301,10 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
        {review.data.sensitiveTerms&&<SensitiveTerms value={review.data.sensitiveTerms}/>}
        {preview&&<><details className="pub-columns"><summary>{p('recognized')} ({fmt.number((preview.hasGroup?9:8)+(preview.book?1:0))})</summary><ul>{(preview.hasGroup?['group' as const,...headerKeys]:headerKeys).map(k=><li key={k}>{column(k)}</li>)}{preview.book&&<li>{p('fpal')}</li>}</ul></details><h3 className="section-title">{p('preview')}</h3><div className="pub-preview"><table className="data-table"><thead><tr>{previewKeys.map(k=><th scope="col" key={k}>{column(k)}</th>)}</tr></thead><tbody>{preview.rows.map((r,i)=><tr key={i}>{previewKeys.map(k=><td key={k}>{r[k]??'—'}</td>)}</tr>)}</tbody></table></div></>}
        <details className="pub-columns"><summary>{t('approvedLabels')}</summary><IntakeSummary data={review.data}/></details>
-       <label className="flex items-start gap-2"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged}/>{t('attestation')}</label></>}
-     {staged&&<><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose} actionsTarget={publishSlot}/><Link to={routes.pages+'/'+staged.versionId}>{p('review')}</Link></>}
+       <label className="flex items-start gap-2"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged}/>{t('attestation')}</label>
+       {/* A-22: before the server stores the preparation, say what «Далее» does. */}
+       <p className="pub-callout" data-forecast-stage-hint=""><Icon name="info"/>{p('stageHint')}</p></>}
+     {staged&&<><p className="pub-callout" role="status" data-forecast-staged=""><Icon name="check-circle"/>{p('laterHint')}</p><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose} actionsTarget={publishSlot}/><Link to={routes.pages+'/'+staged.versionId}>{p('review')}</Link></>}
      {busy&&<p role="status">{t('loading')}</p>}{problem&&<p className="pub-error" role="alert">{problem}</p>}
      </div></Panel>;
   }
