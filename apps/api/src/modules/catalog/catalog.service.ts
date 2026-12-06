@@ -139,6 +139,9 @@ export function catalogOrder(sort: CatalogFilter['sort'],mode:CatalogOrderMode='
   const keys: SQL[] = (() => {
     switch (mode === 'legacy' && (sort === 'product' || sort === 'recommended') ? 'name' : sort) {
       case 'recommended':
+        // OP-02, ВРЕМЕННОЕ правило до утверждения IMBC (решение владельца 06.12.2026): в прототипе «Рекомендуемые» —
+        // демо-поля полноты и приоритета, формулы нет. Здесь: Tier по убыванию → актуальные раньше устаревших →
+        // свежая верификация → название; неотвечающие всё равно последние (UPD-04), номер места не показывается (IMBC-06).
         return [by(tierRank(tier), !reverse), by(freshRank(update), reverse), by(sql`${t.verifiedAt}`, !reverse), asc(name)];
       case 'verified_at':
         return [options.dir === 'asc' ? by(sql`${t.verifiedAt}`, false) : desc(t.verifiedAt)];
@@ -513,6 +516,7 @@ export class CatalogService {
       siteSurveyed: siteSurvey !== null,
       tier: effectiveTier(selectedTier, siteSurvey !== null),
       siteSurvey,
+      siteSurveyRecorded: currentSurvey.recorded,
       certificates: certificateTypes.map((type) => ({ type, validUntil: validUntil(certificatesValidUntil, type) })),
       verifiedAt: verifiedAt.toISOString(),
       companyPhone: contacts.companyPhone,

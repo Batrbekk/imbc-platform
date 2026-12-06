@@ -36,7 +36,7 @@ export type ProfileStatus =
   | { kind: "tier"; tier: ProfileTier }
   | { kind: "eondiris" }
   | { kind: "fresh"; status: UpdateStatus }
-  | { kind: "surveyUnconfirmed" }
+  | { kind: "surveyUnconfirmed"; never: boolean }
   | { kind: "pending" };
 
 export type ProfileView = {
@@ -168,7 +168,9 @@ function statusesOf(company: CompanyPage | CatalogPublicCompany, verified: Catal
   ];
   if (verified?.main_information.registry.registered === true) items.push({ kind: "eondiris" });
   items.push({ kind: "fresh", status: company.updateStatus });
-  if (company.siteSurveyed === false) items.push({ kind: "surveyUnconfirmed" });
+  // OPR-10, решение 06.12.2026: записей обследования нет совсем — текст прототипа «Обследование IMBC не проводилось»;
+  // было, но истекло или не подтвердило — «Нет действующего подтверждённого обследования IMBC».
+  if (company.siteSurveyed === false) items.push({ kind: "surveyUnconfirmed", never: company.siteSurveyRecorded === false });
   // Показаны последние проверенные значения (OPR-11); в прототипе такой плашки нет.
   if (company.pendingChanges) items.push({ kind: "pending" });
   return items;

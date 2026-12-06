@@ -242,6 +242,21 @@ afterEach(() => {
 });
 
 describe("профиль компании: рамка по прототипу (OPR-09)", () => {
+  // OPR-10, решение 06.12.2026: серая плашка обследования различает «не проводилось» и «нет действующего».
+  it.each([
+    [false, en.portal.company.surveyNever],
+    [true, en.portal.company.surveyUnconfirmed],
+    [undefined, en.portal.company.surveyUnconfirmed],
+  ])("плашка обследования: записи есть = %s", async (recorded, label) => {
+    stubLayout();
+    open("operator", operatorCard(recorded === undefined ? {} : { siteSurveyRecorded: recorded }));
+    await screen.findByRole("heading", { level: 1 });
+    const statuses = document.querySelector(".profile-meta .profile-statuses") as HTMLElement;
+    const texts = Array.from(statuses.children).map((badge) => badge.textContent);
+    expect(texts).toContain(label);
+    expect(texts).not.toContain(label === en.portal.company.surveyNever ? en.portal.company.surveyUnconfirmed : en.portal.company.surveyNever);
+  });
+
   it("разметка шапки по прототипу", async () => {
     stubLayout();
     const { user } = open("operator", operatorCard({ pendingChanges: true }));

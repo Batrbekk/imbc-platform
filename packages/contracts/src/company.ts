@@ -54,6 +54,12 @@ export const companyPageSchema = z.object({
   diligence: diligencePublicSummarySchema.optional(),
   /** OPR-10/GEN-13: exact current signed report and dates; no Class C comment, result or history. */
   siteSurvey: siteSurveyCurrentReportSchema.nullable().optional(),
+  /**
+   * OPR-10, решение 06.12.2026: у профиля есть хотя бы одна запись обследования IMBC (любой результат и срок).
+   * Без дат, результата и комментария — только чтобы шапка различала «не проводилось» и «нет действующего».
+   * Нет ключа — старый сервер; интерфейс показывает «нет действующего».
+   */
+  siteSurveyRecorded: z.boolean().optional(),
   /** Operator-only exact current qualifying product names/IDs. Observers omit the entire key. */
   tier3Products: catalogTier3ProductsSchema.optional(),
 });
