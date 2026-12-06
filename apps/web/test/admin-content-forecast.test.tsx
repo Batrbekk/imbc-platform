@@ -188,10 +188,6 @@ it("P1-10: the SME keeps publication and attaches a PDF to the current publicati
   const posted: string[] = [];
   stubApi({
     "GET /api/auth/me": { body: expert },
-    ["GET " + imbc + "/versions"]: { body: { reviewer: scope, nextBefore: null, rows: [
-      { id: id(14), horizonEndYear: 2031, sourceRows: 2, importedAt: "2026-12-01T10:00:00Z", state: "current", publishedAt: "2026-12-01T11:00:00Z" },
-      { id: id(13), horizonEndYear: 2031, sourceRows: 2, importedAt: "2026-11-20T10:00:00Z", state: "superseded", publishedAt: "2026-11-20T11:00:00Z" },
-    ] } },
     ["GET " + imbc + "/editions"]: { body: { current: release(4, true, 0), items: [release(4, true, 0)], total: 1, offset: 0 } },
     ["GET " + imbc + "/editions/" + id(14)]: { body: desk(id(14), "current", 1, "Current synthetic edition", false) },
     ["POST " + imbc + "/editions/" + id(14) + "/commodities/" + id(31) + "/pdf"]: (u) => {
@@ -202,17 +198,13 @@ it("P1-10: the SME keeps publication and attaches a PDF to the current publicati
   const { user } = renderRoute("/imbc/forecast", { locale: "en" });
   await user.click(await screen.findByRole("button", { name: en.expertPublication.pdf }));
   const panel = await screen.findByRole("dialog");
-  // Замечания владельца 06.12.2026 (SME-06): выпуски — варианты-радиокнопки одинаковой ширины, переход — «Продолжить».
-  const choices = await within(panel).findAllByRole("radio", { name: /Forecast through 2031/ });
-  // The superseded release is not offered; the current one is marked as such.
-  expect(choices).toHaveLength(1);
-  expect(choices[0]!.closest("label")!.textContent).toContain(en.forecastAdmin.versionStates.current);
-  await user.click(choices[0]!);
-  await user.click(within(panel).getByRole("button", { name: en.expertPublication.continue }));
-  await within(panel).findByText("PDF not attached");
-  await user.upload(within(panel).getByLabelText("Add PDF Synthetic valves"), new File(["%PDF-1.4"], "synthetic-valves.pdf", { type: "application/pdf" }));
-  await within(panel).findByText("synthetic-valves.pdf");
-  expect(posted).toEqual([imbc + "/editions/" + id(14) + "/commodities/" + id(31) + "/pdf"]);
+  // Решение владельца 06.12.2026 (SME-06): одна форма прототипа, текущий опубликованный выпуск берётся сам.
+  await user.click(await within(panel).findByRole("combobox", { name: new RegExp(en.expertPublication.commodity) }));
+  await user.click(await screen.findByRole("option", { name: "Synthetic valves" }));
+  await user.upload(within(panel).getByLabelText(new RegExp(en.expertPublication.file)), new File(["%PDF-1.4"], "synthetic-valves.pdf", { type: "application/pdf" }));
+  await user.click(within(panel).getByRole("button", { name: en.expertPublication.upload }));
+  await waitFor(() => expect(posted).toEqual([imbc + "/editions/" + id(14) + "/commodities/" + id(31) + "/pdf"]));
+  expect(await screen.findByText(en.expertPublication.saved)).toBeTruthy();
 });
 
 it("P1-10: the forecast tab is named in all three languages", () => {

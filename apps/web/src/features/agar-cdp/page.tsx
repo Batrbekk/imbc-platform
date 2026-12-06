@@ -1,18 +1,15 @@
 import type { AgarCdpProductOption, AgarCdpRecordView } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
-import { PageTitle } from "@/components/app/page-title";
+import { CompanyWorkHeader } from "@/features/company-work/header";
 import { Badge as PortalBadge } from "@/portal/ui/badge";
-import { PortalPageTitle } from "@/portal/ui/page-title";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/portal/ui/button";
+import { EmptyState } from "@/portal/ui/empty-state";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { meKey, type Me } from "@/lib/session";
-import { cn } from "@/lib/utils";
 import { readActor, readList, readOptions, readRecord, rootKey, type Scope } from "./api";
 import { identity, params, productName, staffAllowed, terminal } from "./data";
 import { Failure } from "./feedback";
@@ -62,7 +59,6 @@ function Workbench({
 }) {
   const t = useTranslations("agarCdp"),
     request = useTranslations("agarRequests"),
-    records = useTranslations("imbcRecords"),
     roster = useTranslations("agarRoster"),
     locale = useLocale(),
     format = useFormat(),
@@ -280,16 +276,33 @@ function Workbench({
     setSearch(next, { state: location.state });
   }
   const choose = (product: AgarCdpProductOption) => (
-    <Button type="button" variant="outline" disabled={busy || active} onClick={() => void open(product)}>
-      {t(product.recordId ? "openRecord" : "createRecord")}
-    </Button>
+    <Button
+      small
+      icon={product.recordId ? "eye" : "plus"}
+      label={t(product.recordId ? "openRecord" : "createRecord")}
+      disabled={busy || active}
+      onClick={() => void open(product)}
+    />
   );
   const selectApplicability = (product: AgarCdpProductOption) => canEdit && smeScope && (
-    <Button type="button" variant="ghost" size="sm" disabled={sessionChecking || active}
+    <Button small icon="sliders-horizontal" label={request("setupTitle")} disabled={sessionChecking || active}
       aria-expanded={applicability === product.productLineIdentityId}
-      onClick={() => setApplicability((open) => open === product.productLineIdentityId ? null : product.productLineIdentityId)}>
-      {request("setupTitle")}
-    </Button>
+      onClick={() => setApplicability((open) => open === product.productLineIdentityId ? null : product.productLineIdentityId)} />
+  );
+  const productCard = (product: AgarCdpProductOption, historical: boolean) => (
+    <li key={product.productLineIdentityId} className="imbc-card record-note agar-co-product">
+      <header className="record-note-header">
+        <div className="min-w-0">
+          <h3 className="agar-co-name">{productName(product, locale) ?? t("removedProduct")}</h3>
+          {historical ? <small className="record-note-updated">{t("historicalProduct")}</small> : null}
+        </div>
+        <div className="records-card-actions">
+          {(product.recordId || canEdit) && choose(product)}
+          {selectApplicability(product)}
+        </div>
+      </header>
+      {setup(product)}
+    </li>
   );
   const setup = (product: AgarCdpProductOption) => canEdit && smeScope && applicability === product.productLineIdentityId && (
     <SmeAgarApplicability key={product.productLineIdentityId} profileId={profileId} stable={product.productLineIdentityId}
@@ -297,29 +310,20 @@ function Workbench({
   );
   return (
     <section className="space-y-5" data-screen="AGAR-CO">
-      <PageTitle title={t("title")} />
-      <PortalPageTitle
+      {/* Решение владельца 06.12.2026: экрана нет в прототипе — он остаётся, но выглядит как соседние страницы компании
+          (CompanyWorkHeader: название компании, «Назад», переключатель внутренних страниц). */}
+      <CompanyWorkHeader
+        profileId={profileId}
+        page="agar"
         title={t("title")}
-        actions={
-          <>
-            <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "agar-co-link")} to={back}>
-              {backToInbox ? request("backToInbox") : fromCompany ? t("back") : t("backRoster")}
-            </Link>
-            <Link
-              className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "agar-co-link")}
-              to={`/imbc/profiles/${profileId}/records`}
-            >
-              {records("title")}
-            </Link>
-          </>
-        }
+        company={!inaccessible && list.data ? list.data.organizationName : undefined}
+        back={{ to: back, label: backToInbox ? request("backToInbox") : fromCompany ? t("back") : t("backRoster") }}
+        from={typeof from === "string" ? from : undefined}
       />
       {!parsed.valid ? (
         <>
           <Failure error={new ApiError(400, "validation", "")} />
-          <Button variant="outline" onClick={() => setSearch({}, { state: location.state })}>
-            {t("resetFilters")}
-          </Button>
+          <Button label={t("resetFilters")} onClick={() => setSearch({}, { state: location.state })} />
         </>
       ) : (
         <>
@@ -332,17 +336,16 @@ function Workbench({
           ) : (
             list.data && (
               <>
-                <div className="imbc-card agar-co-card space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="whitespace-pre-wrap break-words text-lg font-semibold">{list.data.organizationName}</h2>
-                    {hidden ? <PortalBadge label={roster("notCatalogued")} tone="warning" /> : null}
-                  </div>
-                  <p className="text-sm text-muted-foreground">{t("privateHint")}</p>
-                  {!canEdit && <p className="text-sm">{t("readOnly")}</p>}
-                </div>
+                <p className="section-subtitle agar-co-hint">
+                  {hidden ? <PortalBadge label={roster("notCatalogued")} tone="warning" /> : null}
+                  <span>
+                    {t("privateHint")}
+                    {!canEdit ? <> · {t("readOnly")}</> : null}
+                  </span>
+                </p>
                 {failure !== null && <Failure error={failure} />}{" "}
                 {receipt && (
-                  <details className="rounded-xl border p-3">
+                  <details className="min-w-0 rounded-lg border p-3">
                     <summary>{t("saveReceipt")}</summary>
                     <p className="mt-2 text-sm">
                       {t(`kind.${receipt.kind}`)} · {t(`statuses.${receipt.status}`)} ·{" "}
@@ -351,39 +354,44 @@ function Workbench({
                     <Report file={receipt.report} authority={authority} />
                   </details>
                 )}
-                <section className="imbc-card agar-co-card space-y-3" aria-label={t("records")}>
-                  <h2 className="text-lg font-semibold">{t("records")}</h2>
-                  {!list.data.items.length && <p className="text-sm text-muted-foreground">{t("empty")}</p>}
+                <section className="min-w-0 space-y-3" aria-label={t("records")}>
+                  <h2 className="section-title">{t("records")}</h2>
                   {names.isError ? (
                     <Failure error={names.error} />
+                  ) : !list.data.items.length ? (
+                    <div className="imbc-card">
+                      <EmptyState icon="clipboard-text" title={t("empty")} />
+                    </div>
                   ) : (
-                    list.data.items.map((row) => {
-                      const product = names.data?.items.find(
-                        (item) => item.productLineIdentityId === row.productLineIdentityId,
-                      );
-                      return (
-                        <Card key={row.id}>
-                          <CardContent className="space-y-3">
-                            <h3 className="break-words font-medium">
-                              {product ? (productName(product, locale) ?? t("removedProduct")) : t("loading")}
-                            </h3>
-                            <div className="flex flex-wrap gap-2">
-                              <Badge variant="outline">{t(`kind.${row.kind}`)}</Badge>
-                              <Badge>{t(`statuses.${row.status}`)}</Badge>
-                            </div>
-                            <p className="text-sm text-muted-foreground">
-                              {t("updatedAt")}: {format.dateTime(row.updatedAt)}
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                              {product && choose(product)}
-                              <Button variant="ghost" disabled={busy || active} onClick={() => setHistory(row.id)}>
-                                {t("history")}
-                              </Button>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      );
-                    })
+                    <ul className="records-notes">
+                      {list.data.items.map((row) => {
+                        const product = names.data?.items.find(
+                          (item) => item.productLineIdentityId === row.productLineIdentityId,
+                        );
+                        return (
+                          <li key={row.id} className="imbc-card record-note">
+                            <header className="record-note-header">
+                              <div className="min-w-0 space-y-2">
+                                <h3 className="agar-co-name">
+                                  {product ? (productName(product, locale) ?? t("removedProduct")) : t("loading")}
+                                </h3>
+                                <div className="record-note-meta">
+                                  <PortalBadge label={t(`kind.${row.kind}`)} tone="neutral" />
+                                  <PortalBadge label={t(`statuses.${row.status}`)} tone="info" />
+                                  <time dateTime={row.updatedAt}>
+                                    {t("updatedAt")}: {format.dateTime(row.updatedAt)}
+                                  </time>
+                                </div>
+                              </div>
+                              <div className="records-card-actions">
+                                {product && choose(product)}
+                                <Button small icon="clock-counter-clockwise" label={t("history")} disabled={busy || active} onClick={() => setHistory(row.id)} />
+                              </div>
+                            </header>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
                   <Paging
                     offset={offset}
@@ -392,27 +400,11 @@ function Workbench({
                     change={(value) => page("offset", value)}
                   />
                 </section>
-                <section className="imbc-card agar-co-card space-y-3" aria-label={t("products")}>
-                  <h2 className="text-lg font-semibold">{t("products")}</h2>
+                <section className="min-w-0 space-y-3" aria-label={t("products")}>
+                  <h2 className="section-title">{t("products")}</h2>
                   {/* B-41: подсказка выбора — только тому, кто может создать запись; в чтении её нет. */}
-                  {canEdit ? <p className="text-sm text-muted-foreground">{t("productHint")}</p> : null}
-                  {selectedId &&
-                    (selected.isError ? (
-                      <Failure error={selected.error} />
-                    ) : (
-                      selected.data?.items.map((product) => (
-                        <div key={product.productLineIdentityId} className="space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
-                            <p className="break-words">{productName(product, locale) ?? t("removedProduct")}</p>
-                            <div className="flex flex-wrap gap-2">
-                              {(product.recordId || canEdit) && choose(product)}
-                              {selectApplicability(product)}
-                            </div>
-                          </div>
-                          {setup(product)}
-                        </div>
-                      ))
-                    ))}
+                  {canEdit ? <p className="section-subtitle">{t("productHint")}</p> : null}
+                  {selectedId && selected.isError ? <Failure error={selected.error} /> : null}
                   {options.isError ? (
                     <Failure error={options.error} retry={() => void options.refetch()} />
                   ) : options.isPending ? (
@@ -420,30 +412,25 @@ function Workbench({
                   ) : (
                     options.data && (
                       <>
-                        {!options.data.items.length && (
-                          <p className="text-sm text-muted-foreground">{t("emptyProducts")}</p>
-                        )}
-                        {options.data.items.filter((product) =>
-                          !selected.data?.items.some((item) => item.productLineIdentityId === product.productLineIdentityId))
-                          .map((product) => (
-                          <div key={product.productLineIdentityId} className="space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
-                              <div>
-                              <p className="break-words font-medium">
-                                {productName(product, locale) ?? t("removedProduct")}
-                              </p>
-                              {!product.isCurrent && (
-                                <p className="text-xs text-muted-foreground">{t("historicalProduct")}</p>
-                              )}
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                {(product.recordId || canEdit) && choose(product)}
-                                {selectApplicability(product)}
-                              </div>
-                            </div>
-                            {setup(product)}
+                        {!options.data.items.length && !selected.data?.items.length ? (
+                          <div className="imbc-card">
+                            <EmptyState icon="package" title={t("emptyProducts")} />
                           </div>
-                        ))}
+                        ) : (
+                          <ul className="records-notes">
+                            {selectedId && !selected.isError
+                              ? selected.data?.items.map((product) => productCard(product, false))
+                              : null}
+                            {options.data.items
+                              .filter(
+                                (product) =>
+                                  !selected.data?.items.some(
+                                    (item) => item.productLineIdentityId === product.productLineIdentityId,
+                                  ),
+                              )
+                              .map((product) => productCard(product, !product.isCurrent))}
+                          </ul>
+                        )}
                         <Paging
                           offset={productOffset}
                           total={options.data.total}

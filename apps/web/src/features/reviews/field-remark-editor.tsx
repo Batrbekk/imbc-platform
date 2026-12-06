@@ -1,11 +1,15 @@
 import { useTranslations } from "use-intl";
 import { useState } from "react";
 import type { ReviewFieldRemark, ReviewFieldTarget } from "@imbc/contracts";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/portal/ui/button";
+import { Field, inputClass } from "@/portal/ui/field";
+import { fieldInvalidProps } from "@/portal/ui/field-a11y";
+import { FormGrid } from "@/portal/ui/form-grid";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import { Choice } from "@/portal/ui/choice";
 import { useFormat } from "@/i18n/format";
+import { WHOLE_SECTION } from "./data";
 function useTargetLabel() {
   const t = useTranslations(),
     format = useFormat();
@@ -56,68 +60,109 @@ export function FieldRemarkList({
     </>
   );
 }
+/**
+ * «Замечание к разделу / полю» (js/sme-profile-review.js `chooseNote`): «Поле анкеты» — «Раздел целиком» и поля
+ * раздела, «Текст замечания *»; пустой текст — ошибка под полем при сохранении, кнопка не блокируется. Без выбранного
+ * поля окно открывается на «Раздел целиком», как в прототипе; замечание к разделу — комментарий раздела.
+ */
+/** Сводка «Замечания для производителя» (js/sme-profile-review.js `decision(false)`): поле жирным, текст под ним. */
+export function FieldRemarkSummary({ notes, targets }: { notes: ReviewFieldRemark[]; targets: ReviewFieldTarget[] }) {
+  const label = useTargetLabel();
+  return (
+    <>
+      {notes.map((n) => {
+        const field = targets.find((f) => f.path === n.path);
+        return (
+          <div key={n.path} className="review-note">
+            <div>
+              {field && <strong>{label(field)}</strong>}
+              <p>{n.text}</p>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
 export function FieldRemarkEditor({
   start,
   options,
   notes,
+  comment,
   onClose,
   onSave,
 }: {
   start: string;
   options: ReviewFieldTarget[];
   notes: ReviewFieldRemark[];
+  /** Сохранённый в черновике комментарий раздела («Раздел целиком»). */
+  comment: string;
   onClose: () => void;
   onSave: (note: ReviewFieldRemark, previousPath?: string) => void;
 }) {
   const r = useTranslations("smeReview"),
+    editor = useTranslations("profileEditor"),
     label = useTargetLabel();
+  const initial = start === WHOLE_SECTION ? comment : (notes.find((n) => n.path === start)?.text ?? "");
   const [path, setPath] = useState(start),
-    [text, setText] = useState(notes.find((n) => n.path === start)?.text ?? "");
-  const previous = notes.find((n) => n.path === start);
-  const choices = options
-    .filter((f) => f.path === start || !notes.some((n) => n.path === f.path))
-    .map((f) => ({ value: f.path, label: label(f) }));
-  const valid = !!text.trim() && choices.some((o) => o.value === path) && (notes.length < 64 || !!previous);
+    [text, setText] = useState(initial),
+    [tried, setTried] = useState(false);
+  const previous = start === WHOLE_SECTION ? undefined : notes.find((n) => n.path === start);
+  const choices = [
+    { value: WHOLE_SECTION, label: r("whole") },
+    ...options
+      .filter((f) => f.path === start || !notes.some((n) => n.path === f.path))
+      .map((f) => ({ value: f.path, label: label(f) })),
+  ];
+  const full = notes.length >= 64 && !previous && path !== WHOLE_SECTION;
+  const missing = !text.trim();
   return (
     <Panel
       open
-      title={r(previous ? "editRemark" : "addRemark")}
+      title={r("addRemark")}
       kind="sme-review-note"
       icon="chat-text"
-      dirty={text !== (previous?.text ?? "") || path !== start}
+      dirty={text !== initial || path !== start}
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="button button--outline" data-fa="close-panel">
-            {r("cancelRemark")}
-          </button>
-          <button type="submit" className="button button--primary" form="sme-review-note-form" disabled={!valid}>
-            {r("save")}
-          </button>
+          <Button label={editor("cancel")} data-fa="close-panel" />
+          <Button primary type="submit" form="sme-review-note-form" label={r("save")} disabled={full} />
         </>
       }
     >
       <form
         id="sme-review-note-form"
         className="mfr-stack"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid) onSave({ path, text: text.trim() }, previous?.path);
+          setTried(true);
+          if (missing || full || !choices.some((o) => o.value === path)) {
+            document.getElementById("sme-review-text")?.focus();
+            return;
+          }
+          onSave({ path, text: text.trim() }, previous?.path);
         }}
       >
-        <label htmlFor="sme-review-field">{r("field")}</label>
-        <Choice id="sme-review-field" value={path} options={choices} ariaLabel={r("field")} onChange={setPath} />
-        <label htmlFor="sme-review-text">{r("remarkText")} *</label>
-        <Textarea
-          id="sme-review-text"
-          name="text"
-          className="form-textarea"
-          rows={4}
-          maxLength={2000}
-          required
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
+        <FormGrid cols={1}>
+          <Field id="sme-review-field" label={r("field")}>
+            <Choice id="sme-review-field" value={path} options={choices} ariaLabel={r("field")} onChange={setPath} />
+          </Field>
+          <Field id="sme-review-text" label={r("remarkText")} required error={tried && missing ? r("required") : undefined}>
+            <textarea
+              id="sme-review-text"
+              name="text"
+              className={inputClass + " form-textarea h-auto py-2"}
+              rows={4}
+              maxLength={path === WHOLE_SECTION ? 10000 : 2000}
+              required
+              {...fieldInvalidProps("sme-review-text", tried && missing ? r("required") : undefined, true)}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </Field>
+        </FormGrid>
       </form>
     </Panel>
   );
