@@ -227,7 +227,7 @@ export function ProfileChoice({
   selectedLabel?: string;
 }) {
   const t = useTranslations("profileEditor");
-  const ui = useTranslations("portal.ui");
+  const records = useTranslations("profileRecords");
   const selected = choices.find((choice) => choice.value === value);
   const caption = selected?.label ?? selectedLabel ?? t("selectPlaceholder");
   const options = [...(required || remoteSearch ? [] : [{ value: "", label: t("selectPlaceholder") }]), ...choices];
@@ -247,7 +247,8 @@ export function ProfileChoice({
       label={caption}
       ariaLabel={label}
       fieldPopover
-      searchLabel={search || remoteSearch ? ui("search") : undefined}
+      // Поле поиска названо по полю («Поиск: ТН ВЭД»), а не общим «Поиск» — у нескольких списков в окне.
+      searchLabel={search || remoteSearch ? records("searchReference", { label }) : undefined}
       remoteSearch={remoteSearch}
       footer={footer}
       notFound={notFound}

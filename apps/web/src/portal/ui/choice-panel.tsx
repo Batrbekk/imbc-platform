@@ -51,6 +51,7 @@ export function ChoicePanel(props: ChoicePanelProps) {
     notFound,
     remoteSearch,
     footer,
+    fieldPopover,
   } = props;
   const t = useTranslations("portal.ui");
   const locale = useLocale();
@@ -66,7 +67,9 @@ export function ChoicePanel(props: ChoicePanelProps) {
   const anchorWidth = anchor?.offsetWidth ?? 0;
   // Список не уже своей кнопки (01.12.2026: «выпадающие списки совпадают по ширине с полем»). Прототип ограничивал
   // список без `fieldPopover` 360 px, и у растянутого поля формы (роль в «Пригласить пользователя») он был уже поля.
-  const width = Math.max(240, anchorWidth);
+  // Замечание владельца 06.12.2026 (SYS-01, apps/web/AGENTS.md «Widths and grids»): список поля формы (`fieldPopover`)
+  // ровно шириной кнопки — не шире и не выходит за правый край окна или диалога.
+  const width = fieldPopover && anchorWidth ? anchorWidth : Math.max(240, anchorWidth);
 
   useEffect(() => {
     const root = panel.current;
