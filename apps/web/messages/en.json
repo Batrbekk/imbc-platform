@@ -209,7 +209,6 @@
     "ownerNone": "No assignee",
     "ownerWithRole": "{name} · IMBC specialist",
     "editRemark": "Edit remark",
-    "cancelRemark": "Cancel",
     "tasks": "Tasks",
     "initial": "Initial profile review",
     "diff": "Profile change review",
@@ -264,7 +263,8 @@
       "remark": "The section has a remark, so it goes back to the manufacturer. Delete the remark to accept the section.",
       "files": "Some files of the section are not checked yet or are unavailable, so it cannot be accepted now.",
       "unsaved": "Save the decisions on this section first."
-    }
+    },
+    "removeRemark": "Delete"
   },
   "smeTasks": {
     "view": "View review",
@@ -4145,7 +4145,6 @@
     "saveBeforeResult": "Save all your section decisions before submitting the result.",
     "submitResult": "Submit result",
     "submitting": "Submitting…",
-    "confirmResult": "Confirm result",
     "submitInitialHint": "Submit the saved decisions. All verified sections make the profile Verified; a rejection returns it to the manufacturer.",
     "submitChangesHint": "Submit the saved decisions on changed sections. The profile stays Verified; accepted coherent changes are published and rejection comments go to the manufacturer.",
     "outcome": {
@@ -4171,19 +4170,7 @@
       "fileCorrupt": "The stored file content is damaged. Choose another file or contact IMBC.",
       "storage": "File storage is temporarily unavailable. Try again."
     },
-    "registerInclusion": "Included in the Unified Register",
-    "confirmTitle": {
-      "initial_approve": "Approve and publish the profile?",
-      "initial_return": "Return the profile for revision?",
-      "changes_approve": "Approve all changes?",
-      "changes_return": "Reject the changes for revision?"
-    },
-    "confirmText": {
-      "initial_approve": "All sections are accepted. The profile becomes Verified and the manufacturer is notified. Operators will see it once the company has a due-diligence result of green or amber.",
-      "initial_return": "The manufacturer receives your comments on the rejected sections ({sections}), corrects them and submits the profile again. Operators do not see the profile.",
-      "changes_approve": "The accepted changes replace the verified values that operators see. The profile stays Verified and the manufacturer is notified.",
-      "changes_return": "The changes in {sections} go back to the manufacturer with your comments; accepted changes in other sections are published. Operators keep seeing the last verified version of the rejected sections."
-    }
+    "registerInclusion": "Included in the Unified Register"
   },
   "siteSurvey": {
     "title": "Site surveys",

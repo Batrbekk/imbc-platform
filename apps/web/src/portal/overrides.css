@@ -954,3 +954,6 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 /* На телефоне у общего тулбара нет правил ширины (реестры там открывают шторку фильтров): здесь фильтров нет, и поиск
  * занимает строку целиком. */
 @media (max-width: 768px) { [data-screen="LPS-CO"] .list-toolbar-search { flex: 1 1 100%; } }
+
+/* Сверка 06.12.2026, проверка анкеты: ошибка без повтора — строка под действием (`field-review-error` прототипа). */
+.review-failure { margin: 0; font-size: 13px; color: var(--destructive-foreground); overflow-wrap: anywhere; }

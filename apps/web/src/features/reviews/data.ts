@@ -86,3 +86,6 @@ export function reviewSectionFileBlocked(section: ReviewSectionRead) {
   const files = reviewSectionFiles(section);
   return ids.some((id) => id !== null && !files.some((file) => file.fileId === id && hasFileContent(file)));
 }
+
+/** Вариант «Раздел целиком» окна замечания (js/sme-profile-review.js `fieldOptions`: первый пункт `section`) — комментарий раздела. */
+export const WHOLE_SECTION = "@section";

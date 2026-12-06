@@ -1,4 +1,5 @@
 import { ROLES, type ReviewSectionDecisionInput } from "@imbc/contracts";
+import { getToasts } from "@/portal/ui/toast-store";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ReviewWorkbenchPage } from "@/features/reviews/workbench";
@@ -52,7 +53,13 @@ describe("exact submitted SME workbench REV05–09", () => {
     const {user}=mount();await screen.findByText(REVIEW_NAME);
     const area=within(active(en.profileEditor.sections.main_information));
     await user.click(await area.findByRole("button",{name:en.smeReview.addRemark}));
-    let drawer=within(await screen.findByRole("dialog"));
+    let drawer=within(await screen.findByRole("dialog",{name:en.smeReview.addRemark}));
+    // js/sme-profile-review.js `chooseNote`: окно открывается на «Раздел целиком»; пустой текст — ошибка при сохранении.
+    expect(drawer.getByRole("button",{name:en.smeReview.field}).textContent).toContain(en.smeReview.whole);
+    await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
+    expect(drawer.getByText(en.smeReview.required)).toBeTruthy();
+    await user.click(drawer.getByRole("button",{name:en.smeReview.field}));
+    await user.click(await screen.findByRole("option",{name:/Website/i}));
     await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"First website comment");
     await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
     expect(await area.findByText("First website comment",{exact:false})).toBeTruthy();
@@ -61,9 +68,16 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"Please correct the website.");
     await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
     await user.click(area.getByRole("button",{name:en.smeReview.addRemark}));
-    drawer=within(await screen.findByRole("dialog"));await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"Discard phone comment");
+    drawer=within(await screen.findByRole("dialog"));
+    await user.click(drawer.getByRole("button",{name:en.smeReview.field}));
+    await user.click((await screen.findAllByRole("option")).find(o=>!/Website|Entire section/i.test(o.textContent??""))!);
+    await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"Discard phone comment");
     await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
     await user.click(within(area.getByText("Discard phone comment",{exact:false}).closest("aside")!).getByRole("button",{name:en.smeReview.delete}));
+    // Удаление — с подтверждением прототипа «Удалить замечание?».
+    const confirmDelete=within(await screen.findByRole("alertdialog",{name:en.smeReview.delete}));
+    expect(confirmDelete.getByText(en.smeReview.deleteHint)).toBeTruthy();
+    await user.click(confirmDelete.getByRole("button",{name:en.smeReview.removeRemark}));
     expect(area.queryByText("Discard phone comment",{exact:false})).toBeNull();
     await user.click(area.getByRole("button",{name:en.reviewWorkflow.saveDecision}));
     await waitFor(()=>expect(submitted).toHaveLength(1));
@@ -331,7 +345,8 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.click(screen.getByRole("button", { name: en.smeReview.addRemark }));
     const notePanel=within(await screen.findByRole("dialog"));
     expect(notePanel.getByRole("textbox",{name:/Comment text/})).toBeTruthy();
-    expect(notePanel.getByText(/Contact 1.*Full name/i)).toBeTruthy();
+    // Окно открывается на «Раздел целиком», поля раздела — в списке «Поле анкеты».
+    expect(notePanel.getByRole("button",{name:en.smeReview.field}).textContent).toContain(en.smeReview.whole);
     expect(values).toHaveLength(1);
   });
   it.each(ROLES.filter((role) => role !== "expert"))("%s never opens or reads a workbench", async (role) => {
@@ -924,9 +939,11 @@ describe("exact submitted SME workbench REV05–09", () => {
       expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(false),
     );
     await user.click(screen.getByRole("button", { name: SUBMIT }));
-    await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", { name: en.reviewWorkflow.confirmResult }),
-    );
+    // Сохранённое отклонение вернёт анкету: окно «Замечания для производителя» с замечанием раздела.
+    const returning = within(await screen.findByRole("dialog", { name: en.smeReview.returnTitle }));
+    expect(returning.getByText("Demo unchanged rejection after Unlock")).toBeTruthy();
+    await user.click(returning.getByRole("button", { name: en.smeReview.send }));
+    await waitFor(() => expect(getToasts().map((item) => item.message)).toContain(en.smeReview.revised));
     await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
     // The result card and, since REV-08 header refresh, the header badge both show the new status.
     expect(
@@ -975,11 +992,11 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.click(screen.getByRole("button", { name: SUBMIT }));
     // Решение владельца 30.11.2026: панель «Одобрить и опубликовать» с выбором Tier (по умолчанию Tier 1).
     const decision = within(await screen.findByRole("dialog", { name: en.smeReview.publish }));
-    expect(decision.getByText(en.reviewWorkflow.confirmText.initial_approve)).toBeTruthy();
     expect(decision.getByRole("radio", { name: en.portal.catalogue.tier.tier_1 })).toHaveProperty("checked", true);
     await user.click(decision.getByRole("radio", { name: en.portal.catalogue.tier.tier_3 }));
     await user.click(decision.getByRole("button", { name: en.smeReview.publish }));
     await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
+    expect(getToasts().map((item) => item.message)).toContain(en.smeReview.approved);
     const sent = api.mock.calls.filter(([url]) => String(url).endsWith("/submit-result"));
     expect(sent).toHaveLength(1);
     expect(JSON.parse(String(sent[0]![1]?.body))).toEqual({ tier: "tier_3" });
@@ -1009,14 +1026,14 @@ describe("exact submitted SME workbench REV05–09", () => {
     const first = mount();
     await screen.findAllByText("Demo city, Demo submitted factory address");
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: en.smeReview.return }).hasAttribute("disabled")).toBe(false),
+      expect(screen.getByRole("button", { name: `${en.smeReview.return} (1)` }).hasAttribute("disabled")).toBe(false),
     );
-    await first.user.click(screen.getByRole("button", { name: en.smeReview.return }));
-    let dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByRole("heading", { name: w.confirmTitle.initial_return })).toBeTruthy();
-    expect(
-      dialog.getByText(w.confirmText.initial_return.replace("{sections}", en.profileEditor.sections.contacts)),
-    ).toBeTruthy();
+    await first.user.click(screen.getByRole("button", { name: `${en.smeReview.return} (1)` }));
+    // js/sme-profile-review.js `decision(false)`: «Замечания для производителя» — раздел и его замечание.
+    let dialog = within(await screen.findByRole("dialog", { name: en.smeReview.returnTitle }));
+    expect(dialog.getByRole("heading", { name: en.profileEditor.sections.contacts })).toBeTruthy();
+    expect(dialog.getByText("Demo correction")).toBeTruthy();
+    expect(dialog.getByRole("button", { name: en.smeReview.send })).toBeTruthy();
     cleanup();
     stubReview("expert", {}, decided(null, true));
     const second = mount();
@@ -1024,9 +1041,9 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(approve.getAttribute("aria-label")).toBeNull();
     await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
     await second.user.click(approve);
-    dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByRole("heading", { name: w.confirmTitle.changes_approve })).toBeTruthy();
-    expect(dialog.getByText(w.confirmText.changes_approve)).toBeTruthy();
+    dialog = within(await screen.findByRole("dialog", { name: en.smeReview.approve }));
+    expect(dialog.getByText(en.smeReview.approvePrompt)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: en.smeReview.approve })).toBeTruthy();
     expect(dialog.queryByText(w.submitResult)).toBeNull();
   });
   it("REV-08: after the result is sent the header no longer says 'verified with pending changes'", async () => {
@@ -1067,7 +1084,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     await waitFor(() => expect(approve.hasAttribute("disabled")).toBe(false));
     await user.click(approve);
     await user.click(
-      await within(await screen.findByRole("dialog")).findByRole("button", { name: en.reviewWorkflow.confirmResult }),
+      await within(await screen.findByRole("dialog", { name: en.smeReview.approve })).findByRole("button", { name: en.smeReview.approve }),
     );
     await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
     const after = document.querySelector<HTMLElement>(".review-meta")!;

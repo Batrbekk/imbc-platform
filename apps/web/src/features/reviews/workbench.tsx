@@ -14,23 +14,15 @@ import { CatalogVisibilityNotice } from "@/features/diligence/visibility";
 import { reviewFieldTargets } from "@imbc/contracts";
 import { compareSection } from "./comparison";
 import { ReviewDiffCards } from "./diff-cards";
-import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import { cn } from "@/lib/utils";
+import { linkClass } from "@/portal/ui/field";
+import { toast } from "@/portal/ui/toast-store";
 import { reviewKeys, reviewsApi } from "./api";
 import { ReviewFailure } from "./feedback";
-import { FieldRemarkList } from "./field-remark-editor";
+import { FieldRemarkSummary } from "./field-remark-editor";
 import { ReviewDecisionEditor, type ReviewShortcuts } from "./decision-editor";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
 import { InitialApprovalPanel } from "./initial-approval-panel";
@@ -44,6 +36,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     format = useFormat();
   const msg = useTranslations(),
     r = useTranslations("smeReview"),
+    editor = useTranslations("profileEditor"),
     locale = useLocale() as Locale,
     small = useSmallScreen();
   const [preview, setPreview] = useState(false),
@@ -125,9 +118,11 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     sections.flatMap((query) => (query.data ? [[query.data.kind, query.data]] : [])),
   );
   const submit = useMutation({
-    mutationFn: (tier?: ProfileTier) => reviewsApi.submit(assignmentId, tier),
+    mutationFn: ({ tier }: { tier?: ProfileTier; approve: boolean }) => reviewsApi.submit(assignmentId, tier),
     retry: false,
-    onSuccess: (data) => {
+    onSuccess: (data, { approve }) => {
+      // js/sme-profile-review.js `resolve`: тост «Профиль опубликован» / «Замечания отправлены производителю».
+      toast(r(approve ? "approved" : "revised"));
       setClosed(data);
       setConfirm(null);
       void client.invalidateQueries({ queryKey: reviewKeys.queues });
@@ -203,15 +198,12 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
   const ordered = diff && !context ? required : listed,
     pos = ordered.findIndex((v) => v.kind === active);
   const rejected = exact?.sections.some((v) => v.reviewRequired && v.decision?.outcome === "rejected");
-  const rejectedNames = (exact?.sections ?? [])
-    .filter((v) => v.reviewRequired && v.decision?.outcome === "rejected")
-    .map((v) => sectionName(v.kind))
-    .join(", ");
-  const resultKind = `${diffMode(exact?.hasPendingChanges)}_${confirm ?? "approve"}` as const;
   // Решение владельца 30.11.2026: публикация первичной анкеты — панель с выбором Tier. Если сохранённое отклонение
   // раздела вернёт анкету на доработку, остаётся прежнее окно подтверждения (уровня у возвращённой анкеты нет).
   const keptRejection = exact?.sections.some((v) => v.decision?.outcome === "rejected") ?? false;
   const initialApprove = confirm === "approve" && !diff && !keptRejection;
+  // Сохранённое отклонение вернёт анкету производителю: окно — «Замечания для производителя», как у «Вернуть».
+  const returning = confirm === "return" || (confirm === "approve" && !diff && keptRejection);
   const submitDisabled =
     !exact?.canSubmitResult || dirty || changed || unavailable || workbench.isFetching || submit.isPending;
   const nav = (v: NonNullable<typeof exact>["sections"][number]) => (
@@ -236,6 +228,14 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
       </span>
       {!!diffs[v.kind]?.length && <Badge label={format.number(diffs[v.kind]?.length ?? 0)} tone="info" />}
     </button>
+  );
+  // js/sme-profile-review.js: «Замечаний: N» и «Вернуть на доработку (N)» — замечания к полям и к разделу целиком.
+  const remarkCount = (exact?.sections ?? []).reduce(
+    (count, v) =>
+      count +
+      (v.decision?.fieldRemarks?.length ?? 0) +
+      Number(!!v.decision?.comment && v.decision.comment !== v.decision.fieldRemarks?.[0]?.text),
+    0,
   );
   const bin = !changed && graph.main_information?.kind === "main_information" ? graph.main_information.data.bin : null;
   return (
@@ -296,7 +296,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   <PortalButton
                     small
                     icon="arrow-u-up-left"
-                    label={r(diff ? "reject" : "return")}
+                    label={r(diff ? "reject" : "return") + (remarkCount ? ` (${format.number(remarkCount)})` : "")}
                     disabled={submitDisabled || !rejected}
                     onClick={() => setConfirm("return")}
                   />
@@ -330,7 +330,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   : r("fieldsChanged", {
                       count: format.number(Object.values(diffs).reduce((n, d) => n + (d?.length ?? 0), 0)),
                     })
-                : r("notes", { count: format.number(exact.sections.reduce((count, v) => count + (v.decision?.fieldRemarks?.length ?? 0) + Number(!!v.decision?.comment && v.decision.comment!==v.decision.fieldRemarks?.[0]?.text),0)) })}
+                : r("notes", { count: format.number(remarkCount) })}
             </span>
           </div>
         )}
@@ -369,13 +369,11 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
             <section className="space-y-3" aria-label={t("reload")}>
               <ReviewFailure error={authorityError} />
               <p className="text-sm">{t("reloadPreservesIntent")}</p>
-              <Button
-                variant="outline"
+              <PortalButton
+                label={t("reload")}
                 disabled={reloadingAuthority}
                 onClick={() => void reload().catch(() => undefined)}
-              >
-                {t("reload")}
-              </Button>
+              />
             </section>
           )}
           <div className="review-columns">
@@ -546,7 +544,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                 <p>{t("contactReminder")}</p>
                 <span>{t("receivedDate", { date: format.dateTime(exact.assignment.receivedAt) })}</span> ·{" "}
                 <Link
-                  className={cn(buttonVariants({ variant: "link", size: "sm" }))}
+                  className={linkClass}
                   to={`/imbc/profiles/${exact.profileId}/agar-cdp`}
                   state={{ from: location.pathname }}
                 >
@@ -587,47 +585,70 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
         error={submit.isError ? <ReviewFailure error={submit.error} /> : undefined}
         onCancel={() => setConfirm(null)}
         onSubmit={(tier) => {
-          if (!window.matchMedia(SMALL_SCREEN_QUERY).matches) submit.mutate(tier);
+          if (!window.matchMedia(SMALL_SCREEN_QUERY).matches) submit.mutate({ tier, approve: true });
         }}
       />
-      <Dialog
+      {/* js/sme-profile-review.js `decision`: «Замечания для производителя» — замечания по разделам и «Отправить
+          замечания»; «Одобрить все правки» — подсказка и то же действие в подвале. */}
+      <Panel
         open={confirm !== null && !small && !initialApprove}
-        onOpenChange={(value) => {
-          if (!submit.isPending && !value) setConfirm(null);
+        kind="sme-review-decision"
+        icon={returning ? "chat-text" : "seal-check"}
+        title={returning ? r("returnTitle") : r(diff ? "approve" : "publish")}
+        dirty={false}
+        onClose={() => {
+          if (!submit.isPending) setConfirm(null);
         }}
-      >
-        <DialogContent
-          finalFocus={trigger}
-          showCloseButton={false}
-          className="grid-cols-[minmax(0,1fr)] max-h-[90dvh] overflow-y-auto"
-        >
-          <DialogHeader>
-            <DialogTitle>{t(`confirmTitle.${resultKind}`)}</DialogTitle>
-            <DialogDescription>
-              {t(`confirmText.${resultKind}`, {
-                sections: rejectedNames || "—",
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          {confirm==="return" && exact?.sections.map(s=>{
-            const notes=s.decision?.fieldRemarks, v=graph[s.kind];
-            return s.reviewRequired && notes?.length && v ? <section key={s.kind}><h3>{sectionName(s.kind)}</h3><FieldRemarkList notes={notes} targets={reviewFieldTargets(s.kind,"editable" in v.data?v.data.editable:v.data)}/></section>:null;
-          })}
-          <DialogFooter>
-            <Button variant="outline" disabled={submit.isPending} onClick={() => setConfirm(null)}>
-              {t("cancel")}
-            </Button>
-            <Button
+        footer={
+          <>
+            <PortalButton label={editor("cancel")} data-fa="close-panel" disabled={submit.isPending} />
+            <PortalButton
+              primary
+              type="submit"
+              form="sme-review-decision"
+              aria-busy={submit.isPending || undefined}
               disabled={submit.isPending || dirty || !exact?.canSubmitResult || changed || unavailable}
-              onClick={() => {
-                if (!window.matchMedia(SMALL_SCREEN_QUERY).matches) submit.mutate();
-              }}
-            >
-              {submit.isPending ? t("submitting") : t("confirmResult")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              label={submit.isPending ? t("submitting") : returning ? r("send") : r(diff ? "approve" : "publish")}
+            />
+          </>
+        }
+      >
+        <form
+          id="sme-review-decision"
+          className="mfr-stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (confirm && !window.matchMedia(SMALL_SCREEN_QUERY).matches) submit.mutate({ approve: !returning });
+          }}
+        >
+          {!returning ? (
+            <p className="section-subtitle">{r("approvePrompt")}</p>
+          ) : (
+            byPrototype(exact?.sections ?? []).map((s) => {
+              const notes = s.decision?.fieldRemarks ?? [],
+                v = graph[s.kind],
+                comment = s.decision?.comment && s.decision.comment !== notes[0]?.text ? s.decision.comment : null;
+              return s.decision?.outcome === "rejected" && (notes.length || comment) ? (
+                <section key={s.kind} className="mfr-stack" aria-label={sectionName(s.kind)}>
+                  <h3 className="section-title">{sectionName(s.kind)}</h3>
+                  {comment && (
+                    <div className="review-note">
+                      <div>
+                        <strong>{r("whole")}</strong>
+                        <p>{comment}</p>
+                      </div>
+                    </div>
+                  )}
+                  {v && notes.length > 0 && (
+                    <FieldRemarkSummary notes={notes} targets={reviewFieldTargets(s.kind, "editable" in v.data ? v.data.editable : v.data)} />
+                  )}
+                </section>
+              ) : null;
+            })
+          )}
+          {submit.isError && <ReviewFailure error={submit.error} />}
+        </form>
+      </Panel>
       <UnsavedDialog
         open={blocker.state === "blocked"}
         stay={() => {
@@ -641,4 +662,3 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
   );
 }
 
-const diffMode = (pending: boolean | undefined) => (pending ? "changes" : "initial");
