@@ -1,6 +1,6 @@
 import { catalogDownloadContext, type Role } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { UNSAFE_DataRouterContext, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 
@@ -10,6 +10,7 @@ import { canDownloadFile } from "@/features/profile/file-capabilities";
 import { useFormat } from "@/i18n/format";
 import { meKey, type Me } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 import { parseCompanyCard } from "./parse-company-card";
 import { documentFile, documentItems, type DocumentItem } from "./profile-data";
 
@@ -30,10 +31,13 @@ export function CompanyDocumentArchive({
   items,
   profileId,
   session,
+  unavailableNote,
 }: {
   items: DocumentItem[];
   profileId: string;
   session?: Me;
+  /** Проекция без групповой загрузки (предпросмотр Производителя): видимое объяснение у недоступной кнопки (B-03). */
+  unavailableNote?: ReactNode;
 }) {
   const identity = session && catalogDownloadContext(session.user);
   const parts = archiveSelection(items);
@@ -47,6 +51,7 @@ export function CompanyDocumentArchive({
       profileId={profileId}
       parts={parts}
       expected={key}
+      note={identity ? undefined : unavailableNote}
     />
   );
 }
@@ -57,7 +62,9 @@ function ArchiveAction({
   profileId,
   parts,
   expected,
+  note,
 }: {
+  note?: ReactNode;
   identity?: string;
   role?: Role;
   profileId: string;
@@ -73,6 +80,7 @@ function ArchiveAction({
   const job = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false),
     [failed, setFailed] = useState(false);
+  const noteId = useId();
   useLayoutEffect(
     () => () => {
       job.current?.abort();
@@ -159,6 +167,7 @@ function ArchiveAction({
           data-fv={profileId}
           disabled={!part.length || !identity || busy}
           aria-busy={busy}
+          aria-describedby={note ? noteId : undefined}
           label={
             busy
               ? docs("archiveBusy")
@@ -169,6 +178,12 @@ function ArchiveAction({
           onClick={() => void start(part, index)}
         />
       ))}
+      {note ? (
+        <p id={noteId} className="profile-documents-archive-note" data-archive-note="">
+          <Icon name="info" />
+          <span>{note}</span>
+        </p>
+      ) : null}
       {failed && (
         <span role="alert" className="text-xs text-destructive">
           {docs("archiveFailed")}

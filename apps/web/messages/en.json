@@ -3244,6 +3244,8 @@
     "archivePart": "Download ZIP, part {part} of {total}",
     "archiveBusy": "Preparing ZIP…",
     "archiveFailed": "The archive could not be completed. Refresh the section and try again.",
+    "archivePreview": "The preview does not build the archive: Operators download all documents as one ZIP from the registry. A single file downloads from its card.",
+    "archivePreviewLink": "Your own files as one archive are in the Documents section",
     "title": "Documents",
     "add": "Add document",
     "hint": "Provide the registration certificate and charter. You can also add named documents.",

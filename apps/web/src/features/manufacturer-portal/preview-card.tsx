@@ -25,7 +25,8 @@ export function OperatorCardPreview({ company, hidden, banner, cooperation }: {
   /** Счётчик «Работают крупные операторы» пришёл с сервера (решение владельца 30.11.2026: показывать). */
   cooperation: boolean;
 }) {
-  const t = useTranslations("portal.company");
+  const t = useTranslations("portal.company"),
+    docs = useTranslations("profileDocuments");
   const view = profileView(company, useLocale() as Locale, NO_RIGHTS);
   const page = useRef<HTMLElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -46,7 +47,21 @@ export function OperatorCardPreview({ company, hidden, banner, cooperation }: {
               {tab === "about" ? <ProfileAbout company={company} view={view} cooperation={cooperation} /> : null}
               {tab === "products" ? <ProfileProducts company={company} view={view} rights={NO_RIGHTS} /> : null}
               {tab === "production" ? <ProfileProduction profileId={company.profileId} view={view} /> : null}
-              {tab === "docs" ? <ProfileDocuments profileId={company.profileId} items={documentItems(company, view.verified)} /> : null}
+              {tab === "docs" ? (
+                <ProfileDocuments
+                  profileId={company.profileId}
+                  items={documentItems(company, view.verified)}
+                  // Предпросмотр не читает реестр от имени Оператора: ZIP здесь не собирается — объясняем почему (B-03).
+                  archiveNote={
+                    <>
+                      {docs("archivePreview")}{" "}
+                      <Link to="/profile/documents">
+                        {docs("archivePreviewLink")}
+                      </Link>
+                    </>
+                  }
+                />
+              ) : null}
               {tab === "contacts" ? <ProfileContacts company={company} view={view} rights={NO_RIGHTS} canRequestData={false} /> : null}
             </section>
           ))}
