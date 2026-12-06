@@ -12,6 +12,7 @@ import {
   portalDiligenceCompletionSchema,
   portalDiligenceReportSchema,
   portalDiligencePublicationSchema,
+  portalDiligencePreviewSchema,
   portalDiligenceRequestInputSchema,
   type Action,
   type PortalDiligenceView,
@@ -26,7 +27,7 @@ import { QUEUE } from '../../infra/infra.module.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { inquiryStore } from '../operator-requests/thread-store.js';
 import { queueThreadNotice } from '../operator-requests/thread-notice.js';
-import { sanitizeDiligenceReport } from './portal-diligence-projection.js';
+import { diligenceCompanyFacts, sanitizeDiligenceReport } from './portal-diligence-projection.js';
 const id = (v: string) => {
   if (!isUuid(v)) throw notFound();
   return v;
@@ -272,8 +273,49 @@ export class PortalDiligenceService {
       return this.task(tx, t.id, false);
     });
   }
+  /**
+   * The version publishing would store, built from the canonical source and the Adata Main facts only. The values are
+   * never typed by a person (owner 06.12.2026). Reads only stored receipts: no provider call, no Adata quota.
+   */
+  private async build(tx: Database, pid: string, bin: string) {
+    const source = (
+      await tx.execute<{
+        version: string;
+        checkedAt: string;
+        risk: string;
+        evidence: unknown;
+        evaluation: unknown;
+        attempt: string | null;
+      }>(
+        sql`select ${fieldTime(sql`d.updated_at`)} version,d.checked_on::text "checkedAt",d.result::text risk,s.evidence,s.evaluation,s.attempt_id attempt from due_diligence_record d left join diligence_source_snapshot s on s.id=d.source_snapshot_id and s.profile_id=d.profile_id and s.normalized_state='received' where d.profile_id=${pid} for share of d`,
+      )
+    ).rows[0];
+    const facts = source ? await diligenceCompanyFacts(tx, pid, bin, source.attempt) : undefined;
+    return { source, facts };
+  }
+  async preview(a: AuthUser, pid: string, ip: string | null) {
+    id(pid);
+    return this.work(a, 'imbc_records.edit', ip, '/v1/profiles/:id/portal-diligence/preview', async (tx) => {
+      if (a.role !== 'expert') throw new ActorDenied();
+      const profile = await this.profile(tx, a, pid);
+      const { source, facts } = await this.build(tx, pid, profile.bin);
+      if (!source) throw notFound();
+      const { id: _, ...report } = sanitizeDiligenceReport(
+        { ...source, id: randomUUID(), companyName: profile.name, bin: profile.bin },
+        facts,
+      );
+      return portalDiligencePreviewSchema.parse({ sourceVersion: source.version, report });
+    });
+  }
   async publish(a: AuthUser, pid: string, input: unknown, k: unknown, ip: string | null) {
     id(pid);
+    // Owner 06.12.2026: the report has no values typed by hand. An older client sending `manual` gets an exact reason.
+    if (input !== null && typeof input === 'object' && !Array.isArray(input) && Object.hasOwn(input, 'manual'))
+      throw new ProblemException(
+        422,
+        'diligence_manual_not_accepted',
+        'Отчёт формируется только из данных Adata: ручные значения не принимаются',
+      );
     const p = parseOrThrow(portalDiligencePublicationSchema, input),
       key = parseOrThrow(z.uuid(), k);
     return this.work(a, 'imbc_records.edit', ip, '/v1/profiles/:id/portal-diligence/reports', async (tx) => {
@@ -289,15 +331,11 @@ export class PortalDiligenceService {
           ).rows[0]?.v,
         );
       if (prev?.report) return receipt(prev.report);
-      const source = (
-        await tx.execute<{ version: string; checkedAt: string; risk: string; evidence: unknown; evaluation: unknown }>(
-          sql`select ${fieldTime(sql`d.updated_at`)} version,d.checked_on::text "checkedAt",d.result::text risk,s.evidence,s.evaluation from due_diligence_record d left join diligence_source_snapshot s on s.id=d.source_snapshot_id and s.profile_id=d.profile_id and s.normalized_state='received' where d.profile_id=${pid} for share of d`,
-        )
-      ).rows[0];
+      const { source, facts } = await this.build(tx, pid, profile.bin);
       if (!source || source.version !== p.expectedSourceVersion) throw conflict();
       const published = sanitizeDiligenceReport(
         { ...source, id: randomUUID(), companyName: profile.name, bin: profile.bin },
-        p.manual,
+        facts,
       );
       const { id: reportId, checkedAt, ...projection } = published;
       const digest = (
@@ -323,7 +361,7 @@ export class PortalDiligenceService {
             objectId: pk,
             outcome: 'ok',
             ip,
-            diff: { profileId: pid, manualFields: published.overview.manualFields ?? [] },
+            diff: { profileId: pid },
           },
           tx,
         );

@@ -41,7 +41,7 @@ const report = {
   id: r,
   checkedAt: "2026-11-20",
   risk: "amber",
-  overview: { companyName: "Internal review name", bin: null, taxRegime: null },
+  overview: { companyName: "Internal review name", bin: null, taxRegime: null, director: "Internal Director" },
   registries: [{ code: "company_enterprise.01", label: "Source register", mark: "no_answer" }],
   taxPayments: [{ year: 2025, tax: "9007199254740993.55", payroll: null, total: null }],
   contracts: { count: "0", total: null },
@@ -144,7 +144,7 @@ describe("OP-03 diligence / IMBC-09", () => {
     expect(screen.queryByRole("button", { name: /publish/i })).toBeNull();
     await user.click(within(card).getByRole("button", { name: /open.*report/i }));
     expect(screen.getAllByRole("tab")).toHaveLength(4);
-    await screen.findByText("Internal review name");
+    await screen.findByText("Internal Director");
     await user.click(screen.getByRole("tab", { name: /register/i }));
     await screen.findByText("Source register");
   });
@@ -164,7 +164,7 @@ describe("OP-03 diligence / IMBC-09", () => {
     const { user } = show();
     await user.click(await screen.findByRole("button", { name: /open.*report/i }));
     expect(screen.getAllByRole("tab")).toHaveLength(4);
-    await screen.findByText("Internal review name");
+    await screen.findByText("Internal Director");
     expect(screen.queryByRole("button", { name: /request.*(check|update)/i })).toBeNull();
   });
   it("opens all four report tabs, keeps missing different from zero and drops detail immediately on role change", async () => {
@@ -176,7 +176,7 @@ describe("OP-03 diligence / IMBC-09", () => {
     expect(Array.from(card.querySelectorAll(".profile-review-check")).map((row) => row.textContent)).toEqual(["EnterpriseNo answer"]);
     await user.click(await screen.findByRole("button", { name: /open.*report/i }));
     expect(screen.getAllByRole("tab")).toHaveLength(4);
-    await screen.findByText("Internal review name");
+    await screen.findByText("Internal Director");
     await user.click(screen.getByRole("tab", { name: /register/i }));
     await screen.findByText("Source register");
     await user.click(screen.getByRole("tab", { name: /tax/i }));
@@ -268,7 +268,7 @@ describe("OP-03 diligence / IMBC-09", () => {
         ...report,
         id: previous,
         checkedAt: "2026-09-16",
-        overview: { companyName: "Past legal name", bin: null, taxRegime: null },
+        overview: { companyName: "Past legal name", bin: null, taxRegime: null, director: "Past Director" },
       };
     const fail = vi.fn(() => Response.json({}, { status: 404 }));
     const read = vi
@@ -285,39 +285,155 @@ describe("OP-03 diligence / IMBC-09", () => {
     await user.click(await screen.findByRole("combobox", { name: "Report version" }));
     await user.click(await screen.findByRole("option", { name: /№ 1$/ }));
     await user.click(screen.getByRole("button", { name: /open.*report/i }));
-    await screen.findByText("Past legal name");
-    expect(screen.queryByText("Internal review name")).toBeNull();
+    await screen.findByText("Past Director");
+    expect(screen.queryByText("Internal Director")).toBeNull();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     await user.click(screen.getByRole("button", { name: /open.*report/i }));
     await screen.findByRole("alert");
-    expect(screen.queryByText("Past legal name")).toBeNull();
-    expect(screen.queryByText("Internal review name")).toBeNull();
+    expect(screen.queryByText("Past Director")).toBeNull();
+    expect(screen.queryByText("Internal Director")).toBeNull();
   });
-  it("publishes exact optional manual values for the canonical source version without contacting a provider", async () => {
-    const me = actor("expert"),
-      post = vi.fn((_u: URL, init?: RequestInit) => {
-        expect(JSON.parse(String(init?.body))).toEqual({
-          expectedSourceVersion: "canonical-1",
-          manual: { taxRegime: "Ordinary", contracts: { count: "0", total: "9007199254740993.55" } },
-        });
-        return Response.json(report);
-      });
-    const fetch = stubApi({
-      "GET /api/auth/me": { body: me },
+  // Owner 06.12.2026: «только смотреть данные, которые предоставляет адата» — no typed field, the server's preview only.
+  const rich = {
+    checkedAt: "2026-11-20",
+    risk: "green",
+    reliabilityIndex: null,
+    overview: {
+      companyName: "Preview company",
+      bin: "000040000071",
+      taxRegime: "General regime",
+      director: "Preview Director",
+      founders: ["Caspian Valve Partners LLP", "Second Founder LLP"],
+      registeredOn: "2009-11-23",
+      legalForm: "Limited liability partnership",
+    },
+    registries: [
+      { code: "company_enterprise.01", label: "Mass registration address", mark: "shown_only", attention: false },
+      { code: "company_enterprise.02", label: "Clear register", mark: "clear" },
+      { code: "company_finance.02", label: "Debtor under enforcement proceedings", mark: "finding" },
+      { code: "company_procurement.04", label: "Participant in public procurement", mark: "shown_only" },
+    ],
+    taxPayments: [{ year: 2025, tax: "100", payroll: "50", total: "150" }],
+    contracts: { count: "3", total: "1000" },
+  };
+  const publisher = (preview: unknown, post?: (u: URL, init?: RequestInit) => Response) =>
+    stubApi({
+      "GET /api/auth/me": { body: actor("expert") },
       ["GET " + path]: { body: { ...staff, publication: { sourceVersion: "canonical-1", canPublish: true } } },
-      ["POST " + path + "/reports"]: post,
+      ["GET " + path + "/preview"]: { body: { sourceVersion: "canonical-2", report: preview } },
+      ...(post ? { ["POST " + path + "/reports"]: post } : {}),
     });
-    const { user } = show();
+  const openPublish = async (user: ReturnType<typeof show>["user"]) => {
     await user.click(await screen.findByRole("button", { name: "Publish report version" }));
-    const panel = within(screen.getByRole("dialog"));
-    await user.type(panel.getByLabelText("Tax regime"), "Ordinary");
-    await user.type(panel.getByLabelText(/contract count|number of contracts|count/i), "0");
-    await user.type(panel.getByLabelText(/total/i), "9007199254740993.55");
+    const dialog = screen.getByRole("dialog");
+    await within(dialog).findByText(/Review date/);
+    return dialog;
+  };
+  it("publishes the server's preview of the source version without any typed value or a provider call", async () => {
+    const post = vi.fn((_u: URL, init?: RequestInit) => {
+      // The preview's source version, and nothing typed by hand (GEN-08: the server refuses `manual`).
+      expect(JSON.parse(String(init?.body))).toEqual({ expectedSourceVersion: "canonical-2" });
+      return Response.json(report);
+    });
+    const fetch = publisher(rich, post);
+    const { user } = show();
+    const dialog = await openPublish(user);
+    const panel = within(dialog);
+    expect(dialog.querySelectorAll("input, textarea, select, [role=combobox], [role=spinbutton]")).toHaveLength(0);
+    expect(panel.queryByText(/missing, confirmed information/)).toBeNull();
+    expect(panel.queryByRole("button", { name: "Add year" })).toBeNull();
+    expect(panel.getByText("Visible company")).toBeTruthy();
+    expect(panel.getByText("Low risk")).toBeTruthy();
+    expect(panel.getByText("Report complete")).toBeTruthy();
+    expect(panel.getAllByRole("tab").map((x) => x.textContent)).toEqual([
+      "Overview",
+      "Register checks",
+      "Tax payments",
+      "Contracts",
+    ]);
+    // «Результаты проверки»: IMBC-14 marks; «Нет ответа» and «Недоступно» are zero and hidden.
+    const counts = Array.from(dialog.querySelectorAll(".adata-finding")).map((x) => x.textContent);
+    expect(counts).toEqual(["Critical1", "Needs attention1", "For information1", "Clear1"]);
+    const factors = Array.from(dialog.querySelectorAll(".adata-factors li")).map((x) => x.textContent);
+    expect(factors).toEqual([
+      "FinanceDebtor under enforcement proceedingsCritical",
+      "ProcurementParticipant in public procurementNeeds attention",
+    ]);
+    const facts = Array.from(dialog.querySelectorAll(".adata-facts > div")).map((x) => x.textContent);
+    expect(facts).toEqual([
+      "BIN000040000071",
+      "DirectorPreview Director",
+      "FoundersCaspian Valve Partners LLP, Second Founder LLP",
+      "Registration date23.11.2009",
+      "Legal formLimited liability partnership",
+    ]);
+    expect(dialog.querySelector("[data-report-index]")).toBeNull();
     await user.click(panel.getByRole("button", { name: "Publish report version" }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fetch.mock.calls.map((x) => String(x[0])).some((x) => x.includes("/runs") || x.includes("adata."))).toBe(
       false,
     );
+  });
+  it("skips every tab, block and row Adata returned nothing for, without empty states", async () => {
+    const bare = {
+      ...rich,
+      risk: "amber",
+      overview: { companyName: "Bare company", bin: "000040000071", taxRegime: null, founders: [], director: null },
+      registries: [
+        { code: "company_enterprise.02", label: "Clear register", mark: "clear" },
+        { code: "company_enterprise.03", label: "Silent register", mark: "no_answer" },
+      ],
+      taxPayments: [],
+      contracts: { count: null, total: null },
+    };
+    publisher(bare);
+    const { user } = show();
+    let dialog = await openPublish(user);
+    expect(within(dialog).getAllByRole("tab").map((x) => x.textContent)).toEqual(["Overview", "Register checks"]);
+    expect(Array.from(dialog.querySelectorAll(".adata-finding")).map((x) => x.textContent)).toEqual([
+      "Critical0",
+      "Needs attention0",
+      "For information0",
+      "Clear1",
+      "No answer1",
+    ]);
+    expect(within(dialog).getByText("The available registers show no material risk factors")).toBeTruthy();
+    expect(Array.from(dialog.querySelectorAll(".adata-facts > div")).map((x) => x.textContent)).toEqual([
+      "BIN000040000071",
+    ]);
+    expect(within(dialog).getByText("Partial report")).toBeTruthy();
+    expect(within(dialog).queryByText("No data for this section")).toBeNull();
+    expect(within(dialog).queryByText("Not available")).toBeNull();
+    cleanup();
+    // Only the overview has data: no tab switch, no findings block, only the rows Adata returned.
+    publisher({ ...bare, registries: [], overview: { ...bare.overview, bin: null, legalForm: "LLP" } });
+    const second = show();
+    dialog = await openPublish(second.user);
+    expect(within(dialog).queryByRole("tablist")).toBeNull();
+    expect(within(dialog).queryAllByRole("tab")).toHaveLength(0);
+    expect(dialog.querySelector('[data-report-section="findings"]')).toBeNull();
+    expect(dialog.querySelector('[data-report-section="riskFactors"]')).toBeNull();
+    expect(Array.from(dialog.querySelectorAll(".adata-facts > div")).map((x) => x.textContent)).toEqual([
+      "Legal formLLP",
+    ]);
+  });
+  it("shows the reliability index block only when the report has a value", async () => {
+    publisher({ ...rich, reliabilityIndex: 94 });
+    const { user } = show();
+    let dialog = await openPublish(user);
+    const index = dialog.querySelector("[data-report-index]") as HTMLElement;
+    expect(index.textContent).toBe("Reliability index94of 100");
+    expect(index.querySelector("meter")?.getAttribute("value")).toBe("94");
+    expect(index.querySelector("meter")?.getAttribute("data-tone")).toBe("success");
+    expect(dialog.querySelector(".adata-overview-grid")?.hasAttribute("data-index")).toBe(true);
+    cleanup();
+    publisher({ ...rich, reliabilityIndex: null });
+    const second = show();
+    dialog = await openPublish(second.user);
+    expect(dialog.querySelector("[data-report-index]")).toBeNull();
+    expect(dialog.querySelector(".adata-overview-grid")?.hasAttribute("data-index")).toBe(false);
+    expect(within(dialog).queryByText("Reliability index")).toBeNull();
   });
   it("renders tax rows as labelled cards on mobile and suppresses desktop-only operator compose", async () => {
     mockSmallScreen(true);
@@ -424,9 +540,10 @@ describe("OP-03 diligence / IMBC-09", () => {
     });
     const { user } = show();
     await user.click(await screen.findByRole("button", { name: /open.*report/i }));
-    expect(screen.getByText("Added by IMBC").parentElement?.textContent).toContain("Manual regime");
+    // NFR-06: a version published before 06.12.2026 keeps its marks of values added by IMBC.
     await user.click(screen.getByRole("tab", { name: /tax payments/i }));
     expect(screen.getAllByText("Added by IMBC")).toHaveLength(2);
+    expect(screen.getAllByText("Added by IMBC")[0]!.parentElement?.textContent).toContain("Manual regime");
     await user.click(screen.getByRole("tab", { name: /contracts/i }));
     expect(screen.getByText("Added by IMBC").parentElement?.textContent).toContain("0");
   });

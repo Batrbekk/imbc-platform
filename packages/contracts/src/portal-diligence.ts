@@ -16,11 +16,23 @@ const registry = z.strictObject({
   code: z.string().regex(/^company_(?:enterprise|finance|procurement)\.\d{2}$/),
   label: z.string().min(1).max(512),
   mark: z.enum(['clear', 'finding', 'shown_only', 'no_answer']),
+  /**
+   * IMBC-14: a shown-only line that needs a person («Требуют внимания»); `false` — for information only. Absent in
+   * versions published before 06.12.2026: a shown-only line there reads as attention, as IMBC-14 defines it.
+   */
+  attention: z.boolean().optional(),
 });
+const person = z.string().trim().min(1).max(512);
 export const portalDiligenceReportSchema = z.strictObject({
   id,
   checkedAt: date,
   risk: z.enum(['green', 'amber', 'red']).nullable(),
+  /**
+   * «Индекс благонадёжности N из 100» of the approved design (owner 06.12.2026: «как у Руси»). Its Adata source is the
+   * separate `trustworthy-index` method, which the platform does not call yet: the server stores `null`, and the
+   * window then has no index block. Absent in versions published before that day.
+   */
+  reliabilityIndex: z.number().min(0).max(100).nullable().optional(),
   overview: z.strictObject({
     companyName: z.string().min(1).max(512).nullable(),
     bin: z
@@ -28,6 +40,15 @@ export const portalDiligenceReportSchema = z.strictObject({
       .regex(/^\d{12}$/)
       .nullable(),
     taxRegime: z.string().trim().min(1).max(240).nullable(),
+    /**
+     * «Сведения о компании» as Adata returned them (owner 06.12.2026: the report window as in the approved design).
+     * Optional: versions published before that day do not have them and stay readable as stored.
+     */
+    director: person.nullable().optional(),
+    founders: z.array(person).max(200).optional(),
+    registeredOn: date.nullable().optional(),
+    legalForm: z.string().trim().min(1).max(240).nullable().optional(),
+    /** Only in versions published before 06.12.2026, when the specialist could add missing values by hand. */
     manualFields: z
       .array(z.string().regex(/^(?:taxRegime|contracts:(?:count|total)|tax:[0-9]{1,4}:(?:tax|payroll|total))$/))
       .max(303)
@@ -89,31 +110,17 @@ export const portalDiligenceRequestInputSchema = z.strictObject({
     .refine((a) => new Set(a).size === a.length)
     .default([]),
 });
+/**
+ * Owner 06.12.2026: the report is built from the Adata source only; nobody types its values. A body with `manual`
+ * is refused by the server with `diligence_manual_not_accepted` (GEN-08).
+ */
 export const portalDiligencePublicationSchema = z.strictObject({
   expectedSourceVersion: z.string().min(1).max(120),
-  manual: z
-    .strictObject({
-      taxRegime: z.string().trim().min(1).max(240).optional(),
-      taxPayments: z
-        .array(
-          z
-            .strictObject({
-              year: row.shape.year,
-              tax: money.optional(),
-              payroll: money.optional(),
-              total: money.optional(),
-            })
-            .refine((v) => v.tax !== undefined || v.payroll !== undefined || v.total !== undefined),
-        )
-        .max(100)
-        .refine((v) => new Set(v.map((x) => x.year)).size === v.length)
-        .optional(),
-      contracts: z
-        .strictObject({ count: count.optional(), total: money.optional() })
-        .refine((v) => v.count !== undefined || v.total !== undefined)
-        .optional(),
-    })
-    .optional(),
+});
+/** The version that publishing `sourceVersion` would store, built on the server from the source (no `id` yet). */
+export const portalDiligencePreviewSchema = z.strictObject({
+  sourceVersion: z.string().min(1).max(120),
+  report: portalDiligenceReportSchema.omit({ id: true }),
 });
 export const portalDiligenceCompletionSchema = z.strictObject({
   reportId: id,
@@ -124,3 +131,4 @@ export type PortalDiligenceTask = z.output<typeof portalDiligenceTaskSchema>;
 export type PortalDiligenceView = z.output<typeof portalDiligenceViewSchema>;
 export type PortalDiligenceReport = z.output<typeof portalDiligenceReportSchema>;
 export type PortalDiligencePublication = z.output<typeof portalDiligencePublicationSchema>;
+export type PortalDiligencePreview = z.output<typeof portalDiligencePreviewSchema>;
