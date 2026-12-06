@@ -635,18 +635,19 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 .pdf-draft-pages { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Замечания владельца 06.12.2026, внутренние страницы компании Специалиста IMBC и ГД (records, site-surveys,
-   due-diligence): шапка — заголовок, компания, возврат и переход между страницами компании; вид переключателя —
-   `.final-tabs` прототипа, но ссылками (страницы разные, `aria-current="page"`), подписи не переносятся. */
+   due-diligence): шапка — заголовок, компания, возврат и переход между страницами компании ссылками
+   (`aria-current="page"`), подписи не переносятся. */
 .company-work-header { display: grid; gap: 12px; min-width: 0; }
 .company-work-header .page-header > div:first-child { min-width: 0; }
 .company-work-header .section-subtitle { font-size: 14px; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; }
-.company-work-nav { display: inline-flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; width: max-content; max-width: 100%; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--muted); font-size: 13px; font-weight: 500; }
-.company-work-nav a { padding: 8px 14px; border-radius: calc(var(--radius-control) - 2px); color: var(--muted-foreground); white-space: nowrap; }
+/* Переходы между страницами компании — строка ссылок с подчёркиванием, чтобы не путать с вкладками страницы (`final-tabs`). */
+.company-work-nav { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 24px; width: 100%; box-shadow: inset 0 -1px 0 var(--border); font-size: 13px; font-weight: 500; }
+.company-work-nav a { flex: 0 0 auto; padding: 10px 0; border-bottom: 2px solid transparent; color: var(--muted-foreground); white-space: nowrap; }
 .company-work-nav a:hover { color: var(--foreground); }
-.company-work-nav a[aria-current="page"] { background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+.company-work-nav a[aria-current="page"] { color: var(--primary); border-bottom-color: var(--primary); }
 @media (max-width: 768px) {
-  .company-work-nav { width: 100%; }
-  .company-work-nav a { flex: 0 0 auto; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .company-work-nav { gap: 20px; }
+  .company-work-nav a { min-height: 44px; display: inline-flex; align-items: center; }
 }
 
 /* Due Diligence компании: карточки `profile-card` / `sme-block`, проверки одного вида (название, группа и субъект,
@@ -704,6 +705,53 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
   .survey-record-actions { justify-content: flex-start; }
   .survey-record-actions .button { min-height: 44px; }
   .survey-record-grid .kv-row, .survey-record-extra .kv-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
+/* Замечания владельца 06.12.2026 — «Внутренние записи IMBC»: вкладки портала без переноса, заметки карточками
+   (тип, происхождение, автор, дата и действия в шапке), контекст взаимодействия и продукции — profileCard + kv-row. */
+.records-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.records-tabs > [role="tab"] { flex: 0 0 auto; white-space: nowrap; }
+.records-toolbar { display: flex; justify-content: flex-end; }
+.records-notes { display: grid; gap: 12px; min-width: 0; }
+.record-note { padding: 14px 20px 16px; min-width: 0; }
+.record-note-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.record-note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; font-size: 12.5px; color: var(--muted-foreground); }
+.record-note-meta > span + span::before, .record-note-meta > span + time::before { content: "·"; margin-right: 10px; color: var(--border); }
+.record-note-meta .badge { white-space: normal; }
+.record-note-text { font-size: 13.5px; line-height: 1.55; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.record-note-text--clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.record-note-origin, .record-note-updated { display: block; margin-top: 6px; font-size: 12px; color: var(--muted-foreground); }
+.records-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
+.records-snapshot .kv-row { grid-template-columns: 220px minmax(0, 1fr); }
+.records-eoi { border-top: 1px solid var(--surface-muted); padding: 12px 20px 4px; }
+.records-eoi > h3 { font-size: 13px; font-weight: 600; color: var(--foreground); margin-bottom: 6px; }
+.records-eoi .sme-list > li.records-eoi-row { display: grid; gap: 2px; padding: 8px 0; }
+.records-eoi-row small { font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.records-eoi .sme-empty { padding: 4px 0 12px; }
+.records-products { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 8px; padding: 14px 20px 16px; }
+.record-product { display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); text-align: left; font-size: 13px; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; cursor: pointer; transition: border-color .15s, background-color .15s; }
+.record-product:hover:not(:disabled) { border-color: var(--primary); }
+.record-product[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.record-product:disabled { opacity: .6; cursor: not-allowed; }
+.record-product small { font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+.record-product .record-product-removed { color: #92400e; }
+.records-context-note { padding: 12px 20px; border-bottom: 1px solid var(--surface-muted); }
+.records-context-note .badge { white-space: normal; }
+[data-records-view="products"] .sme-block > nav { padding: 0 20px 14px; color: var(--muted-foreground); }
+@media (max-width: 768px) {
+  /* На телефоне: шапка заметки, затем текст, затем действия. */
+  .record-note { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; }
+  .record-note-header { display: contents; }
+  .record-note-meta { order: 1; }
+  .record-note > :not(.record-note-header) { order: 2; }
+  .record-note .records-card-actions { order: 3; }
+  .record-note-meta > span + span::before, .record-note-meta > span + time::before { content: none; }
+  .record-note-meta { flex-direction: column; align-items: flex-start; }
+  .records-card-actions { justify-content: flex-start; }
+  .records-card-actions .button, .records-toolbar .button { min-height: 44px; }
+  .profile-card:has(.records-card-actions) > .profile-card-header { flex-wrap: wrap; }
+  .records-snapshot .kv-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .records-products { padding: 12px 16px 14px; }
 }
 
 /* P2-17 (QA 02.12.2026): подсказка поиска журнала аудита (администратор и директор) видна целиком на трёх языках

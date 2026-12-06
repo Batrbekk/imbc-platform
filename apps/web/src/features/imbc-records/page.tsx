@@ -1,14 +1,16 @@
 import type { ImbcEngagementRead, ImbcNoteRead, ImbcProductContextRead, ImbcRecordRead } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
-import { PageTitle } from "@/components/app/page-title";
-import { PortalPageTitle } from "@/portal/ui/page-title";
-import { Icon } from "@/portal/ui/icon";
-import { buttonClass } from "@/portal/ui/button";
+import { CompanyWorkHeader } from "@/features/company-work/header";
+import { ProfileCard } from "@/features/company-profile/profile-card";
+import { useFormat } from "@/i18n/format";
+import { Badge } from "@/portal/ui/badge";
+import { Button as PortalButton } from "@/portal/ui/button";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { Tabs } from "@/portal/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useMe, meKey } from "@/lib/session";
 import { ApiError } from "@/lib/api";
 import {
@@ -28,6 +30,7 @@ import { RecordSnapshot } from "./snapshot";
 import { RecordsPaging } from "./paging";
 import { RecordsHistory as RecordsHistoryDialog } from "./history";
 import { NoteEditor, EngagementEditor, ContextEditor } from "./forms";
+import { NoteText } from "./migration-text";
 type EditorTarget =
   | { kind: "note"; initial: ImbcNoteRead | null }
   | { kind: "engagement"; initial: ImbcEngagementRead | null }
@@ -220,17 +223,16 @@ function RecordsWorkbench({
     void client.invalidateQueries({ queryKey: recordsKey(profileId, actorId) });
   }
   return (
-    // Portal page frame (internal IMBC records have no prototype screen; IMBC-15, delta v1.4).
-    <section className="space-y-5" data-screen="SME-RECORDS">
-      <PageTitle title={t("title")} />
-      <PortalPageTitle
+    // Замечания владельца 06.12.2026: общая шапка страниц компании (название, компания, возврат, переходы между
+    // страницами компании), вкладки портала без переноса, заметки карточками с действиями (IMBC-15, delta v1.4).
+    <section className="min-w-0 space-y-5" data-screen="SME-RECORDS">
+      <CompanyWorkHeader
+        profileId={profileId}
+        page="records"
         title={t("title")}
-        actions={
-          <>
-            <Link className={buttonClass()} to={`/imbc/profiles/${profileId}/agar-cdp`} state={{ from: back.to }}>AGAR / CDP</Link>
-            <Link className={buttonClass()} to={back.to}><Icon name="arrow-left" /><span>{t(back.label)}</span></Link>
-          </>
-        }
+        company={accessError === null && notes.data ? notes.data.organizationName : undefined}
+        back={{ to: back.to, label: t(back.label) }}
+        from={location.state?.from}
       />
       {!params.valid ? (
         <>
@@ -249,9 +251,10 @@ function RecordsWorkbench({
             <RecordsFailure error={notes.error} retry={() => void notes.refetch()} />
           ) : scope && notes.data ? (
             <>
-              <h2 className="whitespace-pre-wrap wrap-anywhere text-lg font-medium">{notes.data.organizationName}</h2>
-              <p className="text-sm text-muted-foreground">{t("privateHint")}</p>
-              {!canEdit && <p className="text-sm">{t("readOnly")}</p>}
+              <p className="section-subtitle">
+                {t("privateHint")}
+                {!canEdit ? <> · {t("readOnly")}</> : null}
+              </p>
               {failure !== null && <RecordsFailure error={failure} />}{" "}
               {receipt && (
                 <details className="min-w-0 rounded-lg border p-3">
@@ -260,57 +263,83 @@ function RecordsWorkbench({
                   <RecordSnapshot row={receipt} {...scope} actorId={actorId} lost={lost} />
                 </details>
               )}
-              <Tabs value={view} onValueChange={(next) => change({ view: String(next) })}>
-                <TabsList className="h-auto group-data-horizontal/tabs:h-auto max-w-full flex-wrap">
-                  {(["notes", "engagement", "products"] as const).map((key) => (
-                    <TabsTrigger key={key} value={key} disabled={busy} className="min-w-0 whitespace-normal">
-                      {t(key)}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-                <TabsContent value="notes">
-                  <div className="min-w-0 space-y-5">
-                    {expert && (
-                      <Button
+              <Tabs
+                scope={t("title")}
+                className="records-tabs"
+                items={(["notes", "engagement", "products"] as const).map((key) => [key, t(key)] as const)}
+                current={view}
+                onChange={(next) => change({ view: next })}
+              />
+              {view === "notes" && (
+                <section className="min-w-0 space-y-4" role="tabpanel" aria-label={t("notes")} data-records-view="notes">
+                  {expert && notes.data.items.length > 0 && (
+                    <div className="records-toolbar">
+                      <PortalButton
+                        primary
+                        icon="plus"
+                        label={t("newNote")}
                         disabled={!canEdit || busy}
                         onClick={(event) => void open({ kind: "note", initial: null }, event.currentTarget)}
-                      >
-                        {t("newNote")}
-                      </Button>
-                    )}
-                    {!notes.data.items.length && <p>{t("noNotes")}</p>}
-                    {notes.data.items.map((row) => (
-                      <section key={row.id} className="min-w-0 space-y-3 rounded-lg border p-4">
-                        <RecordSnapshot row={row} {...scope} actorId={actorId} lost={lost} />
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            variant="outline"
-                            disabled={busy || notes.isFetching}
-                            onClick={(event) => showHistory({ kind: "note", id: row.id }, event.currentTarget)}
-                          >
-                            {t("history")}
-                          </Button>
-                          {expert && (
-                            <Button
-                              variant="outline"
+                      />
+                    </div>
+                  )}
+                  {!notes.data.items.length ? (
+                    <div className="imbc-card">
+                      <EmptyState
+                        icon="note"
+                        title={t("noNotes")}
+                        subtitle={t("notesEmptyHint")}
+                        action={
+                          expert ? (
+                            <PortalButton
+                              primary
+                              icon="plus"
+                              label={t("newNote")}
                               disabled={!canEdit || busy}
-                              onClick={(event) => void open({ kind: "note", initial: row }, event.currentTarget)}
-                            >
-                              {t("editNote")}
-                            </Button>
-                          )}
-                        </div>
-                      </section>
-                    ))}
-                    <RecordsPaging
-                      offset={noteOffset}
-                      total={notes.data.total}
-                      disabled={busy || notes.isFetching}
-                      change={(offset) => change({ noteOffset: String(offset) })}
-                    />
-                  </div>
-                </TabsContent>
-                <TabsContent value="engagement">
+                              onClick={(event) => void open({ kind: "note", initial: null }, event.currentTarget)}
+                            />
+                          ) : undefined
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <ul className="records-notes">
+                      {notes.data.items.map((row) => (
+                        <NoteCard
+                          key={row.id}
+                          row={row}
+                          actions={
+                            <>
+                              <PortalButton
+                                small
+                                icon="clock-counter-clockwise"
+                                label={t("history")}
+                                disabled={busy || notes.isFetching}
+                                onClick={(event) => showHistory({ kind: "note", id: row.id }, event.currentTarget)}
+                              />
+                              {expert && (
+                                <PortalButton
+                                  small
+                                  icon="pencil-simple"
+                                  label={t("editNote")}
+                                  disabled={!canEdit || busy}
+                                  onClick={(event) => void open({ kind: "note", initial: row }, event.currentTarget)}
+                                />
+                              )}
+                            </>
+                          }
+                        />
+                      ))}
+                    </ul>
+                  )}
+                  <RecordsPaging
+                    offset={noteOffset}
+                    total={notes.data.total}
+                    disabled={busy || notes.isFetching}
+                    change={(offset) => change({ noteOffset: String(offset) })}
+                  />
+                </section>
+              )}
                   {view === "engagement" && (
                     <EngagementView
                       scope={scope}
@@ -323,8 +352,6 @@ function RecordsWorkbench({
                       history={(button) => showHistory({ kind: "engagement" }, button)}
                     />
                   )}
-                </TabsContent>
-                <TabsContent value="products">
                   {view === "products" && (
                     <ProductsView
                       scope={scope}
@@ -346,8 +373,6 @@ function RecordsWorkbench({
                       history={(id, button) => showHistory({ kind: "product_context", id }, button)}
                     />
                   )}
-                </TabsContent>
-              </Tabs>
             </>
           ) : null}
         </>
@@ -441,40 +466,72 @@ function EngagementView({
       staleTime: 0,
       gcTime: 0,
     });
+  const actions =
+    record.data || expert ? (
+      <div className="records-card-actions">
+        {record.data && (
+          <PortalButton
+            small
+            icon="clock-counter-clockwise"
+            label={t("history")}
+            disabled={busy || record.isFetching}
+            onClick={(event) => history(event.currentTarget)}
+          />
+        )}
+        {expert && (
+          <PortalButton
+            small
+            primary={!record.data}
+            icon="pencil-simple"
+            label={t("editEngagement")}
+            disabled={!canEdit || busy || record.isFetching}
+            onClick={(event) => edit(record.data ?? null, event.currentTarget)}
+          />
+        )}
+      </div>
+    ) : undefined;
   return (
-    <div className="min-w-0 space-y-4">
+    <section className="min-w-0" role="tabpanel" aria-label={t("engagement")} data-records-view="engagement">
       {record.isPending ? (
         <p role="status">{t("loading")}</p>
       ) : record.isError ? (
         <RecordsFailure error={record.error} retry={() => void record.refetch()} />
       ) : (
-        <>
+        <ProfileCard title={t("engagement")} action={actions}>
           {record.data ? (
             <RecordSnapshot row={record.data} {...scope} actorId={actorId} lost={lost} />
           ) : (
-            <p>{t("noEngagement")}</p>
+            <EmptyState icon="handshake" title={t("engagementEmptyTitle")} subtitle={t("noEngagement")} />
           )}
-          <div className="flex flex-wrap gap-2">
-            {expert && (
-              <Button
-                disabled={!canEdit || busy || record.isFetching}
-                onClick={(event) => edit(record.data ?? null, event.currentTarget)}
-              >
-                {t("editEngagement")}
-              </Button>
-            )}
-            {record.data && (
-              <Button
-                variant="outline"
-                disabled={busy || record.isFetching}
-                onClick={(event) => history(event.currentTarget)}
-              >
-                {t("history")}
-              </Button>
-            )}
-          </div>
-        </>
+        </ProfileCard>
       )}
-    </div>
+    </section>
+  );
+}
+
+/** Заметка — карточка: тип, происхождение, автор и дата в шапке, текст целиком, действия справа (как в прототипе). */
+function NoteCard({ row, actions }: { row: ImbcNoteRead; actions: React.ReactNode }) {
+  const t = useTranslations("imbcRecords"),
+    f = useFormat();
+  return (
+    <li className="imbc-card record-note" data-note-kind={row.kind}>
+      <header className="record-note-header">
+        <div className="record-note-meta">
+          <Badge label={t(`noteKinds.${row.kind}`)} tone={row.source === "migration" ? "neutral" : "info"} />
+          <span>{t(`sources.${row.source}`)}</span>
+          <span>{row.authorName ?? t("unknownAuthor")}</span>
+          <time dateTime={row.createdAt} title={`${t("createdAt")}: ${f.dateTime(row.createdAt)}`}>
+            {f.dateNumeric(row.createdAt)}
+          </time>
+        </div>
+        <div className="records-card-actions">{actions}</div>
+      </header>
+      <NoteText body={row.body} migrated={row.source === "migration"} />
+      {row.updatedAt !== row.createdAt ? (
+        <small className="record-note-updated">
+          {t("updatedAt")}: {f.dateTime(row.updatedAt)}
+        </small>
+      ) : null}
+    </li>
   );
 }

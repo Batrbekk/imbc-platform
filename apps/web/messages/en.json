@@ -4443,7 +4443,31 @@
     "recordedProduct": "Recorded context: {name}",
     "productRemoved": "Outside the current product list; historical context is retained",
     "currentProductPagination": "Current product pages",
-    "contextPagination": "Recorded context pages"
+    "contextPagination": "Recorded context pages",
+    "fromSource": "From the source data",
+    "noteActions": "Note actions",
+    "notesEmptyHint": "Internal notes are visible to IMBC specialists and the General Director only.",
+    "engagementEmptyTitle": "No interaction context yet",
+    "migration": {
+      "addressUnconfirmed": "Address in the source (production purpose not confirmed)",
+      "regionUnconfirmed": "Region in the source (production purpose not confirmed)",
+      "unmappedValues": "Source values without an approved dictionary entry",
+      "siteVisit": "Site visit in the source",
+      "operatorSupply": "Supply to Operators",
+      "tnvedUnconfirmed": "TN VED codes in the source (link to goods not confirmed)",
+      "otherPhones": "Other company phones in the source",
+      "phoneText": "Phone text not recognised as a number",
+      "otherEmails": "Other company e-mails in the source",
+      "otherAddresses": "Other address values in the source (not used)",
+      "websiteText": "Website in the source is not usable as a link",
+      "otherNamesEn": "Other English name values in the source (not used)",
+      "otherLegalNames": "Other legal name values in the source (not used)",
+      "otherRegions": "Other region values in the source (not used)",
+      "otherWebsites": "Other website values in the source (not used)",
+      "iinManufacturer": "Legal form in the source: {label}. The identifier is an IIN, not the BIN of a legal entity. Accepted as a manufacturer (decision of {date}).",
+      "registryMissing": "Marked “Yes” in the source but not found in the registry on {date}: verify",
+      "registryNamesake": "A company with the same name is in the registry under BIN {bin} ({name}): check whether it is the same company"
+    }
   },
   "agarRequests": {
     "makerTitle": "Request AGAR",
