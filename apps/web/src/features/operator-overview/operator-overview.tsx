@@ -384,12 +384,15 @@ function RegistrySummary({ data, query }: { data: CatalogOverview; query: string
   const dashboard = useTranslations("dashboard");
   const format = useFormat();
   const metrics = [
-    { label: dashboard("unifiedRegister"), value: data.unifiedRegister, filter: ["unifiedRegister", "true"] as const },
     { label: dashboard("tier1"), value: data.tier.tier_1, filter: ["tier", "tier_1"] as const },
     { label: dashboard("tier2"), value: data.tier.tier_2, filter: ["tier", "tier_2"] as const },
+    // A-16 (OBS-17, OP-S01, ADM-15): every level of the same selection, so Tier 1 + Tier 2 + Tier 3 = the total.
+    ...(data.tier.tier_3 !== undefined ? [{ label: dashboard("tier3"), value: data.tier.tier_3, filter: ["tier", "tier_3"] as const }] : []),
     { label: dashboard("active"), value: data.updateStatus.active, filter: ["updateStatus", "active"] as const },
     { label: dashboard("outdated"), value: data.updateStatus.outdated, filter: ["updateStatus", "outdated"] as const },
     { label: dashboard("unresponsive"), value: data.updateStatus.unresponsive, filter: ["updateStatus", "unresponsive"] as const },
+    // Levels on the first row, update statuses on the second (three columns), the register mark last.
+    { label: dashboard("unifiedRegister"), value: data.unifiedRegister, filter: ["unifiedRegister", "true"] as const },
   ];
   return (
     <Collapsible className="imbc-card p-4">
@@ -406,6 +409,7 @@ function RegistrySummary({ data, query }: { data: CatalogOverview; query: string
           </Link>;
         })}
       </div>
+      {data.tier.tier_3 !== undefined && <p className="text-xs text-slate-500 mt-3">{t("tierTotal", { total: format.number(data.total) })}</p>}
       <p className="text-xs text-slate-500 mt-3">{dashboard("generatedAt", { time: format.dateTime(data.generatedAt) })}</p>
       </CollapsibleContent>
     </Collapsible>
@@ -455,7 +459,10 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
     { id: "manufacturers", label: t("manufacturers"), value: <Link to={"/catalog"+query} aria-label={t("manufacturers")}>{fmt.number(data.total)}</Link>, caption: t("currentSelection"), icon: "buildings" },
     { id: "listings", label: t("products"), value: fmt.number(data.production.products), caption: t("verified"), icon: "stack" },
     { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(COMMODITY_GROUPS.length) }), icon: "squares-four" },
-    { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{fmt.number(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap gap-1">
+    // A-25 (OP-05, OBS-S06b): the same predicate as the catalogue filter «Обследование: Пройдено» — a current signed report;
+    // the «Оценка IMBC» widget names its own, wider source.
+    { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{fmt.number(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap items-center gap-1">
+      <span>{t("auditedScope")}</span>
       {/* P2-03: the link is the 44 px touch area on a phone, the pill inside keeps the design's size. */}
       {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="kpi-tier3-link inline-flex items-center"
         to={addFilter("productTier3", "true", { tier: "tier_3" })}><span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums">{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</span></Link>}
@@ -495,6 +502,11 @@ function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview
     count: counts.get(group) ?? 0,
     offset: COMMODITY_GROUPS.slice(0, index).reduce((n, g) => n + (counts.get(g) ?? 0), 0),
   }));
+  // A-37 (OP-04, ADM-R04, OBS-S06a): listings without a commodity type or with a type outside A–E count in the total;
+  // they are shown as their own labelled remainder, so the legend adds up to the number in the centre.
+  const grouped = segments.reduce((n, { count }) => n + count, 0);
+  const ungrouped = Math.max(0, total - grouped);
+  const ungroupedShare = total ? Math.round(1000 * ungrouped / total) / 10 : 0;
   return (
     <section className="imbc-card p-5 flex flex-col justify-between">
       <ChartHeading title={t("groupsTitle")} hint={t("groupsHint")}>{small && <p className="mobile-group-hint">{t("mobileGroupHint")}</p>}</ChartHeading>
@@ -509,6 +521,8 @@ function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview
                 stroke={GROUP_COLOR[group]} strokeWidth={implied.includes(group) ? 23 : 19} strokeDasharray={`${visible} ${circumference - visible}`}
                 strokeDashoffset={-offset / total * circumference} onClick={() => select(group)} onPointerEnter={() => preview(group)} />;
             })}
+            {ungrouped > 0 && <circle data-group-remainder="" cx="90" cy="90" r="66" fill="none" stroke="#94A3B8" strokeWidth="19"
+              strokeDasharray={`${Math.max(0, ungrouped / total * circumference - 3.2)} ${circumference}`} strokeDashoffset={-grouped / total * circumference} />}
           </g>
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4 text-center">
@@ -537,6 +551,18 @@ function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview
             </button>
           );
         })}
+        {ungrouped > 0 && (
+          <div data-overview-group-remainder="" className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] border border-dashed border-slate-200 bg-white text-left">
+            <span className="flex items-center gap-2.5 min-w-0">
+              <span aria-hidden="true" className="w-4 h-4 shrink-0" />
+              <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: "#94A3B8" }} />
+              <span className="min-w-0"><span className="block text-xs font-semibold leading-tight text-slate-900">{t("ungrouped")}</span>
+                <span className="block text-[11px] text-slate-500">{t("ungroupedHint")}</span></span>
+            </span>
+            <span className="text-right tabular-nums shrink-0"><strong className="block text-xs font-bold text-slate-900">{fmt.number(ungrouped)}</strong>
+              <span className="block text-[10.5px] text-slate-400">{t("percent", { value: fmt.decimal(ungroupedShare.toFixed(1)) })}</span></span>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -249,6 +249,12 @@ export function NdaEditions({
             {data.activeCounts.eligible > 0 && (
               <progress aria-label={t("signed")} max={data.activeCounts.eligible} value={data.activeCounts.signed} />
             )}
+            {/* A-21 (M-09.4): the denominator is the audience of this version — the server counts the same cohort. */}
+            {active && (
+              <small className="block text-xs text-slate-500">
+                {t(active.requireReacceptance ? "audienceAll" : "audienceManufacturers")}
+              </small>
+            )}
           </div>
           <div className="admin-toolbar">
             <Button

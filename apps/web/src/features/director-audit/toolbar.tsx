@@ -8,6 +8,7 @@ import { PeriodFilter } from "@/portal/ui/period-filter";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { Button } from "@/portal/ui/button";
 import { SortGlyph } from "@/portal/ui/data-table";
+import { Icon } from "@/portal/ui/icon";
 import { facets } from "./params";
 import { useAuditLabels } from "./labels";
 import type { directorAuditQuerySchema } from "@imbc/contracts";
@@ -92,19 +93,24 @@ export function AuditToolbar({
         <div className="flex flex-wrap items-center gap-2">
           {field}
           {/* `auditToolbar` прототипа: роль, тип события, статус — фильтра «Категория» нет (значение из адреса действует). */}
-          {facets.filter((k) => k !== "categories").map((k) => (
-            <Filter
-              key={k}
-              id={"director-audit-" + k}
-              label={t("filter." + filterLabel[k])}
-              options={[...new Set([...(choices?.[k] ?? []), ...value(k)])].map((v) => ({
-                value: v,
-                label: action(k, v),
-              }))}
-              value={value(k)}
-              onChange={(arr) => write({ [k]: arr.map(String) })}
-            />
-          ))}
+          {facets.filter((k) => k !== "categories").map((k) => {
+            // Pack 1, item 9: codes with one meaning («Обновлён справочник», «Отказ в доступе») are one choice; choosing it
+            // selects every code behind the label, so the list has no duplicates and the selection loses no events.
+            const codes = [...new Set([...(choices?.[k] ?? []), ...value(k)])];
+            const byLabel = new Map<string, string[]>();
+            for (const code of codes) byLabel.set(action(k, code), [...(byLabel.get(action(k, code)) ?? []), code]);
+            const lead = (code: string) => byLabel.get(action(k, code))![0]!;
+            return (
+              <Filter
+                key={k}
+                id={"director-audit-" + k}
+                label={t("filter." + filterLabel[k])}
+                options={[...byLabel].map(([label, group]) => ({ value: group[0]!, label }))}
+                value={[...new Set(value(k).map(lead))]}
+                onChange={(arr) => write({ [k]: [...new Set(arr.flatMap((v) => byLabel.get(action(k, String(v))) ?? [String(v)]))] })}
+              />
+            );
+          })}
           <PeriodFilter
             scope="director-audit"
             value={{ from: single("from"), to: single("to") }}
@@ -118,6 +124,21 @@ export function AuditToolbar({
             options={["recent", "oldest", "person", "object"].map((v) => ({ value: v, label: t("sort." + v) }))}
             onChange={(sort) => write({ sort: String(sort) })}
           />
+          {/* B-29: a category arrives only from the address (the KPI «Запросы всех организаций»); it is shown as a chip with
+              its own cross, which removes this condition only, so the selection is visible after a reload too. */}
+          {value("categories").map((code) => (
+            <button
+              key={code}
+              type="button"
+              className="selected-chip"
+              data-fa="remove-filter"
+              data-fv={JSON.stringify(["director-audit", "categories", code])}
+              aria-label={t("filter.removeCategory", { name: t("category." + code) })}
+              onClick={() => write({ categories: value("categories").filter((other) => other !== code) })}
+            >
+              {t("filter.category")}: {t("category." + code)} <Icon name="x" />
+            </button>
+          ))}
           {mobileExport}
           {active && (
             <Button

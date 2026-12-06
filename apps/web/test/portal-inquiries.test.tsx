@@ -601,3 +601,25 @@ it("P1-04: the SME comments, with files, in an answered operator ↔ manufacture
   await d.findByText("IMBC comment");
   expect(sent).toMatchObject({ body: "IMBC comment" });
 });
+
+it("A-38: two states — a legacy request closed without a reply reads, links and filters as «Awaiting reply»", async () => {
+  const closed = { ...row, status: "closed_without_reply" };
+  const fetch = wire({ ["GET " + base]: { body: { ...list, items: [closed] } } });
+  const { user } = renderRoute("/operator/requests?status=closed_without_reply", { locale: "en" });
+  const subject = await screen.findByText(row.subject);
+  const line = subject.closest("[data-request-row]") as HTMLElement;
+  expect(within(line).getByText(en.portalInquiries.open)).toBeTruthy();
+  expect(within(line).queryByText(en.portalInquiries.closed_without_reply)).toBeNull();
+  const statuses = fetch.mock.calls
+    .map(([u]) => new URL(String(u), location.origin))
+    .filter((u) => u.pathname === base)
+    .map((u) => u.searchParams.getAll("status"));
+  expect(statuses.at(-1)).toEqual(["open"]);
+  await user.click(document.querySelector<HTMLElement>('[data-fa=filter][data-fv="ra:status"]')!);
+  const pop = document.querySelector("#final-popover > [data-final-pop]") as HTMLElement;
+  await waitFor(() => expect(within(pop).queryAllByRole("checkbox").length).toBeGreaterThan(0));
+  expect(within(pop).getAllByRole("checkbox").map((box) => box.closest("label")?.textContent)).toEqual([
+    en.portalInquiries.open,
+    en.portalInquiries.received_reply,
+  ]);
+});

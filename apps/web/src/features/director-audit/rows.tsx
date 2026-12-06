@@ -12,6 +12,7 @@ import { EmptyFiltered } from "@/portal/ui/empty-state";
 import { Button } from "@/portal/ui/button";
 import type { ReactNode } from "react";
 import { useAuditLabels } from "./labels";
+import { AuditSides } from "./sides";
 const tone = { success: "success", denied: "warning", failed: "danger", other: "neutral" } as const;
 export function AuditRows({
   data,
@@ -197,7 +198,8 @@ export function AuditEventPanel({
               </Property>
               {/* P1-08 (05.12.2026): the IP of the event is part of the director's card (`details` of js/roles/director.js). */}
               <Property label={t("detail.ip")}>
-                <span className="tabular-nums">{entry.ip ?? "—"}</span>
+                {/* A-19: an older event without an address says so; no address is ever made up. */}
+                <span className="tabular-nums">{entry.ip ?? t("detail.ipMissing")}</span>
               </Property>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -229,46 +231,7 @@ export function AuditEventPanel({
             <section className="space-y-2">
               <h3 className="font-heading font-semibold">{t("detail.changes")}</h3>
               {/* P1-08: the applicable «До» and «После» of the event (sanitised by the server); otherwise the changed fields. */}
-              {entry.before || entry.after ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3" data-audit-sides="">
-                  {([["before", entry.before], ["after", entry.after]] as const).map(([side, values]) => (
-                    <div key={side} className="rounded-[8px] border border-border bg-slate-50 p-3" data-audit-side={side}>
-                      <p className="font-medium mb-2">{t("detail." + side)}</p>
-                      {values && Object.keys(values).length ? (
-                        <dl className="space-y-1">
-                          {Object.entries(values).map(([field, value]) => (
-                            <div key={field} className="text-xs">
-                              <dt className="inline text-slate-500">{labels.field(field)}: </dt>
-                              <dd className="inline text-slate-700">
-                                {typeof value === "boolean"
-                                  ? labels.value(String(value))
-                                  : typeof value === "number"
-                                    ? fmt.number(value)
-                                    : labels.value(value)}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                      ) : (
-                        <p className="text-xs text-slate-500">—</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : entry.changes.length ? (
-                <dl className="rounded-[8px] border border-border bg-slate-50 p-3 space-y-2">
-                  {entry.changes.map((c, i) => (
-                    <div key={i}>
-                      <dt className="font-medium">{labels.field(c.field)}</dt>
-                      <dd className="text-xs text-slate-600">
-                        {t("detail.before")}: {labels.value(c.before)} → {t("detail.after")}: {labels.value(c.after)}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : (
-                <p className="text-xs text-slate-500">{t("detail.noChanges")}</p>
-              )}
+              <AuditSides entry={entry} />
             </section>
           </div>
         ) : null)}
