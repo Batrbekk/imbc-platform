@@ -352,10 +352,10 @@ describe("/register — карточка по register прототипа с п�
       ru.portal.auth.account,
       R.sectionConsents,
     ]);
-    // Название и БИН — пара в две колонки на широком экране.
+    // MAN-01 (06.12.2026): названия нет; БИН и телефон — пара в две колонки на широком экране.
     expect(Array.from(sections[0]!.querySelectorAll<HTMLInputElement>(":scope > .auth-form-pair input"), (i) => i.name)).toEqual([
-      "companyName",
       "bin",
+      "phone",
     ]);
     expect(Array.from(sections[2]!.querySelectorAll<HTMLInputElement>("input[type=checkbox]"), (i) => i.name)).toEqual([
       "acceptPlatformTerms",
@@ -365,9 +365,9 @@ describe("/register — карточка по register прототипа с п�
     expect(
       Array.from(sections[1]!.querySelectorAll<HTMLInputElement>("input:not([type=checkbox])"), (i) => i.name),
     ).toEqual(["email", "heardAboutUs"]);
-    // Прототипных полей, которых в нашем потоке нет.
+    // Прототипных полей, которых в нашем потоке нет. Телефон прототипа вернулся решением владельца 06.12.2026 (MAN-01).
     expect(
-      form.querySelector("input[type=password], input[name=phone], input[name=name], [data-auth-find]"),
+      form.querySelector("input[type=password], input[name=name], input[name=companyName], [data-auth-find]"),
     ).toBeNull();
     expect(form.querySelectorAll("input.form-input")).toHaveLength(4);
   });
@@ -440,8 +440,8 @@ describe("/register — карточка по register прототипа с п�
   it("«письмо отправлено»: карточка с .auth-success-icon, один h1, повтор с отсчётом и ссылка ко входу", async () => {
     stubApi({ ...TERMS, ...SENT });
     const { user } = renderRoute("/register", { locale: "ru" });
-    await user.type(await screen.findByLabelText(R.companyName), "ТОО Тест");
-    await user.type(screen.getByLabelText(R.bin), `98054000038${computeBinCheckDigit("98054000038")}`);
+    await user.type(await screen.findByLabelText(R.bin), `98054000038${computeBinCheckDigit("98054000038")}`);
+    await user.type(screen.getByLabelText(R.phone), "+77001234567");
     await user.type(screen.getByLabelText(R.email), "owner@company.local");
     await user.type(screen.getByLabelText(R.heardAboutUs), "Выставка");
     for (const name of [R.acceptPlatformTerms, R.acceptPersonalData, R.acceptNda.replace("{version}", "2")])

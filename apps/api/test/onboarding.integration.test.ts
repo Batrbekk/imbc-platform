@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZodError } from 'zod';
 import { computeBinCheckDigit, SECTION_KINDS, type RegistrationRequest } from '@imbc/contracts';
 import { AuditService } from '../src/common/audit.service.js';
 import { ProblemException } from '../src/common/problem.js';
@@ -12,9 +13,10 @@ import type { Env } from '../src/config/env.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
-import { ADATA_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
+import { ADATA_QUEUE_OPTIONS, E_ONDIRIS_PROFILE_READ_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
 import { AdataScheduler } from '../src/modules/adata/adata.scheduler.js';
 import { AuthController } from '../src/modules/auth/auth.controller.js';
+import { EOndirisReadScheduler } from '../src/modules/e-ondiris/read-scheduler.js';
 import { sign } from '../src/modules/auth/crypto.js';
 import { IdentityProvisioningService } from '../src/modules/auth/identity-provisioning.service.js';
 import { KeycloakRequestError } from '../src/modules/auth/keycloak-admin.service.js';
@@ -57,6 +59,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     boss = new PgBoss({ connectionString: databaseUrl, schema: 'pgboss_auth_test', supervise: false, schedule: false });
     await boss.start();
     await boss.createQueue(QUEUES.adataPrefill, ADATA_QUEUE_OPTIONS);
+    await boss.createQueue(QUEUES.eOndirisProfileRead, E_ONDIRIS_PROFILE_READ_QUEUE_OPTIONS);
     await boss.createQueue(QUEUES.sendPasswordEmail, { retryLimit: 10, retryDelay: 0 });
     await boss.createQueue(QUEUES.cleanupIdentity);
     audit = new AuditService(db);
@@ -64,7 +67,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     rates = new AuthRateLimitService(db);
     profiles = new ProfilesService(db);
     scheduler = new AdataScheduler(pool, boss, audit);
-    onboarding = new ManufacturerOnboardingService(pool, profiles, scheduler, audit);
+    onboarding = new ManufacturerOnboardingService(pool, profiles, scheduler, audit, new EOndirisReadScheduler(boss));
     const [current] = await db
       .insert(schema.ndaVersion)
       .values({ versionNumber: 1, body: testAgreement, isCurrent: true })
@@ -79,6 +82,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
 
   beforeEach(async () => {
     await boss.deleteAllJobs(QUEUES.adataPrefill);
+    await boss.deleteAllJobs(QUEUES.eOndirisProfileRead);
   });
 
   function validBin(): string {
@@ -89,9 +93,10 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     }
   }
 
+  // MAN-01 (решение 06.12.2026): форма шлёт телефон по маске и не шлёт названия.
   const body = (over: Partial<RegistrationRequest> = {}): RegistrationRequest => ({
-    companyName: 'ТОО «Онбординг»',
     bin: validBin(),
+    phone: '+7 (700) 123-45-67',
     email: `${randomUUID()}@onboarding.local`,
     heardAboutUs: 'Выставка',
     acceptPlatformTerms: true,
@@ -118,6 +123,15 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
       rates,
     );
   }
+
+  /** Заявка производителя (0130): телефон и отметка временного названия. */
+  const registrationOf = async (organizationId: string) =>
+    (
+      await pool.query<{ phone: string | null; nameSource: string }>(
+        'select phone,name_source as "nameSource" from manufacturer_registration where organization_id=$1',
+        [organizationId],
+      )
+    ).rows[0];
 
   /** Регистрация через контроллер; возвращает аккаунт и организацию. */
   async function register(input = body(), req: { ip?: string } = { ip: '203.0.113.7' }) {
@@ -290,7 +304,10 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
   it('регистрация v1.3: организация и аккаунт без профиля, согласия и ожидающее принятие NDA у аккаунта с IP запроса (MAN-01, MAN-03, FC-02)', async () => {
     const { account, organization, keycloak, input } = await register();
     expect(keycloak.createUser).toHaveBeenCalledWith({ email: input.email, firstName: undefined, locale: 'ru' });
-    expect(organization).toMatchObject({ type: 'manufacturer', name: input.companyName, bin: input.bin });
+    // Названия нет: временное название — почта-логин, не БИН (ADM-06); его заменит источник (MAN-06).
+    expect(organization).toMatchObject({ type: 'manufacturer', name: input.email, bin: input.bin });
+    // Телефон заявки — в E.164, как телефон профиля (MAN-11); название отмечено временным (0130).
+    expect(await registrationOf(organization.id)).toEqual({ phone: '+77001234567', nameSource: 'registration' });
     expect(account).toMatchObject({
       role: 'manufacturer',
       state: 'invited',
@@ -310,6 +327,23 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     // IP — только в колонке ip записи аудита, не в diff.
     expect(created).toMatchObject({ diff: { ndaVersion: nda.versionNumber }, isAccountEvent: true, ip: '203.0.113.7' });
     // Ответ «Как вы узнали о нас» не отдаётся маршрутом: ответ регистрации — только статус.
+    await boss.deleteAllJobs(QUEUES.sendPasswordEmail);
+  });
+
+  it('старая сборка формы (NFR-06): название без телефона принимается, название — временное; неверный телефон — ошибка проверки (400) (MAN-01)', async () => {
+    const { phone: _phone, ...rest } = body();
+    const { account, organization } = await register({ ...rest, companyName: '  ТОО «Старая форма»  ' });
+    expect(account.organizationId).toBe(organization.id);
+    expect(organization).toMatchObject({ name: 'ТОО «Старая форма»' });
+    expect(await registrationOf(organization.id)).toEqual({ phone: null, nameSource: 'registration' });
+    for (const phone of ['+7 (700) 123-45-6', '+998901234567', '87001234567']) {
+      const keycloak = keycloakStub();
+      // parseOrThrow отдаёт ZodError, ProblemDetailsFilter превращает её в 400 validation_failed.
+      const rejected = controller(keycloak).register(body({ phone }), { ip: '203.0.113.8' } as never);
+      await expect(rejected, phone).rejects.toBeInstanceOf(ZodError);
+      await expect(rejected, phone).rejects.toMatchObject({ issues: [{ path: ['phone'], message: 'phone_format' }] });
+      expect(keycloak.createUser, phone).not.toHaveBeenCalled();
+    }
     await boss.deleteAllJobs(QUEUES.sendPasswordEmail);
   });
 
@@ -442,11 +476,15 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
       registrationIp: null,
       registrationHeardAboutUs: null,
     });
+    // Телефон заявки остаётся: по нему IMBC перезванивает при проверке (MAN-01).
+    expect(await registrationOf(organization.id)).toEqual({ phone: '+77001234567', nameSource: 'registration' });
     // Согласия с условиями и политикой остаются у аккаунта (DBML).
     expect(after.platformTermsAcceptedAt).toEqual(account.platformTermsAcceptedAt);
     const attempts = await attemptsOf(organization.id);
     expect(attempts).toEqual([{ id: expect.any(String), state: 'queued', trigger: 'profile_created' }]);
     expect(await jobs(QUEUES.adataPrefill)).toEqual([{ attemptId: attempts[0]!.id }]);
+    // MAN-25: e-Ondiris is read when the profile is created; the job holds only the profile id, never the BIN.
+    expect(await jobs(QUEUES.eOndirisProfileRead)).toEqual([{ profileId: profile!.id }]);
 
     expect((await auditOf(organization.id, 'profile.created')).map((e) => [e.diff, e.objectId, e.ip])).toEqual([
       [{ origin: 'password_set' }, profile!.id, null],
@@ -570,6 +608,8 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     expect(await acceptancesOf(organization.id)).toHaveLength(1);
     expect((await attemptsOf(organization.id)).filter((a) => a.trigger === 'profile_created')).toHaveLength(1);
     expect(await jobs(QUEUES.adataPrefill)).toHaveLength(1);
+    // MAN-25: one e-Ondiris read for the one created profile; existing/repeat events do not queue another.
+    expect(await jobs(QUEUES.eOndirisProfileRead)).toHaveLength(1);
     expect(await auditOf(organization.id, 'profile.created')).toHaveLength(1);
     expect(await auditOf(organization.id, 'nda.accepted')).toHaveLength(1);
     expect(await auditOf(organization.id, 'adata.read_requested')).toHaveLength(1);

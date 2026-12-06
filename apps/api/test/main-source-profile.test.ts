@@ -1004,4 +1004,74 @@ describe.skipIf(!url)('Stage 4b actual Main source pins, per-field saves and COW
         await stub.close();
       }
     });
+  const organization = async () =>
+    (
+      await pool.query<{ name: string; nameSource: string | null }>(
+        `select o.name,r.name_source as "nameSource" from organizations o
+         left join manufacturer_registration r on r.organization_id=o.id where o.id=$1`,
+        [orgId],
+      )
+    ).rows[0]!;
+  const registration = (values: { name?: string; phone?: string }) =>
+    Promise.all([
+      values.name === undefined ? null : pool.query('update organizations set name=$2 where id=$1', [orgId, values.name]),
+      pool.query(
+        "insert into manufacturer_registration(organization_id,phone,name_source) values($1,$2,'registration')",
+        [orgId, values.phone ?? null],
+      ),
+    ]);
+  it('MAN-01, MAN-06 (06.12.2026): the first source legal name replaces a temporary registration name, e-Ondiris over Adata', async () => {
+    const [owner] = await db.select().from(schema.userAccounts).where(eq(schema.userAccounts.id, ownerId));
+    await registration({ name: owner!.email });
+    await read();
+    await sourceResult();
+    await refresh.applyProfile(profileId);
+    expect(await organization()).toMatchObject({ name: 'Legal A', nameSource: 'adata' });
+    const renamed = await pool.query<{ user_id: string | null; diff: unknown }>(
+      "select user_id,diff from audit_entries where organization_id=$1 and action='organization.updated' order by at,id",
+      [orgId],
+    );
+    expect(renamed.rows).toEqual([
+      { user_id: null, diff: { oldName: owner!.email, newName: 'Legal A', nameSource: 'adata' } },
+    ]);
+    // MAN-06: e-Ondiris wins over Adata, also after an Adata name.
+    await eo();
+    await eoRefresh.applyBin(bin);
+    expect(await organization()).toMatchObject({ name: 'Synthetic Local Factory', nameSource: 'e_ondiris' });
+    // A later Adata read does not replace the e-Ondiris name.
+    await sourceResult(payload('B'));
+    await refresh.applyProfile(profileId);
+    expect(await organization()).toMatchObject({ name: 'Synthetic Local Factory', nameSource: 'e_ondiris' });
+  });
+  it('MAN-06: a name with no source mark (migration, import, before 0130) is never replaced by a source', async () => {
+    await read();
+    await sourceResult();
+    await refresh.applyProfile(profileId);
+    await eo();
+    await eoRefresh.applyBin(bin);
+    expect(await organization()).toMatchObject({ name: 'Synthetic Main company', nameSource: null });
+  });
+  it("MAN-11 (06.12.2026): the application phone fills the company phone only once the sources returned none, and stays the manufacturer's", async () => {
+    await registration({ phone: '+77017778899' });
+    // Adata not requested yet: nothing is known, the phone stays empty.
+    expect((await read()).data.editable.companyPhone).toBeNull();
+    const none = payload();
+    none.kzCoContact.phones = [];
+    await sourceResult(none);
+    expect(await refresh.applyProfile(profileId)).toBe('applied');
+    expect((await read()).data.editable.companyPhone).toBe('+77017778899');
+    const phones = (await db.select().from(mainContactOwnership).where(eq(mainContactOwnership.organizationId, orgId)))
+      .filter((row) => row.field === 'companyPhone' && row.value === '+77017778899');
+    expect(phones.length).toBeGreaterThan(0);
+    for (const owned of phones) expect(owned).toMatchObject({ owner: 'manufacturer', adataSnapshotId: null, eOndirisRecordIds: [] });
+    // The manufacturer typed it (MAN-06): a later source phone does not replace it.
+    await sourceResult(payload('B'));
+    await refresh.applyProfile(profileId);
+    expect((await read()).data.editable.companyPhone).toBe('+77017778899');
+  });
+  it('MAN-06, MAN-11: a source phone wins over the application phone', async () => {
+    await registration({ phone: '+77017778899' });
+    await sourceResult();
+    expect((await read()).data.editable.companyPhone).toBe('+77001234567');
+  });
 });

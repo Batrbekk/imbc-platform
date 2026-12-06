@@ -28,6 +28,7 @@ import { ReviewSectionView, type ReviewReadMap } from "./section-read";
 import { InitialApprovalPanel } from "./initial-approval-panel";
 const PROTOTYPE_ORDER: readonly SectionKind[] = ["main_information", "contacts", "personnel", "certificates", "documents", "products", "production"];
 import { reviewAuthorityLost, reviewSectionFileBlocked, reviewUnverifiableItems } from "./data";
+import { ReviewRegistrationContact } from "./registration-contact";
 
 export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) {
   const t = useTranslations("reviewWorkflow"),
@@ -262,6 +263,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                     {msg("profile.bin")} <b className="tabular-nums">{bin}</b>
                   </span>
                 )}
+                <ReviewRegistrationContact registration={exact.registration} />
                 {/* REV-07, REV-08: after the result is sent the header shows the status it produced. */}
                 <Badge
                   tone={closed ? (closed.profileStatus === "verified" ? "success" : "warning") : "info"}
