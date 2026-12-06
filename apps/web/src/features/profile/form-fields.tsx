@@ -1,19 +1,75 @@
+/**
+ * Поля формы профиля на компонентах прототипа (решение владельца 06.12.2026: shadcn в профиле производителя не
+ * используется): `F.field` — подпись, элемент и ошибка под полем (`@/portal/ui/field`), `F.input` — текстовое поле
+ * (`inputClass`), `F.choice` — кнопка `.filter-btn` со списком (`@/portal/ui/choice`).
+ */
 import { ProfileFieldRemark } from "./review-notes";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useProfileFieldId, useFieldMessage } from "./form-data";
-import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
-import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { ReactNode } from "react";
 import type { SectionFieldErrors } from "./section-draft";
 import { maskPhone, PHONE_MASK_PLACEHOLDER } from "./phone-mask";
 import { formatPhone } from "@/portal/ui/validate";
 import { SuggestInput } from "@/portal/ui/search-combobox";
-import { RequiredMark } from "@/portal/ui/field";
+import { FieldErrorText, RequiredMark, inputClass } from "@/portal/ui/field";
+import { fieldInvalidProps } from "@/portal/ui/field-a11y";
+import { Choice, type ChoicePanelProps } from "@/portal/ui/choice";
+import { cn } from "@/lib/utils";
+
+/** `F.field` (js/ui.js): `.form-field` с подписью, элементом, подсказкой, замечанием SME и ошибкой под полем. */
+export function ProfileField({
+  id,
+  label,
+  required = false,
+  hint,
+  error,
+  remark,
+  className,
+  labelHidden = false,
+  children,
+}: {
+  id: string;
+  label: ReactNode;
+  required?: boolean;
+  hint?: ReactNode;
+  error?: ReactNode;
+  /** Путь поля для замечания SME (`ProfileFieldRemark`). */
+  remark?: string;
+  className?: string;
+  labelHidden?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn("form-field space-y-2", className)} data-invalid={error ? "" : undefined}>
+      {labelHidden ? null : (
+        <label className="block text-[13px] font-medium text-slate-800" htmlFor={id}>
+          {label}
+          {required ? <RequiredMark /> : null}
+        </label>
+      )}
+      {children}
+      {hint ? <p className="text-xs text-slate-500 leading-relaxed">{hint}</p> : null}
+      {remark ? <ProfileFieldRemark path={remark} /> : null}
+      <FieldErrorText id={id}>{error}</FieldErrorText>
+    </div>
+  );
+}
+
+/** Значение поля без правки: то же поле прототипа только для чтения (`readonly`), длинный текст переносится. */
+export function ReadOnlyValue({ id, value, invalid }: { id: string; value: string; invalid?: boolean }) {
+  return (
+    <textarea
+      id={id}
+      value={value}
+      readOnly
+      rows={1}
+      className={cn(inputClass, "form-textarea min-h-9 h-auto resize-none overflow-hidden [overflow-wrap:anywhere]")}
+      aria-invalid={invalid || undefined}
+    />
+  );
+}
 
 export function ProfileTextField({
   path,
@@ -44,44 +100,159 @@ export function ProfileTextField({
   required?: boolean;
 }) {
   const fieldId = useProfileFieldId();
+  const id = fieldId(path);
   const error = useFieldMessage(errors[path]);
   const format = useFormat();
-  const mobile=useSmallScreen();
+  const mobile = useSmallScreen();
   // P2-13: телефон вводится по маске +7 (___) ___-__-__, хранится в E.164 (контракт нормализует).
   const shown = type === "date" ? format.date(value) : type === "tel" ? formatPhone(value) : value;
-  if(mobile&&disabled)return <div className={["mfr-read-value",className].filter(Boolean).join(" ")}><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{shown||"—"}</p><ProfileFieldRemark path={path}/></div>;
+  if (mobile && disabled)
+    return (
+      <div className={["mfr-read-value", className].filter(Boolean).join(" ")}>
+        <span className="text-sm text-muted-foreground">{label}</span>
+        <p id={id}>{shown || "—"}</p>
+        <ProfileFieldRemark path={path} />
+      </div>
+    );
   return (
-    <Field data-invalid={Boolean(error)} className={className}>
-      <FieldLabel htmlFor={fieldId(path)}>{label}{required && !disabled ? <RequiredMark /> : null}</FieldLabel>
-      {disabled ? <Textarea
-        id={fieldId(path)}
-        value={shown ?? ""}
-        readOnly
-        rows={1}
-        className="min-h-9 resize-none overflow-hidden [overflow-wrap:anywhere]"
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${fieldId(path)}-error` : undefined}
-      /> : suggestions?.length ? <SuggestInput
-        id={fieldId(path)}
+    <ProfileField id={id} label={label} required={required && !disabled} hint={hint} error={error} remark={path} className={className}>
+      {disabled ? (
+        <ReadOnlyValue id={id} value={shown ?? ""} invalid={Boolean(error)} />
+      ) : suggestions?.length ? (
+        <SuggestInput
+          id={id}
+          value={value ?? ""}
+          onChange={onChange}
+          suggestions={suggestions}
+          invalid={Boolean(error)}
+          describedBy={error ? `${id}-error` : undefined}
+        />
+      ) : (
+        <input
+          id={id}
+          className={inputClass}
+          type={type === "url" ? "text" : type}
+          inputMode={type === "url" ? "url" : undefined}
+          value={type === "tel" ? maskPhone(value ?? "") : (value ?? "")}
+          placeholder={type === "tel" ? PHONE_MASK_PLACEHOLDER : undefined}
+          autoComplete={type === "tel" ? "tel" : undefined}
+          onChange={(event) => onChange(type === "tel" ? maskPhone(event.target.value) : event.target.value)}
+          {...fieldInvalidProps(id, error, required)}
+        />
+      )}
+    </ProfileField>
+  );
+}
+
+/** Многострочное поле прототипа (`textarea.form-input.form-textarea`). */
+export function ProfileTextArea({
+  path,
+  label,
+  value,
+  onChange,
+  disabled,
+  errors,
+  hint,
+  rows = 3,
+  required = false,
+  className,
+  maxLength,
+}: {
+  path: string;
+  label: string;
+  value: string | null;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  errors: SectionFieldErrors;
+  hint?: ReactNode;
+  rows?: number;
+  required?: boolean;
+  className?: string;
+  maxLength?: number;
+}) {
+  const fieldId = useProfileFieldId();
+  const id = fieldId(path);
+  const error = useFieldMessage(errors[path]);
+  return (
+    <ProfileField id={id} label={label} required={required && !disabled} hint={hint} error={error} remark={path} className={className}>
+      <textarea
+        id={id}
+        rows={rows}
+        className={cn(inputClass, "form-textarea h-auto")}
         value={value ?? ""}
-        onChange={onChange}
-        suggestions={suggestions}
-        invalid={Boolean(error)}
-        describedBy={error ? `${fieldId(path)}-error` : undefined}
-      /> : <Input
-        id={fieldId(path)}
-        type={type}
-        value={type === "tel" ? maskPhone(value ?? "") : value ?? ""}
-        placeholder={type === "tel" ? PHONE_MASK_PLACEHOLDER : undefined}
-        autoComplete={type === "tel" ? "tel" : undefined}
-        onChange={(event) => onChange(type === "tel" ? maskPhone(event.target.value) : event.target.value)}
-        aria-required={required || undefined}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${fieldId(path)}-error` : undefined}
-      />}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      <ProfileFieldRemark path={path}/>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
-    </Field>
+        readOnly={disabled}
+        maxLength={maxLength}
+        onChange={(event) => onChange(event.target.value)}
+        {...fieldInvalidProps(id, error, required)}
+      />
+    </ProfileField>
+  );
+}
+
+type Option = { value: string; label: string; disabled?: boolean };
+/**
+ * Выбор значения `F.choice` (PP:299): кнопка `.filter-btn` и список шириной с поле; у необязательного поля первым
+ * идёт «Не выбрано». `searchLabel` — поиск внутри списка (длинные справочники, PP:302 `searchLabel`).
+ */
+export function ProfileChoice({
+  id,
+  label,
+  value,
+  choices,
+  onChange,
+  required,
+  invalid,
+  describedBy,
+  disabled,
+  search,
+  remoteSearch,
+  footer,
+  notFound,
+  selectedLabel,
+}: {
+  id: string;
+  label: string;
+  value: string | null;
+  choices: readonly Option[];
+  onChange: (value: string | null) => void;
+  required?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
+  disabled?: boolean;
+  search?: boolean;
+  remoteSearch?: ChoicePanelProps["remoteSearch"];
+  footer?: ReactNode;
+  notFound?: string;
+  /** Подпись выбранного значения, которого нет в текущей выдаче поиска (список справочника с сервера). */
+  selectedLabel?: string;
+}) {
+  const t = useTranslations("profileEditor");
+  const ui = useTranslations("portal.ui");
+  const selected = choices.find((choice) => choice.value === value);
+  const caption = selected?.label ?? selectedLabel ?? t("selectPlaceholder");
+  const options = [...(required || remoteSearch ? [] : [{ value: "", label: t("selectPlaceholder") }]), ...choices];
+  if (disabled)
+    return (
+      <button type="button" id={id} className="filter-btn" disabled aria-label={label} aria-describedby={describedBy}>
+        <span data-choice-label="">{caption}</span>
+      </button>
+    );
+  return (
+    <Choice
+      invalid={invalid}
+      describedBy={describedBy}
+      id={id}
+      value={value ?? ""}
+      options={options}
+      label={caption}
+      ariaLabel={label}
+      fieldPopover
+      searchLabel={search || remoteSearch ? ui("search") : undefined}
+      remoteSearch={remoteSearch}
+      footer={footer}
+      notFound={notFound}
+      onChange={(next) => onChange(next === "" ? null : next)}
+    />
   );
 }
 
@@ -95,6 +266,7 @@ export function ProfileChoiceField({
   choices,
   className,
   required = false,
+  search = false,
 }: {
   path: string;
   label: string;
@@ -102,45 +274,41 @@ export function ProfileChoiceField({
   onChange: (value: string | null) => void;
   disabled: boolean;
   errors: SectionFieldErrors;
-  choices: readonly { value: string; label: string; disabled?: boolean }[];
+  choices: readonly Option[];
   /** Ячейка сетки формы, например `formGridFull`. */
   className?: string;
   /** SYS-06: маркер `*` у подписи и `aria-required` у кнопки выбора. */
   required?: boolean;
+  /** Поиск внутри списка (UI-контракт: 15+ значений). */
+  search?: boolean;
 }) {
-  const t = useTranslations("profileEditor");
   const fieldId = useProfileFieldId();
+  const id = fieldId(path);
   const error = useFieldMessage(errors[path]);
-  const items = [{ value: null, label: t("selectPlaceholder") }, ...choices];
-  const mobile=useSmallScreen();
-  if(mobile&&disabled)return <div className={["mfr-read-value",className].filter(Boolean).join(" ")}><span className="text-sm text-muted-foreground">{label}</span><p id={fieldId(path)}>{choices.find(choice=>choice.value===value)?.label??"—"}</p><ProfileFieldRemark path={path}/></div>;
+  const mobile = useSmallScreen();
+  if (mobile && disabled)
+    return (
+      <div className={["mfr-read-value", className].filter(Boolean).join(" ")}>
+        <span className="text-sm text-muted-foreground">{label}</span>
+        <p id={id}>{choices.find((choice) => choice.value === value)?.label ?? "—"}</p>
+        <ProfileFieldRemark path={path} />
+      </div>
+    );
   return (
-    <Field data-invalid={Boolean(error)} className={className}>
-      <FieldLabel htmlFor={fieldId(path)}>{label}{required && !disabled ? <RequiredMark /> : null}</FieldLabel>
-      <Select items={items} value={value} onValueChange={(next) => onChange(next)} disabled={disabled}>
-        <SelectTrigger
-          id={fieldId(path)}
-          className="w-full"
-          aria-required={required || undefined}
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? `${fieldId(path)}-error` : undefined}
-        >
-          <SelectValue>{choices.find((choice) => choice.value === value)?.label ?? t("selectPlaceholder")}</SelectValue>
-        </SelectTrigger>
-        <SelectContent alignItemWithTrigger={false}>
-          {items.map((item) => (
-            <SelectItem
-              key={item.value ?? "empty"}
-              value={item.value}
-              disabled={"disabled" in item && Boolean(item.disabled)}
-            >
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <ProfileFieldRemark path={path}/>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
-    </Field>
+    <ProfileField id={id} label={label} required={required && !disabled} error={error} remark={path} className={className}>
+      <ProfileChoice
+        id={id}
+        label={label}
+        value={value}
+        choices={choices}
+        onChange={onChange}
+        required={required}
+        disabled={disabled}
+        search={search || choices.length >= 15}
+        invalid={Boolean(error)}
+        describedBy={error ? `${id}-error` : undefined}
+      />
+    </ProfileField>
   );
 }
 
@@ -148,48 +316,37 @@ export function ProfileChoiceField({
 export function ProfileGroupError({ path, errors }: { path: string; errors: SectionFieldErrors }) {
   const fieldId = useProfileFieldId();
   const error = useFieldMessage(errors[path]);
-  return <>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}<ProfileFieldRemark path={path}/></>;
+  return (
+    <>
+      <FieldErrorText id={fieldId(path)}>{error}</FieldErrorText>
+      <ProfileFieldRemark path={path} />
+    </>
+  );
 }
 
-export function ProfileRowActions({
-  index,
-  count,
+/** Флажок прототипа (`label.mfr-check` с нативным `input[type=checkbox]`, PP:519). */
+export function ProfileCheck({
+  id,
+  label,
+  checked,
   disabled,
-  onMove,
-  onRemove,
+  onChange,
+  hint,
 }: {
-  index: number;
-  count: number;
-  disabled: boolean;
-  onMove: (to: number) => void;
-  onRemove: () => void;
+  id: string;
+  label: ReactNode;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+  hint?: ReactNode;
 }) {
-  const t = useTranslations("profileEditor");
   return (
-    <div className="flex gap-1">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        disabled={disabled || index === 0}
-        aria-label={t("moveUp")}
-        onClick={() => onMove(index - 1)}
-      >
-        <ArrowUpIcon />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        disabled={disabled || index === count - 1}
-        aria-label={t("moveDown")}
-        onClick={() => onMove(index + 1)}
-      >
-        <ArrowDownIcon />
-      </Button>
-      <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={t("remove")} onClick={onRemove}>
-        <Trash2Icon />
-      </Button>
-    </div>
+    <label className="mfr-check" htmlFor={id}>
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <span>
+        {label}
+        {hint ? <small className="block text-xs text-slate-500">{hint}</small> : null}
+      </span>
+    </label>
   );
 }

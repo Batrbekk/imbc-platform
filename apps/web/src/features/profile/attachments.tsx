@@ -1,85 +1,76 @@
 import { StaffFilePreview } from "./staff-file-preview";
 import { ProfileEntryFiles } from "./entry-activity";
-import { ProfileFieldRemark, ProfileReviewNote } from "./review-notes";
+import { ProfileFieldRemark, ProfileReviewNote, useRejectedItem } from "./review-notes";
 import { ALLOWED_FILE_TYPES, profileUploadSchema, type ProfileFile, type ProfileUploadTarget } from "@imbc/contracts";
-import { DownloadIcon, LoaderCircleIcon, UploadIcon } from "lucide-react";
 import { useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { FieldError } from "@/components/ui/field";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { isOwnProfileScopeCurrent, useOwnProfileScope } from "./scope";
 import { cn } from "@/lib/utils";
 import { ProfileUnsavedUploads, ProfileUploadActivity } from "./upload-activity";
-import { canDownloadFile, fileAvailabilityKey } from "./file-capabilities";
+import { canDownloadFile } from "./file-capabilities";
 import { useProfileFieldId, useFieldMessage } from "./form-data";
-import { ProfileRowActions } from "./form-fields";
 import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
+import { Badge } from "@/portal/ui/badge";
+import { FilePicker } from "@/portal/ui/file-picker";
+import { FieldErrorText } from "@/portal/ui/field";
+import { Icon } from "@/portal/ui/icon";
+import { FileActions, ProfileFileLine, useFileMeta } from "./file-line";
+import { Note } from "./profile-card";
 import type { SectionFieldErrors } from "./section-draft";
 
-/** New uploads stay in the local draft until Save; frozen attachments always use the captured section DTO. */
-export function ProfileAttachments({
+const FAILURES = [
+  "gallery_limit",
+  "file_too_large",
+  "file_type_not_allowed",
+  "file_type_mismatch",
+  "file_structure_unsupported",
+  "file_encrypted",
+  "file_too_complex",
+  "file_has_attachments",
+  "upload_parallel_limit",
+  "upload_busy",
+  "storage_unavailable",
+  "file_content_unavailable",
+  "file_content_corrupt",
+  "profile_locked",
+  "validation",
+];
+
+export const profileUploadAccept = (purpose: ProfileUploadTarget["purpose"]) =>
+  purpose === "company_logo" || purpose === "production_photo"
+    ? ".png,.jpg,.jpeg"
+    : [...Object.values(ALLOWED_FILE_TYPES).map((extension) => `.${extension}`), ".jpeg"].join(",");
+
+/**
+ * Загрузка файла раздела (MAN-40): файл уходит на сервер сразу, а к разделу привязывается только «Сохранить черновик».
+ * Общая для поля файлов и строк документов: состояние загрузки, ошибки, известные файлы и несохранённые загрузки.
+ */
+export function useProfileUpload({
   target,
-  path,
-  label,
   ids,
   files,
   onChange,
   disabled,
-  errors,
   multiple = true,
   maxFiles,
-  renderRows,
-  renderFile,
-  staff,
-  uploadLabel,
-  card = false,
-  className,
-  nameInFile = false,
 }: {
   target: ProfileUploadTarget;
-  path: string;
-  label: string;
   ids: readonly string[];
   files: readonly ProfileFile[];
   onChange: (ids: string[]) => void;
   disabled: boolean;
-  errors: SectionFieldErrors;
   multiple?: boolean;
   maxFiles?: number;
-  renderRows?: (rows: { id: string; item: ReactNode }[]) => ReactNode;
-  renderFile?: (id: string, file: ProfileFile | undefined) => ReactNode;
-  staff?: boolean;
-  uploadLabel?: string;
-  card?: boolean;
-  /** Ячейка сетки формы, например `formGridFull` (зона загрузки — на всю ширину). */
-  className?: string;
-  /** Имя файла уже показано в `renderFile` (плитка снимка): строка не повторяет его (A-30). */
-  nameInFile?: boolean;
 }) {
-  const Header = card ? "header" : "div";
-  const fieldId = useProfileFieldId();
   const t = useTranslations("profileAttachments");
-  const workspace = useTranslations("manufacturerProfileWorkspace");
   const scope = useOwnProfileScope();
   const cache = useQueryClient();
   const reportActivity = useContext(ProfileUploadActivity),
     reportUnsaved = useContext(ProfileUnsavedUploads),
     activityId = useId();
-  const editor = useTranslations("profileEditor");
-  const format = useFormat();
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const replaceId = useRef<string | null>(null);
-  function choose(id: string | null = null) {
-    if (!input.current) return;
-    replaceId.current = id;
-    input.current.multiple = multiple && id === null;
-    input.current.click();
-  }
   const [uploads, setUploads] = useState<Record<string, ProfileFile>>({});
   const [uploading, setUploading] = useState(false);
   useLayoutEffect(() => {
@@ -98,7 +89,6 @@ export function ProfileAttachments({
       mounted.current = false;
     };
   }, []);
-  const error = useFieldMessage(errors[path]);
   const entries = useContext(ProfileEntryFiles);
   const localFiles = { ...entries?.files, ...uploads };
   const known = new Map(Object.values(localFiles).map((file) => [file.fileId, file]));
@@ -111,20 +101,17 @@ export function ProfileAttachments({
     reportUnsaved(activityId, hasUnsaved);
     return () => reportUnsaved(activityId, false);
   }, [reportUnsaved, activityId, hasUnsaved]);
-  async function upload(selected: FileList | null) {
-    if (!selected?.length || disabled || uploading || !scope.allowed || window.matchMedia(SMALL_SCREEN_QUERY).matches)
+  async function upload(selected: readonly File[], replacing: string | null = null) {
+    if (!selected.length || disabled || uploading || !scope.allowed || window.matchMedia(SMALL_SCREEN_QUERY).matches)
       return;
-    const replacing = replaceId.current;
-    replaceId.current = null;
     if (maxFiles && !replacing && current.current.ids.length + selected.length > maxFiles) {
       setFailure("gallery_limit");
-      if (input.current) input.current.value = "";
       return;
     }
     setUploading(true);
     setFailure(null);
     try {
-      for (const file of Array.from(selected)) {
+      for (const file of selected) {
         if (window.matchMedia(SMALL_SCREEN_QUERY).matches || !isOwnProfileScopeCurrent(cache, scope.identity)) break;
         const form = new FormData();
         form.append("file", file);
@@ -150,156 +137,228 @@ export function ProfileAttachments({
         setFailure(cause instanceof ApiError ? cause.code : "internal");
     } finally {
       if (mounted.current) setUploading(false);
-      if (input.current) input.current.value = "";
     }
   }
-  const failureKey =
-    failure &&
-    [
-      "gallery_limit",
-      "file_too_large",
-      "file_type_not_allowed",
-      "file_type_mismatch",
-      "file_structure_unsupported",
-      "file_encrypted",
-      "file_too_complex",
-      "file_has_attachments",
-      "upload_parallel_limit",
-      "upload_busy",
-      "storage_unavailable",
-      "file_content_unavailable",
-      "file_content_corrupt",
-      "profile_locked",
-      "validation",
-    ].includes(failure)
-      ? failure
-      : "internal";
-  const list = ids.map((id, index) => {
+  const failureText = failure ? t(`error.${FAILURES.includes(failure) ? failure : "internal"}`) : null;
+  return {
+    upload,
+    uploading,
+    failure,
+    failureText,
+    known,
+    isUnsaved: (id: string) => hasUnsaved && unsaved.includes(id),
+    accept: profileUploadAccept(target.purpose),
+  };
+}
+
+/** New uploads stay in the local draft until Save; frozen attachments always use the captured section DTO. */
+export function ProfileAttachments({
+  target,
+  path,
+  label,
+  ids,
+  files,
+  onChange,
+  disabled,
+  errors,
+  multiple = true,
+  maxFiles,
+  renderRows,
+  renderFile,
+  staff,
+  uploadLabel,
+  card = false,
+  className,
+  nameInFile = false,
+  required = false,
+}: {
+  target: ProfileUploadTarget;
+  path: string;
+  label: string;
+  ids: readonly string[];
+  files: readonly ProfileFile[];
+  onChange: (ids: string[]) => void;
+  disabled: boolean;
+  errors: SectionFieldErrors;
+  multiple?: boolean;
+  maxFiles?: number;
+  renderRows?: (rows: { id: string; item: ReactNode }[]) => ReactNode;
+  renderFile?: (id: string, file: ProfileFile | undefined) => ReactNode;
+  staff?: boolean;
+  uploadLabel?: string;
+  card?: boolean;
+  /** Ячейка сетки формы, например `formGridFull` (зона загрузки — на всю ширину). */
+  className?: string;
+  /** Имя файла уже показано в `renderFile` (плитка снимка): строка не повторяет его (A-30). */
+  nameInFile?: boolean;
+  /** SYS-06: маркер `*` у подписи. */
+  required?: boolean;
+}) {
+  const fieldId = useProfileFieldId();
+  const t = useTranslations("profileAttachments");
+  const workspace = useTranslations("manufacturerProfileWorkspace");
+  const view = useTranslations("profileView");
+  const editor = useTranslations("profileEditor");
+  const format = useFormat();
+  const meta = useFileMeta();
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const files$ = useProfileUpload({ target, ids, files, onChange, disabled, multiple, maxFiles });
+  const { known, uploading } = files$;
+  const error = useFieldMessage(errors[path]);
+  const rejected = useRejectedItem();
+  const list = ids.map((id) => {
     const file = known.get(id);
-    const state = fileAvailabilityKey(file);
+    const name = file?.originalName ?? t("unnamed");
+    const unsaved = files$.isUnsaved(id);
+    const flagged = rejected("file", file?.versionId, id);
+    const actions = (
+      <>
+        <FileActions
+          view={canDownloadFile(file) ? () => setPreviewId(id) : undefined}
+          name={name}
+          remove={disabled ? undefined : () => onChange(ids.filter((value) => value !== id))}
+          disabled={uploading}
+        />
+        {!disabled && (staff || !multiple) ? (
+          <FilePicker
+            id={`${fieldId(path)}-replace-${id}`}
+            label={view("replace")}
+            icon="upload-simple"
+            inputLabel={t("choose", { label: `${label}: ${name}` })}
+            accept={files$.accept}
+            busy={uploading}
+            onFiles={(selected) => void files$.upload(selected, id)}
+          />
+        ) : null}
+      </>
+    );
+    const extra = (
+      <>
+        <ProfileReviewNote kind="file" id={file?.versionId} objectId={id} />
+        {unsaved && <Note>{t("unsavedHint", { save: editor("save") })}</Note>}
+      </>
+    );
+    const badges = (
+      <>
+        {unsaved ? <Badge tone="warning" label={t("unsaved")} /> : null}
+        {file && !canDownloadFile(file) ? <Badge label={t("state.unavailable")} /> : null}
+      </>
+    );
     return {
       id,
-      item: (
-        <li key={id} className={staff ? "mfr-staff-file flex-wrap" : "space-y-2 rounded-md border p-3"}>
+      item: staff ? (
+        // PP:503 `staffDocuments`: имя файла слева, действия справа.
+        <li key={id} className={cn("mfr-staff-file flex-wrap", flagged && "mfr-row-flagged")} data-profile-item={id}>
           {renderFile?.(id, file)}
-          <ProfileReviewNote kind="file" id={file?.versionId} objectId={id} />
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0 flex-1 space-y-1">
-              {nameInFile ? null : (
-                <p className="mfr-file-name break-all text-sm font-medium">{file?.originalName ?? t("unnamed")}</p>
-              )}
-              <p className="text-xs text-muted-foreground">
-                {file?.byteSize != null
-                  ? t("size", { size: format.number(file.byteSize / 1024 / 1024) })
-                  : t("sizeUnknown")}{" "}
-                · {format.dateTime(file?.uploadedAt)}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {hasUnsaved && unsaved.includes(id) && <Badge variant="outline">{t("unsaved")}</Badge>}
-              <Badge variant="secondary">{t(`state.${state}`)}</Badge>
-            </div>
+          <span className="mfr-file-name">
+            <Icon name="file-text" />
+            <span>{name}</span>
+          </span>
+          <div className="mfr-action-row">
+            {badges}
+            {actions}
           </div>
-          {hasUnsaved && unsaved.includes(id) && (
-            <p className="text-xs text-muted-foreground">{t("unsavedHint", { save: editor("save") })}</p>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {staff && canDownloadFile(file) && (
-              <Button type="button" size="sm" variant="outline" onClick={() => setPreviewId(id)}>
-                {workspace("rowView")}
-              </Button>
-            )}
-            {canDownloadFile(file) && file && (
-              <a
-                className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-                href={`/api/v1/files/${id}/content?version=${file.versionNumber}`}
-              >
-                <DownloadIcon />
-                {t("download", { version: format.number(file.versionNumber) })}
-              </a>
-            )}
-            {staff && !disabled && (
-              <Button type="button" variant="outline" size="sm" disabled={uploading} onClick={() => choose(id)}>
-                {t("replace")}
-              </Button>
-            )}
-            {!disabled && (
-              <ProfileRowActions
-                index={index}
-                count={ids.length}
-                disabled={uploading}
-                onMove={(to) => {
-                  const next = [...ids];
-                  next.splice(index, 1);
-                  next.splice(to, 0, id);
-                  onChange(next);
-                }}
-                onRemove={() => onChange(ids.filter((value) => value !== id))}
-              />
-            )}
+          <div className="mfr-file-extra">
+            <Note>{meta(file)}</Note>
+            {extra}
           </div>
+        </li>
+      ) : (
+        <li key={id}>
+          {renderFile?.(id, file)}
+          <ProfileFileLine
+            id={id}
+            title={nameInFile ? undefined : name}
+            details={[meta(file)]}
+            badge={badges}
+            actions={actions}
+            flagged={flagged}
+          >
+            {extra}
+          </ProfileFileLine>
         </li>
       ),
     };
   });
-  return (
-    <section
-      id={fieldId(path)}
-      aria-label={label}
-      className={cn(card ? "profile-card mfr-card" : staff ? "mfr-staff-upload" : "space-y-3 rounded-lg border p-4", className)}
-    >
-      <Header className={card ? "profile-card-header" : "flex flex-wrap items-center justify-between gap-3"}>
-        <h3 className={card ? undefined : "text-sm font-medium"}>{label}</h3>
-        {!disabled && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={uploading || (maxFiles !== undefined && ids.length >= maxFiles)}
-            onClick={() => choose()}
-          >
-            {uploading ? <LoaderCircleIcon className="animate-spin" /> : <UploadIcon />}
-            {uploading ? t("uploading") : !multiple && ids.length ? t("replace") : (uploadLabel ?? t("upload"))}
-          </Button>
-        )}
-      </Header>
-      <div className={card ? "profile-card-body space-y-3" : "contents"}>
-      <input
-        ref={input}
-        type="file"
-        className="sr-only"
-        aria-label={t("choose", { label })}
-        accept={
-          target.purpose === "company_logo" || target.purpose === "production_photo"
-            ? ".png,.jpg,.jpeg"
-            : [...Object.values(ALLOWED_FILE_TYPES).map((extension) => `.${extension}`), ".jpeg"].join(",")
-        }
-        multiple={multiple}
-        disabled={disabled || uploading}
-        onChange={(event) => void upload(event.target.files)}
-      />
-      {!disabled && (
-        <p className="text-xs text-muted-foreground">
-          {target.purpose === "production_photo"
-            ? t("imageHint")
-            : target.purpose === "company_logo"
-              ? workspace("logoHint")
-              : t("hint", { size: format.number(25) })}
-        </p>
-      )}
-      <ProfileFieldRemark path={path}/>
-      {!ids.length && !renderRows && <p className="text-sm text-muted-foreground">{t("empty")}</p>}
-      {renderRows ? renderRows(list) : <ul className="space-y-3">{list.map(({ item }) => item)}</ul>}
-      {staff && previewId && ids.includes(previewId) && known.has(previewId) && (
+  const canAdd = !disabled && (multiple || ids.length === 0) && !(maxFiles !== undefined && ids.length >= maxFiles);
+  const picker = canAdd ? (
+    <FilePicker
+      id={`${fieldId(path)}-input`}
+      label={uploadLabel ?? t("upload")}
+      icon="upload-simple"
+      inputLabel={t("choose", { label })}
+      accept={files$.accept}
+      multiple={multiple}
+      busy={uploading}
+      invalid={Boolean(error)}
+      describedBy={error ? `${fieldId(path)}-error` : undefined}
+      onFiles={(selected) => void files$.upload(selected)}
+    />
+  ) : null;
+  const hint = disabled
+    ? null
+    : target.purpose === "production_photo"
+      ? t("imageHint")
+      : target.purpose === "company_logo"
+        ? workspace("logoHint")
+        : t("hint", { size: format.number(25) });
+  const body = (
+    <>
+      {hint ? <Note>{hint}</Note> : null}
+      <ProfileFieldRemark path={path} />
+      {!ids.length && !renderRows && <Note>{t("empty")}</Note>}
+      {renderRows ? renderRows(list) : list.length ? <ul className="mfr-file-list">{list.map(({ item }) => item)}</ul> : null}
+      {previewId && ids.includes(previewId) && known.has(previewId) && (
         <StaffFilePreview file={known.get(previewId)!} onClose={() => setPreviewId(null)} />
       )}
-      {error && <FieldError>{errors[path] === "gallery_limit" ? t("error.gallery_limit") : error}</FieldError>}
-      {failure && (
-        <p role="alert" className="text-sm text-destructive">
-          {t(`error.${failureKey}`)}
+      <FieldErrorText id={fieldId(path)}>
+        {error ? (errors[path] === "gallery_limit" ? t("error.gallery_limit") : error) : null}
+      </FieldErrorText>
+      {files$.failureText && (
+        <p role="alert" className="field-error-text text-xs text-red-700">
+          {files$.failureText}
         </p>
       )}
-      </div>
-    </section>
+    </>
+  );
+  const title = (
+    <>
+      {label}
+      {required && !disabled ? (
+        <span className="field-required-mark" aria-hidden="true">
+          {" *"}
+        </span>
+      ) : null}
+    </>
+  );
+  if (card)
+    return (
+      <section id={fieldId(path)} aria-label={label} className={cn("profile-card mfr-card", className)}>
+        <header className="profile-card-header">
+          <div>
+            <h3>{title}</h3>
+          </div>
+          {picker}
+        </header>
+        <div className="profile-card-body">{body}</div>
+      </section>
+    );
+  if (staff)
+    return (
+      <section id={fieldId(path)} aria-label={label} className={cn("mfr-staff-upload", className)}>
+        <header>
+          <h4>{title}</h4>
+        </header>
+        {body}
+        {picker}
+      </section>
+    );
+  // В окне записи поле файла — `F.field(label, input)` прототипа: подпись, кнопка выбора, строки файлов.
+  return (
+    <div id={fieldId(path)} role="group" aria-label={label} className={cn("form-field space-y-2", className)}>
+      <span className="block text-[13px] font-medium text-slate-800">{title}</span>
+      {picker}
+      {body}
+    </div>
   );
 }

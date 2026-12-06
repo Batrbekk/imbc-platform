@@ -1,8 +1,7 @@
 import type { ProfileFile } from "@imbc/contracts";
-import { PlusIcon } from "lucide-react";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/portal/ui/button";
 import { Panel } from "@/portal/ui/panel";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
@@ -15,6 +14,15 @@ import { useFocusFirstInvalid } from "@/portal/ui/field-a11y";
 import type { SectionFieldErrors } from "./section-draft";
 
 type Member<T> = { id: string; row: T; index: number };
+/** Действия строки для своей разметки списка (`list`): те же окна просмотра, правки и удаления. */
+export type RecordListActions<T> = {
+  view: (item: Member<T>) => void;
+  edit: (item: Member<T>) => void;
+  remove: (item: Member<T>) => void;
+  /** Файлы, загруженные в окне записи и ещё не сохранённые с разделом. */
+  files: Record<string, ProfileFile>;
+  hasErrors: (item: Member<T>) => boolean;
+};
 type Mode = "view" | "edit" | "add" | "remove";
 type Active<T> = Member<T> & { mode: Mode; original: T };
 export function RecordEditor<T>({
@@ -43,6 +51,11 @@ export function RecordEditor<T>({
   wide = false,
   icon,
   formClassName,
+  list,
+  action,
+  footer,
+  flagged = false,
+  cardId,
 }: {
   title: string;
   hint?: string;
@@ -79,6 +92,16 @@ export function RecordEditor<T>({
   icon?: string;
   /** Классы формы окна, по умолчанию сетка в две колонки (`formGridClass(2)`). */
   formClassName?: string;
+  /** Своя разметка списка вместо таблицы (строки файлов `.mfr-file` документов и сертификатов, PP:473). */
+  list?: (members: Member<T>[], actions: RecordListActions<T>) => ReactNode;
+  /** Плашка в шапке карточки рядом с кнопкой добавления (`card(title, body, action)`). */
+  action?: ReactNode;
+  /** Содержимое карточки под списком (например, флажок «У меня нет этого сертификата»). */
+  footer?: ReactNode;
+  /** MAN-44: содержимое карточки возвращено SME на доработку — жёлтая рамка `.mfr-flagged`. */
+  flagged?: boolean;
+  /** Якорь карточки для ссылок «Не заполнено». */
+  cardId?: string;
 }) {
   const w = useTranslations("manufacturerProfileWorkspace"),
     t = useTranslations("profileEditor"),
@@ -205,10 +228,10 @@ export function RecordEditor<T>({
   const issues = (index: number) =>
     Object.keys(errors).some((k) => k === `${path}.${index}` || k.startsWith(`${path}.${index}.`));
   const Heading = subsection ? "h4" : "h3";
-  return (
+  const card = (
     <section
       // Подсписок (площадки) — цель ссылки «Не заполнено» на группу (`#profile-sites`).
-      id={subsection ? fieldId(path) : undefined}
+      id={subsection ? fieldId(path) : cardId}
       className={subsection ? "mfr-record-subsection" : "profile-card mfr-card"}
       aria-labelledby={id + "-title"}
     >
@@ -217,22 +240,29 @@ export function RecordEditor<T>({
           <Heading id={id + "-title"}>{title}</Heading>
           {hint && <p className={subsection ? "section-subtitle" : "text-sm text-muted-foreground"}>{hint}</p>}
         </div>
+        {action}
         {create && addLabel && !disabled && (
           <Button
-            type="button"
-            variant="outline"
+            small
+            icon="plus"
+            label={addLabel}
             onClick={() => {
               const row = create();
               show("add", { id: "new", row, index: count });
             }}
-          >
-            <PlusIcon />
-            {addLabel}
-          </Button>
+          />
         )}
       </header>
       <div className={subsection ? "mfr-record-subsection-body" : "profile-card-body"}>
-        {!members.length ? (
+        {list ? (
+          list(members, {
+            view: (item) => show("view", item),
+            edit: (item) => show(disabled ? "view" : "edit", item),
+            remove: (item) => show("remove", item),
+            files,
+            hasErrors: (item) => issues(item.index),
+          })
+        ) : !members.length ? (
           <p className="text-sm text-muted-foreground">{empty}</p>
         ) : small ? (
           <MobileCardList label={title}>
@@ -271,14 +301,7 @@ export function RecordEditor<T>({
                     <td className="row-actions-cell text-right">
                       {menu(item)}
                       {issues(item.index) && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => show(disabled ? "view" : "edit", item)}
-                        >
-                          {w("rowErrors")}
-                        </Button>
+                        <Button small label={w("rowErrors")} onClick={() => show(disabled ? "view" : "edit", item)} />
                       )}
                     </td>
                   </tr>
@@ -287,6 +310,7 @@ export function RecordEditor<T>({
             </table>
           </div>
         )}
+        {footer}
       </div>
       {active && (
         <Panel
@@ -298,25 +322,20 @@ export function RecordEditor<T>({
           onClose={close}
           footer={
             <>
-              <Button type="button" variant="outline" data-fa="panel-close">
-                {active.mode === "view" ? ui("close") : ui("cancel")}
-              </Button>
+              <Button label={active.mode === "view" ? ui("close") : ui("cancel")} data-fa="panel-close" />
               {editing && (
-                <Button type="submit" form={id + "-form"} disabled={uploadIds.size > 0}>
-                  {w("rowApply")}
-                </Button>
+                <Button primary type="submit" form={id + "-form"} disabled={uploadIds.size > 0} label={w("rowApply")} />
               )}
               {active.mode === "remove" && remove && !disabled && (
                 <Button
-                  type="button"
-                  variant="destructive"
+                  danger
+                  icon="trash"
+                  label={t("remove")}
                   onClick={() => {
                     remove(active.id);
                     close();
                   }}
-                >
-                  {t("remove")}
-                </Button>
+                />
               )}
             </>
           }
@@ -345,5 +364,12 @@ export function RecordEditor<T>({
         </Panel>
       )}
     </section>
+  );
+  return flagged ? (
+    <div className="mfr-flagged" data-feedback="">
+      {card}
+    </div>
+  ) : (
+    card
   );
 }

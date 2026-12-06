@@ -2871,7 +2871,9 @@
     "saveDraft": "Save draft",
     "send": "Submit for review",
     "resend": "Resubmit",
-    "edit": "Edit profile"
+    "edit": "Edit profile",
+    "smeComment": "IMBC specialist feedback",
+    "sectionReturned": "The section was returned for revision without a comment."
   },
   "profileView": {
     "description": "About the company",
@@ -2986,7 +2988,13 @@
     "show": "Show",
     "hide": "Hide",
     "productType": "Product type",
-    "englishName": "English name"
+    "englishName": "English name",
+    "replace": "Replace",
+    "delete": "Delete",
+    "deleteNamed": "Delete {name}",
+    "upload": "Upload file",
+    "unsaved": "Not saved",
+    "absenceHint": "This declares absence and does not confirm certification"
   },
   "manufacturerNda": {
     "open": "Open the agreement",
@@ -6276,5 +6284,11 @@
     "candidate": "Submission version",
     "verified": "Verified version",
     "missing": "No data submitted"
+  },
+  "fileSize": {
+    "bytes": "{size} B",
+    "kb": "{size} KB",
+    "mb": "{size} MB",
+    "unknown": "Size unavailable"
   }
 }

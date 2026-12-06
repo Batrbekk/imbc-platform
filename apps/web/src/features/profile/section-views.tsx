@@ -18,7 +18,7 @@ import {
   type ProductsRead,
   type ProfileFile,
 } from "@imbc/contracts";
-import { useContext, useId, useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
 import { Badge } from "@/portal/ui/badge";
@@ -31,6 +31,7 @@ import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { formatPhone } from "@/portal/ui/validate";
 import { DocumentArchive } from "./document-archive";
+import { ProfileCard as Card, ProfileNotice as Notice, Note } from "./profile-card";
 import { commodityTypeLabel } from "./commodity-label";
 import { canDownloadFile } from "./file-capabilities";
 import { useProfileChoices } from "./form-data";
@@ -42,46 +43,6 @@ import { ProfileEditModeContext } from "./workspace-state";
 
 type Locale = "en" | "ru" | "kk";
 const useView = () => useTranslations("profileView");
-
-/** `card(title, body, action, description)` (PP:351). */
-function Card({
-  title,
-  description,
-  action,
-  children,
-}: {
-  title: ReactNode;
-  description?: ReactNode;
-  action?: ReactNode;
-  children?: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section className="profile-card mfr-card" aria-labelledby={id}>
-      <header className="profile-card-header">
-        <div>
-          <h3 id={id}>{title}</h3>
-          {description ? <p className="section-subtitle">{description}</p> : null}
-        </div>
-        {action}
-      </header>
-      <div className="profile-card-body">{children}</div>
-    </section>
-  );
-}
-/** `alert(title, message)` (PP:348). */
-function Notice({ title, text }: { title: ReactNode; text?: ReactNode }) {
-  return (
-    <div className="mfr-notice">
-      <Icon name="info" />
-      <div>
-        <p>{title}</p>
-        {text ? <p className="section-subtitle">{text}</p> : null}
-      </div>
-    </div>
-  );
-}
-const Note = ({ children }: { children: ReactNode }) => <p className="section-subtitle">{children}</p>;
 
 /** Просмотр сохранённого файла в панели (`manufacturer-profile-file`, PP:950) — тот же просмотрщик, что в форме. */
 function useFileViewer() {

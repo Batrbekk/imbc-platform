@@ -26,6 +26,13 @@ export type ChoicePanelProps = {
    * в новости) — показать это состояние над ними, а не выдавать служебный вариант за совпадение.
    */
   notFound?: string;
+  /**
+   * Поиск на сервере (длинные справочники профиля: ТН ВЭД, КПВЭД, типы оборудования): строку поиска ведёт вызывающий
+   * код, список приходит готовым и не фильтруется и не сортируется здесь.
+   */
+  remoteSearch?: { value: string; onChange: (value: string) => void };
+  /** Закреплённый низ списка (переход по страницам справочника); не прокручивается вместе с вариантами. */
+  footer?: ReactNode;
 };
 
 /** Открытый список из `F.actions['choice-open']` и `choiceItems`: поиск (необязательно), заголовок и варианты. */
@@ -42,12 +49,20 @@ export function ChoicePanel(props: ChoicePanelProps) {
     filterLabels,
     markers,
     notFound,
+    remoteSearch,
+    footer,
   } = props;
   const t = useTranslations("portal.ui");
   const locale = useLocale();
-  const [query, setQuery] = useState("");
+  const [localQuery, setLocalQuery] = useState("");
+  const query = remoteSearch ? remoteSearch.value : localQuery;
+  const setQuery = remoteSearch ? remoteSearch.onChange : setLocalQuery;
   const panel = useRef<HTMLDivElement>(null);
-  const items = sortedOptions(options, locale, query);
+  // «Не указано» (пустое значение необязательного поля) остаётся первым, пока нет запроса.
+  const blank = query.trim() ? [] : options.filter((option) => option.value === "");
+  const items = remoteSearch
+    ? options
+    : [...blank, ...sortedOptions(options.filter((option) => option.value !== ""), locale, query)];
   const anchorWidth = anchor?.offsetWidth ?? 0;
   // Список не уже своей кнопки (01.12.2026: «выпадающие списки совпадают по ширине с полем»). Прототип ограничивал
   // список без `fieldPopover` 360 px, и у растянутого поля формы (роль в «Пригласить пользователя») он был уже поля.
@@ -139,6 +154,8 @@ export function ChoicePanel(props: ChoicePanelProps) {
                 className="choice-option"
                 role="option"
                 aria-selected={selected}
+                disabled={option.disabled}
+                aria-disabled={option.disabled || undefined}
                 data-fa="choice-select"
                 data-fv={JSON.stringify([anchor?.id, String(option.value)])}
                 onClick={() => onSelect(String(option.value))}
@@ -161,6 +178,7 @@ export function ChoicePanel(props: ChoicePanelProps) {
           {notFound ?? t("noResults")}
         </p>
       )}
+      {footer}
     </PopoverPanel>
   );
 }

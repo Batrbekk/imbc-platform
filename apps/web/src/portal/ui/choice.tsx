@@ -23,6 +23,9 @@ export type ChoiceProps = Omit<ChoicePanelProps, "anchor" | "options" | "value" 
   name?: string;
   /** Дополнительный класс кнопки: `filter-btn sort-control`. */
   extraClass?: string;
+  /** SYS-06: поле формы с ошибкой — `aria-invalid` и связь с текстом ошибки под полем. */
+  invalid?: boolean;
+  describedBy?: string;
 };
 
 /** `F.choice`: кнопка `.filter-btn` и список выбора значения. */
@@ -37,6 +40,8 @@ export function Choice({
   iconSvg,
   name,
   extraClass,
+  invalid,
+  describedBy,
   ...panel
 }: ChoiceProps) {
   const [open, setOpen] = useState(false);
@@ -60,6 +65,8 @@ export function Choice({
         aria-expanded={open}
         title={aria}
         aria-label={aria}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         onClick={() => setOpen((was) => !was)}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {

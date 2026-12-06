@@ -5,12 +5,14 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { useFormat } from "@/i18n/format";
 import { cn } from "@/lib/utils";
+import { useFileSizeLabel } from "@/lib/file-size";
 import { canDownloadFile, fileAvailabilityKey } from "@/features/profile/file-capabilities";
 
 /** A pure exact-evidence presenter: the caller supplies the selected or historical pin. */
 export function SurveyReport({ file, label }: { file: ProfileFile | null; label: string }) {
   const t = useTranslations("profileAttachments"),
-    format = useFormat();
+    format = useFormat(),
+    size = useFileSizeLabel();
   const available = canDownloadFile(file),
     state = fileAvailabilityKey(file);
   return (
@@ -22,9 +24,7 @@ export function SurveyReport({ file, label }: { file: ProfileFile | null; label:
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">{t(`state.${state}`)}</Badge>
             <p className="text-xs text-muted-foreground">
-              {file.byteSize !== null
-                ? t("size", { size: format.number(file.byteSize / 1024 / 1024) })
-                : t("sizeUnknown")}{" "}
+              {size(file.byteSize)}{" "}
               · {format.dateTime(file.uploadedAt)}
             </p>
           </div>

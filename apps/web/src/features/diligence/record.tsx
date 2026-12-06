@@ -7,22 +7,22 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useFormat } from "@/i18n/format";
+import { useFileSizeLabel } from "@/lib/file-size";
 import { canDownloadFile, fileAvailabilityKey } from "@/features/profile/file-capabilities";
 import { diligenceReportUrl } from "./api";
 
 export function DiligenceReport({ file, label }: { file: ProfileFile | null; label: string }) {
   const t = useTranslations("diligence"),
     files = useTranslations("profileAttachments"),
-    format = useFormat();
+    format = useFormat(),
+    size = useFileSizeLabel();
   if (!file) return null;
   return (
     <section aria-label={label} className="min-w-0 space-y-2 rounded-lg border p-3">
       <p className="whitespace-pre-wrap wrap-anywhere text-sm font-medium">{file.originalName ?? label}</p>
       <Badge variant="secondary">{files(`state.${fileAvailabilityKey(file)}`)}</Badge>
       <p className="text-xs text-muted-foreground">
-        {file.byteSize !== null
-          ? files("size", { size: format.number(file.byteSize / 1024 / 1024) })
-          : files("sizeUnknown")}{" "}
+        {size(file.byteSize)}{" "}
         · {format.dateTime(file.uploadedAt)}
       </p>
       {canDownloadFile(file) && (

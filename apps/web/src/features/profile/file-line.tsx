@@ -1,0 +1,96 @@
+/**
+ * Строка файла профиля — разметка прототипа `.mfr-file` (PP:473 `fileList`, PP:469 `fileActions`):
+ * значок, название, примечания (имя файла, размер, дата), плашка и действия «Просмотреть», «Заменить», «Удалить».
+ * Замечание владельца 06.12.2026: строка файла — имя, размер, дата, действия; одна строка на файл, без вложенных карточек.
+ */
+import type { ProfileFile } from "@imbc/contracts";
+import type { ReactNode } from "react";
+import { useTranslations } from "use-intl";
+
+import { useFormat } from "@/i18n/format";
+import { useFileSizeLabel } from "@/lib/file-size";
+import { Button, GhostButton } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
+
+import { Note } from "./profile-card";
+
+export function ProfileFileLine({
+  id,
+  title,
+  details = [],
+  badge,
+  actions,
+  children,
+  flagged = false,
+}: {
+  id?: string;
+  title?: ReactNode;
+  details?: ReactNode[];
+  badge?: ReactNode;
+  actions?: ReactNode;
+  /** Под строкой на всю ширину: замечание SME, ошибка, подсказка о несохранённом файле. */
+  children?: ReactNode;
+  /** MAN-44: файл или запись возвращены SME на доработку — строка подсвечена, как `mfr-row-flagged`. */
+  flagged?: boolean;
+}) {
+  return (
+    <div className={flagged ? "mfr-file mfr-row-flagged" : "mfr-file"} data-profile-item={id}>
+      <span className="mfr-file-icon">
+        <Icon name="file-text" />
+      </span>
+      <div className="min-w-0">
+        {title ? <b className="break-words">{title}</b> : null}
+        {details.filter(Boolean).map((detail, index) => (
+          <Note key={index}>{detail}</Note>
+        ))}
+        {badge}
+      </div>
+      {actions ? <div className="mfr-action-row">{actions}</div> : null}
+      {children ? <div className="mfr-file-extra">{children}</div> : null}
+    </div>
+  );
+}
+
+/** «12 КБ · 05.12.2026»: размер общим форматом и дата загрузки. */
+export function useFileMeta() {
+  const size = useFileSizeLabel();
+  const format = useFormat();
+  return (file: Pick<ProfileFile, "byteSize" | "uploadedAt"> | null | undefined) =>
+    file ? [size(file.byteSize), format.date(file.uploadedAt)].join(" · ") : null;
+}
+
+/** Действия строки файла (`fileActions`, PP:469): «Просмотреть», «Заменить» и значок корзины. */
+export function FileActions({
+  view,
+  replace,
+  remove,
+  replaceLabel,
+  name,
+  disabled = false,
+}: {
+  view?: () => void;
+  replace?: () => void;
+  remove?: () => void;
+  replaceLabel?: string;
+  /** Имя строки для доступного названия корзины. */
+  name?: string;
+  disabled?: boolean;
+}) {
+  const t = useTranslations("profileView");
+  return (
+    <>
+      {view ? <Button small icon="eye" label={t("view")} onClick={view} /> : null}
+      {replace ? (
+        <Button small icon="upload-simple" label={replaceLabel ?? t("replace")} disabled={disabled} onClick={replace} />
+      ) : null}
+      {remove ? (
+        <GhostButton
+          icon="trash"
+          label={name ? t("deleteNamed", { name }) : t("delete")}
+          disabled={disabled}
+          onClick={remove}
+        />
+      ) : null}
+    </>
+  );
+}
