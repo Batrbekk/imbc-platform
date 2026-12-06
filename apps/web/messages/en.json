@@ -2383,7 +2383,7 @@
     "unblock": "Unblock",
     "changeRole": "Change role",
     "changeRoleHint": "Open sessions end at once; the person signs in again with the new role.",
-    "changeEmail": "Change login email",
+    "changeEmail": "Change sign-in email",
     "changeEmailHint": "Open sessions end. The next sign-in sends a code to the new address.",
     "changeEmailInvitedHint": "The password email will be sent to the new address.",
     "changeEmailHintIdle": "The code at the next sign-in will go to the new address. No email is sent to it now: the account is inactive or blocked.",
@@ -2402,8 +2402,8 @@
     "unblocked": "{email} has been unblocked.",
     "unblockedInactive": "{email} has been unblocked. The account is inactive: the person restores access with “Forgot password?” on the sign-in page.",
     "unblockedInvited": "{email} has been unblocked. Send the invitation again if the earlier link has expired.",
-    "sendPasswordReset": "Send password reset link",
-    "passwordResetSent": "A password reset link has been sent to {email}.",
+    "sendPasswordReset": "Send password reset",
+    "passwordResetSent": "Password reset requested",
     "roleChanged": "The role of {email} has been changed.",
     "emailChanged": "The login email has been changed to {email}.",
     "fieldErrors": {
@@ -2459,7 +2459,9 @@
     "noAccountsInvite": "Invite a user into this organisation.",
     "manufacturersWithoutAccount": "{count, plural, one {{total} more manufacturer has no account — an account appears at registration.} other {{total} more manufacturers have no account — an account appears at registration.}}",
     "you": "You",
-    "dismiss": "Hide message"
+    "dismiss": "Hide message",
+    "blockBody": "This user will lose access to the portal",
+    "unblockBody": "This user will be able to sign in again"
   },
   "references": {
     "title": "Reference lists",
