@@ -143,6 +143,35 @@ describe('MAN-08 durable site identity and field ownership', () => {
     expect(plan.ownership[0]).toMatchObject({ addressOwner: 'e_ondiris', cityOwner: 'manufacturer' });
     expect(plan.bindings[0]).toMatchObject({ identityId: 'site-1', snapshotId: 'snapshot-b' });
   });
+  it('owner decision 06.12.2026: products of one registration share one site binding; different addresses are ambiguous', () => {
+    const shared = planMainSiteRefresh(
+      [site],
+      [siteOwner],
+      [binding],
+      [
+        { id: 'snapshot-c', registrationNumber: '0001', productionAddress: 'New factory' },
+        { id: 'snapshot-b', registrationNumber: '0001', productionAddress: 'New factory' },
+        { id: 'snapshot-d', registrationNumber: '0001', productionAddress: null },
+      ],
+      () => 'new-site',
+    );
+    expect(shared.issues).toEqual([]);
+    expect(shared.sites).toEqual([{ ...site, address: 'New factory' }]);
+    expect(shared.bindings).toEqual([{ registrationNumber: '0001', identityId: 'site-1', snapshotId: 'snapshot-b' }]);
+    const split = planMainSiteRefresh(
+      [site],
+      [siteOwner],
+      [binding],
+      [
+        { id: 'snapshot-b', registrationNumber: '0001', productionAddress: 'New factory' },
+        { id: 'snapshot-c', registrationNumber: '0001', productionAddress: 'Other factory' },
+      ],
+      () => 'new-site',
+    );
+    expect(split.issues).toEqual([{ code: 'source_site_ambiguous', registrationNumbers: ['0001'] }]);
+    expect(split.sites).toEqual([site]);
+    expect(split.bindings).toEqual([binding]);
+  });
   it('explicit address NULL remains a correction while source bindings follow immutable versions', () => {
     const cleared = { ...site, address: null };
     const owners = recordMainSiteSave([site], [cleared], [siteOwner]);

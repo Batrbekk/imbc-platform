@@ -22,6 +22,7 @@ import { SessionService } from '../modules/auth/session.service.js';
 import { ProfilesService } from '../modules/profiles/profiles.service.js';
 import { EOndirisWorkerModule } from '../modules/e-ondiris/e-ondiris-worker.module.js';
 import { EOndirisWorker } from '../modules/e-ondiris/worker.js';
+import { EOndirisReadScheduler } from '../modules/e-ondiris/read-scheduler.js';
 import { MainSourceWorkerModule } from '../modules/profiles/main-source-worker.module.js';
 import { MainSourceWorker } from '../modules/profiles/main-source-worker.js';
 import { DiligenceWorker } from '../modules/due-diligence/diligence-worker.js';
@@ -33,6 +34,8 @@ import { CooperationSchemaService } from '../modules/operator-cooperation/cooper
 import { ManufacturerOnboardingService } from '../modules/registration/onboarding.service.js';
 import {
   ADATA_QUEUE_OPTIONS,
+  E_ONDIRIS_DAILY_QUEUE_OPTIONS,
+  E_ONDIRIS_PROFILE_READ_QUEUE_OPTIONS,
   FILE_CLEANUP_QUEUE_OPTIONS,
   NOTIFY_QUEUE_OPTIONS,
   PLATFORM_TZ,
@@ -82,6 +85,7 @@ import { JobHandlers } from './handlers.service.js';
     KeycloakAdminService,
     SessionService,
     AdataScheduler,
+    EOndirisReadScheduler,
     AdataDispatcher,
     ProfilesService,
     ManufacturerOnboardingService,
@@ -189,6 +193,7 @@ export class WorkerModule implements OnApplicationBootstrap {
       [QUEUES.identitySync]: (d) => h.syncIdentity(d),
       [QUEUES.eOndirisDaily]: () => this.eOndiris.daily(),
       [QUEUES.eOndirisProfileRefresh]: () => this.eOndiris.refreshPending(),
+      [QUEUES.eOndirisProfileRead]: (d) => this.eOndiris.readProfile(d),
       [QUEUES.mainSourceRefresh]: () => this.mainSource.refreshPending(),
       [QUEUES.diligenceRefresh]: async () => {const result=await this.diligence.refreshPending();await this.journal.refreshPending();return result},
     };
@@ -198,7 +203,11 @@ export class WorkerModule implements OnApplicationBootstrap {
         queue,
         queue === QUEUES.adataPrefill
           ? ADATA_QUEUE_OPTIONS
-          : queue === QUEUES.fileCleanup
+          : queue === QUEUES.eOndirisProfileRead || queue === QUEUES.eOndirisDaily
+            ? queue === QUEUES.eOndirisDaily
+              ? E_ONDIRIS_DAILY_QUEUE_OPTIONS
+              : E_ONDIRIS_PROFILE_READ_QUEUE_OPTIONS
+            : queue === QUEUES.fileCleanup
             ? FILE_CLEANUP_QUEUE_OPTIONS
             : queue === QUEUES.notify
               ? NOTIFY_QUEUE_OPTIONS
@@ -226,6 +235,7 @@ export class WorkerModule implements OnApplicationBootstrap {
             queue === QUEUES.siteSurveyRefresh ||
             queue === QUEUES.eOndirisDaily ||
             queue === QUEUES.eOndirisProfileRefresh ||
+            queue === QUEUES.eOndirisProfileRead ||
             queue === QUEUES.mainSourceRefresh
             ? output
             : undefined;
@@ -236,7 +246,7 @@ export class WorkerModule implements OnApplicationBootstrap {
       });
     }
     for (const s of SCHEDULES) {
-      await this.boss.schedule(s.queue, s.cron, null, { tz: PLATFORM_TZ });
+      await this.boss.schedule(s.queue, s.cron, null, { tz: PLATFORM_TZ, ...s.job });
     }
     this.logger.log(`очередей: ${Object.keys(routes).length}, расписаний: ${SCHEDULES.length} (${PLATFORM_TZ})`);
   }
