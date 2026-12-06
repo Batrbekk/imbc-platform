@@ -1,7 +1,7 @@
 import { can, SECTION_KINDS, type Locale, type ProfileTier, type ReviewSubmitResult, type SectionKind } from "@imbc/contracts";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useBeforeUnload, useBlocker, useLocation } from "react-router";
+import { Link, useBeforeUnload, useBlocker, useLocation, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { Badge } from "@/portal/ui/badge";
@@ -10,7 +10,7 @@ import { buttonClass, Button as PortalButton } from "@/portal/ui/button";
 import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
 import { Panel } from "@/portal/ui/panel";
 import { PreviewContent } from "@/features/manufacturer-portal/preview";
-import { CatalogVisibilityNotice } from "@/features/diligence/visibility";
+import { readCatalogVisibility } from "@/features/diligence/api";
 import { reviewFieldTargets } from "@imbc/contracts";
 import { compareSection } from "./comparison";
 import { ReviewDiffCards } from "./diff-cards";
@@ -47,7 +47,9 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
   const me = useMe(),
     actor = me.data?.user,
     client = useQueryClient(),
-    location = useLocation();
+    location = useLocation(),
+    navigate = useNavigate(),
+    visibility = useTranslations("catalogVisibility");
   const allowed = actor?.role === "expert" && can(actor.role, "profile.verify") !== null;
   const from: unknown = (location.state as { from?: unknown } | null)?.from;
   const back = typeof from === "string" && (from === "/reviews" || from.startsWith("/reviews?")) ? from : "/reviews";
@@ -122,9 +124,8 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     mutationFn: ({ tier }: { tier?: ProfileTier; approve: boolean }) => reviewsApi.submit(assignmentId, tier),
     retry: false,
     onSuccess: (data, { approve }) => {
-      // js/sme-profile-review.js `resolve`: тост «Профиль опубликован» / «Замечания отправлены производителю».
-      toast(r(approve ? "approved" : "revised"));
       setClosed(data);
+      void announce(data, approve);
       setConfirm(null);
       void client.invalidateQueries({ queryKey: reviewKeys.queues });
       void client.invalidateQueries({ queryKey: reviewKeys.workbench(assignmentId), refetchType: "none" });
@@ -133,8 +134,38 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
       if (reviewAuthorityLost(error)) authorityLost(error);
     },
   });
+  /**
+   * js/sme-profile-review.js `resolve`: окно закрывается, эксперт возвращается к задачам, тост «Профиль опубликован» /
+   * «Замечания отправлены производителю». IMBC-11, REV-07: тот же тост говорит, видят ли компанию операторы, и при
+   * отсутствии или «красном» результате благонадёжности ведёт к его указанию — раньше это показывал экран результата.
+   */
+  const announce = async (data: ReviewSubmitResult, approve: boolean) => {
+    const result = r(approve ? "approved" : "revised"),
+      readable = actor?.organizationType === "imbc" && can(actor.role, "imbc_records.read") !== null;
+    const seen = readable ? await readCatalogVisibility(data.profileId).catch(() => null) : null;
+    if (!seen) return toast(result);
+    const settable =
+      actor?.role === "expert" &&
+      can(actor.role, "imbc_records.edit") !== null &&
+      (seen.hiddenReason === "no_diligence_result" || seen.hiddenReason === "diligence_red");
+    const state = seen.visibleToOperators
+      ? visibility("visible")
+      : `${visibility("hidden")}${seen.hiddenReason ? ` ${visibility(`reason.${seen.hiddenReason}`)}` : ""}`;
+    toast(t("resultToast", { result, visibility: state }), {
+      type: seen.visibleToOperators ? "success" : "warning",
+      important: !seen.visibleToOperators,
+      ...(settable && {
+        openLabel: visibility("setResult"),
+        open: () => void navigate(`/imbc/profiles/${data.profileId}/due-diligence`, { state: { from: back } }),
+      }),
+    });
+  };
   const dirty = Object.values(blockedKinds).some(Boolean),
     navigating = dirty || submit.isPending;
+  // js/sme-profile-review.js `back()`: после отправки результата — к списку задач (флоу прототипа).
+  useEffect(() => {
+    if (closed && !submit.isPending) void navigate(back);
+  }, [closed, submit.isPending, navigate, back]);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) => navigating && currentLocation.pathname !== nextLocation.pathname,
   );
@@ -350,18 +381,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
           <p role="status">{t("opening")}</p>
         )
       ) : closed ? (
-        <section className="profile-card" aria-label={t("resultSaved")}>
-          <h2>{t("resultSaved")}</h2>
-          <p>{profile(`statusValue.${closed.profileStatus}`)}</p>
-          <p>{format.dateTime(closed.closedAt)}</p>
-          {closed.publishKinds.length > 0 && (
-            <p>{t("publishedSections", { sections: closed.publishKinds.map((k) => sectionName(k)).join(", ") })}</p>
-          )}
-          {closed.retainKinds.length > 0 && (
-            <p>{t("retainedSections", { sections: closed.retainKinds.map((k) => sectionName(k)).join(", ") })}</p>
-          )}
-          <CatalogVisibilityNotice profileId={closed.profileId} refreshKey={closed.closedAt} />
-        </section>
+        <p role="status">{t("resultSaved")}</p>
       ) : (
         <>
           {workbench.isError && (

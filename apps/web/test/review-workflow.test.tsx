@@ -1,5 +1,5 @@
 import { ROLES, type ReviewSectionDecisionInput } from "@imbc/contracts";
-import { getToasts } from "@/portal/ui/toast-store";
+import { dismissAllToasts, getToasts } from "@/portal/ui/toast-store";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ReviewWorkbenchPage } from "@/features/reviews/workbench";
@@ -29,8 +29,11 @@ const mount = (locale: "en" | "ru" | "kk" = "en") =>
     routes: [
       { path: REVIEW_URL, element: <ReviewWorkbenchPage assignmentId={REVIEW_ID} /> },
       { path: "/reviews", element: <h1>Demo queue</h1> },
+      { path: "/imbc/profiles/:id/due-diligence", element: <h1>Demo diligence</h1> },
     ],
   });
+// js/sme-profile-review.js `resolve`: после результата — к задачам с тостом (флоу прототипа).
+const toastMessages = () => getToasts().map((item) => item.message);
 const active = (kind: string) => screen.getByRole("region", { name: kind });
 // REV-07: the result button is named by its visible text ("Approve and publish" / "Approve all changes").
 const SUBMIT = new RegExp(`^(${en.smeReview.publish}|${en.smeReview.approve})$`);
@@ -973,12 +976,9 @@ describe("exact submitted SME workbench REV05–09", () => {
     const returning = within(await screen.findByRole("dialog", { name: en.smeReview.returnTitle }));
     expect(returning.getByText("Demo unchanged rejection after Unlock")).toBeTruthy();
     await user.click(returning.getByRole("button", { name: en.smeReview.send }));
-    await waitFor(() => expect(getToasts().map((item) => item.message)).toContain(en.smeReview.revised));
-    await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
-    // The result card and, since REV-08 header refresh, the header badge both show the new status.
-    expect(
-      within(screen.getByRole("region", { name: en.reviewWorkflow.resultSaved })).getByText(en.profile.statusValue.returned),
-    ).toBeTruthy();
+    // Прототип: окно закрывается, эксперт возвращается к задачам, тост «Замечания отправлены производителю».
+    await screen.findByRole("heading", { name: "Demo queue" });
+    await waitFor(() => expect(toastMessages()).toContain(en.smeReview.revised));
     const writes = api.mock.calls.filter(([, init]) => init?.method === "POST");
     expect(writes.map(([url]) => String(url))).toEqual([`${REVIEW_API}/open`, `${REVIEW_API}/submit-result`]);
     expect(
@@ -1025,8 +1025,8 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(decision.getByRole("radio", { name: en.portal.catalogue.tier.tier_1 })).toHaveProperty("checked", true);
     await user.click(decision.getByRole("radio", { name: en.portal.catalogue.tier.tier_3 }));
     await user.click(decision.getByRole("button", { name: en.smeReview.publish }));
-    await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
-    expect(getToasts().map((item) => item.message)).toContain(en.smeReview.approved);
+    await screen.findByRole("heading", { name: "Demo queue" });
+    await waitFor(() => expect(toastMessages()).toContain(en.smeReview.approved));
     const sent = api.mock.calls.filter(([url]) => String(url).endsWith("/submit-result"));
     expect(sent).toHaveLength(1);
     expect(JSON.parse(String(sent[0]![1]?.body))).toEqual({ tier: "tier_3" });
@@ -1076,7 +1076,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(dialog.getByRole("button", { name: en.smeReview.approve })).toBeTruthy();
     expect(dialog.queryByText(w.submitResult)).toBeNull();
   });
-  it("REV-08: after the result is sent the header no longer says 'verified with pending changes'", async () => {
+  it("REV-08: approving pending changes returns to the tasks with the prototype toast", async () => {
     const fixture = reviewFixture();
     fixture.workbench.canSubmitResult = true;
     fixture.workbench.hasPendingChanges = true;
@@ -1116,12 +1116,12 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.click(
       await within(await screen.findByRole("dialog", { name: en.smeReview.approve })).findByRole("button", { name: en.smeReview.approve }),
     );
-    await screen.findByRole("heading", { name: en.reviewWorkflow.resultSaved });
-    const after = document.querySelector<HTMLElement>(".review-meta")!;
-    expect(within(after).queryByText(en.reviewWorkflow.pendingChanges)).toBeNull();
-    expect(within(after).getByText(en.profile.statusValue.verified)).toBeTruthy();
+    await screen.findByRole("heading", { name: "Demo queue" });
+    await waitFor(() => expect(toastMessages()).toContain(en.smeReview.approved));
+    expect(document.querySelector(".review-meta")).toBeNull();
   });
-  it("IMBC-11/REV-07: the result screen says whether operators see the verified profile", async () => {
+  const publishVerified = async (locale: "en" | "ru", visibility: Record<string, unknown>) => {
+    dismissAllToasts();
     const fixture = reviewFixture();
     fixture.workbench.canSubmitResult = true;
     fixture.workbench.sections.forEach((section, index) => {
@@ -1144,24 +1144,42 @@ describe("exact submitted SME workbench REV05–09", () => {
           },
         },
         [`GET /api/v1/profiles/${REVIEW_PROFILE}/due-diligence/visibility`]: {
-          body: { profileId: REVIEW_PROFILE, visibleToOperators: false, hiddenReason: "diligence_red", diligenceResult: "red" },
+          body: { profileId: REVIEW_PROFILE, ...visibility },
         },
       },
       fixture,
     );
-    const { user } = mount("ru");
-    const publish = await screen.findByRole("button", { name: ru.smeReview.publish });
+    const messages = locale === "ru" ? ru : en;
+    const { user } = mount(locale);
+    const publish = await screen.findByRole("button", { name: messages.smeReview.publish });
     await waitFor(() => expect(publish.hasAttribute("disabled")).toBe(false));
     await user.click(publish);
     await user.click(
-      await within(await screen.findByRole("dialog")).findByRole("button", { name: ru.smeReview.publish }),
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: messages.smeReview.publish }),
     );
-    const result = await screen.findByRole("region", { name: ru.reviewWorkflow.resultSaved });
-    const notice = await within(result).findByRole("status");
-    expect(notice.textContent).toContain(ru.catalogVisibility.reason.diligence_red);
-    expect(within(notice).getByRole("link", { name: ru.catalogVisibility.setResult }).getAttribute("href")).toBe(
-      `/imbc/profiles/${REVIEW_PROFILE}/due-diligence`,
+    await screen.findByRole("heading", { name: "Demo queue" });
+    return waitFor(() => {
+      const item = getToasts().find((value) => value.message.startsWith(messages.smeReview.approved));
+      expect(item).toBeTruthy();
+      return item!;
+    });
+  };
+  it("IMBC-11/REV-07: the result toast says operators do not see the verified profile, why, and leads to setting the result", async () => {
+    const item = await publishVerified("ru", { visibleToOperators: false, hiddenReason: "diligence_red", diligenceResult: "red" });
+    expect(item.message).toBe(
+      `${ru.smeReview.approved}. ${ru.catalogVisibility.hidden} ${ru.catalogVisibility.reason.diligence_red}`,
     );
+    expect(item.type).toBe("warning");
+    expect(item.important).toBe(true);
+    expect(item.openLabel).toBe(ru.catalogVisibility.setResult);
+    item.open!();
+    await screen.findByRole("heading", { name: "Demo diligence" });
+  });
+  it("IMBC-11/REV-07: the result toast confirms operators see the verified profile, with no action", async () => {
+    const item = await publishVerified("en", { visibleToOperators: true, hiddenReason: null, diligenceResult: "green" });
+    expect(item.message).toBe(`${en.smeReview.approved}. ${en.catalogVisibility.visible}`);
+    expect(item.type).toBe("success");
+    expect(item.open).toBeUndefined();
   });
   it("subject keys use exact row/version identity rather than a stable identity or display name", () => {
     expect(reviewSubjectKey({ kind: "document", documentId: uuid(1) })).not.toBe(
