@@ -202,7 +202,7 @@ describe("ячейки по прототипу (OPR-06)", () => {
     const certificates = await within(row).findByRole("link", { name: "Сертификат СТ-KZ" });
     expect(certificates.getAttribute("href")).toBe(`/companies/${ID}?tab=docs`);
     // Название и БИН.
-    expect(within(row).getByText("Steel LLP")).toBeTruthy();
+    expect(within(row).queryByText("Steel LLP")).toBeNull(); // OPR-06: одно название, как в прототипе
     expect(within(row).getByRole("button", { name: ru.portal.catalogue.copyBin })).toBeTruthy();
     expect(within(row).getByText(ru.portal.catalogue.surveyed)).toBeTruthy();
   });

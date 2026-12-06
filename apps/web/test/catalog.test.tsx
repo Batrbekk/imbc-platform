@@ -358,7 +358,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     // Портал пишет дату цифрами dd.MM.yyyy (правило фазы 0а, LANG-04): «Обновлено» — в ячейке «Актуальность».
     const fresh = cells[6]!;
     expect(fresh.textContent).toContain("Updated 12.11.2026");
-    expect(within(row).getByText("Steel LLP")).toBeTruthy();
+    expect(within(row).queryByText("Steel LLP")).toBeNull(); // OPR-06: одно название, как в прототипе
     expect(within(row).getByText("980540000384")).toBeTruthy();
     expect(within(fresh).getByText(en.portal.catalogue.freshActive)).toBeTruthy();
     expect(within(fresh).getByText(en.catalog.pending)).toBeTruthy();

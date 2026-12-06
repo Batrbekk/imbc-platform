@@ -229,9 +229,7 @@ export function CatalogueRowCells({
             >
               {row.nameRu}
             </Link>
-            {row.nameEn && row.nameEn !== row.nameRu ? (
-              <div className="text-xs text-slate-500 mt-0.5">{row.nameEn}</div>
-            ) : null}
+            {/* OPR-06, правило 06.12.2026: в строке прототипа одно название (`companyLink`), без английского. */}
             <NameUnconfirmed row={row} />
             {role === "administrator" && <div className="mt-1"><PublicationBadge row={row} role={role} /></div>}
             <div className="mt-1">
