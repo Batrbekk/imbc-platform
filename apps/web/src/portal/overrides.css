@@ -542,6 +542,13 @@ a:where([data-slot], .group\/button) {
   justify-content: space-between;
   text-align: left;
 }
+/* 06.12.2026 (SYS-01, Widths and grids): площадка обследования в окне запроса — адрес, поле во всю ширину окна, как
+ * у SME (`.field-review .filter-btn`); список под ним той же ширины и не уходит вверх на заголовок окна. */
+.form-field > .filter-btn#inspection-request-site {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
 
 /* 01.12.2026: подложка диалога справочника (shadcn Dialog в AdminDialog) — как у шторки портала, без размытия. */
 body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
