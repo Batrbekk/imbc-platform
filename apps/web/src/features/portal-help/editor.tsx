@@ -44,6 +44,12 @@ const empty: HelpFields = {
   content: { ru: "", kk: "", en: "" },
 };
 const cols = ["article", "roles", "languages", "status", "updated"] as const;
+/** A-33: the error map without one field (cleared as soon as that field changes). */
+const without = (errors: Record<string, string>, key: string) => {
+  const next = { ...errors };
+  delete next[key];
+  return next;
+};
 export function HelpEditor() {
   const me = useMe({ revalidateSensitiveView: true }),
     t = useTranslations("portalHelp");
@@ -426,7 +432,7 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                         checked={a.roles.includes(role)}
                         onChange={(e) => {
                           set({ ...a, roles: e.target.checked ? [...a.roles, role] : a.roles.filter((x) => x !== role) });
-                          setErrors(({ roles: _, ...rest }) => rest);
+                          setErrors((current) => without(current, "roles"));
                         }}
                       />
                       {r(role)}
@@ -499,7 +505,7 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                       aria-describedby={errors["title-" + l] ? "ed-title-" + l + "-error" : undefined}
                       onChange={(e) => {
                         set({ ...a, title: { ...a.title, [l]: e.target.value } });
-                        setErrors(({ ["title-" + l]: _, ...rest }) => rest);
+                        setErrors((current) => without(current, "title-" + l));
                       }}
                     />
                     {errors["title-" + l] && <p id={"ed-title-" + l + "-error"} className="admin-error">{errors["title-" + l]}</p>}
@@ -516,7 +522,7 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                       aria-describedby={errors["content-" + l] ? "ed-body-" + l + "-error" : undefined}
                       onChange={(e) => {
                         set({ ...a, content: { ...a.content, [l]: e.target.value } });
-                        setErrors(({ ["content-" + l]: _, ...rest }) => rest);
+                        setErrors((current) => without(current, "content-" + l));
                       }}
                     />
                     {errors["content-" + l] && <p id={"ed-body-" + l + "-error"} className="admin-error">{errors["content-" + l]}</p>}

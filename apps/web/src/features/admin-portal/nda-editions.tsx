@@ -52,7 +52,7 @@ type Seed = Pick<PortalNdaDraft, "texts" | "notes" | "requireReacceptance"> & {
  * (a real legal text in one language) goes to the RU tab only, and the other languages are marked for manual entry,
  * instead of copying one source into the three fields. The archived record itself is never changed.
  */
-export function legacyNdaTexts(body: string): { texts: Record<Lang, string>; manual: Lang[]; split: boolean } {
+function legacyNdaTexts(body: string): { texts: Record<Lang, string>; manual: Lang[]; split: boolean } {
   const texts = { kk: "", ru: "", en: "" };
   for (const l of langs) texts[l] = legalTextForLocale(body, l);
   if (langs.every((l) => texts[l] === body)) return { texts: { kk: "", ru: body, en: "" }, manual: ["kk", "en"], split: false };

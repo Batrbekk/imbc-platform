@@ -523,7 +523,6 @@ describe("every column of the approved book", () => {
     groups: [],
     description: "Synthetic long description ".repeat(12).trim(),
   };
-  const heading = (key: string) => (key === "Total_Estimated_until_2031" ? "Total through 2031" : en.forecastGrid[key as keyof typeof en.forecastGrid]);
   it("lists the book's columns in its order", () => {
     expect(FORECAST_BOOK_COLUMNS.map((c) => c.key)).toEqual(book);
     expect(FORECAST_BOOK_COLUMNS.filter((c) => c.staffOnly).map((c) => c.key)).toEqual(["FPAL_code"]);
