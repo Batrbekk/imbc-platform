@@ -122,9 +122,9 @@ export function CertificatesForm({
   /** `expiry(item)` (PP:334): «Истёк» или «Истекает в течение 45 дней», иначе «Предоставлен». */
   const statusBadge = (row: Certificate | undefined) => {
     const left = days(row);
-    if (left !== null && left < 0) return <Badge tone="danger" label={records("status.expired")} />;
-    if (left !== null && left <= 45) return <Badge tone="warning" label={t("expiring")} />;
-    return <Badge tone="success" label={t("provided")} />;
+    if (left !== null && left < 0) return <Badge tone="danger" label={view("certExpired")} />;
+    if (left !== null && left <= 45) return <Badge tone="warning" label={view("certExpiring")} />;
+    return <Badge tone="success" label={view("uploaded")} />;
   };
   /** Поля окна записи; у обязательного сертификата тип задан карточкой и не выбирается (PP:750). */
   const fields =
@@ -243,7 +243,7 @@ export function CertificatesForm({
   /** Строки файлов карточки (PP:518, PP:479): номер или название, срок, имя файла, размер и дата, действия. */
   const fileRows = (iso: boolean) =>
     function FileRows(list: Member[], actions: RecordListActions<Certificate>) {
-      if (!list.length) return iso ? null : <Note>{t("empty")}</Note>;
+      if (!list.length) return iso ? null : <Note>{view("emptyCertificates")}</Note>;
       return list.map((item) => {
         const saved = savedFile(item.row);
         const file = saved ?? (item.row.fileId ? actions.files[item.row.fileId] : undefined);
@@ -261,7 +261,7 @@ export function CertificatesForm({
             id={item.id}
             title={name || file?.originalName}
             details={[
-              iso ? t("expiresOn") + " " + (item.row.expiresOn ? format.dateNumeric(item.row.expiresOn) : "—") : null,
+              iso ? t("expiresOn") + " " + (item.row.expiresOn ? format.dateNumeric(item.row.expiresOn) : view("notProvided")) : null,
               file?.originalName,
               meta(file),
               products,
@@ -297,7 +297,7 @@ export function CertificatesForm({
       cardId={options.cardId}
       title={title}
       hint={options.description}
-      empty={t("empty")}
+      empty={view("emptyCertificates")}
       addLabel={options.addLabel}
       editLabel={view("edit")}
       icon={options.fixedType ? "certificate" : "plus"}

@@ -99,7 +99,7 @@ export function DocumentsForm({
       list: { id: string; row: Document; index: number }[],
       actions: RecordListActions<Document>,
     ) {
-      if (!list.length) return required ? <ProfileFileLine title={view("missing")} /> : <Note>{t("empty")}</Note>;
+      if (!list.length) return required ? <ProfileFileLine title={view("missing")} /> : <Note>{view("emptyDocuments")}</Note>;
       return list.map((item) => {
         const saved = savedFile(item.row);
         const file = saved ?? (item.row.fileId ? actions.files[item.row.fileId] : undefined);
@@ -110,7 +110,8 @@ export function DocumentsForm({
             key={item.id}
             id={item.id}
             title={name ?? view("missing")}
-            details={[required ? null : file?.originalName, meta(file)]}
+            // Имя файла в подробностях — только когда заголовок строки уже занят типом документа.
+            details={[required || name === file?.originalName ? null : file?.originalName, meta(file)]}
             badge={
               unsaved ? (
                 <Badge tone="warning" label={records("status.unsaved")} />
@@ -148,7 +149,7 @@ export function DocumentsForm({
   return (
     <div className="mfr-stack">
       <div className="mfr-document-tools">
-        <Note>{t("hint")}</Note>
+        <Note>{view("docsHint")}</Note>
         <DocumentArchive files={archive} label={view("downloadAll")} />
       </div>
       {!disabled && (
@@ -188,7 +189,7 @@ export function DocumentsForm({
             action={
               <Badge
                 tone={provided ? "success" : unsaved ? "warning" : "neutral"}
-                label={provided ? t("provided") : unsaved ? records("status.unsaved") : view("missing")}
+                label={provided ? view("uploaded") : unsaved ? records("status.unsaved") : view("missing")}
               />
             }
             flagged={flagged(matching)}
@@ -199,7 +200,7 @@ export function DocumentsForm({
       <RecordEditor<Document>
         title={view("extraDocs")}
         hint={view("optional")}
-        empty={t("empty")}
+        empty={view("emptyDocuments")}
         addLabel={t("add")}
         icon="plus"
         members={extra}

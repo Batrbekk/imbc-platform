@@ -2994,7 +2994,10 @@
     "deleteNamed": "Delete {name}",
     "upload": "Upload file",
     "unsaved": "Not saved",
-    "absenceHint": "This declares absence and does not confirm certification"
+    "absenceHint": "This declares absence and does not confirm certification",
+    "certExpired": "Expired",
+    "certExpiring": "Expiring soon",
+    "notProvided": "Not provided"
   },
   "manufacturerNda": {
     "open": "Open the agreement",
@@ -3170,7 +3173,7 @@
     "moveDown": "Move down",
     "remove": "Remove row",
     "companyPhone": "Company phone",
-    "contactEmail": "Company contact email (optional)",
+    "contactEmail": "Company contact email",
     "contactEmailHint": "This contact address is separate from your sign-in email.",
     "website": "Website (optional)",
     "phoneHint": "A Kazakhstan number follows the +7 mask. For another country, start with + and the country code.",
@@ -3296,7 +3299,8 @@
       "product_name_en_required": "Enter the product name in English",
       "equipment_name_required": "Enter the equipment name",
       "production_photo_required": "Add at least one production photo."
-    }
+    },
+    "descriptionLabel": "About the company"
   },
   "profileAttachments": {
     "previewLoading": "Opening file…",
