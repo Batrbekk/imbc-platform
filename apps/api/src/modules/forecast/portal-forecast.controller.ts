@@ -2,6 +2,7 @@ import {
   Body,
   CanActivate,
   Controller,
+  Delete,
   ExecutionContext,
   Get,
   Header,
@@ -97,6 +98,15 @@ export class PortalForecastAdminController {
   ) {
     scope(a, r);
     return this.service.save(a.user, uuid(id), b, auditIp(r));
+  }
+  // A-22: «Отменить импорт» of one unpublished prepared book (forecast.manage / forecast.publish of the class).
+  @Delete(':version') @HttpCode(204) @Header('Cache-Control', 'private, no-store') discard(
+    @Auth() a: AuthContext,
+    @Req() r: Request,
+    @Param('version') id: string,
+  ) {
+    scope(a, r);
+    return this.service.discard(a.user, uuid(id), auditIp(r));
   }
   @Post(':version/commodities/:commodity/pdf')
   @HttpCode(200)

@@ -164,6 +164,7 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
       },
     },
     "GET /api/v1/imbc/forecast/versions": { body: { reviewer: scope, rows: [], nextBefore: null } },
+    ["DELETE " + ep + "/" + version]: () => new Response(null, { status: 204 }),
     ["PUT " + ep + "/" + version]: (_u, init) => {
       const b = JSON.parse(String(init?.body)) as { title: string; notes: string };
       return Response.json({ versionId: version, state: "draft", revision: 1, title: b.title, notes: b.notes,
@@ -216,6 +217,20 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
   expect(within(footer).getByRole("button", { name: "Publish version" })).toBeTruthy();
   expect(within(footer).getByRole("button", { name: en.portalForecastEditions.later })).toBeTruthy();
   expect(within(footer).getByRole("checkbox")).toBeTruthy();
+  expect(calls.mock.calls.some(([u]) => String(u).endsWith("/publish"))).toBe(false);
+  // A-22: «Cancel import» asks first; «Keep it» writes nothing, the confirmation discards exactly this prepared book.
+  const t = en.portalForecastEditions;
+  await user.click(within(footer).getByRole("button", { name: t.discard }));
+  expect(within(dlg).getByText(t.discardAsk)).toBeTruthy();
+  await user.click(within(footer).getByRole("button", { name: t.discardKeep }));
+  expect(within(dlg).queryByText(t.discardAsk)).toBeNull();
+  expect(calls.mock.calls.some(([, o]) => o?.method === "DELETE")).toBe(false);
+  await user.click(within(footer).getByRole("button", { name: t.discard }));
+  await user.click(within(footer).getByRole("button", { name: t.discardConfirm }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const removed = calls.mock.calls.filter(([, o]) => o?.method === "DELETE");
+  expect(removed.map(([u]) => new URL(String(u), window.location.origin).pathname)).toEqual([ep + "/" + version]);
+  expect(new Headers(removed[0]![1]!.headers).get("x-imbc-forecast-account")).toBe(scope.expectedAccountId);
   expect(calls.mock.calls.some(([u]) => String(u).endsWith("/publish"))).toBe(false);
 });
 

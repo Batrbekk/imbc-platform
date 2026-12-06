@@ -897,6 +897,13 @@
       "when": 1796011065317,
       "tag": "0127_operator_cooperation_without_review",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1796011066317,
+      "tag": "0128_forecast_draft_discard",
+      "breakpoints": true
     }
   ]
 }

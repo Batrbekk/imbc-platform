@@ -94,6 +94,10 @@ export async function applyForecastIntakeGrants(
       // ADM-12–14, решение владельца 01.12.2026 (0113): PDF к категории опубликованного выпуска — позже.
       if ((await client.query("select to_regprocedure('public.portal_forecast_attach_published(uuid,uuid,uuid,uuid,uuid,inet)') is not null present")).rows[0]?.present)
         await client.query(`grant execute on function public.portal_forecast_attach_published(uuid,uuid,uuid,uuid,uuid,inet) to ${name}`);
+      // A-22 (0128): «Отменить импорт» — only through the function; the discard ledger is not readable directly.
+      if ((await client.query("select to_regprocedure('public.portal_forecast_discard(uuid,uuid,uuid,inet)') is not null present")).rows[0]?.present)
+        await client.query(`revoke all on public.forecast_draft_discard from ${name};
+          grant execute on function public.portal_forecast_discard(uuid,uuid,uuid,inet) to ${name}`);
       if ((await client.query("select to_regprocedure('public.forecast_document_references_file(uuid)') is not null present")).rows[0]?.present)
         await client.query(`grant execute on function public.forecast_document_references_file(uuid) to ${name}`);
       const adminWorkspace = await client.query<{ enabled: boolean }>(
