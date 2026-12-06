@@ -17,7 +17,7 @@ import { AdataCallError, pollCompanyInfo, type AdataTiming } from '../adata/adat
 import { ADATA_CLIENT_FACTORY, ADATA_TIMING, type AdataClientFactory } from '../../worker/adata-prefill.job.js';
 import { normalizedDiligenceReceipt } from './source-receipt.js';
 import { evaluateReceivedDiligence } from './scoring.js';
-import { sanitizeDiligenceReport } from './portal-diligence-projection.js';
+import { diligenceCompanyFacts, sanitizeDiligenceReport } from './portal-diligence-projection.js';
 import { assignedRequest } from './sme-journal.service.js';
 import { inquiryStore } from '../operator-requests/thread-store.js';
 import { queueThreadNotice } from '../operator-requests/thread-notice.js';
@@ -132,6 +132,8 @@ export class SmeJournalWorker {
     src: { at: string; day: string; risk: string; evidence: unknown; evaluation: unknown },
   ) {
     const { actor, run, thread } = c;
+    // «Сведения о компании» from the Adata Main facts of a catalogue profile; a BIN outside the catalogue has none stored.
+    const facts = run.profile_id ? await diligenceCompanyFacts(tx, run.profile_id, run.bin, run.attempt_id) : undefined;
     const report = sanitizeDiligenceReport(
       {
         id: run.id,
@@ -142,7 +144,7 @@ export class SmeJournalWorker {
         evidence: src.evidence,
         evaluation: src.evaluation,
       },
-      undefined,
+      facts,
     );
     const { id, checkedAt, ...projection } = report;
     await tx.execute(

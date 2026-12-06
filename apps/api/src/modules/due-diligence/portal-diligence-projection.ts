@@ -1,9 +1,7 @@
-import {
-  portalDiligenceReportSchema,
-  type PortalDiligenceReport,
-  type PortalDiligencePublication,
-} from '@imbc/contracts';
+import { portalDiligenceReportSchema, type PortalDiligenceReport } from '@imbc/contracts';
+import { sql } from 'drizzle-orm';
 import { ProblemException } from '../../common/problem.js';
+import type { Database } from '../../database/database.module.js';
 import { diligenceDefinition } from './catalog.js';
 const object = (v: unknown): Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -17,7 +15,53 @@ function fill(v: string | null, next: string | null) {
   if (v !== null && v !== next) throw conflict();
   return next;
 }
-/** Explicit allowlist. Never forward unknown provider fields, people, file links, narrative, internal notes or numeric proxies. */
+/** «Сведения о компании» of the report: what Adata returned for the company in its Main facts (MAN-06/07). */
+export type DiligenceCompanyFacts = {
+  director: string | null;
+  founders: string[];
+  registeredOn: string | null;
+  legalForm: string | null;
+};
+const fact = (v: unknown, max: number) => {
+  const t = typeof v === 'string' ? v.trim() : '';
+  return t && t.length <= max ? t : null;
+};
+/** A value that does not fit the report contract is left out, never shortened or guessed (owner 06.12.2026: skip). */
+export function companyFacts(legal: unknown): DiligenceCompanyFacts {
+  const x = object(legal),
+    on = fact(x.stateRegisteredOn, 10);
+  return {
+    director: fact(x.directorFullName, 512),
+    founders: (Array.isArray(x.founders) ? x.founders : [])
+      .map((v) => fact(v, 512))
+      .filter((v): v is string => v !== null)
+      .slice(0, 200),
+    registeredOn: on && /^\d{4}-\d{2}-\d{2}$/.test(on) && !Number.isNaN(Date.parse(on)) ? on : null,
+    legalForm: fact(x.legalForm, 240),
+  };
+}
+/**
+ * The Adata Main facts of the profile for this BIN: the receipt of the same Adata read as the due-diligence source
+ * when there is one (IMBC-07: one read prefills and checks), otherwise the latest received one. No provider call.
+ */
+export async function diligenceCompanyFacts(
+  tx: Database,
+  profileId: string,
+  bin: string,
+  attemptId: string | null,
+): Promise<DiligenceCompanyFacts> {
+  const row = (
+    await tx.execute<{ legal: unknown }>(
+      sql`select m.legal from adata_main_snapshot m where m.profile_id=${profileId} and m.bin=${bin} order by (m.attempt_id is not distinct from ${attemptId}::uuid) desc,m.observed_at desc,m.id desc limit 1`,
+    )
+  ).rows[0];
+  return companyFacts(row?.legal);
+}
+/**
+ * Explicit allowlist. Never forward unknown provider fields, file links, narrative, internal notes or numeric proxies.
+ * People: only the director and the founders of «Сведения о компании», from the Adata Main facts (owner 06.12.2026).
+ * Values come only from the source; nothing is typed by hand (owner 06.12.2026).
+ */
 export function sanitizeDiligenceReport(
   src: {
     id: string;
@@ -28,7 +72,7 @@ export function sanitizeDiligenceReport(
     evidence: unknown;
     evaluation: unknown;
   },
-  manual: PortalDiligencePublication['manual'],
+  facts?: DiligenceCompanyFacts,
 ) {
   const years = new Map<number, Tax>(),
     hits = new Map<string, PortalDiligenceReport['registries'][number]>();
@@ -67,32 +111,36 @@ export function sanitizeDiligenceReport(
     )
       continue;
     const mark = x.mark as PortalDiligenceReport['registries'][number]['mark'];
+    // IMBC-14: a shown-only line needs a person unless the scoring marked it as information only.
+    const attention = mark === 'shown_only' ? x.attention !== false : undefined;
     const prev = hits.get(d.id);
     const rank = { no_answer: 0, shown_only: 1, clear: 2, finding: 3 };
-    if (!prev || rank[mark] > rank[prev.mark]) hits.set(d.id, { code: d.id, label: d.title, mark });
-  }
-  const manualFields: string[] = [];
-  if (manual?.taxRegime) {
-    if (regime === null) manualFields.push('taxRegime');
-    regime = fill(regime, manual.taxRegime);
-  }
-  for (const r of manual?.taxPayments ?? []) {
-    for (const key of ['tax', 'payroll', 'total'] as const)
-      if (years.get(r.year)?.[key] == null && r[key] !== undefined) manualFields.push('tax:' + r.year + ':' + key);
-    tax(r.year, r.tax ?? null, r.payroll ?? null, r.total ?? null);
-  }
-  if (manual?.contracts) {
-    // Updates to contracts are inside deal(); access with its declared nullable type.
-    const current = contracts as Amounts | null;
-    for (const key of ['count', 'total'] as const)
-      if (current?.[key] == null && manual.contracts[key] !== undefined) manualFields.push('contracts:' + key);
-    deal(manual.contracts.count ?? null, manual.contracts.total ?? null);
+    if (
+      !prev ||
+      rank[mark] > rank[prev.mark] ||
+      (mark === 'shown_only' && prev.mark === 'shown_only' && attention && !prev.attention)
+    )
+      hits.set(d.id, { code: d.id, label: d.title, mark, ...(attention === undefined ? {} : { attention }) });
   }
   return portalDiligenceReportSchema.parse({
     id: src.id,
     checkedAt: src.checkedAt,
     risk: src.risk,
-    overview: { bin: src.bin, companyName: src.companyName, taxRegime: regime, manualFields: manualFields.sort() },
+    // Adata `trustworthy-index` is not called (owner 06.12.2026); no value is derived or invented.
+    reliabilityIndex: null,
+    overview: {
+      bin: src.bin,
+      companyName: src.companyName,
+      taxRegime: regime,
+      ...(facts
+        ? {
+            director: facts.director,
+            founders: facts.founders,
+            registeredOn: facts.registeredOn,
+            legalForm: facts.legalForm,
+          }
+        : {}),
+    },
     registries: [...hits.values()].sort((a, b) => a.code.localeCompare(b.code)),
     taxPayments: [...years.values()].sort((a, b) => b.year - a.year),
     contracts,

@@ -15,6 +15,7 @@ import {
   ROLES,computeBinCheckDigit,smeDiligenceRunDetailSchema,smeDiligenceJournalSchema,
   catalogDownloadContext,catalogFilterSchema,
   portalDiligenceReportSchema,
+  portalDiligencePreviewSchema,
   portalDiligenceRequestSchema,
   portalDiligenceTasksSchema,
   portalDiligenceViewSchema,
@@ -263,30 +264,43 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           })
         ).status,
       ).toBe(409);
-      const draft = {
-          expectedSourceVersion: now.publication.sourceVersion,
-          manual: {
-            taxRegime: 'business regime',
-            taxPayments: [{ year: 2025, total: '9007199254740993.01' }],
-            contracts: { count: '4', total: '9999999999999999.08' },
-          },
+      // Owner 06.12.2026: the report is built from Adata only. A body with typed values is refused by the server.
+      const typed = {
+        expectedSourceVersion: now.publication.sourceVersion,
+        manual: {
+          taxRegime: 'business regime',
+          taxPayments: [{ year: 2025, total: '9007199254740993.01' }],
+          contracts: { count: '4', total: '9999999999999999.08' },
         },
+      };
+      const reports = async () => (await pool.query('select count(*)::int n from portal_diligence_report')).rows[0].n;
+      const before = await reports();
+      for (const body of [typed, { ...typed, manual: {} }, { ...typed, manual: null }]) {
+        const refused = await request('expert', path + '/reports', 'POST', body);
+        expect(refused.status).toBe(422);
+        expect(await refused.json()).toMatchObject({ code: 'diligence_manual_not_accepted' });
+      }
+      expect(await reports()).toBe(before);
+      const draft = { expectedSourceVersion: now.publication.sourceVersion },
         publicationKey = randomUUID();
+      // The preview is the same version publishing stores, under the publication right only.
+      const previewed = await request('expert', path + '/preview');
+      expect(previewed.status).toBe(200);
+      const preview = portalDiligencePreviewSchema.parse(await previewed.json());
+      expect(preview.sourceVersion).toBe(now.publication.sourceVersion);
+      expect(preview.report).not.toHaveProperty('id');
+      expect(preview.report.overview).not.toHaveProperty('manualFields');
+      for (const role of ['director', 'administrator', 'operator', 'observer', 'manufacturer'])
+        expect((await request(role, path + '/preview')).status, role).toBe(403);
+      expect((await request('expert', 'profiles/' + randomUUID() + '/portal-diligence/preview')).status).toBe(404);
       expect((await request('director', path + '/reports', 'POST', draft)).status).toBe(403);
       const publication = await request('expert', path + '/reports', 'POST', draft, publicationKey);
       expect(publication.status).toBe(201);
       const report = portalDiligenceReportSchema.parse(await publication.json());
-      expect(report).toMatchObject({
-        risk: 'green',
-        taxPayments: [{ year: 2025, tax: null, payroll: null, total: '9007199254740993.01' }],
-        contracts: { count: '4', total: '9999999999999999.08' },
-      });
-      expect(report.overview.manualFields).toEqual([
-        'contracts:count',
-        'contracts:total',
-        'tax:2025:total',
-        'taxRegime',
-      ]);
+      expect(report).toMatchObject({ risk: 'green', taxPayments: [], contracts: null, reliabilityIndex: null });
+      expect(report.overview.manualFields).toBeUndefined();
+      const { id: _published, ...stored } = report;
+      expect(stored).toEqual(preview.report);
       const eligible = portalDiligenceTasksSchema.parse(
         await (await request('expert', 'portal-diligence/tasks')).json(),
       );
@@ -299,7 +313,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         const q = await view(role);
         expect(q).toMatchObject({ access: 'report', report: { id: report.id, risk: 'green' }, publication: { sourceVersion: null, canPublish: false } });
         expect(q.reports.map((x) => x.id)).toContain(report.id);
-        expect(JSON.stringify(q.report)).toContain('9007199254740993.01');
         expect((await request(role, path + '?reportId=' + report.id)).status).toBe(200);
         expect((await request(role, path + '?reportId=' + randomUUID())).status).toBe(404);
         expect((await request(role, path + '/reports', 'POST', draft)).status).toBe(403);
@@ -351,6 +364,62 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(conversation.messages.map((m) => m.body)).toEqual([body.body, decision.body]);
       expect((await request('director', path + '?reportId=' + randomUUID())).status).toBe(404);
       expect(await usage()).toEqual(old);
+    }, 60000);
+    it('shows the Adata director and founders to report readers and keeps an older manual version as published', async () => {
+      // Owner 06.12.2026: «Сведения о компании» as in the approved design, from the stored Adata Main facts only.
+      const org = (await pool.query('select organization_id o, (select bin from organizations where id=organization_id) b from manufacturer_profile where id=$1', [g.profile])).rows[0];
+      await pool.query(
+        "insert into external_check(profile_id,organization_id,connector) values($1,$2,'adata') on conflict (profile_id,connector) do nothing",
+        [g.profile, org.o],
+      );
+      const attempt = (
+        await pool.query(
+          "insert into external_check_attempt(external_check_id,trigger,state,bin,requested_at,request_sent_at,completed_at) select id,'sme_rerun','received',$2,now(),now(),now() from external_check where profile_id=$1 and connector='adata' returning id",
+          [g.profile, org.b],
+        )
+      ).rows[0].id;
+      await pool.query(
+        `insert into adata_main_snapshot(profile_id,organization_id,bin,attempt_id,observed_at,content_hash,legal) values($1,$2,$3,$4,now(),repeat('b',64),$5::jsonb)`,
+        [g.profile, org.o, org.b, attempt, JSON.stringify({ legalName: 'Legal', legalForm: 'LLP', directorFullName: 'Synthetic Director', stateRegisteredOn: '2009-11-23', legalAddress: 'Hidden address', founders: ['Synthetic Founder LLP'], oked: [] })],
+      );
+      const before = await usage();
+      const preview = portalDiligencePreviewSchema.parse(await (await request('expert', path + '/preview')).json());
+      expect(preview.report.overview).toMatchObject({
+        director: 'Synthetic Director',
+        founders: ['Synthetic Founder LLP'],
+        registeredOn: '2009-11-23',
+        legalForm: 'LLP',
+      });
+      expect(JSON.stringify(preview)).not.toContain('Hidden address');
+      const published = await request('expert', path + '/reports', 'POST', { expectedSourceVersion: preview.sourceVersion });
+      expect(published.status).toBe(201);
+      const report = portalDiligenceReportSchema.parse(await published.json());
+      for (const role of ['expert', 'director', 'administrator', 'operator', 'observer']) {
+        const v = await view(role);
+        expect(v.report?.id, role).toBe(report.id);
+        expect(v.report?.overview.director, role).toBe('Synthetic Director');
+        expect(v.report?.overview.founders, role).toEqual(['Synthetic Founder LLP']);
+      }
+      expect((await request('manufacturer', path + '?reportId=' + report.id)).status).toBe(403);
+      // NFR-06: a version published with values typed by hand before 06.12.2026 is read exactly as stored.
+      const legacy = randomUUID(),
+        projection = {
+          risk: 'green',
+          overview: { companyName: 'Legacy', bin: org.b, taxRegime: 'Manual regime', manualFields: ['taxRegime'] },
+          registries: [],
+          taxPayments: [],
+          contracts: null,
+        };
+      await pool.query(
+        `insert into portal_diligence_report(id,profile_id,bin,checked_on,source_at,published_by,projection,content_sha) values($1,$2,$3,'2026-11-01',now()-interval '30 days',$4,$5::jsonb,request_record_hash($5::jsonb))`,
+        [legacy, g.profile, org.b, actors.expert!.id, JSON.stringify(projection)],
+      );
+      for (const role of ['expert', 'operator']) {
+        const r = await request(role, path + '?reportId=' + legacy);
+        expect(r.status, role).toBe(200);
+        expect(portalDiligenceViewSchema.parse(await r.json()).report).toEqual({ id: legacy, checkedAt: '2026-11-01', ...projection });
+      }
+      expect(await usage()).toEqual(before);
     }, 60000);
     it('runs manual and catalog BINs without external traffic, preserves the last success and finishes only its own thread',async()=>{
       const outside='00423000000'+computeBinCheckDigit('00423000000'),inside='00424000000'+computeBinCheckDigit('00424000000');
@@ -433,9 +502,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             ],
           },
         },
-        { taxPayments: [{ year: 2025, total: '0' }], contracts: { count: '2' } },
       );
-      expect(result.overview.manualFields).toEqual([]);
+      expect(result.overview).not.toHaveProperty('manualFields');
       expect(result.registries).toHaveLength(1);
       expect(result.taxPayments[0]?.total).toBe('0');
       expect(result.contracts).toEqual({ count: '2', total: null });

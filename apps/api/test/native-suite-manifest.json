@@ -208,7 +208,8 @@
       "test/identity-create-problem.test.ts",
       "test/adata-prototype-snapshot.test.ts",
       "test/forecast-keys.test.ts",
-      "test/imbc-assessment-workbook.test.ts"
+      "test/imbc-assessment-workbook.test.ts",
+      "test/portal-diligence-projection.test.ts"
     ],
     "release2_forecast": [
       "test/forecast-foundation.integration.test.ts"
