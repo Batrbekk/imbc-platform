@@ -150,6 +150,36 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(within(login).getByText(en.portal.ui.notSpecified)).toBeTruthy();
     expect(within(login).queryByText(en.profileView.loginHint)).toBeNull();
   });
+  it("MAN-01 (06.12.2026): the header shows the application's phone as a tel: link and the «heard about us» answer", async () => {
+    for (const [locale, messages] of [
+      ["en", en],
+      ["ru", ru],
+      ["kk", kk],
+    ] as const) {
+      const f = reviewFixture();
+      f.workbench.registration = { phone: "+77001234567", heardAboutUs: "Demo exhibition" };
+      stubReview("expert", {}, f);
+      mount(locale);
+      await screen.findByRole("heading", { name: messages.reviewWorkflow.reviewTitle.replace("{name}", REVIEW_NAME) });
+      const phone = document.querySelector<HTMLElement>("[data-review-registration-phone]")!;
+      expect(phone.textContent, locale).toBe(`${messages.smeReview.registrationPhone} +7 (700) 123-45-67`);
+      expect(within(phone).getByRole("link").getAttribute("href"), locale).toBe("tel:+77001234567");
+      expect(document.querySelector("[data-review-registration-heard]")!.textContent, locale).toBe(
+        `${messages.smeReview.registrationHeard} Demo exhibition`,
+      );
+      cleanup();
+    }
+    // An older API build sends no registration block; a migrated profile has neither value: nothing is shown.
+    for (const registration of [undefined, { phone: null, heardAboutUs: null }]) {
+      const f = reviewFixture();
+      f.workbench.registration = registration;
+      stubReview("expert", {}, f);
+      mount();
+      await screen.findByRole("heading", { name: en.reviewWorkflow.reviewTitle.replace("{name}", REVIEW_NAME) });
+      expect(document.querySelector("[data-review-registration-phone],[data-review-registration-heard]")).toBeNull();
+      cleanup();
+    }
+  });
   it("REV-06: explains why a section with an undecided document cannot be accepted yet", async () => {
     stubReview("expert");
     const { user } = mount();

@@ -1,7 +1,14 @@
+import { checkBin } from '@imbc/contracts';
+import { Logger } from '@nestjs/common';
 import type pg from 'pg';
-import { QUEUES } from '../../jobs/queues.js';
-import type { EOndirisCapture, EOndirisCaptureResult } from './capture.js';
-import { EOndirisSnapshotStore } from './ingestion.js';
+import { QUEUES, type EOndirisProfileReadJob } from '../../jobs/queues.js';
+import {
+  UnconfiguredEOndirisConnector,
+  type EOndirisCapture,
+  type EOndirisCaptureResult,
+  type EOndirisConnector,
+} from './capture.js';
+import { EOndirisSnapshotStore, type EOndirisIngestionResult } from './ingestion.js';
 import { requestEOndirisProfileRefresh } from './profile-outbox.js';
 import { EOndirisProfileRefreshService } from './profile-refresh.service.js';
 
@@ -10,9 +17,73 @@ export const E_ONDIRIS_DAILY_SCHEDULE = { queue: E_ONDIRIS_QUEUES.daily, cron: '
 export type EOndirisFeedResult =
   | { kind: 'received'; captures: EOndirisCapture[] }
   | Extract<EOndirisCaptureResult, { kind: 'unavailable' | 'quarantined' }>;
+/**
+ * Either one fully assembled feed (`pull`) or a per-BIN walk (`walk`): registry-front has no "changed since"
+ * delta, so the daily copy walks the platform's manufacturer BINs, one complete capture per BIN (EXT-02).
+ */
 export interface EOndirisFeedConnector {
   configured: boolean;
-  pull(signal?: AbortSignal): Promise<EOndirisFeedResult>;
+  pull?(signal?: AbortSignal): Promise<EOndirisFeedResult>;
+  walk?(signal?: AbortSignal): AsyncIterable<EOndirisCaptureResult>;
+}
+
+/** Operational counters only: no BIN, row, company name or contact (pg-boss output and logs). */
+export interface EOndirisDailyResult {
+  state: 'disabled' | 'unavailable' | 'quarantined' | 'processed';
+  accepted: number;
+  rejected: number;
+  /** Per-BIN walk only. */
+  bins?: number;
+  changed?: number;
+  quarantined?: number;
+  unavailable?: number;
+  failed?: number;
+}
+
+/**
+ * Manufacturer BINs of the platform, as the module reads them elsewhere (organization BIN joined to its profile).
+ * A deleted organization or an archived profile is not read. Invalid BINs never reach the connector.
+ */
+export async function eOndirisManufacturerBins(pool: pg.Pool): Promise<string[]> {
+  const { rows } = await pool.query<{ bin: string }>(
+    `SELECT DISTINCT o.bin FROM organizations o JOIN manufacturer_profile p ON p.organization_id=o.id
+    WHERE o.type='manufacturer' AND o.bin ~ '^[0-9]{12}$'
+      AND NOT EXISTS (SELECT 1 FROM admin_organization_deletion x WHERE x.organization_id=o.id)
+      AND NOT EXISTS (SELECT 1 FROM admin_registry_state r WHERE r.profile_id=p.id AND r.archived)
+    ORDER BY o.bin`,
+  );
+  return rows.map((row) => row.bin).filter((bin) => checkBin(bin).valid);
+}
+
+/**
+ * Daily walk over registry-front (EXT-02): sequential, one complete capture per BIN; a failed BIN yields
+ * `unavailable` and the walk continues. Pace and retries live in the shared connector.
+ */
+export class EOndirisRegistryFeed implements EOndirisFeedConnector {
+  readonly configured = true;
+  constructor(
+    private readonly connector: EOndirisConnector,
+    private readonly bins: () => Promise<string[]>,
+  ) {}
+
+  async *walk(signal?: AbortSignal): AsyncIterable<EOndirisCaptureResult> {
+    for (const bin of await this.bins()) {
+      if (signal?.aborted) return;
+      try {
+        yield await this.connector.pull(bin, signal);
+      } catch {
+        yield { kind: 'unavailable', reason: 'transport_error' };
+      }
+    }
+  }
+}
+
+/** Daily pull: the profile reads again only when the pull changed that BIN (MAN-25). */
+async function requestRefreshWhenChanged(
+  client: pg.PoolClient,
+  result: Extract<EOndirisIngestionResult, { kind: 'accepted' }>,
+): Promise<void> {
+  if (result.changed.length > 0) await requestEOndirisProfileRefresh(client, result);
 }
 
 interface PendingProfileRefresh {
@@ -32,17 +103,21 @@ export class DisabledEOndirisFeedConnector implements EOndirisFeedConnector {
 
 /** Workers return only operational counts/status; no raw source body or manufacturer contacts in pg-boss output. */
 export class EOndirisWorker {
+  private readonly logger = new Logger('EOndirisWorker');
+
   constructor(
     private readonly pool: pg.Pool,
     private readonly connector: EOndirisFeedConnector,
     private readonly store: EOndirisSnapshotStore,
     private readonly profiles: EOndirisProfileRefreshService,
+    /** Single-BIN read when a profile is created (MAN-25); off by default, like the daily feed. */
+    private readonly reader: EOndirisConnector = new UnconfiguredEOndirisConnector(),
   ) {}
 
-  async daily(
-    signal?: AbortSignal,
-  ): Promise<{ state: 'disabled' | 'unavailable' | 'quarantined' | 'processed'; accepted: number; rejected: number }> {
+  async daily(signal?: AbortSignal): Promise<EOndirisDailyResult> {
     if (!this.connector.configured) return { state: 'disabled', accepted: 0, rejected: 0 };
+    if (this.connector.walk) return this.walk(this.connector.walk.bind(this.connector), signal);
+    if (!this.connector.pull) return { state: 'disabled', accepted: 0, rejected: 0 };
     let feed: EOndirisFeedResult;
     try {
       feed = await this.connector.pull(signal);
@@ -61,6 +136,85 @@ export class EOndirisWorker {
       else rejected++;
     }
     return { state: 'processed', accepted, rejected };
+  }
+
+  /** One capture per BIN, ingested as soon as it is read; one BIN's failure never stops the others (EXT-02). */
+  private async walk(
+    walk: (signal?: AbortSignal) => AsyncIterable<EOndirisCaptureResult>,
+    signal?: AbortSignal,
+  ): Promise<EOndirisDailyResult> {
+    const counts = { bins: 0, accepted: 0, changed: 0, rejected: 0, quarantined: 0, unavailable: 0, failed: 0 };
+    try {
+      for await (const result of walk(signal)) {
+        counts.bins++;
+        if (result.kind === 'quarantined') counts.quarantined++;
+        else if (result.kind === 'unavailable') counts.unavailable++;
+        else
+          try {
+            const ingested = await this.store.ingest(result.capture, undefined, requestRefreshWhenChanged);
+            if (ingested.kind !== 'accepted') counts.rejected++;
+            else {
+              counts.accepted++;
+              if (ingested.changed.length > 0) counts.changed++;
+            }
+          } catch {
+            // EOndirisStorageError carries only SQLSTATE; nothing of the row is logged or returned.
+            counts.failed++;
+          }
+      }
+    } catch {
+      // The BIN list itself could not be read: nothing was observed, nothing is a finding (MAN-25).
+      this.logger.warn('e-Ondiris daily copy: manufacturer BIN list unavailable');
+      return { state: 'unavailable', ...counts };
+    }
+    const state = counts.bins > 0 && counts.unavailable === counts.bins ? 'unavailable' : 'processed';
+    this.logger.log(
+      `e-Ondiris daily copy: ${state}, bins=${counts.bins} accepted=${counts.accepted} changed=${counts.changed} ` +
+        `rejected=${counts.rejected} quarantined=${counts.quarantined} unavailable=${counts.unavailable} failed=${counts.failed}`,
+    );
+    return { state, ...counts };
+  }
+
+  /**
+   * MAN-25: "reads … when the profile is created". One registry read for the new profile's BIN, applied to the
+   * profile through the existing outbox (`e_ondiris_profile_refresh`). The job carries only the profile id.
+   * A transport failure throws a bare error so pg-boss retries; the daily walk covers the BIN anyway.
+   */
+  async readProfile({ profileId }: EOndirisProfileReadJob): Promise<{ state: string }> {
+    if (typeof profileId !== 'string' || !/^[0-9a-f-]{36}$/i.test(profileId)) return { state: 'skipped' };
+    const { rows } = await this.pool.query<{ bin: string | null; organization_id: string }>(
+      `SELECT o.bin,p.organization_id FROM manufacturer_profile p
+      JOIN organizations o ON o.id=p.organization_id AND o.type='manufacturer' WHERE p.id=$1`,
+      [profileId],
+    );
+    const target = rows[0];
+    if (!target?.bin || !/^\d{12}$/.test(target.bin) || !checkBin(target.bin).valid) return { state: 'skipped' };
+    const result = await this.reader.pull(target.bin);
+    if (result.kind === 'unavailable') {
+      if (result.reason === 'access_not_configured') return { state: 'disabled' };
+      throw new Error(`e-Ondiris profile read unavailable (${result.reason})`);
+    }
+    if (result.kind === 'quarantined') return { state: 'quarantined' };
+    const ingested = await this.store.ingest(
+      result.capture,
+      { userId: null, organizationId: target.organization_id },
+      // A new profile needs the copy even when the BIN's facts did not change since the last daily pull.
+      requestEOndirisProfileRefresh,
+    );
+    // A concurrent daily pull may already hold a newer observation of an unchanged BIN (stale/replay): the new
+    // profile still needs that accepted copy, so ask the outbox for it from the accepted scope.
+    if (ingested.kind === 'replay' || ingested.kind === 'stale') await this.requestFromAcceptedScope(target.bin);
+    return { state: ingested.kind };
+  }
+
+  private async requestFromAcceptedScope(bin: string): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO e_ondiris_profile_refresh(bin,requested_observed_at,requested_scope_hash)
+      SELECT bin,accepted_observed_at,accepted_scope_hash FROM e_ondiris_sync_scope WHERE bin=$1
+      ON CONFLICT(bin) DO UPDATE SET requested_observed_at=EXCLUDED.requested_observed_at,
+        requested_scope_hash=EXCLUDED.requested_scope_hash,state='pending',last_attempt_at=NULL`,
+      [bin],
+    );
   }
 
   /** Recovery scan for the transactional outbox. Duplicate workers are safe under profile/BIN serialization. */

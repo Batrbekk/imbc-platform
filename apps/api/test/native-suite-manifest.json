@@ -166,6 +166,7 @@
       "test/diligence-source-receipt.test.ts",
       "test/due-diligence-scoring.test.ts",
       "test/e-ondiris-normalization.test.ts",
+      "test/e-ondiris-registry-front.test.ts",
       "test/e-ondiris-reconciliation.test.ts",
       "test/edge-proxy.test.ts",
       "test/file-access.test.ts",

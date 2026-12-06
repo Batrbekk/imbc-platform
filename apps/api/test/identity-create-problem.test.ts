@@ -165,8 +165,8 @@ describe('ADM-01, AUTH-01: символы, которые запрещает Key
     );
     expect(identityLoginEmailSchema.parse(' New.User+tag@Invite.local ')).toBe('new.user+tag@invite.local');
     const registration = {
-      companyName: 'ТОО Тест',
       bin: '261100000042',
+      phone: '+7 (700) 123-45-67',
       heardAboutUs: 'IMBC',
       acceptPlatformTerms: true,
       acceptPersonalData: true,

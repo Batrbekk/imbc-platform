@@ -118,6 +118,16 @@ const envSchema = z
     // Решение владельца 30.11.2026: квартальный прогон Adata по всем компаниям (IMBC-07). Opt-in, по умолчанию выключен;
     // на стенде не включается сам. API читает флаг только для показа на вкладке интеграций.
     ADATA_QUARTERLY_SYNC_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+    /**
+     * Реальный реестр e-Ondiris (EXT-02, MAN-25; решение владельца 06.12.2026): суточный обход БИН производителей
+     * и чтение при создании профиля. Читает только worker. Opt-in: без явного true — DisabledEOndirisFeedConnector.
+     */
+    E_ONDIRIS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+    /** Публичный адрес registry-front без авторизации; пустая строка — адрес по умолчанию (NFR-10: секрета нет). */
+    E_ONDIRIS_BASE_URL: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.url({ protocol: /^https?$/ }).default('https://e-ondiris.gov.kz/awp-api/registry-front'),
+    ),
   })
   .superRefine((env, context) => {
     const ids = new Set<string>();
