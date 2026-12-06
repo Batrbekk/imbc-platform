@@ -38,7 +38,10 @@ export function AgarFieldPage() {
   );
 }
 /** js/sme-field-review.js `error(key, text)`: одна ошибка за раз — под своим полем, фокус на нём. */
-type FieldError = { field: "fr-status" | "fr-report" | "fr-plan"; text: "strRequired" | "agarReportHint" | "pdfInvalid" | "required" };
+type FieldError = {
+  field: "fr-status" | "fr-report" | "fr-plan";
+  text: "strRequired" | "agarReportHint" | "pdfInvalid" | "required";
+};
 const tone = {
   under_assessment: "assessment",
   recommendations_issued: "recommended",
@@ -127,15 +130,7 @@ function Case({ me, profile, id }: { me: Me; profile: string; id: string }) {
   }, [refresh]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (
-      inFlight.current ||
-      !task ||
-      !v ||
-      !edit ||
-      stale ||
-      window.matchMedia(SMALL_SCREEN_QUERY).matches ||
-      uploading
-    )
+    if (inFlight.current || !task || !v || !edit || stale || window.matchMedia(SMALL_SCREEN_QUERY).matches || uploading)
       return;
     // js/sme-field-review.js `submit`: STR, файл при «Выставлены рекомендации», затем план.
     const first: FieldError | null = !v.str
