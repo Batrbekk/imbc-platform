@@ -2,13 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button, buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
+import { Panel } from "@/portal/ui/panel";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 import { SurveyPaging } from "@/features/site-survey/paging";
-import { SurveyRecord } from "@/features/site-survey/record";
+import { SurveyReport } from "@/features/site-survey/report";
+import { Property } from "@/portal/ui/property";
 import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import type { Me } from "@/lib/session";
 import { useSmeClient } from "./client";
@@ -110,28 +111,43 @@ export function InspectionHistory({ me, profileId, active }: { me: Me; profileId
           )}
         </>
       )}
-      {active && row && (
-        <Dialog
-          open
-          onOpenChange={(v) => {
-            if (!v) inspect(null);
-          }}
-        >
-          <DialogContent className="max-h-[90dvh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>{t("heading")}</DialogTitle>
-            </DialogHeader>
-            {row.site && <p>{[row.site.address, row.site.city].filter(Boolean).join(", ") || t("unknown")}</p>}
-            {record.isError ? (
-              <p role="alert">{t("historyError")}</p>
-            ) : record.data ? (
-              <SurveyRecord record={record.data} />
-            ) : (
-              <p role="status">{common("loading")}</p>
+      {/* js/sme-field-review.js `showRecord`: окно «Обследование площадки» (`field-review-detail`) с «Закрыть». */}
+      <Panel
+        open={active && !!row}
+        title={t("inspection")}
+        icon="clipboard-text"
+        kind="field-review-detail"
+        onClose={() => inspect(null)}
+      >
+        {record.isError ? (
+          <p role="alert">{t("historyError")}</p>
+        ) : record.data ? (
+          // `recordDetails`: дата визита, результат, площадка, срок действия, комментарий, отчёт; «Оценка IMBC, %» — B12.
+          <div className="field-review-properties">
+            <Property label={t("visit")}>
+              {record.data.visitStartedOn ? f.dateNumeric(record.data.visitStartedOn) : null}
+            </Property>
+            <Property label={t("outcome")}>{t(record.data.result === "yes" ? "positive" : "negative")}</Property>
+            <Property label={t("site")}>
+              {row?.site ? [row.site.address, row.site.city].filter(Boolean).join(", ") || t("unknown") : t("unknown")}
+            </Property>
+            <Property label={t("validity")}>
+              {record.data.expiresOn ? f.dateNumeric(record.data.expiresOn) : t("indefinite")}
+            </Property>
+            {record.data.comment && <Property label={t("comment")}>{record.data.comment}</Property>}
+            {record.data.assessmentPercent != null && (
+              <Property label={t("assessment")}>
+                <span className="tabular-nums" data-survey-assessment="">
+                  {t("assessmentValue", { value: f.decimal(String(record.data.assessmentPercent)) })}
+                </span>
+              </Property>
             )}
-          </DialogContent>
-        </Dialog>
-      )}
+            {record.data.report && <SurveyReport file={record.data.report} label={t("report")} />}
+          </div>
+        ) : (
+          <p role="status">{common("loading")}</p>
+        )}
+      </Panel>
     </section>
   );
 }

@@ -166,7 +166,8 @@
     "expiryError": "Enter an expiry date on or after the visit",
     "pdfInvalid": "Choose a valid PDF file",
     "failed": "Could not save the record. Please try again",
-    "saving": "Saving…"
+    "saving": "Saving…",
+    "inspection": "Site Inspection"
   },
   "forecastGrid": {
     "throughYear": "Total through {year}",
