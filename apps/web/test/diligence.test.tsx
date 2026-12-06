@@ -55,6 +55,12 @@ const upload: ProfileFile = {
   canDownload: false,
 };
 
+/** The exact-decimal display of `useFormat().decimal`: digit groups and the locale's decimal mark, no rounding. */
+const exactDecimal = (value: string, locale: "en" | "ru" | "kk") => {
+  const [whole, fraction] = value.split(".");
+  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/g, locale === "en" ? "," : "\u00a0");
+  return fraction === undefined ? grouped : grouped + (locale === "en" ? "." : ",") + fraction;
+};
 describe("Due diligence business screen", () => {
   it("pauses the background check while the SME editor is open, then passively reads a terminal result", async () => {
     let reads = 0;
@@ -120,13 +126,20 @@ describe("Due diligence business screen", () => {
       expect(within(attention).queryByText("Demo shown zero")).toBeNull();
       expect(within(attention).queryByText("Demo source timeout")).toBeNull();
       expect(within(attention).getByText(DD_DATA.checks[1].adataValue!)).toBeTruthy();
-      const details = Array.from(document.querySelectorAll("details"));
-      expect(details).toHaveLength(5);
-      expect(details.every((group) => !group.open)).toBe(true);
-      const tax = details.find((group) => group.querySelector("summary")?.textContent?.includes(t.groups.company_tax))!;
-      await user.click(tax.querySelector("summary")!);
-      expect(tax.open).toBe(true);
-      expect(within(tax).getByText("9007199254740993.12500")).toBeTruthy();
+      // The report groups are the portal Collapsible (no native <details>), each closed until asked for.
+      expect(document.querySelectorAll("details")).toHaveLength(0);
+      const all = screen.getByRole("region", { name: t.allChecks });
+      const groups = within(all).getAllByRole("button");
+      expect(groups).toHaveLength(5);
+      expect(groups.every((group) => group.getAttribute("aria-expanded") === "false")).toBe(true);
+      const tax = groups.find((group) => group.textContent?.includes(t.groups.company_tax))!;
+      await user.click(tax);
+      expect(tax.getAttribute("aria-expanded")).toBe("true");
+      // SYS-07: the exact source decimal goes through the formatter — grouped, every digit kept, never rounded.
+      // Text matchers collapse the no-break space of ru/kk digit groups, so compare the exact node text.
+      expect([...all.querySelectorAll(".dd-check-value dd")].map((node) => node.textContent)).toContain(
+        exactDecimal("9007199254740993.12500", locale),
+      );
       expect(screen.queryByRole("textbox")).toBeNull();
       expect(document.body.textContent).not.toContain("MISSING_MESSAGE");
       expect(document.body.textContent).not.toContain(ddId(1));
@@ -498,7 +511,7 @@ describe("Due diligence business screen", () => {
         .getByRole("link", { name: /version 2/ })
         .getAttribute("href"),
     ).toBe(`/api/v1/files/${ddId(20)}/content?version=2`);
-    expect(within(before).getByText("9007199254740993.12500")).toBeTruthy();
+    expect(within(before).getByText(exactDecimal("9007199254740993.12500", "en"))).toBeTruthy();
     expect(dialog.textContent).not.toContain(ddId(20));
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(calls.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
@@ -715,7 +728,7 @@ describe("Due diligence business screen", () => {
     await user.click(link);
     await screen.findByText(DD_DATA.record!.comment!);
     expect(router.state.location.state).toEqual({ from: "/reviews?archive=1&status=submitted" });
-    expect(screen.getByRole("link", { name: en.diligence.back }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: en.imbcRecords.backToQueue }).getAttribute("href")).toBe(
       "/reviews?archive=1&status=submitted",
     );
   });

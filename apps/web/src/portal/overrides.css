@@ -634,6 +634,56 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 .pdf-draft-text small { font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .pdf-draft-pages { display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* Замечания владельца 06.12.2026, внутренние страницы компании Специалиста IMBC и ГД (records, site-surveys,
+   due-diligence): шапка — заголовок, компания, возврат и переход между страницами компании; вид переключателя —
+   `.final-tabs` прототипа, но ссылками (страницы разные, `aria-current="page"`), подписи не переносятся. */
+.company-work-header { display: grid; gap: 12px; min-width: 0; }
+.company-work-header .page-header > div:first-child { min-width: 0; }
+.company-work-header .section-subtitle { font-size: 14px; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; }
+.company-work-nav { display: inline-flex; flex-wrap: wrap; gap: 4px; width: max-content; max-width: 100%; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--muted); font-size: 13px; font-weight: 500; }
+.company-work-nav a { padding: 8px 14px; border-radius: calc(var(--radius-control) - 2px); color: var(--muted-foreground); white-space: nowrap; }
+.company-work-nav a:hover { color: var(--foreground); }
+.company-work-nav a[aria-current="page"] { background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
+@media (max-width: 768px) {
+  .company-work-nav { width: 100%; }
+  .company-work-nav a { flex: 1 1 auto; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+}
+
+/* Due Diligence компании: карточки `profile-card` / `sme-block`, проверки одного вида (название, группа и субъект,
+   значение, отметка), группы «Все проверки» — общий `Disclosure` (Collapsible) со счётчиком вместо `<details>` ▼. */
+.dd-run { display: flex; align-items: flex-start; gap: 10px; padding: 12px 16px; border: 1px solid var(--palette-blue-200, #bfdbfe); border-radius: var(--radius-card); background: var(--primary-soft); color: var(--foreground); font-size: 13px; }
+.dd-run > i { font-size: 20px; color: var(--primary); flex: none; }
+.dd-run--problem { border-color: #fecaca; background: var(--destructive-soft); }
+.dd-run--problem > i { color: var(--destructive-foreground, #b91c1c); }
+.dd-run-title { font-weight: 600; }
+.dd-run-meta { margin-top: 2px; font-size: 12px; color: var(--muted-foreground); }
+.dd-record-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.dd-source > .kv-row { border-bottom: 1px solid var(--surface-muted); }
+.dd-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.dd-actions { padding: 14px 20px; }
+.dd-count { display: inline-flex; align-items: center; min-width: 24px; height: 22px; padding: 0 8px; justify-content: center; border-radius: var(--radius-pill); background: var(--muted); color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
+.dd-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; padding: 16px 20px; }
+.dd-group { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); }
+.dd-group dt { font-size: 13px; font-weight: 600; color: var(--foreground); }
+.dd-group dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.dd-group[data-findings] { border-color: #fecaca; }
+.dd-checks > li.dd-check { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 260px) auto; align-items: center; gap: 16px; }
+.dd-check-value { display: grid; gap: 2px; min-width: 0; }
+.dd-check-value dt { font-size: 11px; color: var(--muted-foreground); }
+.dd-check-value dd { font-size: 13px; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.dd-check-mark { justify-self: end; }
+.dd-all { display: grid; gap: 8px; }
+.dd-disclosure { overflow: hidden; }
+.dd-disclosure-title { display: inline-flex; align-items: center; gap: 8px; }
+.dd-disclosure [data-slot="collapsible-content"] { padding: 0; }
+@media (max-width: 1024px) { .dd-record-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 768px) {
+  .dd-checks > li.dd-check { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px 16px; }
+  .dd-check-value { grid-column: 1 / -1; grid-row: 2; }
+  .dd-check-mark { grid-column: 2; grid-row: 1; align-self: start; }
+  .dd-groups { grid-template-columns: minmax(0, 1fr); padding: 12px 16px; }
+}
+
 /* P2-17 (QA 02.12.2026): подсказка поиска журнала аудита (администратор и директор) видна целиком на трёх языках
    (самая длинная — kk, 364 px при 13 px Inter). На телефоне поле во всю ширину шторки. */
 @media (min-width: 641px) {

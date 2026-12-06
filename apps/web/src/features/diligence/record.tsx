@@ -4,8 +4,10 @@ import { DownloadIcon } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge as PortalBadge } from "@/portal/ui/badge";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { Icon } from "@/portal/ui/icon";
+import { Kv, ProfileCard } from "@/features/company-profile/profile-card";
 import { useFormat } from "@/i18n/format";
 import { canDownloadFile, fileAvailabilityKey } from "@/features/profile/file-capabilities";
 import { diligenceReportUrl } from "./api";
@@ -37,96 +39,91 @@ export function DiligenceReport({ file, label }: { file: ProfileFile | null; lab
     </section>
   );
 }
+const RESULT_TONE = { green: "success", amber: "warning", red: "danger" } as const;
+/**
+ * Замечания владельца 06.12.2026: результат и углублённая проверка — карточки портала (`profileCard` + `profileKv`,
+ * как «О компании» в карточке компании); состояние запуска Adata — плашка над ними.
+ */
 export function DiligenceRecord({ data }: { data: DiligenceRead }) {
   const t = useTranslations("diligence"),
     format = useFormat();
   const { record, lastRun } = data;
+  const runOk = lastRun ? ["received", "waiting"].includes(lastRun.state) : true;
   return (
     <div className="min-w-0 space-y-4">
       {lastRun && (
-        <Alert variant={["received", "waiting"].includes(lastRun.state) ? "default" : "destructive"}>
-          <AlertDescription>
-            <p>{t(`runStates.${lastRun.state}`)}</p>
-            {lastRun.isTestData && (
-              <Badge variant="outline" className="mt-2 w-fit whitespace-normal">
-                {t("testRun")}
-              </Badge>
-            )}
-            <p className="mt-1 text-xs">
+        <div className={`dd-run${runOk ? "" : " dd-run--problem"}`} role="alert" data-run-state={lastRun.state}>
+          <Icon name={lastRun.state === "waiting" ? "clock" : runOk ? "check-circle" : "warning-circle"} />
+          <div className="min-w-0">
+            <p className="dd-run-title">{t(`runStates.${lastRun.state}`)}</p>
+            <p className="dd-run-meta tabular-nums">
               {t("requestedAt")}: {format.dateTime(lastRun.requestedAt)}
               {lastRun.completedAt && ` · ${t("completedAt")}: ${format.dateTime(lastRun.completedAt)}`}
             </p>
-          </AlertDescription>
-        </Alert>
+            {lastRun.isTestData && (
+              <p className="mt-2">
+                <PortalBadge label={t("testRun")} tone="warning" />
+              </p>
+            )}
+          </div>
+        </div>
       )}
       {record ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("currentResult")}</CardTitle>
-          </CardHeader>
-          <CardContent className="min-w-0 space-y-4">
-            <div className="flex flex-wrap gap-2">
-              <Badge
-                variant={record.result === "red" ? "destructive" : record.result === "green" ? "default" : "secondary"}
-              >
-                {t(`results.${record.result}`)}
-              </Badge>
-              {record.sourceIsTestData && <Badge variant="outline">{t("testData")}</Badge>}
-              {record.overriddenAt && <Badge variant="outline">{t("manualResult")}</Badge>}
-            </div>
+        <div className="dd-record-grid">
+          <ProfileCard
+            title={t("currentResult")}
+            action={
+              <span className="dd-badges">
+                <PortalBadge label={t(`results.${record.result}`)} tone={RESULT_TONE[record.result]} />
+                {record.sourceIsTestData && <PortalBadge label={t("testData")} tone="warning" />}
+                {record.overriddenAt && <PortalBadge label={t("manualResult")} tone="info" />}
+              </span>
+            }
+          >
             {/* IMBC-08, EXT-03: say whose result this is — Adata's or one an IMBC specialist set by hand. */}
-            <p className="text-sm" data-diligence-source={record.overriddenAt ? "specialist" : record.adataResult ? "adata" : "none"}>
-              <span className="text-muted-foreground">{t("resultSource")}: </span>
-              {record.overriddenAt
-                ? t("sourceSpecialist", {
-                    name: record.overriddenByName ?? t("unknownActor"),
-                    date: format.dateTime(record.overriddenAt),
-                  })
-                : record.adataResult
-                  ? t("sourceAdata", { date: record.checkedAt ? format.dateTime(record.checkedAt) : format.date(record.checkedOn) })
-                  : t("sourceNone")}
-            </p>
-            <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-muted-foreground">{t("checkedAt")}</dt>
-                <dd>{record.checkedAt ? format.dateTime(record.checkedAt) : t("noSource")}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{t("checkedOn")}</dt>
-                <dd>{format.date(record.checkedOn)}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{t("automaticResult")}</dt>
-                <dd>{record.adataResult ? t(`results.${record.adataResult}`) : t("notProvided")}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{t("updatedAt")}</dt>
-                <dd>{format.dateTime(record.updatedAt)}</dd>
-              </div>
-              {record.overriddenAt && (
-                <div>
-                  <dt className="text-muted-foreground">{t("overriddenAt")}</dt>
-                  <dd>{format.dateTime(record.overriddenAt)}</dd>
-                </div>
-              )}
-            </dl>
-            <div>
-              <h3 className="text-sm font-medium">{t("comment")}</h3>
-              <p className="whitespace-pre-wrap wrap-anywhere text-sm">{record.comment ?? t("notProvided")}</p>
+            <div className="dd-source" data-diligence-source={record.overriddenAt ? "specialist" : record.adataResult ? "adata" : "none"}>
+              <Kv label={t("resultSource")}>
+                <span>
+                  {record.overriddenAt
+                    ? t("sourceSpecialist", {
+                        name: record.overriddenByName ?? t("unknownActor"),
+                        date: format.dateTime(record.overriddenAt),
+                      })
+                    : record.adataResult
+                      ? t("sourceAdata", { date: record.checkedAt ? format.dateTime(record.checkedAt) : format.dateNumeric(record.checkedOn) })
+                      : t("sourceNone")}
+                </span>
+              </Kv>
             </div>
-            <DiligenceReport file={record.report} label={t("report")} />
-            <div className="space-y-2 border-t pt-4">
-              <h3 className="font-medium">{t("enhancedTitle")}</h3>
-              <Badge variant="outline">{t(`enhancedStates.${record.enhanced}`)}</Badge>
-              <p className="whitespace-pre-wrap wrap-anywhere text-sm">{record.enhancedComment ?? t("notProvided")}</p>
-              <DiligenceReport file={record.enhancedReport} label={t("enhancedReport")} />
-            </div>
-          </CardContent>
-        </Card>
+            <Kv label={t("checkedAt")}>{record.checkedAt ? format.dateTime(record.checkedAt) : t("noSource")}</Kv>
+            <Kv label={t("checkedOn")}>{format.dateNumeric(record.checkedOn)}</Kv>
+            <Kv label={t("automaticResult")}>{record.adataResult ? t(`results.${record.adataResult}`) : t("notProvided")}</Kv>
+            <Kv label={t("updatedAt")}>{format.dateTime(record.updatedAt)}</Kv>
+            {record.overriddenAt && <Kv label={t("overriddenAt")}>{format.dateTime(record.overriddenAt)}</Kv>}
+            <Kv label={t("comment")}>
+              <span className="whitespace-pre-wrap">{record.comment ?? t("notProvided")}</span>
+            </Kv>
+            {record.report && (
+              <Kv label={t("report")}>
+                <DiligenceReport file={record.report} label={t("report")} />
+              </Kv>
+            )}
+          </ProfileCard>
+          <ProfileCard title={t("enhancedTitle")} action={<PortalBadge label={t(`enhancedStates.${record.enhanced}`)} tone={record.enhanced === "done" ? "success" : "neutral"} />}>
+            <Kv label={t("enhancedComment")}>
+              <span className="whitespace-pre-wrap">{record.enhancedComment ?? t("notProvided")}</span>
+            </Kv>
+            {record.enhancedReport && (
+              <Kv label={t("enhancedReport")}>
+                <DiligenceReport file={record.enhancedReport} label={t("enhancedReport")} />
+              </Kv>
+            )}
+          </ProfileCard>
+        </div>
       ) : (
-        <Card>
-          <CardContent className="py-5 text-sm text-muted-foreground">{t("noRecord")}</CardContent>
-        </Card>
+        <section className="imbc-card">
+          <EmptyState icon="shield-check" title={t("noRecordTitle")} subtitle={t("noRecord")} />
+        </section>
       )}
     </div>
   );
