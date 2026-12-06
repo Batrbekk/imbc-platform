@@ -61,7 +61,9 @@ async function list(tx: Database, a: AuthUser, q: PortalInquiryListQuery): Promi
     );
   if (q.from) base.push(sql`(created_time at time zone 'Asia/Almaty')::date>=${q.from}::date`);
   if (q.to) base.push(sql`(created_time at time zone 'Asia/Almaty')::date<=${q.to}::date`);
-  if (q.status.length) refined.push(options('status', q.status));
+  // A-38: «Ожидает ответа» also selects a legacy request closed without a reply (the same rule as the KPI below).
+  if (q.status.length)
+    refined.push(options('status', q.status.includes('open') && !q.status.includes('closed_without_reply') ? [...q.status, 'closed_without_reply'] : q.status));
   if (q.anonymous) refined.push(sql`(item->>'anonymous')::boolean`);
   const dir = q.direction === 'all' ? sql`true` : sql`item->>'direction'=${q.direction}`;
   const sort = {
@@ -83,7 +85,8 @@ async function list(tx: Database, a: AuthUser, q: PortalInquiryListQuery): Promi
     page as(select case when ${staff} then item||jsonb_build_object('diligence',dd) else item end item,row_number() over(order by ${sort} ${order} nulls last,id ${order}) ord from f where ${dir} order by ord offset ${q.offset} limit ${q.limit})
     select jsonb_build_object('items',(select coalesce(jsonb_agg(item order by ord),'[]'::jsonb) from page),'total',(select count(*) from f where ${dir}),
     'offset',${q.offset}::int,'limit',${q.limit}::int,'tabs',(select jsonb_build_object('all',count(*),'incoming',count(*)filter(where item->>'direction'='incoming'),'outgoing',count(*)filter(where item->>'direction'='outgoing')) || CASE WHEN ${staff} THEN jsonb_build_object('direct',count(*)filter(where item->>'direction'='direct')) ELSE '{}'::jsonb END from f),
-    'kpis',(select jsonb_build_object('all',count(*),'waiting',count(*)filter(where item->>'status'='open'),'replied',count(*)filter(where item->>'status'='received_reply'),'private',count(*)filter(where (item->>'anonymous')::boolean)) from base where ${dir}),
+    -- A-38 (OP-11, MAK-18): two user states only; a legacy request closed without a reply has no reply — «Ожидает ответа».
+    'kpis',(select jsonb_build_object('all',count(*),'waiting',count(*)filter(where item->>'status' in ('open','closed_without_reply')),'replied',count(*)filter(where item->>'status'='received_reply'),'private',count(*)filter(where (item->>'anonymous')::boolean)) from base where ${dir}),
     'unreadCount',(select count(*) from scoped where not (item->>'isRead')::boolean),
     'unreadRepliedCount',(select count(*) from scoped where not (item->>'isRead')::boolean and item->>'status'='received_reply'),
     'authors',(select coalesce(jsonb_agg(name order by name),'[]'::jsonb) from (select distinct item->>'authorName' name from scoped where item->>'authorName' is not null) names),
