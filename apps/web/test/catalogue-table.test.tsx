@@ -196,7 +196,8 @@ describe("ячейки по прототипу (OPR-06)", () => {
     expect(within(row).getByText("Труба стальная").className).toContain("catalogue-product-description");
     const more = within(row).getByRole("link", { name: ru.portal.catalogue.moreProducts.replace("{count}", "2") });
     expect(more.getAttribute("href")).toBe(`/companies/${ID}?tab=products`);
-    expect(within(row).getByText("Группа A, B · ТН ВЭД: 7208")).toBeTruthy();
+    // OP-02: строки «Группа · ТН ВЭД» в ячейке прототипа нет.
+    expect(row.textContent).not.toContain("ТН ВЭД");
     // Сертификаты.
     const certificates = await within(row).findByRole("link", { name: "Сертификат СТ-KZ" });
     expect(certificates.getAttribute("href")).toBe(`/companies/${ID}?tab=docs`);
@@ -215,15 +216,14 @@ describe("ячейки по прототипу (OPR-06)", () => {
     expect(within(row).queryByText(/More items/)).toBeNull();
   });
 
-  it("без productSummary — только строка групп и кода", async () => {
+  it("без productSummary — вид товара «—», без строки групп и кода (OP-02)", async () => {
     const { productSummary: _omit, ...withoutSummary } = ITEM;
     void _omit;
     stub(OPERATOR, publicPage([withoutSummary]));
     renderRoute("/catalog", { locale: "ru" });
     const row = await rowOf("ТОО Сталь");
     const cell = row.querySelectorAll("td")[3]!;
-    expect(within(cell as HTMLElement).getByText("Группа A, B · ТН ВЭД: 7208")).toBeTruthy();
-    expect(cell.querySelector(".font-medium")?.textContent).toBe("—");
+    expect(cell.textContent).toBe("—");
   });
 
   it("MAN-06/MAN-09: если источники не вернули название, рядом с БИН — «Название не подтверждено источником»", async () => {

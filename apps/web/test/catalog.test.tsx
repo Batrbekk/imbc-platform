@@ -730,11 +730,11 @@ describe("контракт адреса каталога и catalogFilterSchema 
     expect(screen.queryByText(en.catalog.filters.invalid)).toBeNull();
   });
 
-  it("shows the main product code and site survey in the company result", async () => {
+  it("OP-02: the product cell has no group / HS code line (prototype); site survey is shown under the tier", async () => {
     stubCatalog();
     renderRoute("/catalog", { locale: "en" });
     const row = (await screen.findByRole("link", { name: ITEM.nameRu })).closest("tr")!;
-    expect(within(row).getByText("Group A, B · HS Code: 7208")).toBeTruthy();
+    expect(row.textContent).not.toContain("HS Code");
     expect(within(row).getByText(en.portal.catalogue.surveyed)).toBeTruthy();
   });
 });
