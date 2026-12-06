@@ -40,7 +40,11 @@ export type EOndirisIssueCode =
   | 'scope_mismatch'
   | 'conflicting_registration'
   | 'rows_required'
-  | 'capture_too_large';
+  | 'capture_too_large'
+  /** Connector envelope (registry-front `success`/`data`/`meta`) is not the documented shape. */
+  | 'envelope_invalid'
+  /** `meta.total` disagrees with the rows assembled from all pages: never a partial copy (MAN-25). */
+  | 'total_mismatch';
 /** Safe quarantine metadata: no rejected values, raw rows, company names, or contact details. */
 export interface EOndirisIssue {
   row: number | null;
@@ -94,11 +98,40 @@ export function eOndirisContentHash(f: EOndirisFacts): string {
   ]);
 }
 
+/** MAN-25 product name comparison: trimmed, inner whitespace collapsed, case kept. Stored spelling is unchanged. */
+export const eOndirisProductNameKey = (name: string | null): string | null =>
+  name === null ? null : name.trim().replace(/\s+/gu, ' ') || null;
+
+/**
+ * Identity of one registry record inside a BIN (owner decision 06.12.2026; MAN-25 "same product" = same name and
+ * TN VED): one registration number covers several products in registry-front. The barcode is never part of it.
+ */
+export function eOndirisRecordKey(f: Pick<EOndirisFacts, 'registrationNumber' | 'tnVedCode' | 'productName'>): string {
+  return JSON.stringify([f.registrationNumber, f.tnVedCode, eOndirisProductNameKey(f.productName)]);
+}
+
+/** Deterministic record order: registration number, then the record key, then the content hash. */
+export function compareEOndirisRecords(
+  a: Pick<EOndirisNormalizedRecord, 'facts' | 'contentHash'>,
+  b: Pick<EOndirisNormalizedRecord, 'facts' | 'contentHash'>,
+): number {
+  return (
+    a.facts.registrationNumber.localeCompare(b.facts.registrationNumber, 'en') ||
+    eOndirisRecordKey(a.facts).localeCompare(eOndirisRecordKey(b.facts), 'en') ||
+    a.contentHash.localeCompare(b.contentHash, 'en')
+  );
+}
+
+/** Unchanged for one record per registration; ties under one registration are ordered by content hash. */
 export function eOndirisScopeHash(records: readonly EOndirisNormalizedRecord[]): string {
   return digest([
     'e-ondiris-scope-v1',
     [...records]
-      .sort((a, b) => a.facts.registrationNumber.localeCompare(b.facts.registrationNumber, 'en'))
+      .sort(
+        (a, b) =>
+          a.facts.registrationNumber.localeCompare(b.facts.registrationNumber, 'en') ||
+          a.contentHash.localeCompare(b.contentHash, 'en'),
+      )
       .map((r) => [r.facts.registrationNumber, r.contentHash]),
   ]);
 }
@@ -127,7 +160,9 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
         fail(field, 'string_required');
         return null;
       }
-      return value.trim() || null;
+      const text = value.trim();
+      // MAN-25: "-", null and an empty string are empty.
+      return text === '' || text === '-' ? null : text;
     };
     const identifier = (field: string, pattern: RegExp, required: boolean): string | null => {
       const value = optionalText(field);
@@ -176,6 +211,12 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
       fail('registry_inclusion_date', 'date_format');
     const active = raw.is_active === null || raw.is_active === undefined ? null : raw.is_active;
     if (active !== null && typeof active !== 'boolean') fail('is_active', 'boolean_required');
+    // MAN-25: an excluded entry is shown as Not active. registry-front marks an excluded (hidden) entry with
+    // `hidden_at`; the reason text is neither kept nor hashed, only the resulting inactive state.
+    const hiddenAt = raw.hidden_at;
+    if (hiddenAt !== null && hiddenAt !== undefined && typeof hiddenAt !== 'string')
+      fail('hidden_at', 'string_required');
+    const hidden = typeof hiddenAt === 'string' && hiddenAt.trim() !== '';
     if (issues.length !== startIssues || bin === null || registrationNumber === null) return;
     const facts: EOndirisFacts = {
       bin,
@@ -184,20 +225,21 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
       tnVedCode,
       inCountryValueShare,
       includedOn,
-      active: active as boolean | null,
+      active: hidden ? false : (active as boolean | null),
     };
     const normalized = { facts, contentHash: eOndirisContentHash(facts) };
-    const previous = records.get(registrationNumber);
+    // Owner decision 06.12.2026: registration + TN VED + product name is the record; a second row with the same
+    // key and other facts is a conflict that quarantines the whole BIN.
+    const key = eOndirisRecordKey(facts);
+    const previous = records.get(key);
     if (previous && previous.contentHash !== normalized.contentHash)
       fail('registration_number', 'conflicting_registration');
-    else records.set(registrationNumber, normalized);
+    else records.set(key, normalized);
   });
   return issues.length > 0
     ? { kind: 'quarantined', issues }
     : {
         kind: 'valid',
-        records: [...records.values()].sort((a, b) =>
-          a.facts.registrationNumber.localeCompare(b.facts.registrationNumber, 'en'),
-        ),
+        records: [...records.values()].sort(compareEOndirisRecords),
       };
 }

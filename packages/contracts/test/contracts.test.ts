@@ -42,6 +42,9 @@ import {
   inviteAccountSchema,
   loginEmailSchema,
   registrationRequestSchema,
+  registrationPhoneSchema,
+  normalizeRegistrationPhone,
+  REGISTRATION_PHONE_ISSUE,
   LEGAL_PLACEHOLDER_MARKER,
   registrationTermsReadSchema,
   registrationTermsSchema,
@@ -491,6 +494,35 @@ describe('регистрация производителя (MAN-01, FC-02, GEN-
         heardAboutUs: '  Выставка  ',
       }).heardAboutUs,
     ).toBe('Выставка');
+  });
+
+  it('MAN-01 (06.12.2026): без названия заявка проходит, старая сборка с названием — тоже (NFR-06)', () => {
+    const { companyName: _name, ...modern } = valid;
+    expect(registrationRequestSchema.parse({ ...modern, phone: '+7 (700) 123-45-67' })).toEqual({
+      ...modern,
+      phone: '+77001234567',
+      email: 'info@company.local',
+      locale: 'kk',
+    });
+    // Старая сборка: название есть, телефона нет.
+    expect(registrationRequestSchema.parse(valid).companyName).toBe('ТОО «Тест»');
+    expect(registrationRequestSchema.parse(valid)).not.toHaveProperty('phone');
+    expect(registrationRequestSchema.safeParse({ ...valid, companyName: 'x' }).success).toBe(false);
+  });
+
+  it('телефон заявки: +7 и ровно 10 цифр, хранится в E.164, как телефон профиля (MAN-01, MAN-11, MAN-15)', () => {
+    for (const [input, stored] of [
+      ['+7 (700) 123-45-67', '+77001234567'],
+      ['+77001234567', '+77001234567'],
+      ['  +7 727 123 45 67 ', '+77271234567'],
+    ] as const) {
+      expect(normalizeRegistrationPhone(input), input).toBe(stored);
+      expect(registrationPhoneSchema.parse(input), input).toBe(stored);
+    }
+    for (const input of ['', '+7 (700) 123-45-6', '+7 (700) 123-45-678', '87001234567', '7001234567', '+998901234567', '+7 (700) abc'])
+      expect(registrationPhoneSchema.safeParse(input).success, input).toBe(false);
+    const issue = registrationPhoneSchema.safeParse('+7 (700)').error?.issues[0];
+    expect(issue?.message).toBe(REGISTRATION_PHONE_ISSUE);
   });
 
   it('почта логина в нижнем регистре, больше 254 — отклоняется', () => {

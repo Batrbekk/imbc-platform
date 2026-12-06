@@ -206,9 +206,32 @@ export function planMainSiteRefresh(
   before: readonly ExistingMainSite[],
   priorOwnership: readonly MainSiteOwnership[],
   priorBindings: readonly MainSiteBinding[],
-  records: readonly { id: string; registrationNumber: string; productionAddress: string | null }[],
+  sourceRecords: readonly { id: string; registrationNumber: string; productionAddress: string | null }[],
   newIdentity: () => string,
 ): MainSiteRefreshPlan {
+  // Owner decision 06.12.2026: one registration number covers several products. A site binding stays one per
+  // registration (main_site_source_binding), so its products are taken together: one shared address binds them,
+  // different addresses under one registration are ambiguous and bind nothing new.
+  const issues: MainSiteRefreshPlan['issues'] = [];
+  const byRegistration = new Map<string, (typeof sourceRecords)[number][]>();
+  for (const record of sourceRecords) {
+    const group = byRegistration.get(record.registrationNumber) ?? [];
+    group.push(record);
+    byRegistration.set(record.registrationNumber, group);
+  }
+  const records: (typeof sourceRecords)[number][] = [];
+  for (const [registrationNumber, group] of byRegistration) {
+    const addresses = new Set(group.flatMap((record) => (record.productionAddress ? [record.productionAddress] : [])));
+    if (addresses.size > 1) {
+      issues.push({ code: 'source_site_ambiguous', registrationNumbers: [registrationNumber] });
+      continue;
+    }
+    // Deterministic representative: the lowest snapshot id carrying the address (or the lowest id when none has).
+    const representative = [...group]
+      .filter((record) => addresses.size === 0 || record.productionAddress !== null)
+      .sort((a, b) => a.id.localeCompare(b.id, 'en'))[0]!;
+    records.push(representative);
+  }
   const sites = new Map(before.map((site) => [site.identityId, { ...site }]));
   const ownership = new Map(priorOwnership.map((row) => [row.identityId, copySiteOwner(row)]));
   for (const site of before)
@@ -249,7 +272,6 @@ export function planMainSiteRefresh(
     group.push(record);
     recordsByIdentity.set(binding.identityId, group);
   }
-  const issues: MainSiteRefreshPlan['issues'] = [];
   for (const [identityId, group] of recordsByIdentity) {
     const owner = ownership.get(identityId);
     if (owner?.deleted) continue;

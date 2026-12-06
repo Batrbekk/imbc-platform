@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { MainInformationRead } from '@imbc/contracts';
+import { draftPhoneSchema, type MainInformationRead } from '@imbc/contracts';
 import { and, asc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import {
@@ -31,6 +31,7 @@ import {
   type MainSiteBinding,
   type ExistingMainSite,
 } from './main-source-ownership.js';
+import { manufacturerRegistrationInstalled } from './organization-source-name.js';
 import type { SectionContext } from './section-handler.js';
 
 type Snapshot = typeof adataMainSnapshot.$inferSelect;
@@ -191,6 +192,28 @@ export async function latestMainAdata(tx: Database, context: SectionContext): Pr
   return { attemptId: attempt.id, state, snapshot, completedAt: attempt.completedAt };
 }
 
+/** E.164 phone of the manufacturer's application (`manufacturer_registration.phone`, 0130), or null. */
+async function registrationCompanyPhone(tx: Database, organizationId: string): Promise<string | null> {
+  if (!(await manufacturerRegistrationInstalled(tx))) return null;
+  const { rows } = await tx.execute<{ phone: string | null }>(sql`
+    select phone from manufacturer_registration where organization_id=${organizationId}`);
+  return rows[0]?.phone ?? null;
+}
+
+/**
+ * MAN-06, MAN-11 (owner's ruling 06.12.2026): when neither e-Ondiris nor Adata returned a company phone (the Adata read
+ * is final: received without one, or unavailable), an empty company phone nobody has claimed takes the phone from
+ * the application. The manufacturer typed it, so it is theirs (MAN-06: "the manufacturer types the value only when
+ * both returned nothing") and a later read does not replace it; the manufacturer can correct it. A phone the
+ * manufacturer saved, an imported value and an ambiguous source answer are left alone.
+ */
+export function withRegistrationPhone(contact: MainContactOwnership, phone: string | null): MainContactOwnership {
+  if (contact.field !== 'companyPhone' || contact.owner !== 'unclaimed' || contact.value !== null) return contact;
+  const parsed = phone === null ? null : draftPhoneSchema.safeParse(phone);
+  if (!parsed?.success || parsed.data === null) return contact;
+  return { field: 'companyPhone', owner: 'manufacturer', value: parsed.data, adataSnapshotId: null, eOndirisRecordIds: [] };
+}
+
 export interface MainSourcePlan {
   changed: boolean;
   row: MainRow;
@@ -253,6 +276,9 @@ export async function planMainSource(tx: Database, context: SectionContext, fres
   const contactMap = new Map(ownedContacts.map((owned) => [owned.field, owned]));
   const contacts: MainContactOwnership[] = [];
   const issues: MainSourcePlan['issues'] = [];
+  // MAN-01 (06.12.2026), MAN-06, MAN-11: the phone the manufacturer typed into the application.
+  const registrationPhone = await registrationCompanyPhone(tx, context.organizationId);
+  const adataFinal = adata.state !== 'waiting' && adata.state !== 'not_requested';
   for (const field of ['companyPhone', 'contactEmail'] as const) {
     const old = contactMap.get(field) as MainContactOwnership | undefined;
     const current = old ?? initialContactOwnership(field, row[field], fresh);
@@ -269,7 +295,12 @@ export async function planMainSource(tx: Database, context: SectionContext, fres
       adata.state !== 'received' && adata.state !== 'not_requested',
     );
     if (candidate.kind === 'ambiguous') issues.push({ code: 'source_contact_ambiguous', field });
-    contacts.push(refreshMainContact(current, candidate));
+    const refreshed = refreshMainContact(current, candidate);
+    contacts.push(
+      field === 'companyPhone' && adataFinal && (candidate.kind === 'none' || candidate.kind === 'unavailable')
+        ? withRegistrationPhone(refreshed, registrationPhone)
+        : refreshed,
+    );
   }
   const currentSites = await tx
     .select({
