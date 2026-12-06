@@ -148,7 +148,7 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
         // R11/R19: the toolbar and its drawer close while Me is rechecked; the frame keeps the table's shape meanwhile.
         <ResultsSkeleton />
       ))}
-      {authority && <CatalogueToolbar canFilterPublication={role === "administrator"} canFilterProfileStatus={role !== "director" && can(role, "catalog.search", "a_register") === "all"}
+      {authority && <CatalogueToolbar canFilterPublication={role === "administrator"} canFilterProfileStatus={role === "expert" && can(role, "catalog.search", "a_register") === "all"}
         showProfileStatusChips={can(role, "catalog.search", "a_register") === "all"} canFilterCooperation={role !== "observer" && role !== "director"} canReadAgarSummary={role === "observer" || !!can(role, "tier.read_products", "a_register")} canReadWork={role === "operator" && can(role,"operator_notes.read","d_operator") === "own" && can(role,"operator_marks.write","d_operator") === "own"} search={search} labels={labels} canReadProductTier={!!can(role, "tier.read_products", "a_register")}
         view={view} onViewChange={(next) => void setView(next)} />}
       {authority && !valid && (

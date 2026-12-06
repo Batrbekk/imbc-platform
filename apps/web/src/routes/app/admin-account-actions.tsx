@@ -50,7 +50,7 @@ export function AccountActions({
   const problem = useProblemMessage();
   const announce = useAnnounce();
   const trigger = useRef<HTMLSpanElement>(null);
-  const [dialog, setDialog] = useState<"block" | "role" | "email" | null>(null);
+  const [dialog, setDialog] = useState<"block" | "unblock" | "role" | "email" | null>(null);
   const offered = accountActions(account, organizationType, isSelf);
   const path = `/v1/admin/accounts/${account.id}`;
 
@@ -72,7 +72,7 @@ export function AccountActions({
   const passwordReset = useAdminAction({
     request: () => api<AdminAccountResult>(`${path}/password-reset`, { method: "POST" }),
     // Ссылку получает только пользователь: администратору — лишь итог (ссылки в ответе нет).
-    done: () => t("passwordResetSent", { email: account.email }),
+    done: () => t("passwordResetSent"),
   });
   const block = useAdminAction({
     request: () => api<AdminAccountResult>(`${path}/block`, { method: "POST" }),
@@ -96,51 +96,58 @@ export function AccountActions({
   };
 
   // Меню строки и подтверждение — портальные (`ui.menu`, шторка `alert` прототипа `admin-confirmation`).
+  // ADM-02, ADM-05: порядок прототипа `user-menu` — приглашение, почта входа, сброс пароля, блокировка последней.
+  // «Сменить роль» (AUTH-06) в прототипе нет — пункт оставлен после почты.
   const items: RowMenuItem[] = [
     ...(offered.resend ? [{ id: "admin-user-resend", label: t("resendInvitation"), icon: "envelope-simple", onSelect: () => immediate(resend) }] : []),
-    ...(offered.unblock ? [{ id: "admin-user-unblock", label: t("unblock"), icon: "lock-open", onSelect: () => immediate(unblock) }] : []),
+    ...(offered.changeEmail ? [{ id: "admin-user-email", label: t("changeEmail"), icon: "pencil-simple", onSelect: () => setDialog("email") }] : []),
     ...(offered.changeRole ? [{ id: "admin-user-role", label: t("changeRole"), icon: "user-switch", onSelect: () => setDialog("role") }] : []),
-    ...(offered.changeEmail ? [{ id: "admin-user-email", label: t("changeEmail"), icon: "at", onSelect: () => setDialog("email") }] : []),
     ...(offered.passwordReset
       ? [{ id: "admin-user-reset", label: t("sendPasswordReset"), icon: "key", onSelect: () => immediate(passwordReset) }]
       : []),
+    ...(offered.unblock ? [{ id: "admin-user-unblock", label: t("unblock"), icon: "shield-check", onSelect: () => { unblock.reset(); setDialog("unblock"); } }] : []),
     ...(offered.block
-      ? [{ id: "admin-user-block", label: t("block"), icon: "lock", danger: true, onSelect: () => { block.reset(); setDialog("block"); } }]
+      ? [{ id: "admin-user-block", label: t("block"), icon: "shield-check", danger: true, onSelect: () => { block.reset(); setDialog("block"); } }]
       : []),
   ];
+  // Прототип `confirm()`: заголовок — само действие, имя пользователя жирным, под ним последствие.
+  const confirmAction = dialog === "block" && offered.block ? block : dialog === "unblock" && offered.unblock ? unblock : null;
   return (
     <>
       <span ref={trigger} className="contents" aria-busy={pending || undefined}>
         <RowMenu name={account.email} fa="admin-user-menu" fv={account.id} items={pending ? [] : items} />
       </span>
 
-      {offered.block && dialog === "block" && (
+      {confirmAction && (
         <Panel
           open
           alert
-          icon="lock"
-          title={t("blockConfirmTitle", { email: account.email })}
+          icon="shield-check"
+          kind="admin-confirmation"
+          title={t(dialog === "block" ? "block" : "unblock")}
           onClose={() => {
-            if (!block.isPending) setDialog(null);
+            if (!confirmAction.isPending) setDialog(null);
           }}
           footer={
             <>
-              <PortalButton label={t("cancel")} disabled={block.isPending} onClick={() => setDialog(null)} />
+              <PortalButton label={t("cancel")} disabled={confirmAction.isPending} onClick={() => setDialog(null)} />
               <PortalButton
                 danger
-                label={t("block")}
-                disabled={block.isPending}
-                onClick={() => block.run(undefined, { onSuccess: () => setDialog(null) })}
+                label={t(dialog === "block" ? "block" : "unblock")}
+                disabled={confirmAction.isPending}
+                onClick={() => confirmAction.run(undefined, { onSuccess: () => setDialog(null) })}
               />
             </>
           }
         >
           <div className="space-y-2">
-            <strong className="wrap-anywhere">{account.email}</strong>
-            <p>{t("blockConfirmText")}</p>
-            {block.isError && (
+            <strong className="wrap-anywhere">{account.fullName || account.email}</strong>
+            <p className="section-subtitle">{t(dialog === "block" ? "blockBody" : "unblockBody")}</p>
+            {/* ADM-02, AUTH-07: последствие блокировки из брифа (сеансы, доверие к устройствам) — прототип его не называет. */}
+            {dialog === "block" && <p className="section-subtitle">{t("blockConfirmText")}</p>}
+            {confirmAction.isError && (
               <p className="admin-error" role="alert">
-                {problem(block.error)}
+                {problem(confirmAction.error)}
               </p>
             )}
           </div>

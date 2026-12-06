@@ -5,7 +5,6 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { CommodityTypesPanel } from "./commodity-types-panel";
 import { type CatalogAuthority, currentAuthority, readCatalog, useCatalogSessionInvalidated, useSessionSettled } from "@/features/catalog-downloads/session-proof";
@@ -372,48 +371,11 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
           {all.agar && <AgarOverview data={all.agar} publishedRegister={role==="director"||role==="expert"||role==="administrator"} publishedOnly={role==="observer"} />}
           {role === "director" ? <DirectorSummary authority={authority} ready={ready} /> : null}
           {role === "operator" ? <OperationalSummary /> : null}
-          <RegistrySummary data={selected} query={drilldown(address)} />
+          {/* Блок «Показатели реестра» убран: решение владельца 06.12.2026, флоу = прототип (отступление от OPR-32;
+            * эндпоинт счётчиков на сервере остаётся). */}
         </Refreshing>
       )}
   </>, mobile ? undefined : catalogLink, mobile, lead, sme("section"));
-}
-
-/** v1.4 requires these counters even though the approved main KPI panel omits them. */
-function RegistrySummary({ data, query }: { data: CatalogOverview; query: string }) {
-  const t = useTranslations("portal.overview");
-  const dashboard = useTranslations("dashboard");
-  const format = useFormat();
-  const metrics = [
-    { label: dashboard("tier1"), value: data.tier.tier_1, filter: ["tier", "tier_1"] as const },
-    { label: dashboard("tier2"), value: data.tier.tier_2, filter: ["tier", "tier_2"] as const },
-    // A-16 (OBS-17, OP-S01, ADM-15): every level of the same selection, so Tier 1 + Tier 2 + Tier 3 = the total.
-    ...(data.tier.tier_3 !== undefined ? [{ label: dashboard("tier3"), value: data.tier.tier_3, filter: ["tier", "tier_3"] as const }] : []),
-    { label: dashboard("active"), value: data.updateStatus.active, filter: ["updateStatus", "active"] as const },
-    { label: dashboard("outdated"), value: data.updateStatus.outdated, filter: ["updateStatus", "outdated"] as const },
-    { label: dashboard("unresponsive"), value: data.updateStatus.unresponsive, filter: ["updateStatus", "unresponsive"] as const },
-    // Levels on the first row, update statuses on the second (three columns), the register mark last.
-    { label: dashboard("unifiedRegister"), value: data.unifiedRegister, filter: ["unifiedRegister", "true"] as const },
-  ];
-  return (
-    <Collapsible className="imbc-card p-4">
-      <CollapsibleTrigger className="registry-summary-trigger">
-        <span>{t("registrySummary")}</span><Icon name="caret-down"/>
-      </CollapsibleTrigger>
-      {/* keepMounted: the tiles stay in the document while folded, as they did inside <details>. */}
-      <CollapsibleContent keepMounted>
-      <div className="registry-summary-grid mt-3">
-        {metrics.map(({ label, value, filter }) => {
-          const params = new URLSearchParams(query); params.set(filter[0], filter[1]);
-          return <Link className="border border-border rounded-lg p-3" key={label} to={`/catalog?${params}`}>
-            <span className="block text-xs text-slate-600">{label}</span><strong>{format.number(value)}</strong>
-          </Link>;
-        })}
-      </div>
-      {data.tier.tier_3 !== undefined && <p className="text-xs text-slate-500 mt-3">{t("tierTotal", { total: format.number(data.total) })}</p>}
-      <p className="text-xs text-slate-500 mt-3">{dashboard("generatedAt", { time: format.dateTime(data.generatedAt) })}</p>
-      </CollapsibleContent>
-    </Collapsible>
-  );
 }
 
 function ChartHeading({ title, hint, children }: { title: string; hint: string; children?:ReactNode }) {

@@ -71,7 +71,7 @@ describe("Role help", () => {
       "GET /api/v1/admin/help": { body: { items: [], supportEmail: null, contactVersion: 0 } },
     });
     const { user } = renderRoute("/admin/content/help", { locale: "en" });
-    await user.click(await screen.findByRole("button", { name: "Add" }));
+    await user.click(await screen.findByRole("button", { name: "Add article" }));
     const d = await screen.findByRole("dialog");
     // 01.12.2026: статус — чипы-переключатели прототипа (`editorial-check`), а не нативный select.
     // A-33: the language fields carry «*» only for publication; a draft names its own rule.
@@ -89,7 +89,7 @@ describe("Role help", () => {
       "GET /api/v1/admin/help": { body: { items: [], supportEmail: null, contactVersion: 0 } },
     });
     const { user } = renderRoute("/admin/content/help", { locale: "en" });
-    await user.click(await screen.findByRole("button", { name: "Add" }));
+    await user.click(await screen.findByRole("button", { name: "Add article" }));
     const d = await screen.findByRole("dialog");
     await user.click(within(d).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(within(d).getByText(en.portalHelp.rolesRequired)).toBeTruthy());
@@ -109,6 +109,6 @@ describe("Role help", () => {
   it("keeps the admin registry read-only on the approved phone layout",async()=>{
     mockSmallScreen(true);stubApi({"GET /api/auth/me":{body:actor("administrator")},"GET /api/v1/admin/help":{body:{items:[],supportEmail:null,contactVersion:0}}});
     renderRoute("/admin/content/help",{locale:"en"});await screen.findByRole("heading",{name:"Help Centre"});
-    expect(screen.queryByRole("button",{name:"Add"})).toBeNull();expect(screen.queryByRole("button",{name:"Edit"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Add article"})).toBeNull();expect(screen.queryByRole("button",{name:"Edit"})).toBeNull();
   });
 });

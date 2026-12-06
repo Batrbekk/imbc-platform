@@ -323,7 +323,7 @@ export function AccountDirectory({
                       <div data-account={x.account.email}>
                         <button
                           type="button"
-                          className="font-medium text-primary hover:underline"
+                          className="font-medium text-primary hover:underline text-left wrap-anywhere"
                           onClick={() => show(x.account.id)}
                         >
                           {name(x)}
