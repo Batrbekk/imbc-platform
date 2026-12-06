@@ -300,6 +300,9 @@ it("SME-06: expert selects real XLSX and direction PDF workflows; standards show
     "GET /api/v1/imbc/forecast/versions": {body:{reviewer:scope,rows:[],nextBefore:null}},
     "GET /api/v1/staff/technical-requirements": {body:{groups:[{id:id(20),label:"QA Pumps",products:[
       {id:id(21),label:"QA Component",files:[{id:id(22),kind:"str",publication:{filename:"confirmed-pump.pdf",uploadedAt:"2026-11-29T14:01:00Z"}}]}]}],nextCursor:null}},
+    ["GET /api/v1/imbc/technical-requirements/products/"+id(21)]: {body:{mode:"product",reviewer:scope,nextAfter:null,history:[],
+      product:{id:id(21),commodityGroupId:id(20),productLabel:"QA Component",createdAt:"2026-11-01T00:00:00Z",retiredAt:null,files:[{id:id(22),kind:"str",uploadedAt:"2026-11-29T14:01:00Z",removedAt:null}]}}},
+    ["POST /api/v1/imbc/technical-requirements/products/"+id(21)+"/files/str/upload"]: {body:{productId:id(21),kind:"str",file:{id:id(23),kind:"str",uploadedAt:"2026-12-06T10:00:00Z",removedAt:null}}},
   });
   const {user,router}=renderRoute("/imbc/forecast",{locale:"en"});
   await user.click(await screen.findByRole("button",{name:"Upload forecast version (XLSX)"}));
@@ -311,10 +314,22 @@ it("SME-06: expert selects real XLSX and direction PDF workflows; standards show
   await user.click(await screen.findByRole("tab",{name:/STR/}));
   expect(await screen.findByRole("heading",{name:"Group QA Pumps"})).toBeTruthy();
   expect(await screen.findByText("confirmed-pump.pdf")).toBeTruthy();
-  expect(await screen.findByText(/Verified,/)).toBeTruthy();
+  expect(await screen.findByText(/Published,/)).toBeTruthy();
+  // SME-06, флоу прототипа: «Документы» и переход на отдельную страницу нет; замена — окно из меню строки во вкладке.
+  expect(screen.queryByRole("button",{name:/manage documents/i})).toBeNull();
   await user.click(await screen.findByRole("button",{name:/QA Component/i,expanded:false}));
-  await user.click(await screen.findByRole("menuitem",{name:"Replace STR"}));
-  await waitFor(()=>expect(router.state.location.pathname).toBe("/imbc/forecast/standards/"+id(21)));
+  expect((await screen.findAllByRole("menuitem")).map(i=>i.textContent)).toEqual(["Open STR","Upload / replace STR","Upload / replace KTRE"]);
+  await user.click(screen.getByRole("menuitem",{name:"Upload / replace STR"}));
+  const dlg=within(await screen.findByRole("dialog",{name:"Upload / replace STR"}));
+  expect(dlg.getByText("STR / QA Component")).toBeTruthy();
+  await user.upload(dlg.getByLabelText(/Attachment/),new File(["%PDF-1.4\nsynthetic"],"next-str.pdf",{type:"application/pdf"}));
+  await user.click(dlg.getByRole("checkbox"));
+  await user.click(dlg.getByRole("button",{name:"Upload"}));
+  expect(await screen.findByText("Saved")).toBeTruthy();
+  await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+  expect(router.state.location.pathname).toBe("/imbc/forecast");
+  const upload=calls.mock.calls.find(([url,init])=>String(url).includes("/files/str/upload")&&init?.method==="POST");
+  expect(Object.fromEntries([...(upload![1]!.body as FormData).entries()].filter(([k])=>k!=="file"))).toEqual({...scope,expectedCurrentFileId:id(22),statement:"imbc_technical_requirements_prepared_pdf_v1"});
   expect(calls.mock.calls.some(([url])=>String(url).includes("/api/v1/imbc/forecast/versions"))).toBe(true);
 });
 
