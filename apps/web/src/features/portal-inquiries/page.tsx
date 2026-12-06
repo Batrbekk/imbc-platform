@@ -400,9 +400,12 @@ function Mailbox({
           onClose={() => setCreate(null)}
           onRefused={fail}
           onSaved={(d) => {
+            // A-24: as for the operator (`submitRequest`): the form closes, the «Outgoing» list shows the new row and a
+            // toast confirms it; the author's own thread is not opened with a reply form.
             saved(d);
             setCreate(null);
-            select(d.thread.id);
+            update({ ...f, direction: "outgoing", offset: 0 });
+            toast(t("sent"), { open: () => select(d.thread.id), openLabel: t("openAction") });
           }}
         />
       )}

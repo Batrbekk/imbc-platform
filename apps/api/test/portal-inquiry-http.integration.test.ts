@@ -171,6 +171,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
       id = x.thread.id;
     expect(x.thread.direction).toBe('outgoing');
     expect(x.messages.map((m) => m.body)).toEqual([body.body]);
+    // A-24: the author's own outgoing message is not an unread incoming reply; nothing reaches their badge.
+    expect(x.thread.isRead).toBe(true);
+    expect(await (await req('operator', '/badge')).json()).toEqual({ unreadRepliedCount: 0 });
+    const outgoing = portalInquiryListSchema.parse(await (await req('operator', '?direction=outgoing&q=Fixture')).json());
+    expect(outgoing.items.find((i) => i.id === id)?.isRead).toBe(true);
     const again = await req('operator', '', 'POST', body, h);
     expect(portalInquiryDetailSchema.parse(await again.json()).thread.id).toBe(id);
     const inbox = portalInquiryListSchema.parse(await (await req('expert', '?direction=incoming&q=Fixture')).json());

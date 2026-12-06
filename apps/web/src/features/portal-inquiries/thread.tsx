@@ -43,7 +43,8 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
     [uploading, setUploading] = useState(false),
     [invalid, setInvalid] = useState(false),
     [manual, setManual] = useState(false),
-    [readError, setReadError] = useState(false);
+    [readError, setReadError] = useState(false),
+    [appending, setAppending] = useState(false);
   const marked = useRef(false),
     refresh = useRefreshOrigin();
   // `request-detail.js` open({operatorOrg}): an operator reads their own organisation under their messages;
@@ -67,6 +68,7 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
     (d) => {
       setBody("");
       setFiles([]);
+      setAppending(false);
       onSaved(d);
     },
     onRefused,
@@ -77,7 +79,12 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
       if (!row.isRead) void mark(row, true);
     }
   }, [row, mark, readOnly, detail.isFetchedAfterMount, detail.isError]);
-  const canWrite = !readOnly && !!record?.canReply && (!small || role === "manufacturer");
+  const allowed = !readOnly && !!record?.canReply && (!small || role === "manufacturer");
+  // A-24 (дизайнер, 06.12.2026): in one's own outgoing request that nobody has answered yet there is no «Your reply»
+  // form. Adding to the request (the prototype's `comment` on an own thread) is a separate, explicitly titled action;
+  // the server still decides by `canReply` and checks the right on the write.
+  const ownOnly = !!row && row.direction === "outgoing" && !!record?.messages.length && record.messages.every((m) => m.senderRole === role);
+  const canWrite = allowed && (!ownOnly || appending);
   const formId = (role === "expert" ? "sme" : role) + "-reply-form",
     messageId = role === "expert" ? "sme-reply" : role + "-reply-message";
   const close = () => {
@@ -141,6 +148,17 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
               </Link>
             ) : null}
             <Button label={t("close")} data-fa="close-panel" />
+            {allowed && ownOnly && !appending ? (
+              <Button
+                label={t("appendAction")}
+                icon="plus"
+                data-fa="request-detail-append"
+                onClick={() => {
+                  setAppending(true);
+                  setTimeout(() => document.getElementById(messageId)?.focus(), 0);
+                }}
+              />
+            ) : null}
             {canWrite ? (
               <button
                 type="submit"
@@ -150,7 +168,7 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
                 disabled={save.sending || uploading}
               >
                 <Icon name="paper-plane-tilt" />
-                {t(save.sending ? "sending" : save.uncertain ? "tryAgain" : "sendReply")}
+                {t(save.sending ? "sending" : save.uncertain ? "tryAgain" : ownOnly ? "sendAppend" : "sendReply")}
               </button>
             ) : null}
           </div>
@@ -299,7 +317,7 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
           {detail.isError ? <p role="status">{t("loadError")}</p> : null}
           {canWrite ? (
             <form id={formId} className="conversation-composer" noValidate onSubmit={send}>
-              <label htmlFor={messageId}>{t("reply")}</label>
+              <label htmlFor={messageId}>{t(ownOnly ? "appendLabel" : "reply")}</label>
               <textarea
                 id={messageId}
                 name="reply"
