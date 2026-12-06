@@ -89,10 +89,20 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
   const commodityType = await entry('commodity_type', 'submit_type', { parentEntryId: group });
   const tnVed = await entry('tn_ved', '0012345678');
   const unit = await entry('unit', 'pieces');
+  // Обязательность как в прототипе (решение владельца 06.12.2026): описание, телефон и контактный email. Старые схемы
+  // (фикстуры обновления) этих столбцов могут не иметь — пишем только существующие.
+  const mainColumns = new Set(
+    (await pool.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_schema='public' and table_name='main_information'",
+    )).rows.map((row) => row.column_name),
+  );
   await db
     .update(s.mainInformation)
-    // Обязательность как в прототипе (решение владельца 06.12.2026): описание, телефон и контактный email.
-    .set({ companyPhone: '+7 777 111 2233', companyDescription: 'Fixture company description', contactEmail: 'company@submit.local' })
+    .set({
+      companyPhone: '+7 777 111 2233',
+      ...(mainColumns.has('company_description') ? { companyDescription: 'Fixture company description' } : {}),
+      ...(mainColumns.has('contact_email') ? { contactEmail: 'company@submit.local' } : {}),
+    })
     .where(eq(s.mainInformation.id, String(graph.rows.main_information!.id)));
   await db
     .update(s.productionSite)
