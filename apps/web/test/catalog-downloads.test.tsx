@@ -328,7 +328,16 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     expect(api.mock.calls.filter(([url]) => url === exportApi || url === previewApi)).toHaveLength(0);
   });
 
-  it.each(["operator", "observer"] as const)("uses the authorized card PDF projection for %s", async (role) => {
+  // OP-03 (решение владельца 06.12.2026): PDF в шапке — у Наблюдателя и ГД, у Оператора — только «Запросить данные».
+  it("does not offer the profile PDF to the operator; the header keeps «Request data» (OP-03)", async () => {
+    const api = stubApi({ "GET /api/auth/me": { body: me("operator") }, [`GET ${companyApi()}`]: { body: company() } });
+    renderRoute(companyPath(), { locale: "en" });
+    expect((await screen.findAllByRole("button", { name: en.portal.company.requestData })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: pdfLabel })).toBeNull();
+    expect(api.mock.calls.filter(([url]) => url === pdfApi())).toHaveLength(0);
+  });
+
+  it.each(["observer"] as const)("uses the authorized card PDF projection for %s", async (role) => {
     const api = stubApi({
       "GET /api/auth/me": { body: me(role) },
       [`GET ${companyApi()}`]: { body: company() },
@@ -444,7 +453,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     next.user.id = other;
     let switched = false;
     const api = stubApi({
-      "GET /api/auth/me": () => Response.json(switched ? next : me("operator")),
+      "GET /api/auth/me": () => Response.json(switched ? next : me("observer")),
       [`GET ${companyApi()}`]: () => (switched ? Response.json({}, { status: 404 }) : Response.json(company())),
     });
     const { queryClient } = renderRoute(companyPath(), { locale: "en" });
@@ -508,7 +517,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
 
   it.each(["csv", "pdf"] as const)("hides old content immediately on a stale %s response and confirms the new same-role owner", async format => {
     const binary = format === "csv" ? exportApi : pdfApi();
-    const actor = me(format === "csv" ? "expert" : "operator");
+    const actor = me(format === "csv" ? "expert" : "observer");
     const next = { ...actor, user: { ...actor.user, id: other } };
     const old = "Old private display", recent = "New verified display";
     let stale = false;
@@ -577,7 +586,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       finish = resolve;
     });
     stubApi({
-      "GET /api/auth/me": { body: me("operator") },
+      "GET /api/auth/me": { body: me("observer") },
       [`GET ${companyApi()}`]: { body: company() },
       [`GET ${companyApi(other)}`]: { body: company(other) },
       [`GET ${pdfApi()}`]: (_url, init) => {

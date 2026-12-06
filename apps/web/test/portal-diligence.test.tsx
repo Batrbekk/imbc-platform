@@ -132,6 +132,16 @@ describe("OP-03 diligence / IMBC-09", () => {
     });
     await screen.findByText(/request completed/i);
   });
+  // OP-03 (prototype `reviewText(report ? 'requestUpdate' : 'requestCheck')`): without a published report the operator asks
+  // for a Due Diligence check, even when a check was run; with a report — for an update.
+  it.each([
+    [{ ...summary, access: "report", canRequest: true }, "Request a Due Diligence check"],
+    [{ ...staff, canRequest: true }, "Request an update"],
+  ] as const)("operator request button follows the published report (%#)", async (view, label) => {
+    stubApi({ "GET /api/auth/me": { body: actor("operator") }, ["GET " + path]: { body: view } });
+    show();
+    expect(await screen.findByRole("button", { name: label })).toBeTruthy();
+  });
   // Delta v1.4 (owner decisions 30.11.2026, instead of IMBC-09/DATA-13): the operator and the observer read the risk level
   // and the four report tabs, as in the approved design; only the operator asks IMBC for a new check.
   it.each(["operator", "observer"] as const)("%s sees the risk level and opens all four report tabs", async (role) => {
