@@ -640,13 +640,13 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 .company-work-header { display: grid; gap: 12px; min-width: 0; }
 .company-work-header .page-header > div:first-child { min-width: 0; }
 .company-work-header .section-subtitle { font-size: 14px; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; }
-.company-work-nav { display: inline-flex; flex-wrap: wrap; gap: 4px; width: max-content; max-width: 100%; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--muted); font-size: 13px; font-weight: 500; }
+.company-work-nav { display: inline-flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; width: max-content; max-width: 100%; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--muted); font-size: 13px; font-weight: 500; }
 .company-work-nav a { padding: 8px 14px; border-radius: calc(var(--radius-control) - 2px); color: var(--muted-foreground); white-space: nowrap; }
 .company-work-nav a:hover { color: var(--foreground); }
 .company-work-nav a[aria-current="page"] { background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-xs); }
 @media (max-width: 768px) {
   .company-work-nav { width: 100%; }
-  .company-work-nav a { flex: 1 1 auto; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .company-work-nav a { flex: 0 0 auto; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 }
 
 /* Due Diligence компании: карточки `profile-card` / `sme-block`, проверки одного вида (название, группа и субъект,
@@ -682,6 +682,28 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
   .dd-check-value { grid-column: 1 / -1; grid-row: 2; }
   .dd-check-mark { grid-column: 2; grid-row: 1; align-self: start; }
   .dd-groups { grid-template-columns: minmax(0, 1fr); padding: 12px 16px; }
+}
+
+/* Замечания владельца 06.12.2026 — «Обследования производства»: карточка статуса и записи карточками портала
+   (profileCard + kv-row). Поля записи в две колонки, когда хватает ширины (в окне истории и редактора — одна). */
+.survey-records { display: grid; gap: 16px; min-width: 0; }
+.survey-record-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.profile-card-body > .survey-record-badges { padding: 12px 20px; border-bottom: 1px solid var(--surface-muted); }
+.survey-record-badges .badge { white-space: normal; max-width: 100%; }
+.survey-record-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.survey-record-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
+.survey-record-grid > div { min-width: 0; }
+.survey-record-grid .kv-row { grid-template-columns: 170px minmax(0, 1fr); }
+.survey-record-grid + .survey-record-extra { border-top: 1px solid var(--surface-muted); }
+.survey-record-extra .kv-row { grid-template-columns: 170px minmax(0, 1fr); }
+.survey-record-report { padding: 12px 20px; min-width: 0; }
+.survey-status-hint { padding: 10px 20px 14px; font-size: 12.5px; line-height: 1.5; color: var(--muted-foreground); }
+@media (max-width: 768px) {
+  .profile-card:has(.survey-record-grid) > .profile-card-header,
+  .profile-card[data-section-kind="survey-status"] > .profile-card-header { flex-wrap: wrap; }
+  .survey-record-actions { justify-content: flex-start; }
+  .survey-record-actions .button { min-height: 44px; }
+  .survey-record-grid .kv-row, .survey-record-extra .kv-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 
 /* P2-17 (QA 02.12.2026): подсказка поиска журнала аудита (администратор и директор) видна целиком на трёх языках

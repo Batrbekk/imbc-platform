@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
@@ -43,6 +43,13 @@ export function CompanyWorkHeader({
     ["diligence", `/imbc/profiles/${profileId}/due-diligence`, diligence("title")],
     ["agar", `/imbc/profiles/${profileId}/agar-cdp`, agar("title")],
   ];
+  const nav = useRef<HTMLElement>(null);
+  // На телефоне переключатель прокручивается по горизонтали (без переноса): текущая страница сразу видна.
+  useEffect(() => {
+    const box = nav.current,
+      current = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (box && current && box.scrollWidth > box.clientWidth) box.scrollLeft = current.offsetLeft - box.offsetLeft - 16;
+  }, [page]);
   return (
     <div className="company-work-header">
       <PageTitle title={title} />
@@ -59,7 +66,7 @@ export function CompanyWorkHeader({
           </>
         }
       />
-      <nav className="company-work-nav" aria-label={t("nav")}>
+      <nav ref={nav} className="company-work-nav" aria-label={t("nav")}>
         {links.map(([key, to, label]) => (
           <Link key={key} to={to} state={from ? { from } : undefined} aria-current={key === page ? "page" : undefined}>
             {label}

@@ -4308,7 +4308,11 @@
     "backToQueue": "Back to review queue",
     "backToRequests": "Back to survey requests",
     "backToCatalog": "Back to registry",
-    "fileUnavailable": "The selected report content is unavailable. Remove or replace it before saving."
+    "fileUnavailable": "The selected report content is unavailable. Remove or replace it before saving.",
+    "statusTitle": "Survey status",
+    "currentVisit": "Current visit",
+    "recordsTitle": "Survey records",
+    "noRecordsTitle": "No surveys yet"
   },
   "imbcRecords": {
     "title": "Internal IMBC records",
