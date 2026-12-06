@@ -294,6 +294,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(seenOverview.total).toBe(opOverview.total);
       expect(seenOverview.production.products).toBe(opOverview.production.products - 1);
       expect(seenOverview).not.toHaveProperty('tier3Manufacturers');
+      // A-01: the choices of «Тип товара» follow the same visible lines — the Tier 3 line's type is no choice of the Observer.
+      const kind = operator.verifiedSections.products.selectedReferences.commodityTypes.find((k) => k.id === line.commodityTypeId)?.code;
+      expect(kind).toBeTruthy();
+      const offered = async (actor: AuthUser) => (await catalog.commodityTypesInUse(actor)).codes;
+      expect(await offered(actors.operator)).toContain(kind);
+      expect(await offered(actors.observer)).not.toContain(kind);
+      await expect(catalog.commodityTypesInUse(g.actor)).rejects.toMatchObject({ code: 'forbidden' });
 
       // IMBC staff read the internal view; its published part keeps the Tier 3 line (they hold `tier.read_products`).
       for (const actor of [w.expert, staff.director, staff.administrator]) {
@@ -301,6 +308,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(internal.view).toBe('internal');
         expect(internal.published?.verifiedSections.products.lines.map((l) => l.identityId)).toEqual([product]);
         expect(internal.published?.tier3Products?.map((p) => p.productLineIdentityId)).toEqual([product]);
+        expect(await offered(actor)).toContain(kind);
       }
       // The manufacturer has no catalogue read of a company page.
       await expect(catalog.company(g.profile, 'manufacturer', g.actor)).rejects.toMatchObject({ code: 'forbidden' });
@@ -313,6 +321,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(back.tnvedCodes).toContain(code);
       expect((await catalog.search(filter({ tnved: code }), 'visible', actors.observer)).total).toBe(1);
       expect((await catalog.overview(filter({}), actors.observer, 'en')).production.products).toBe(opOverview.production.products);
+      expect(await offered(actors.observer)).toContain(kind);
     });
   },
 );
