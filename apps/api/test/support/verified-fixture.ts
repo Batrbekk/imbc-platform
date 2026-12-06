@@ -16,7 +16,7 @@ import { ProfileReviewService, profileReviewEvidence } from '../../src/modules/p
 import { ProfileSubmitService } from '../../src/modules/profiles/profile-submit.service.js';
 import { SiteSurveyService } from '../../src/modules/site-survey/site-survey.service.js';
 import { SiteSurveyPublicationService } from '../../src/modules/site-survey/site-survey-publication.service.js';
-import { seedSubmissionProfile, submissionHandlers } from './profile-submit.js';
+import { completeRequiredSinceOwnerRule, seedSubmissionProfile, submissionHandlers } from './profile-submit.js';
 
 type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
 
@@ -88,6 +88,8 @@ export async function createVerifiedFixtureWorkflow(pool: pg.Pool, bossConnectio
   const diligence = new DiligenceService(pool, audit);
   const surveys = new SiteSurveyService(pool, audit, new SiteSurveyPublicationService());
   async function verify(g: Fixture) {
+    // Профиль со старой схемы заполняет новые обязательные поля до отправки, как это сделал бы производитель.
+    await completeRequiredSinceOwnerRule(pool, g.org);
     const candidates = await profileCandidateRevisions(db, { profileId: g.profile, organizationId: g.org });
     const revisions = await db.select().from(s.sectionRevision).where(eq(s.sectionRevision.organizationId, g.org));
     const sent = await submit.submit(g.actor, {

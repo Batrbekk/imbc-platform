@@ -223,3 +223,26 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
     ) as Record<SectionKind, string>,
   };
 }
+
+/**
+ * Поля, обязательные с решения владельца 06.12.2026 (MAN-06, MAN-09, MAN-26, MAN-41): описание, контактный email,
+ * площадь, цеха, загрузка. Профиль, засеянный на старой схеме до этих правил, после миграции имеет их пустыми —
+ * как реальный производитель, он заполняет их перед следующей отправкой (NFR-06). Пишем только пустые значения.
+ */
+export async function completeRequiredSinceOwnerRule(pool: pg.Pool, organizationId: string) {
+  const columns = new Set(
+    (await pool.query<{ name: string }>(
+      `select table_name || '.' || column_name as name from information_schema.columns
+        where table_schema='public' and table_name in ('main_information','production')`,
+    )).rows.map((row) => row.name),
+  );
+  const fill = async (table: string, column: string, value: string | number) => {
+    if (!columns.has(`${table}.${column}`)) return;
+    await pool.query(`update ${table} set ${column} = $1 where organization_id = $2 and ${column} is null`, [value, organizationId]);
+  };
+  await fill('main_information', 'company_description', 'Fixture company description');
+  await fill('main_information', 'contact_email', 'company@submit.local');
+  await fill('production', 'area_sqm', 1200);
+  await fill('production', 'workshop_count', 2);
+  await fill('production', 'utilisation_percent', 75);
+}
