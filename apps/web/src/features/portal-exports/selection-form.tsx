@@ -75,6 +75,7 @@ export function ExportSelectionForm({
     cat = useTranslations("portal.catalogue"),
     fresh = useTranslations("catalog.status"),
     fmt = usePortalFormat(),
+    ui = useTranslations("portal.ui"),
     locale = useLocale();
   const client = useQueryClient(),
     live = useRef(false);
@@ -314,9 +315,15 @@ export function ExportSelectionForm({
                   : String(v),
       }));
     if (key === "type" || key === "oked") return (key === "type" ? type : oked).options;
-    const o = (choices.data?.[key] ?? []).map((x) => ({ value: x.code, label: x.name }));
+    // SYS-07: регион — названием, не кодом. Пока справочник формы грузится, подпись берётся из справочника каталога, если он
+    // уже прочитан (окно открыто из каталога), иначе — «Загрузка…»; код без записи справочника — «—».
+    const cached = key === "region"
+      ? client.getQueryData<DictionaryChoicesPage>(["catalog", authority.identity, "dictionary", "region", locale])?.items ?? []
+      : [];
+    const o = (choices.data?.[key] ?? cached).map((x) => ({ value: x.code, label: x.name }));
     for (const v of selection[key] ?? []) {
-      if (!o.some((x) => x.value === v)) o.push({ value: v, label: v });
+      if (!o.some((x) => x.value === v))
+        o.push({ value: v, label: key !== "region" ? v : choices.isPending ? ui("loading") : "—" });
     }
     return o;
   }

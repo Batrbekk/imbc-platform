@@ -450,7 +450,7 @@ describe("телефон: карточки вместо таблицы (NFR-14)"
 });
 
 describe("справочники недоступны", () => {
-  it("подписи кодами, таблица работает", async () => {
+  it("регион без подписи — «—», не код (SYS-07); сертификат — обозначением; таблица работает", async () => {
     stubApi({
       "GET /api/auth/me": { body: OPERATOR },
       "GET /api/v1/catalog/search": () => Response.json(publicPage()),
@@ -458,9 +458,31 @@ describe("справочники недоступны", () => {
     });
     renderRoute("/catalog", { locale: "ru" });
     const row = await rowOf("ТОО Сталь");
-    await waitFor(() => expect(within(row).getByText("KZ-ATY")).toBeTruthy());
+    expect(within(row).queryByText("KZ-ATY")).toBeNull();
+    expect(row.querySelectorAll("td")[2]!.textContent).toMatch(/^—/);
     expect(within(row).getByRole("link", { name: "ST-KZ" }).getAttribute("href")).toBe(`/companies/${ID}?tab=docs`);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("регион пока справочник грузится (SYS-07)", () => {
+  it("строк нет, пока справочник регионов не ответил: код не мелькает", async () => {
+    const waiting: ((value: Response) => void)[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/catalog/search": () => Response.json(publicPage()),
+      "GET /api/v1/dashboard": { body: DASHBOARD },
+      ...DICTIONARIES,
+      "GET /api/v1/dictionaries/region/choices": () => new Promise<Response>((resolve) => { waiting.push(resolve); }) as unknown as Response,
+    });
+    renderRoute("/catalog", { locale: "ru" });
+    await screen.findByRole("status", { name: ru.portal.ui.loading });
+    expect(screen.queryByText("KZ-ATY")).toBeNull();
+    await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+    for (const resolve of waiting) resolve(Response.json(DICTIONARIES["GET /api/v1/dictionaries/region/choices"].body));
+    const row = await rowOf("ТОО Сталь");
+    expect(within(row).getByText("Атырауская область")).toBeTruthy();
+    expect(screen.queryByText("KZ-ATY")).toBeNull();
   });
 });
 

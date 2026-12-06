@@ -33,6 +33,27 @@ const item: ExportSubscription = {
 };
 const pageOf = (items: unknown[]) => ({ items, total: items.length, unfilteredTotal: items.length, asOf: now });
 
+describe("SYS-07 — region of a subscription reads as a name, never as its code", () => {
+  it("while the form dictionary loads, the chip uses the catalogue labels; a code is never shown", async () => {
+    const waiting: ((value: Response) => void)[] = [];
+    const regions = { items: [{ id: fixtureId(31), code: "KZ-ATY", name: "Atyrau Region", parentCode: null }], total: 1, page: 1, pageSize: 100 };
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      "POST /api/v1/catalog/exports/preview": () => Response.json({ contractVersion: 2, profileCount: 0, rowCount: 0, snapshotTime: now, selectionBasis: "visible_verified_products" }),
+      // The catalogue reads the region dictionary with `q=`; the form pages it with `page=` and that request hangs.
+      "GET /api/v1/dictionaries/region/choices": (url) =>
+        url.searchParams.has("page") ? (new Promise<Response>((resolve) => { waiting.push(resolve); }) as unknown as Response) : Response.json(regions),
+    });
+    const { user } = renderRoute("/catalog?region=KZ-ATY", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: cat.subscribe }, { timeout: 5000 }));
+    const dialog = await screen.findByRole("dialog", { name: portal.create });
+    expect(within(dialog).getByRole("button", { name: chip(portal.region, "Atyrau Region") })).toBeTruthy();
+    expect(dialog.textContent).not.toContain("KZ-ATY");
+    for (const resolve of waiting) resolve(Response.json(regions));
+  });
+});
+
 describe("P1-07 — a subscription keeps the whole catalogue search", () => {
   it("opens from a catalogue search with Tier 3, AGAR and Adata, previews and saves the same selection", async () => {
     const previews: Record<string, unknown>[] = [], writes: ReturnType<typeof createExportSubscriptionSchema.parse>[] = [];

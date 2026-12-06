@@ -93,7 +93,7 @@ export function CatalogueGridCard({ row, search, labels, role }: { row: Catalogu
           <PublicationBadge row={row} role={role} />
         </div>
         <div className="flex items-center gap-1.5 text-xs text-slate-500">
-          <Icon name="map-pin" />{codes.length ? codes.map(labels.region).join(", ") : <Missing />}
+          <Icon name="map-pin" />{codes.map(labels.region).filter(Boolean).join(", ") || <Missing />}
         </div>
         <div className="text-[13px] text-slate-800">
           {product.type || <Missing />}
@@ -111,7 +111,7 @@ export function CatalogueGridCard({ row, search, labels, role }: { row: Catalogu
 
 export function RegionText({ row, labels }: { row: CatalogueRow; labels: CatalogueLabels }) {
   const codes = row.regions?.length ? row.regions : row.region ? [row.region] : [];
-  return codes[0] ? labels.region(codes[0]) : <Missing />;
+  return (codes[0] && labels.region(codes[0])) || <Missing />;
 }
 
 /** Содержимое ячейки «Регион»: первый регион и «Ещё регионов: N» (в карточке телефона — всё содержимое ячейки). */

@@ -1,4 +1,6 @@
-// Подписи регионов и типов сертификатов в выдаче каталога из справочников (OPR-06). Неизвестный код подписывается самим кодом.
+// Подписи регионов и типов сертификатов в выдаче каталога из справочников (OPR-06). Код региона данными не показывается
+// (SYS-07): пока справочники грузятся, строк нет (скелет таблицы); региона, которого нет в справочнике, — «—».
+// Тип сертификата без записи справочника подписан своим кодом (`ST-KZ`, `ISO 9001` — читаемые обозначения).
 import { can, type Dashboard, type DictionaryChoicesPage, type Role } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale } from "use-intl";
@@ -8,8 +10,11 @@ import { withoutEditorHint } from "@/lib/reference-label";
 import type { FilterOption } from "@/portal/ui/filter-state";
 
 export type CatalogueLabels = {
+  /** Подпись региона; `""` — подписи нет (код не показывается, SYS-07). */
   region(code: string): string;
   certificate(code: string): string;
+  /** Справочники регионов и сертификатов ответили (или отказали): строки можно показывать без кодов. */
+  ready: boolean;
   regionOptions: FilterOption[];
   certificateOptions: FilterOption[];
 };
@@ -55,14 +60,18 @@ export function useCatalogueLabels(authority: CatalogAuthority, role: Role, enab
   const certificateEntries = certificates.isError ? [] : (certificates.data ?? []);
   const nameOf = (entries: FilterOption[], code: string) =>
     entries.find((entry) => entry.value === code)?.label ?? code;
+  // В строке выдачи — только подпись: без неё значение пустое, а не код (SYS-07). Варианты фильтра оставляют код, чтобы
+  // выбранное значение старой ссылки можно было снять (OPR-04).
+  const shownName = (entries: FilterOption[], code: string) => entries.find((entry) => entry.value === code)?.label ?? "";
   const regionCodes = can(role, "dashboard.read")
     ? dashboard.isError
       ? []
       : (dashboard.data ?? [])
     : regionEntries.map((entry) => String(entry.value));
   return {
-    region: (code) => nameOf(regionEntries, code),
+    region: (code) => shownName(regionEntries, code),
     certificate: (code) => nameOf(certificateEntries, code),
+    ready: !enabled || (!regions.isPending && !certificates.isPending),
     regionOptions: regionCodes.map((code) => ({ value: code, label: nameOf(regionEntries, code) })),
     certificateOptions: certificateEntries,
   };
