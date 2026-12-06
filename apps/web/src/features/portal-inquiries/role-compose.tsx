@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { portalInquiryRecipientsSchema, type PortalInquiryAttachment, type PortalInquiryDetail } from "@imbc/contracts";
 import { useTranslations } from "use-intl";
 import { Field, inputClass } from "@/portal/ui/field";
+import { useFocusFirstInvalid } from "@/portal/ui/field-a11y";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { Panel } from "@/portal/ui/panel";
 import { Button } from "@/portal/ui/button";
@@ -67,11 +68,16 @@ export function RoleCompose({
         await client.request(root + "/recipients?" + new URLSearchParams({ kind, q: term }), { signal }),
       ),
   });
+  // A-15, SYS-06: `*` у обязательных полей, своя причина под каждым полем, фокус — на первое ошибочное.
+  const [formRef, focusInvalid] = useFocusFirstInvalid<HTMLFormElement>();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy || save.sending) return;
     setInvalid(true);
-    if (!save.uncertain && (!subject.trim() || !body.trim() || (staff && !chosen))) return;
+    if (!save.uncertain && (!subject.trim() || !body.trim() || (staff && !chosen))) {
+      focusInvalid();
+      return;
+    }
     void save.submit({
       counterparty: staff ? kind : "imbc",
       ...(staff && chosen
@@ -85,9 +91,9 @@ export function RoleCompose({
       attachmentIds: files.map((x) => x.id),
     });
   };
-  const error = (id: string, missing: boolean) => (
+  const error = (id: string, missing: boolean, message: string) => (
     <p className="text-xs text-red-700" id={id + "-error"} data-field-error="" role="alert">
-      {invalid && missing ? t("invalid") : ""}
+      {invalid && missing ? message : ""}
     </p>
   );
   return (
@@ -113,6 +119,7 @@ export function RoleCompose({
       }
     >
       <form
+        ref={formRef}
         id={form}
         className={staff ? "sme-form" : "space-y-4"}
         noValidate
@@ -144,7 +151,7 @@ export function RoleCompose({
               </div>
             </fieldset>
             <div data-mode={kind}>
-              <Field id="sme-company" label={t("organisation")}>
+              <Field id="sme-company" label={t("organisation")} required>
                 <SearchCombobox<{ id: string; name: string }>
                   id="sme-company"
                   items={!chosen && term && term === text.trim() ? (lookup.data?.items ?? []) : []}
@@ -176,12 +183,12 @@ export function RoleCompose({
                     setText(r?.name ?? "");
                   }}
                 />
-                {error("sme-company", !chosen)}
+                {error("sme-company", !chosen, t("errorOrganisation"))}
               </Field>
             </div>
           </>
         )}
-        <Field id={subjectId} label={t("subject")}>
+        <Field id={subjectId} label={t("subject")} required>
           <input
             id={subjectId}
             name="subject"
@@ -192,13 +199,13 @@ export function RoleCompose({
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             aria-required="true"
-            aria-invalid={invalid && !subject.trim()}
+            aria-invalid={(invalid && !subject.trim()) || undefined}
             aria-describedby={subjectId + "-error"}
             disabled={locked}
           />
-          {error(subjectId, !subject.trim())}
+          {error(subjectId, !subject.trim(), t("errorSubject"))}
         </Field>
-        <Field id={bodyId} label={t("body")}>
+        <Field id={bodyId} label={t("body")} required>
           <textarea
             id={bodyId}
             name={staff ? "body" : "message"}
@@ -208,11 +215,11 @@ export function RoleCompose({
             value={body}
             onChange={(e) => setBody(e.target.value)}
             aria-required="true"
-            aria-invalid={invalid && !body.trim()}
+            aria-invalid={(invalid && !body.trim()) || undefined}
             aria-describedby={bodyId + "-error"}
             disabled={locked}
           />
-          {error(bodyId, !body.trim())}
+          {error(bodyId, !body.trim(), t("errorBody"))}
         </Field>
         <Uploads
           variant="field"

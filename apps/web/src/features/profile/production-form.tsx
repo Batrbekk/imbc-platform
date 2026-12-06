@@ -20,7 +20,7 @@ import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { ProductionGallery } from "./production-gallery";
 import { ProfileAttachments } from "./attachments";
-import { useProfileFieldId, moveRow } from "./form-data";
+import { useProfileFieldId, moveRow, requiredErrors } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError, ProfileTextField } from "./form-fields";
 import { ProfileReferenceList, ProfileReferencePicker } from "./reference-picker";
 import { useProfileChange } from "./use-profile-change";
@@ -85,6 +85,7 @@ export function ProductionForm({
         <ProfileTextField
           path={`${path}.name`}
           label={t("name")}
+          required
           value={row.name}
           disabled={disabled}
           errors={errors}
@@ -304,11 +305,15 @@ export function ProductionForm({
           savedFileIds={photos.map((photo) => photo.fileId)}
           validate={(row, index) => {
             const parsed = productionEquipmentWriteSchema.safeParse(row);
-            return parsed.success
-              ? {}
-              : Object.fromEntries(
-                  parsed.error.issues.map((i) => [[`equipment.${index}`, ...i.path].join("."), i.message]),
-                );
+            // A-31, SYS-06: оборудование опознаётся по наименованию; пустая строка не добавляется, хотя раздел необязателен.
+            return {
+              ...requiredErrors(`equipment.${index}`, [["name", row.name, "equipment_name_required"]]),
+              ...(parsed.success
+                ? {}
+                : Object.fromEntries(
+                    parsed.error.issues.map((i) => [[`equipment.${index}`, ...i.path].join("."), i.message]),
+                  )),
+            };
           }}
           fields={fields}
         />

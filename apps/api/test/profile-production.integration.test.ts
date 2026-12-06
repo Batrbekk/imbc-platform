@@ -97,9 +97,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     expect(noOp.savedAt).toBeNull();
   });
   it('unfinished equipment rows save independently without inventing a general production row', async () => {
-    const saved = ownProductionSchema.parse(await (await save({ ...empty(), equipment: [equipment()] })).json());
+    // SYS-06, A-31: unfinished, not empty — a named row without type or quantity (an empty row is refused below).
+    const unfinished = { ...equipment(), name: 'Unfinished equipment' };
+    const saved = ownProductionSchema.parse(await (await save({ ...empty(), equipment: [unfinished] })).json());
     expect(saved.completeness).toEqual({ percent: 100, missing: [] });
-    expect(saved.data.editable.equipment).toEqual([equipment()]);
+    expect(saved.data.editable.equipment).toEqual([unfinished]);
     expect(saved.data.equipmentPhotos).toEqual([null]);
     expect(await db.select().from(s.production).where(eq(s.production.sectionRevisionId, saved.revisionId))).toHaveLength(0);
     expect(await db.select().from(s.equipmentItem).where(eq(s.equipmentItem.sectionRevisionId, saved.revisionId))).toHaveLength(1);
@@ -332,5 +334,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-26–32 optional production
     expect(saved.completeness.percent).toBe(100);
     expect(await db.select().from(s.equipmentItem).where(eq(s.equipmentItem.sectionRevisionId, saved.revisionId))).toHaveLength(1001);
     expect(await db.select().from(s.equipmentProductLine).where(eq(s.equipmentProductLine.organizationId, profile.organizationId))).toHaveLength(1001);
+  });
+  it('A-31: refuses an empty or blank-only equipment row although the section itself is optional', async () => {
+    const before = await read();
+    for (const blank of [equipment(), { ...equipment(), name: '   ' }]) {
+      const response = await save({ ...empty(), equipment: [blank] });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'validation', errors: [{ path: 'equipment.0', code: 'empty_entry' }] });
+    }
+    const after = await read();
+    expect(after.editVersion).toBe(before.editVersion);
+    expect(after.data.editable.equipment).toEqual([]);
   });
 });

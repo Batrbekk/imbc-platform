@@ -55,6 +55,8 @@ const FIELD_CODES = new Set([
   'site_invalid',
   'certificate_invalid',
   'file_invalid',
+  // SYS-06: an empty contact, site, product line or equipment row is not saved.
+  'empty_entry',
 ]);
 
 /** Section validation exposes stable codes and field paths, without submitted values or arbitrary messages. */

@@ -21,7 +21,7 @@ import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { ProfileAttachments } from "./attachments";
 import { commodityTypeErrors, commodityTypeLabel } from "./commodity-label";
-import { useProfileFieldId, moveRow } from "./form-data";
+import { useProfileFieldId, moveRow, requiredErrors, siteLocation } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError, ProfileTextField } from "./form-fields";
 import { ProfileReferenceList, ProfileReferencePicker } from "./reference-picker";
 import { useProfileChange } from "./use-profile-change";
@@ -74,8 +74,8 @@ export function ProductsForm({
   const siteChoices =
     related?.sites.map((site, index) => ({
       value: site.identityId,
-      label:
-        [site.address, site.city].filter(Boolean).join(", ") || t("siteNumber", { number: format.number(index + 1) }),
+      // A-36: подпись площадки — как в просмотре и в разделе «Основная информация» («город, адрес»).
+      label: siteLocation(site) || t("siteNumber", { number: format.number(index + 1) }),
     })) ?? [];
   const certificateChoices =
     related?.productCertificates.map((certificate, index) => ({
@@ -99,6 +99,16 @@ export function ProductsForm({
     return name === reference.code ? reference.code : `${reference.code} — ${name}`;
   };
   const storedById = new Map(source.lines.map((row) => [row.identityId, row]));
+  // A-36: мощность в таблице редактора — число и локализованная единица, как в просмотре (`ProductsView`).
+  function capacity(row: ProfileProductWrite) {
+    const stored = storedById.get(row.identityId);
+    const quantity = row.kind === "manual" ? row.capacityQuantity : stored?.capacityQuantity;
+    const unitId = row.kind === "manual" ? row.capacityUnitId : stored?.capacityUnitId;
+    const unit =
+      source.selectedReferences.units.find((item) => item.id === unitId) ?? references.items.unit?.[unitId ?? ""];
+    if (quantity && unit) return `${format.decimal(quantity)} ${entryDisplayName(unit.names, locale, unit.code)}`;
+    return (row.kind === "manual" ? null : stored?.capacityText) || (quantity ? format.decimal(quantity) : "—");
+  }
   function title(row: ProfileProductWrite, index: number) {
     const line = row.kind === "manual" ? row : storedById.get(row.identityId);
     return (
@@ -130,6 +140,7 @@ export function ProductsForm({
               <ProfileTextField
                 path={`${path}.nameEn`}
                 label={t("nameEn")}
+                required
                 value={row.nameEn}
                 disabled={disabled}
                 errors={errors}
@@ -138,6 +149,7 @@ export function ProductsForm({
               <ProfileTextField
                 path={`${path}.nameRu`}
                 label={t("nameRu")}
+                required
                 value={row.nameRu}
                 disabled={disabled}
                 errors={errors}
@@ -186,7 +198,7 @@ export function ProductsForm({
                 value={rawKpved.map((item) => [item.code, item.sourceName].filter(Boolean).join(" — ")).join("\n")}
               />
             )}
-              <Field>
+              <Field data-invalid={Boolean(errors[`${path}.capacityQuantity`])}>
                 <FieldLabel htmlFor={fieldId(`${path}.capacityQuantity`)}>{t("capacity")}</FieldLabel>
                 {disabled ? (
                   <Textarea
@@ -202,6 +214,8 @@ export function ProductsForm({
                     inputMode="decimal"
                     value={row.capacityQuantity ?? ""}
                     onChange={(event) => patch({ capacityQuantity: event.target.value })}
+                    aria-invalid={Boolean(errors[`${path}.capacityQuantity`])}
+                    aria-describedby={errors[`${path}.capacityQuantity`] ? `${fieldId(`${path}.capacityQuantity`)}-error` : undefined}
                   />
                 )}
                 <ProfileGroupError path={`${path}.capacityQuantity`} errors={errors} />
@@ -420,7 +434,7 @@ export function ProductsForm({
                     references.items.tn_ved?.[manual.tnVedEntryId ?? ""]?.code ??
                     "—")
                   : (stored?.tnVedCode ?? "—"),
-                format.decimal(manual ? manual.capacityQuantity : stored?.capacityQuantity),
+                capacity(row),
               ];
             }}
             commit={(id, row, isNew) =>
@@ -441,11 +455,23 @@ export function ProductsForm({
             }
             validate={(row, index) => {
               const parsed = profileProductWriteSchema.safeParse(row);
-              return parsed.success
-                ? {}
-                : Object.fromEntries(
-                    parsed.error.issues.map((i) => [[`products.${index}`, ...i.path].join("."), i.message]),
-                  );
+              // A-31, SYS-06: минимальные поля ручной позиции — наименования на русском и английском (MAN-23); пустая
+              // строка не добавляется. Остальные обязательные для отправки поля раздела показывает «Не заполнено».
+              const required =
+                row.kind === "manual"
+                  ? requiredErrors(`products.${index}`, [
+                      ["nameEn", row.nameEn, "product_name_en_required"],
+                      ["nameRu", row.nameRu, "product_name_ru_required"],
+                    ])
+                  : {};
+              return {
+                ...required,
+                ...(parsed.success
+                  ? {}
+                  : Object.fromEntries(
+                      parsed.error.issues.map((i) => [[`products.${index}`, ...i.path].join("."), i.message]),
+                    )),
+              };
             }}
             fields={fields}
           />

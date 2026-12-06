@@ -507,10 +507,7 @@ export function PersonnelView({ data }: { data: PersonnelRead }) {
                     total: format.number(total),
                   }),
             )}
-            <div>
-              <Property label={t("nonResidents")}>{count(v.nonresidentCount)}</Property>
-              <ProfileFieldRemark path="nonresidentCount" />
-            </div>
+            {/* P1-№6: «Из них нерезиденты» убрано — одно поле не-граждан РК (MAN-18). */}
           </div>
         </section>
       </Card>

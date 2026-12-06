@@ -28,6 +28,11 @@ export type PanelProps = {
   footer?: ReactNode;
   children: ReactNode;
   catalogue?: boolean;
+  /**
+   * B-32 (SYS-06): простое окно — короткая форма в одну колонку или подтверждение. Ширина 520 px (правило 480–560 px)
+   * вместо общих 640 px окна просмотра; подвал тот же: «Отмена» слева, первичное действие справа.
+   */
+  simple?: boolean;
   subscription?: boolean;
   profile?: boolean;
   kind?: string;
@@ -54,6 +59,7 @@ function PanelDialog({
   footer,
   children,
   catalogue,
+  simple,
   subscription,
   profile,
   kind,
@@ -160,7 +166,7 @@ function PanelDialog({
         {/* Закрытие по data-fa — делегирование, как в прототипе. */}
         <section
           ref={dialog}
-          className={`dialog final-dialog ${catalogue ? "final-dialog-catalogue" : ""} ${subscription ? "final-dialog-subscription" : ""} ${profile ? "profile-dialog" : ""} ${conversationId ? "conversation-panel" : ""}`}
+          className={`dialog final-dialog ${catalogue ? "final-dialog-catalogue" : ""} ${simple ? "final-dialog-simple" : ""} ${subscription ? "final-dialog-subscription" : ""} ${profile ? "profile-dialog" : ""} ${conversationId ? "conversation-panel" : ""}`}
           data-panel-kind={kind}
           data-conversation-id={conversationId}
           role={alert ? "alertdialog" : "dialog"}

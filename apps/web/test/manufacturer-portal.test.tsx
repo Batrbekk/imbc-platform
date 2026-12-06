@@ -412,6 +412,16 @@ it("P1-11: after a reload «Развитие» shows how the SME closed the late
   expect(after.querySelector('time[datetime="2026-11-25"]')).toBeTruthy();
   expect(within(after).queryByText(en.smeField.validity)).toBeNull();
   expect(within(after).getByRole("button", { name: d.surveyRequest })).toBeTruthy();
+  // B-32: «Запросить обследование» — простое окно 520 px с единым подвалом: «Отмена» слева, отправка справа.
+  fireEvent.click(within(after).getByRole("button", { name: d.surveyRequest }));
+  const request = await screen.findByRole("dialog", { name: d.surveyRequest });
+  expect(request.classList.contains("final-dialog-simple")).toBe(true);
+  expect([...request.querySelectorAll(":scope > footer button")].map((button) => button.textContent?.trim())).toEqual([
+    en.portal.ui.cancel,
+    d.send,
+  ]);
+  fireEvent.click(within(request).getByRole("button", { name: en.portal.ui.cancel }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: d.surveyRequest })).toBeNull());
   // A positive result shows its validity: a date, or «No expiry».
   for (const expiresOn of ["2027-11-25", null]) {
     cleanup();

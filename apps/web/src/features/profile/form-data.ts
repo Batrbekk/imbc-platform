@@ -32,6 +32,9 @@ export function useFieldMessage(code: string | undefined) {
     "absence_fields_not_empty", "absence_not_allowed", "absence_conflict", "certificate_in_use", "decimal_format", "decimal_precision", "percent_range", "duplicate_product", "duplicate_reference",
     "product_source_locked", "product_in_use", "certificate_invalid", "product_invalid",
     "commodity_type_ungrouped",
+    // SYS-06 (A-17, A-18, A-31): пустая запись и обязательные поля окна записи — точная причина под полем.
+    "empty_entry", "contact_name_required", "contact_method_required", "site_region_required", "site_location_required",
+    "product_name_ru_required", "product_name_en_required", "equipment_name_required",
   ];
   return code ? t(`errors.${known.includes(code) ? code : "validation"}`) : null;
 }
@@ -64,6 +67,19 @@ export function useProfileChoices(
       choices.push({ value: item.id, label: entryDisplayName(item.names, locale, item.code), code: item.code,
         customNameAllowed: item.customNameAllowed ?? false, disabled: true });
   return { ...query, choices };
+}
+
+/**
+ * SYS-06: обязательные поля окна записи. `checks` — `[поле, значение, код ошибки]`; пустое значение (null, пустая
+ * строка, пробелы, пустой список) даёт ошибку `${prefix}.${поле}` с кодом. Порядок — порядок полей в окне.
+ */
+export function requiredErrors(
+  prefix: string,
+  checks: readonly (readonly [field: string, value: unknown, code: string])[],
+): Record<string, string> {
+  const blank = (value: unknown) =>
+    value === null || value === undefined || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && !value.length);
+  return Object.fromEntries(checks.filter(([, value]) => blank(value)).map(([field, , code]) => [`${prefix}.${field}`, code]));
 }
 
 export function moveRow<T>(rows: readonly T[], from: number, to: number): T[] {

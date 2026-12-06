@@ -24,7 +24,15 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
   }
 
   preserveOmitted(input: PersonnelWrite, stored: PersonnelWrite): PersonnelWrite {
-    return this.parse({...input,citizenCount:input.citizenCount===undefined ? stored.citizenCount??null : input.citizenCount});
+    const parsed = this.parse({...input,citizenCount:input.citizenCount===undefined ? stored.citizenCount??null : input.citizenCount});
+    if (input.nonresidentCount !== undefined) return parsed;
+    // P1-№6: the current editor no longer sends the residency count. The stored value is kept while it still fits the
+    // total; a lower total makes the retired figure impossible, so it is cleared instead of blocking the save with an
+    // error at a field the manufacturer no longer sees.
+    const counts = [parsed.managersCount, parsed.engineersCount, parsed.productionWorkersCount];
+    const total = counts.every((count) => count !== null) ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null;
+    const kept = stored.nonresidentCount ?? null;
+    return { ...parsed, nonresidentCount: kept !== null && total !== null && kept > total ? null : kept };
   }
 
   private async row(tx: Database, context: SectionContext) {
@@ -106,7 +114,7 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
       managersCount: input.managersCount,
       engineersCount: input.engineersCount,
       productionWorkersCount: input.productionWorkersCount,
-      nonresidentCount: input.nonresidentCount,
+      nonresidentCount: input.nonresidentCount ?? null,
       citizenCount: input.citizenCount ?? null,
     };
     const [saved] = await tx
@@ -150,11 +158,18 @@ export class PersonnelHandler implements TypedSectionHandler<PersonnelWrite, Per
   async mandatoryInputs(tx: Database, context: SectionContext): Promise<CompletenessInput[]> {
     const data = await this.read(tx, context);
     return [
-      ...(['managersCount', 'engineersCount', 'productionWorkersCount', 'nonresidentCount'] as const).map((field) => ({
+      ...(['managersCount', 'engineersCount', 'productionWorkersCount'] as const).map((field) => ({
         path: field,
         code: 'required',
         satisfied: data.editable[field] !== null,
       })),
+      // MAN-18, P1-№6: the mandatory answer is «Количество не-граждан РК» (stored as citizens = total − non-citizens).
+      // A residency count answered before 06.12.2026 still satisfies it, so an accepted profile does not become incomplete.
+      {
+        path: 'citizenCount',
+        code: 'required',
+        satisfied: data.editable.citizenCount != null || data.editable.nonresidentCount != null,
+      },
       {
         path: 'organisationChartIds',
         code: 'organisation_chart_required',

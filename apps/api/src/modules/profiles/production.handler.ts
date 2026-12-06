@@ -1,7 +1,7 @@
 import {
   PRODUCTION_GALLERY_LIMIT,
   productionReadSchema,
-  productionWriteSchema,
+  productionSaveSchema,
   productionEditorChoicesSchema,
   productCapacitySchema,
   type ProductionWrite,
@@ -42,7 +42,8 @@ export class ProductionHandler implements TypedSectionHandler<ProductionWrite, P
   readonly readSchema = productionReadSchema;
   readonly editorChoicesSchema = productionEditorChoicesSchema;
   parse(input: unknown): ProductionWrite {
-    return productionWriteSchema.parse(input);
+    // SYS-06: the save body rejects empty rows (`empty_entry`); reads keep the lenient write shape.
+    return productionSaveSchema.parse(input);
   }
 
   private async graph(tx: Database, context: SectionContext) {

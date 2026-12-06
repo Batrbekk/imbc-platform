@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { FormGrid, NumberInput } from "@/portal/ui/form-grid";
+import { FormGrid, FormGridFieldFoot, NumberInput } from "@/portal/ui/form-grid";
 import { useFormat } from "@/i18n/format";
 import { ProfileAttachments } from "./attachments";
 import { ProfileOrgChartSample } from "./org-chart-sample";
@@ -28,8 +28,7 @@ export function PersonnelForm({
 }) {
   const update = useProfileChange(value, onChange);
   const fieldId = useProfileFieldId();
-  const t = useTranslations("profilePersonnel"),
-    view = useTranslations("profileView");
+  const t = useTranslations("profilePersonnel");
   const format = useFormat();
   const w = useTranslations("manufacturerProfileWorkspace"),
     mobile = useSmallScreen();
@@ -42,7 +41,8 @@ export function PersonnelForm({
   // `nonResidents` с подписью «Количество не-граждан РК»), производитель вводит число не-граждан РК. В базе по-прежнему
   // хранится число граждан (`citizen_count`, 0086): форма показывает итог − граждане и пишет граждане = итог − не-граждане.
   // Пока одна из категорий не заполнена, введённое число держится в форме и записывается, как только итог известен.
-  // Резидентство (`nonresident_count`, MAN-18) — отдельное поле «Из них нерезиденты», его значение не меняется.
+  // P1-№6 (пакет №1 дизайнера, 06.12.2026): поле «Из них нерезиденты» убрано — одно поле не-граждан (MAN-18). Число
+  // нерезидентов форма не отправляет, сервер хранит прежнее значение (`preserveOmitted`).
   const [typedNonCitizens, setTypedNonCitizens] = useState<number | null>(null);
   const nonCitizens =
     total !== null ? (value.citizenCount == null ? null : total - value.citizenCount) : typedNonCitizens;
@@ -68,20 +68,15 @@ export function PersonnelForm({
     // кодом `noncitizen_exceeds_total`. Равенство допустимо (граждан 0).
     if (total !== null || count === null) update((current) => ({ ...current, citizenCount: count === null ? null : total! - count }));
   };
-  const countField = (path: "managersCount" | "engineersCount" | "productionWorkersCount" | "nonresidentCount") => (
+  const countField = (path: "managersCount" | "engineersCount" | "productionWorkersCount") => (
     <CountField
       key={path}
       path={path}
       value={value[path] ?? null}
-      label={path === "nonresidentCount" ? view("nonResidents") : t(path)}
-      hint={path === "nonresidentCount" ? t("subsetHint") : undefined}
+      label={t(path)}
       disabled={disabled}
       errors={errors}
-      onChange={(count) =>
-        path === "nonresidentCount"
-          ? update((current) => ({ ...current, nonresidentCount: count }))
-          : setCategory(path, count)
-      }
+      onChange={(count) => setCategory(path, count)}
     />
   );
   const readOnlyMetric = (id: string, label: string, text: string, hint?: string) => (
@@ -94,7 +89,7 @@ export function PersonnelForm({
       ) : (
         <Input id={fieldId(id)} readOnly value={text} aria-live="polite" className="tabular-nums" />
       )}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      <FormGridFieldFoot>{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</FormGridFieldFoot>
     </Field>
   );
   return (
@@ -106,10 +101,11 @@ export function PersonnelForm({
         <div className="profile-card-body">
           {/* MFR-01 (wave 2): три категории — в ряд; ниже одним рядом «Общая численность», «Количество не-граждан РК»
               и «Доля граждан РК» — одинаковые поля shadcn (подпись, рамка, высота), без отдельной плашки итога. */}
-          <FormGrid cols={3}>
+          {/* B-08: `alignRows` — двухстрочная подпись («Административно-управленческий персонал») не сдвигает поле ряда. */}
+          <FormGrid cols={3} alignRows>
             {(["productionWorkersCount", "engineersCount", "managersCount"] as const).map(countField)}
           </FormGrid>
-          <FormGrid cols={3}>
+          <FormGrid cols={3} alignRows>
             {readOnlyMetric("totalHeadcount", t("totalHeadcount"), total === null ? "—" : format.number(total), t("totalHint"))}
             <CountField
               path="citizenCount"
@@ -132,7 +128,6 @@ export function PersonnelForm({
                   }),
             )}
           </FormGrid>
-          <FormGrid cols={3}>{countField("nonresidentCount")}</FormGrid>
         </div>
       </section>
       <section className="profile-card mfr-card">
@@ -224,8 +219,10 @@ function CountField({
           aria-describedby={error ? `${fieldId(path)}-error` : undefined}
         />
       )}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      <ProfileFieldRemark path={path}/>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
+      <FormGridFieldFoot>
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        <ProfileFieldRemark path={path}/>{error && <FieldError id={`${fieldId(path)}-error`}>{error}</FieldError>}
+      </FormGridFieldFoot>
     </Field>
   );
 }

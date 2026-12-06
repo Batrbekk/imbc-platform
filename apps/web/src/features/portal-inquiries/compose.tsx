@@ -163,7 +163,8 @@ export function Compose({
     )
   ) : (
     <Field
-      label={imbc ? t("optionalCompany") : t("manufacturer") + " *"}
+      label={imbc ? t("optionalCompany") : t("manufacturer")}
+      required={!imbc}
       id="final-request-company"
     >
       {/* Общий выпадающий список с поиском (shadcn combobox): по ширине поля, не обрезается рамкой шторки. */}
@@ -224,7 +225,7 @@ export function Compose({
       <form id="final-request-form" data-request-kind={kind} className="space-y-4" noValidate onSubmit={submit}>
         {!imbc ? recipient : null}
         {imbc ? (
-          <Field label={t("subject") + " *"} id="final-request-subject">
+          <Field label={t("subject")} required id="final-request-subject">
             <input
               id="final-request-subject"
               name="subject"
@@ -260,7 +261,7 @@ export function Compose({
             />
           </Field>
         )}
-        <Field label={t(imbc ? "body" : "question") + " *"} id="final-request-message">
+        <Field label={t(imbc ? "body" : "question")} required id="final-request-message">
           <textarea
             id="final-request-message"
             name="message"

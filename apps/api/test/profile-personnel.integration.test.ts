@@ -281,6 +281,34 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await read()).toMatchObject({ editVersion: 0, data: { editable: empty() } });
     });
 
+    it('P1-№6: an editor without «Из них нерезиденты» keeps the stored residency count and answers MAN-18 with non-citizens', async () => {
+      const chart = await file('organisation_chart');
+      const first = ownPersonnelSchema.parse(await (await save({ ...counts(), organisationChartIds: [chart.object.id] })).json());
+      expect(first.data.editable.nonresidentCount).toBe(7);
+      // The current editor omits the residency count: it stays 7 while it fits the total …
+      const { nonresidentCount: _omitted, ...current } = { ...first.data.editable, productionWorkersCount: 6, citizenCount: 9 };
+      const kept = ownPersonnelSchema.parse(await (await save(current, first.editVersion)).json());
+      expect(kept.data.editable).toMatchObject({ nonresidentCount: 7, citizenCount: 9 });
+      // … and a lower total clears the retired figure instead of refusing the save at a field the editor no longer shows.
+      const { nonresidentCount: _retired, ...smaller } = { ...kept.data.editable, managersCount: 0, engineersCount: 0, productionWorkersCount: 4, citizenCount: 4 };
+      const lowered = await save(smaller, kept.editVersion);
+      expect(lowered.status).toBe(200);
+      const cleared = ownPersonnelSchema.parse(await lowered.json());
+      expect(cleared.data.editable).toMatchObject({ nonresidentCount: null, citizenCount: 4 });
+      expect(cleared.data.totalHeadcount).toBe(4);
+      // An older editor that still sends the residency count is still checked against the total.
+      const older = await save({ ...cleared.data.editable, nonresidentCount: 5 }, cleared.editVersion);
+      expect(older.status).toBe(400);
+      expect(await older.json()).toMatchObject({ errors: [{ path: 'nonresidentCount', code: 'nonresident_exceeds_total' }] });
+      // MAN-18 is answered by the non-citizen count alone; with neither answer it is missing at that field.
+      const fresh = ownPersonnelSchema.parse(await (await save({ ...cleared.data.editable, nonresidentCount: null, citizenCount: null }, cleared.editVersion)).json());
+      expect(fresh.completeness.missing).toContainEqual({ path: 'citizenCount', code: 'required' });
+      const { nonresidentCount: _none, ...answered } = { ...fresh.data.editable, citizenCount: 4 };
+      const complete = ownPersonnelSchema.parse(await (await save(answered, fresh.editVersion)).json());
+      expect(complete.data.editable).toMatchObject({ nonresidentCount: null, citizenCount: 4 });
+      expect(complete.completeness).toEqual({ percent: 100, missing: [] });
+    });
+
     it('MFR-01 / P2-10: more non-citizens than staff (citizens below zero) is refused by name; equal is allowed', async () => {
       // counts() total is 10; the form writes citizens = total − non-citizens.
       const over = await save({ ...counts(), citizenCount: 10 - 11 });

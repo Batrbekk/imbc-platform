@@ -403,6 +403,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
       <Freshness view={v} />
       <Panel
         open={!!surveyKey}
+        simple
         title={t("development.surveyRequest")}
         onClose={() => {
           if (!busy) setSurveyKey(null);
@@ -461,6 +462,7 @@ function Product({
 }) {
   const t = useTranslations("manufacturerPortal"),
     agar = useTranslations("agarRequests"),
+    ui = useTranslations("portal.ui"),
     roster = useTranslations("portal.overview.agar.status"),
     states = useTranslations("agarCdp.statuses"),
     locale = useLocale(),
@@ -548,11 +550,18 @@ function Product({
       )}
       <Panel
         open={!!show}
+        simple
         title={agar("confirmTitle")}
         onClose={() => {
           if (!busy) setAttempt(null);
         }}
-        footer={<Button primary disabled={busy} label={agar("confirm")} onClick={() => void send()} />}
+        footer={
+          <>
+            {/* B-32: единый подвал простого окна — «Отмена» слева, подтверждение справа. */}
+            <Button data-fa="panel-close" disabled={busy} label={ui("cancel")} />
+            <Button primary disabled={busy} label={agar("confirm")} onClick={() => void send()} />
+          </>
+        }
       >
         <p>{agar("confirmDesc", { product: productName(line, locale) ?? agar("unnamedProduct") })}</p>
         {error && <p role="alert">{agar("cannotSend")}</p>}

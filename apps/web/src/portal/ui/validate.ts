@@ -44,3 +44,29 @@ export function isValidEmail(value: string | null | undefined): boolean {
     /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i.test(labels[labels.length - 1])
   );
 }
+
+/** SYS-06: пустое значение формы — `null`, пустая строка или только пробелы (сервер приводит их к `null`). */
+export function isBlank(value: string | null | undefined): boolean {
+  return !String(value ?? "").trim();
+}
+
+const FOCUSABLE_INSIDE = 'input:not([disabled]):not([type="hidden"]),textarea:not([disabled]),select:not([disabled]),button:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+/**
+ * SYS-06: фокус на первом ошибочном поле (`[aria-invalid="true"]`) внутри `scope`. Если отмечен контейнер
+ * (группа переключателей), фокус получает отмеченный или первый доступный элемент внутри него.
+ * Возвращает `true`, если фокус перенесён.
+ */
+export function focusFirstInvalid(scope: ParentNode | null | undefined): boolean {
+  const invalid = scope?.querySelector<HTMLElement>('[aria-invalid="true"]');
+  if (!invalid) return false;
+  const target =
+    invalid.matches(FOCUSABLE_INSIDE) || invalid.tabIndex >= 0
+      ? invalid
+      : (invalid.querySelector<HTMLElement>('[aria-checked="true"],[data-checked]') ??
+        invalid.querySelector<HTMLElement>(FOCUSABLE_INSIDE));
+  if (!target) return false;
+  target.focus();
+  target.scrollIntoView?.({ block: "nearest" });
+  return document.activeElement === target;
+}

@@ -1,5 +1,5 @@
 import {
-  contactsWriteSchema,
+  contactsSaveSchema,
   contactsReadSchema,
   type CompletenessInput,
   type ContactsRead,
@@ -19,7 +19,8 @@ export class ContactsHandler implements TypedSectionHandler<ContactsWrite, Conta
   readonly kind = 'contacts' as const;
   readonly readSchema = contactsReadSchema;
   parse(input: unknown): ContactsWrite {
-    return contactsWriteSchema.parse(input);
+    // SYS-06: the save body rejects empty rows (`empty_entry`); reads keep the lenient write shape.
+    return contactsSaveSchema.parse(input);
   }
 
   async editable(tx: Database, context: SectionContext): Promise<ContactsWrite> {

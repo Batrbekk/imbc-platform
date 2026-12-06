@@ -2952,8 +2952,8 @@
     "tnved": "HS code",
     "capacity": "Capacity",
     "emptyProducts": "No product lines yet",
-    "productName": "Russian product name",
-    "productEnglish": "English product name",
+    "productName": "Product name in Russian",
+    "productEnglish": "Product name in English",
     "hsCode": "HS code",
     "kpved": "KPVED code",
     "capacityValue": "Annual production capacity",
@@ -3278,7 +3278,15 @@
       "product_invalid": "Select your saved current product.",
       "file_content_unavailable": "The stored file content is unavailable. Choose another file or contact IMBC.",
       "file_content_corrupt": "The stored file content is damaged. Choose another file or contact IMBC.",
-      "storage_unavailable": "File storage is unavailable. Try again in a few minutes."
+      "storage_unavailable": "File storage is unavailable. Try again in a few minutes.",
+      "empty_entry": "An empty entry cannot be saved. Fill in its fields or remove it.",
+      "contact_name_required": "Enter the full name",
+      "contact_method_required": "Enter an email or a phone number",
+      "site_region_required": "Select a region",
+      "site_location_required": "Enter the city and address of the site",
+      "product_name_ru_required": "Enter the product name in Russian",
+      "product_name_en_required": "Enter the product name in English",
+      "equipment_name_required": "Enter the equipment name"
     }
   },
   "profileAttachments": {
@@ -3436,7 +3444,7 @@
     "hint": "Save manual products as drafts. Registry facts are supplied by the source; select sites and shared product certificates separately.",
     "number": "Product {number}",
     "nameEn": "Product name in English",
-    "nameRu": "Russian product name",
+    "nameRu": "Product name in Russian",
     "type": "Product type",
     "tnVed": "TN VED code",
     "tnVedShort": "HS code",
@@ -5752,7 +5760,9 @@
     "fileEncryptedNamed": "{name}: This PDF is password protected. Remove the protection and upload it again.",
     "fileSaveError": "{name}: could not save the file. Try again",
     "fileLimit": "You can attach up to {max} files",
-    "removeAttachment": "Remove {name}"
+    "removeAttachment": "Remove {name}",
+    "errorBody": "Enter a message",
+    "errorOrganisation": "Select an organisation from the list"
   },
   "privateWork": {
     "section": "Company activity",

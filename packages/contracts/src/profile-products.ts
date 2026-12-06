@@ -66,6 +66,17 @@ export const productsWriteSchema = z.strictObject({
   certificateIdentityIds: [...row.certificateIdentityIds].sort(),
 })) }));
 export type ProductsWrite = z.infer<typeof productsWriteSchema>;
+/** SYS-06, A-31: a manual line with no product fact, link or note is not a product line. Registry lines are source facts. */
+export const isEmptyManualProduct = (row: ProfileProductWrite): boolean =>
+  row.kind === 'manual' && !row.nameEn && !row.nameRu && !row.commodityTypeId && !row.tnVedEntryId && !row.kpvedEntryIds.length &&
+  !row.capacityQuantity && !row.capacityUnitId && !row.inCountryValueShare && !row.productionSiteIdentityId && !row.note &&
+  !row.certificateIdentityIds.length;
+/** SYS-06, A-31: the save body rejects an empty manual line (`empty_entry`); reads keep `productsWriteSchema`. */
+export const productsSaveSchema = productsWriteSchema.superRefine(({ products }, ctx) => {
+  products.forEach((row, index) => {
+    if (isEmptyManualProduct(row)) ctx.addIssue({ code: 'custom', message: 'empty_entry', path: ['products', index] });
+  });
+});
 export const productReferenceSchema = z.strictObject({
   id: z.uuid(), code: z.string(),
   names: z.strictObject({ kk: z.string().nullable(), ru: z.string().nullable(), en: z.string().nullable() }),

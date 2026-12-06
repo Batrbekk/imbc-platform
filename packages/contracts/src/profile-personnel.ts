@@ -11,7 +11,10 @@ export const personnelWriteSchema = z
     managersCount: personnelCountSchema,
     engineersCount: personnelCountSchema,
     productionWorkersCount: personnelCountSchema,
-    nonresidentCount: personnelCountSchema,
+    // P1-№6 (designer pack 1, 06.12.2026): the editor no longer shows «Из них нерезиденты»; MAN-18 is the single
+    // «Количество не-граждан РК» field (`citizenCount` below). A current editor omits the residency count and the server
+    // keeps the stored value (`preserveOmitted`); an editor opened before this change still sends it and is checked.
+    nonresidentCount: personnelCountSchema.optional(),
     // Kept optional on writes so a browser opened before 0086 cannot erase a later saved answer.
     // MFR-01 / P2-10 (wave 2): the form enters non-citizens and writes citizens = total − non-citizens, so a negative
     // value means more non-citizens than staff; the refinement below names it (`noncitizen_exceeds_total`).
@@ -27,7 +30,7 @@ export const personnelWriteSchema = z
       const total = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
       if (input.citizenCount != null && input.citizenCount > total)
         ctx.addIssue({ code: 'custom', message: 'citizen_exceeds_total', path: ['citizenCount'] });
-      if (input.nonresidentCount !== null && input.nonresidentCount > total)
+      if (input.nonresidentCount != null && input.nonresidentCount > total)
         ctx.addIssue({ code: 'custom', message: 'nonresident_exceeds_total', path: ['nonresidentCount'] });
     }
     const seen = new Set<string>();

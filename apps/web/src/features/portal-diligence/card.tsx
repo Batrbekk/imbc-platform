@@ -10,6 +10,7 @@ import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field, inputClass, linkClass } from "@/portal/ui/field";
+import { fieldInvalidProps, useFocusFirstInvalid } from "@/portal/ui/field-a11y";
 import { Icon } from "@/portal/ui/icon";
 import { CompanyLogo } from "@/portal/ui/logo";
 import { Panel } from "@/portal/ui/panel";
@@ -69,9 +70,15 @@ function RequestPanel({
   const [subject, setSubject] = useState(originalSubject),
     [body, setBody] = useState(originalBody),
     [files, setFiles] = useState<PortalInquiryAttachment[]>([]),
-    [uploading, setUploading] = useState(false);
+    [uploading, setUploading] = useState(false),
+    [errors, setErrors] = useState({ subject: "", message: "" });
   const write = useWrite((data: unknown, key) => client.create(profile, data, key), saved);
   const locked = write.saving || write.locked;
+  // A-15, SYS-06: тема и сообщение обязательны — `*` у подписи, точная причина под полем (при уходе с поля и при
+  // отправке), фокус — на первое ошибочное поле; введённое в другом поле остаётся.
+  const [formRef, focusInvalid] = useFocusFirstInvalid<HTMLFormElement>();
+  const subjectError = (text: string) => (text.trim() ? "" : inquiries("errorSubject"));
+  const messageError = (text: string) => (text.trim() ? "" : inquiries("errorBody"));
   return (
     <Panel
       open
@@ -89,7 +96,7 @@ function RequestPanel({
             className="profile-primary"
             type="submit"
             form="final-request-form"
-            disabled={write.saving || uploading || !subject.trim() || !body.trim()}
+            disabled={write.saving || uploading}
           >
             {t("send")}
           </button>
@@ -97,20 +104,28 @@ function RequestPanel({
       }
     >
       <form
+        ref={formRef}
         id="final-request-form"
         data-request-kind="imbc"
         className="space-y-4"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (!uploading && subject.trim() && body.trim())
-            void write.submit({
+          if (uploading) return;
+          const next = { subject: subjectError(subject), message: messageError(body) };
+          setErrors(next);
+          if (next.subject || next.message) {
+            focusInvalid();
+            return;
+          }
+          void write.submit({
               subject: subject.trim(),
               body: body.trim(),
               ...(files.length ? { attachmentIds: files.map((f) => f.id) } : {}),
             });
         }}
       >
-        <Field label={t("subject")} id="final-request-subject">
+        <Field label={t("subject")} id="final-request-subject" required error={errors.subject}>
           <input
             className={inputClass}
             id="final-request-subject"
@@ -118,10 +133,15 @@ function RequestPanel({
             required
             value={subject}
             disabled={locked}
-            onChange={(e) => setSubject(e.target.value)}
+            {...fieldInvalidProps("final-request-subject", errors.subject)}
+            onChange={(e) => {
+              setSubject(e.target.value);
+              if (errors.subject && e.target.value.trim()) setErrors((old) => ({ ...old, subject: "" }));
+            }}
+            onBlur={(e) => setErrors((old) => ({ ...old, subject: subjectError(e.target.value) }))}
           />
         </Field>
-        <Field label={t("message")} id="final-request-message">
+        <Field label={t("message")} id="final-request-message" required error={errors.message}>
           <textarea
             id="final-request-message"
             className="profile-textarea"
@@ -130,7 +150,12 @@ function RequestPanel({
             required
             value={body}
             disabled={locked}
-            onChange={(e) => setBody(e.target.value)}
+            {...fieldInvalidProps("final-request-message", errors.message)}
+            onChange={(e) => {
+              setBody(e.target.value);
+              if (errors.message && e.target.value.trim()) setErrors((old) => ({ ...old, message: "" }));
+            }}
+            onBlur={(e) => setErrors((old) => ({ ...old, message: messageError(e.target.value) }))}
           />
         </Field>
         {/* `newRequest('diligence')` прототипа: карточка компании (знак, название, БИН) вместо поля только для чтения. */}

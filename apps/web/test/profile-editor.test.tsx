@@ -1,7 +1,7 @@
 // Real routes and BFF requests: partial saves, readonly source values and contact editing.
 import { type ContactsRead, type MainInformationRead, type SectionRead } from "@imbc/contracts";
 import { formatPhone } from "@/portal/ui/validate";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
@@ -165,6 +165,30 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     await user.click(await screen.findByRole("menuitem", { name: label }));
   };
 
+  // A-18, SYS-06: «Add site» requires the region and the city-and-address field; an empty or blank-only row is not added.
+  it("A-18: refuses an empty site with the exact errors, focuses the region and adds nothing", async () => {
+    const initial = mainSection();
+    initial.data.editable = { website: null, companyPhone: "+442079460958", contactEmail: null,
+      sites: [{ identityId: SITE_ID, address: "Existing address", city: "Алматы", regionId: REGION_ID }] };
+    const api = sectionApi("main_information", initial);
+    const { user } = renderRoute("/profile/main-information", { locale: "en" });
+    await screen.findByRole("textbox", { name: t.companyPhone });
+    await user.click(screen.getByRole("button", { name: t.addSite }));
+    const dialog = siteDialog();
+    const region = dialog.getByRole("combobox", { name: t.region });
+    const location = dialog.getByRole("textbox", { name: t.siteLocation });
+    await waitFor(() => expect(disabled(region)).toBe(false));
+    for (const label of [t.region, t.siteLocation])
+      expect(within(screen.getByRole("dialog")).getByText(label).textContent).toBe(label + " *");
+    await user.type(location, "   ");
+    await applySite(user);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(document.getElementById(region.getAttribute("aria-describedby")!)?.textContent).toBe(t.errors.site_region_required);
+    expect(document.getElementById(location.getAttribute("aria-describedby")!)?.textContent).toBe(t.errors.site_location_required);
+    await waitFor(() => expect(document.activeElement).toBe(region));
+    expect(within(sitesTable()).getAllByRole("row")).toHaveLength(2);
+    expect(api.writes).toHaveLength(0);
+  });
   it("creates a second site and preserves both server-owned identities and values after leaving and reopening", async () => {
     const initial = mainSection();
     initial.data.editable = {
@@ -452,7 +476,7 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     // B-30: «Должность» — поле с подсказками (combobox), своё значение по-прежнему принимается.
     const position=()=>screen.getByRole("combobox",{name:t.position});
     await user.clear(position());await user.type(position(),"Инженер");await apply(user);
-    await user.click(screen.getByRole("button",{name:t.addContact}));await user.type(input(t.fullName),"Second");await apply(user);
+    await user.click(screen.getByRole("button",{name:t.addContact}));await user.type(input(t.fullName),"Second");await user.type(input(t.email),"second@demo.local");await apply(user);
     await action(user,0,t.moveDown);
     const table=screen.getByRole("table");expect(within(table).getAllByRole("row").slice(1).map((row)=>row.firstElementChild?.textContent)).toEqual(["Second","Existing"]);
     await action(user,0,t.remove);await user.click(within(screen.getByRole("dialog")).getByRole("button",{name:en.portal.ui.cancel}));
@@ -501,8 +525,33 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
   it("supports more than fifty contacts and another partial row",async()=>{
     const api=sectionApi("contacts",contactsSection({contacts:Array.from({length:51},(_,i)=>contact(i+1))}));const {user}=renderRoute("/profile/contacts",{locale:"en"});
     await screen.findByRole("table");expect(contactGroups()).toHaveLength(51);await user.click(screen.getByRole("button",{name:t.addContact}));await user.type(input(t.fullName),"New contact");
+    await user.type(input(t.email),"new@demo.local");
     await apply(user);await save(user);await screen.findByText(t.saved);
-    expect((api.writes[0].data as ContactsRead).contacts[51]).toEqual({fullName:"New contact",position:null,email:null,phone:null,roleId:null,isFocalPoint:false});
+    expect((api.writes[0].data as ContactsRead).contacts[51]).toEqual({fullName:"New contact",position:null,email:"new@demo.local",phone:null,roleId:null,isFocalPoint:false});
+  });
+  // A-17, SYS-06: an empty «Add contact» is not added; the full name and one way to reach the contact are required,
+  // each cause is under its field, the first invalid field is focused and the window stays open with the typed values.
+  it("A-17: refuses an empty contact with errors under the fields and keeps the dialog and typed values",async()=>{
+    for(const locale of ["en","ru","kk"] as const){
+      const m={en,ru,kk}[locale].profileEditor;
+      const api=sectionApi("contacts",contactsSection());const {user}=renderRoute("/profile/contacts",{locale});
+      await user.click(await screen.findByRole("button",{name:m.addContact}));
+      const dialog=within(screen.getByRole("dialog")),name=dialog.getByRole("textbox",{name:m.fullName});
+      expect(name.closest("[data-slot=field]")?.querySelector("label")?.textContent).toBe(m.fullName+" *");
+      expect(name.getAttribute("aria-required")).toBe("true");
+      await user.click(dialog.getByRole("button",{name:{en,ru,kk}[locale].manufacturerProfileWorkspace.rowApply}));
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      expect(name.getAttribute("aria-invalid")).toBe("true");
+      expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe(m.errors.contact_name_required);
+      const mail=dialog.getByRole("textbox",{name:m.email});
+      expect(document.getElementById(mail.getAttribute("aria-describedby")!)?.textContent).toBe(m.errors.contact_method_required);
+      await waitFor(()=>expect(document.activeElement).toBe(name));
+      await user.type(dialog.getByRole("textbox",{name:m.position}),"Engineer");
+      await user.click(dialog.getByRole("button",{name:{en,ru,kk}[locale].manufacturerProfileWorkspace.rowApply}));
+      expect(valueOf(dialog.getByRole("textbox",{name:m.position}))).toBe("Engineer");
+      expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(4);expect(api.writes).toHaveLength(0);
+      cleanup();
+    }
   });
   it("loads role labels asynchronously, never displays a UUID and saves the selected dictionary role",async()=>{
     const pending=deferred<Response>();const api=sectionApi("contacts",contactsSection({contacts:[contact(1,{roleId:null})]}),{choices:()=>pending.promise.then(r=>r.clone())});

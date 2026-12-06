@@ -3,7 +3,7 @@ import {
   type CompletenessInput,
   type MainInformationRead,
   type MainInformationWrite,
-  mainInformationWriteSchema,
+  mainInformationSaveSchema,
   mainInformationReadSchema,
 } from '@imbc/contracts';
 import { Injectable } from '@nestjs/common';
@@ -53,7 +53,8 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
     return true;
   }
   parse(input: unknown): MainInformationWrite {
-    return mainInformationWriteSchema.parse(input);
+    // SYS-06: the save body rejects empty rows (`empty_entry`); reads keep the lenient write shape.
+    return mainInformationSaveSchema.parse(input);
   }
   preserveOmitted(input: MainInformationWrite, existing: MainInformationWrite): MainInformationWrite {
     return { ...input,

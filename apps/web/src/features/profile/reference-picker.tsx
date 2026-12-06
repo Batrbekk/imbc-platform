@@ -16,13 +16,18 @@ import { ProfileFieldRemark } from "./review-notes";
 import { ProfileChoiceField, ProfileGroupError } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
 import { cn } from "@/lib/utils";
+import { RequiredMark } from "@/portal/ui/field";
 
 /** Classification lists are searched and paginated on the server, including leading-zero codes. */
-export function ProfileReferencePicker({ kind, path, label, value, selected, onChange, disabled, errors, allowedCodes, className }: {
+export function ProfileReferencePicker({ kind, path, label, value, selected, onChange, disabled, errors, allowedCodes, className, required = false, labelHidden = false }: {
   kind: DictionaryCode; path: string; label: string; value: string | null; selected: readonly ProductReference[];
   onChange: (id: string | null, reference?: ProductReference) => void; disabled: boolean; errors: SectionFieldErrors; allowedCodes?: readonly string[];
   /** Ячейка сетки формы (`FormGrid`). */
   className?: string;
+  /** SYS-06: маркер `*` у подписи и `aria-required` у кнопки выбора. */
+  required?: boolean;
+  /** B-33: подпись поля выбора даёт список (`ProfileReferenceList`, `<label for>` на ту же кнопку) — без второй подписи. */
+  labelHidden?: boolean;
 }) {
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileRecords"); const locale = useLocale() as "en" | "ru" | "kk"; const format = useFormat();
@@ -67,14 +72,14 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   const failed = result.isError ? <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">{t("referenceError")}</p>
     <Button type="button" variant="outline" size="sm" onClick={() => void result.refetch()}>{t("retry")}</Button></div> : null;
   if (short) return <div className={cn("space-y-2", className)}>
-    <ProfileChoiceField path={path} label={label} value={value} choices={choices} errors={errors}
+    <ProfileChoiceField path={path} label={label} value={value} choices={choices} errors={errors} required={required}
       disabled={result.isPending || result.isError} onChange={pick} />
     {failed}
   </div>;
   // MFR-01 (wave 2, 04.12.2026): поиск — внутри поповера выбора, как `F.choice` прототипа с `searchLabel`; переход по
   // страницам справочника — там же и только когда страниц больше одной. Значения ищет сервер (`filter={null}`).
   return <div className={cn("space-y-2", className)}>
-    <SearchablePicker path={path} label={label} value={value} choices={choices} errors={errors}
+    <SearchablePicker path={path} label={label} value={value} choices={choices} errors={errors} required={required} labelHidden={labelHidden}
       // Пустая выдача поиска не подмешивает уже выбранное значение: оно остаётся только на кнопке поля.
       listed={query ? choices.slice(0, found) : choices} search={search} onSearch={setSearch}
       disabled={result.isPending || result.isError} onChange={pick} page={page}
@@ -91,19 +96,21 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
  * A-02: длинный закрытый справочник формы (регионы площадки, 20 значений) — выбор с поиском внутри списка, как у КПВЭД
  * (UI-контракт: 20+ значений → список с поиском). Недоступное для правки поле остаётся прежним `ProfileChoiceField`.
  */
-export function ProfileSearchChoiceField({ path, label, value, choices, errors, disabled, onChange, className }: {
+export function ProfileSearchChoiceField({ path, label, value, choices, errors, disabled, onChange, className, required = false }: {
   path: string; label: string; value: string | null; choices: readonly { value: string; label: string; disabled?: boolean }[];
   errors: SectionFieldErrors; disabled: boolean; onChange: (value: string | null) => void; className?: string;
+  /** SYS-06: маркер `*` у подписи и `aria-required` у кнопки выбора. */
+  required?: boolean;
 }) {
   const locale = useLocale();
   const [search, setSearch] = useState("");
-  if (disabled) return <ProfileChoiceField path={path} label={label} value={value} choices={choices} errors={errors} disabled onChange={onChange} className={className} />;
+  if (disabled) return <ProfileChoiceField path={path} label={label} value={value} choices={choices} errors={errors} disabled onChange={onChange} className={className} required={required} />;
   const all = choices.map((choice) => ({ value: choice.value, label: choice.label, disabled: Boolean(choice.disabled) }));
   const query = search.trim().toLocaleLowerCase(locale);
   const listed = query ? all.filter((choice) => choice.label.toLocaleLowerCase(locale).includes(query)) : all;
   return <div className={className}>
     <SearchablePicker path={path} label={label} value={value} choices={all} listed={listed} errors={errors} search={search}
-      onSearch={setSearch} disabled={false} onChange={onChange} pager={null} page={1} />
+      onSearch={setSearch} disabled={false} onChange={onChange} pager={null} page={1} required={required} labelHidden={false} />
   </div>;
 }
 
@@ -112,8 +119,8 @@ const ComboboxInputPopup = ComboboxPrimitive.Input;
 const selectTriggerClass = "flex h-8 items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent py-2 pr-2 pl-2.5 text-sm transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20";
 type PickerChoice = { value: string; label: string; disabled: boolean };
 /** Кнопка поля как у `Select` и поповер Base UI `Combobox` с полем поиска внутри («Input inside popup»). */
-function SearchablePicker({ path, label, value, choices, listed, errors, search, onSearch, disabled, onChange, pager, page }: {
-  path: string; label: string; value: string | null; choices: readonly PickerChoice[]; listed: readonly PickerChoice[]; errors: SectionFieldErrors;
+function SearchablePicker({ path, label, value, choices, listed, errors, search, onSearch, disabled, onChange, pager, page, required, labelHidden }: {
+  required: boolean; labelHidden: boolean; path: string; label: string; value: string | null; choices: readonly PickerChoice[]; listed: readonly PickerChoice[]; errors: SectionFieldErrors;
   search: string; onSearch: (value: string) => void; disabled: boolean; onChange: (id: string | null) => void; pager: ReactNode;
   /** Номер страницы справочника: при смене список прокручивается к началу (A-29). */
   page: number;
@@ -125,13 +132,13 @@ function SearchablePicker({ path, label, value, choices, listed, errors, search,
   const editor = useTranslations("profileEditor"); const ui = useTranslations("portal.ui"); const t = useTranslations("profileRecords");
   const selected = choices.find((choice) => choice.value === value) ?? null;
   return <Field data-invalid={Boolean(error)}>
-    <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
+    {labelHidden ? null : <FieldLabel htmlFor={fieldId(path)}>{label}{required ? <RequiredMark /> : null}</FieldLabel>}
     <Combobox<PickerChoice> items={[...listed]} filter={null} value={selected} disabled={disabled} inputValue={search}
       itemToStringLabel={(choice) => choice.label} isItemEqualToValue={(a, b) => a.value === b.value}
       onOpenChange={(open) => { if (!open) onSearch(""); }}
       onInputValueChange={(next, details) => { if (details.reason === "input-change" || details.reason === "input-clear") onSearch(next); }}
       onValueChange={(next) => onChange(next?.value ?? null)}>
-      <ComboboxTrigger id={fieldId(path)} aria-invalid={Boolean(error)} aria-describedby={error ? `${fieldId(path)}-error` : undefined}
+      <ComboboxTrigger id={fieldId(path)} aria-required={required || undefined} aria-invalid={Boolean(error)} aria-describedby={error ? `${fieldId(path)}-error` : undefined}
         className={cn(selectTriggerClass, "w-full", !selected && "text-muted-foreground")}>
         <span className="min-w-0 flex-1 truncate text-left">{selected?.label ?? editor("selectPlaceholder")}</span>
       </ComboboxTrigger>
@@ -162,13 +169,14 @@ export function ProfileReferenceList({ kind, path, label, ids, selected, onChang
   const memory=useContext(ProfileEntryReferences);
   const known = new Map([...added, ...Object.values(memory?.items[kind]??{}), ...selected].map((item) => [item.id, item]));
   const fieldId = useProfileFieldId();
-  return <section id={fieldId(path)} aria-label={label} className={cn("space-y-3 rounded-lg border p-3", className)}>
-    <h3 className="text-sm font-medium">{label}</h3>
-    <ul className="space-y-2">{ids.map((id) => { const item = known.get(id); return <li key={id} className="flex items-start justify-between gap-3 text-sm">
+  // B-33 (пакет №2): одна прямая подпись поля и выбор внутри списка с поиском — без второй рамки и подписи «Добавить: …».
+  return <section id={fieldId(path)} aria-label={label} className={cn("space-y-2", className)}>
+    {disabled ? <p className="text-sm font-medium">{label}</p> : <FieldLabel htmlFor={fieldId(`${path}.add`)}>{label}</FieldLabel>}
+    <ul className="space-y-2 empty:hidden">{ids.map((id) => { const item = known.get(id); return <li key={id} className="flex items-start justify-between gap-3 text-sm">
       <span className="break-words">{item ? `${item.code} — ${entryDisplayName(item.names, locale, item.code)}` : t("referenceUnknown")}</span>
       {!disabled && <Button type="button" variant="outline" size="sm" onClick={() => onChange(ids.filter((value) => value !== id))}>{t("remove")}</Button>}
     </li>; })}</ul>
-    {!disabled && <ProfileReferencePicker kind={kind} path={`${path}.add`} label={t("addReference", { label })} value={null}
+    {!disabled && <ProfileReferencePicker labelHidden kind={kind} path={`${path}.add`} label={label} value={null}
       selected={[]} errors={errors} disabled={disabled} onChange={(id, reference) => {
         if (reference) setAdded((previous) => [...previous.filter((item) => item.id !== reference.id), reference]);
         if (id && !ids.includes(id)) onChange([...ids, id]);
