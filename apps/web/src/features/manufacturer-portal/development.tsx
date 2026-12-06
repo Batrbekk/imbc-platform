@@ -660,7 +660,8 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
             )}
           </div>
           <footer className="mfr-dev-footer">
-            <p>{t("development.freshAudit")}</p>
+            {/* Prototype `muted(t("freshAudit"))`: small grey text, not the body size. */}
+            <span className="text-sm text-slate-500">{t("development.freshAudit")}</span>
             {view.state !== "unresponsive" && view.canConfirm && (
               <Button
                 primary
