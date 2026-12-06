@@ -1,11 +1,10 @@
-import { can, catalogVisibilitySchema } from "@imbc/contracts";
+import { can } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
-import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { Icon } from "@/portal/ui/icon";
-import { diligencePath } from "./api";
+import { readCatalogVisibility } from "./api";
 
 /**
  * IMBC-11, REV-07: tells IMBC staff whether operators see the company now and, if not, why. A
@@ -24,11 +23,7 @@ export function CatalogVisibilityNotice({ profileId, refreshKey }: { profileId: 
     enabled: allowed,
     retry: false,
     gcTime: 0,
-    queryFn: async ({ signal }) => {
-      const value = catalogVisibilitySchema.parse(await api(`${diligencePath(profileId)}/visibility`, { signal }));
-      if (value.profileId !== profileId) throw new Error("visibility_scope");
-      return value;
-    },
+    queryFn: ({ signal }) => readCatalogVisibility(profileId, signal),
   });
   if (!allowed || q.isError || !q.data) return null;
   const v = q.data;

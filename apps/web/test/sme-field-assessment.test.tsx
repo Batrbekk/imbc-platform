@@ -26,8 +26,8 @@ async function fill(score: string) {
   });
   const { user } = renderRoute("/imbc/profiles/" + profileId + "/inspections/new", { locale: "en" });
   await screen.findByText("Synthetic works");
-  await user.click(screen.getByRole("button", { name: en.smeField.site }));
-  await user.click(await screen.findByRole("option", { name: site.address }));
+  // js/sme-field-review.js: единственная площадка выбирается сама, выбора нет.
+  expect(screen.queryByRole("button", { name: en.smeField.site })).toBeNull();
   await user.type(screen.getByLabelText("Visit date"), "2026-11-23");
   await user.click(screen.getByRole("button", { name: en.smeField.outcome }));
   await user.click(await screen.findByRole("option", { name: en.smeField.negative }));

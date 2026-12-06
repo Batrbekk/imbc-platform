@@ -14,7 +14,9 @@ CREATE TABLE e_ondiris_record (
   is_current boolean NOT NULL DEFAULT true
 );
 CREATE UNIQUE INDEX e_ondiris_record_version_uq ON e_ondiris_record(bin, registration_number, content_hash);
-CREATE UNIQUE INDEX e_ondiris_record_current_uq ON e_ondiris_record(bin, registration_number) WHERE is_current;
+-- 0131: one registration number covers several products; the current record is registration + TN VED + name.
+CREATE UNIQUE INDEX e_ondiris_record_current_product_uq ON e_ondiris_record
+  (bin, registration_number, coalesce(tn_ved_code, ''), coalesce(product_name, '')) WHERE is_current;
 CREATE INDEX e_ondiris_record_bin_idx ON e_ondiris_record(bin);
 CREATE TABLE e_ondiris_sync_scope (
   bin text PRIMARY KEY CONSTRAINT e_ondiris_sync_scope_bin_ck CHECK (bin ~ '^[0-9]{12}$'),

@@ -918,6 +918,13 @@
       "when": 1796011068317,
       "tag": "0130_registration_phone_name_source",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1796011069317,
+      "tag": "0131_eondiris_record_product_key",
+      "breakpoints": true
     }
   ]
 }

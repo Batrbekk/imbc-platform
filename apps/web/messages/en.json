@@ -1,18 +1,19 @@
 {
   "expertPublication": {
     "missing": "Unpublished",
-    "draftHint": "Select a draft forecast version, then upload the PDF for its commodity. Published releases keep their original documents.",
-    "noDrafts": "There are no draft versions on this page. Upload a forecast workbook to start a new release.",
-    "verified": "Verified, {date}",
+    "verified": "Published, {date}",
     "workbook": "Upload forecast version (XLSX)",
     "pdf": "Update commodity PDF",
-    "replace": "Replace {kind}",
-    "documents": "Manage documents",
-    "draftTitle": "Forecast through {year}",
-    "draftImported": "Imported {date}",
-    "continue": "Continue",
-    "backToDrafts": "Back to versions",
-    "noDraftsTitle": "No forecast versions"
+    "replace": "Upload / replace {kind}",
+    "file": "Attachment",
+    "upload": "Upload",
+    "saved": "Saved",
+    "confirmPrepared": "Confirm that the PDF was prepared by IMBC",
+    "commodity": "Commodity",
+    "selectOne": "Choose an item from the list",
+    "pdfAttached": "PDF already published",
+    "noCurrentTitle": "No published forecast",
+    "noCurrent": "Upload and publish a forecast version (XLSX) first. A commodity PDF is added to the published forecast."
   },
   "smeAgarField": {
     "title": "AGAR product assessment",
@@ -40,7 +41,13 @@
     "historical": "No action plan was recorded for this request.",
     "error": "Could not verify the current assignment and product. Refresh the task.",
     "changed": "The assignment, product or STR changed. Start a new assessment against the current evidence.",
-    "startNew": "Start a new assessment"
+    "startNew": "Start a new assessment",
+    "required": "Complete this field",
+    "select": "Select an option",
+    "pdfInvalid": "Choose a valid PDF file",
+    "failed": "Could not save the record. Please try again",
+    "saving": "Saving…",
+    "savedAgar": "AGAR assessment saved"
   },
   "smeJournal": {
     "dd": "Due Diligence (Adata)",
@@ -109,8 +116,6 @@
     "progress": "The result will appear here when the check finishes."
   },
   "smeField": {
-    "history": "History",
-    "backProfile": "Back to company history",
     "inspectionHistory": "Site inspection history",
     "recordAction": "Record inspection",
     "plannedOrigin": "Planned inspection",
@@ -137,10 +142,8 @@
     "save": "Save inspection",
     "choose": "Choose a site",
     "noSites": "No approved production sites are available.",
-    "invalid": "Select a site, a valid visit date and the required report.",
     "error": "The task changed or could not be saved. Reopen it to check its current state.",
     "saved": "Inspection saved",
-    "surveys": "Open the company’s survey records",
     "readonly": "Read-only view",
     "back": "Back to tasks",
     "heading": "Inspection details",
@@ -151,13 +154,20 @@
     "attach": "Attach PDF",
     "remove": "Remove file",
     "basis": "Verify the basis for the result",
-    "basisHint": "A manufacturer request alone does not establish an inspection. Record the visit findings and, for a positive result, the signed report.",
-    "signedRequired": "Attach the signed report as a PDF.",
+    "basisHint": "A manufacturer request alone does not establish an inspection. Record the visit findings and the signed report",
+    "signedRequired": "Attach the signed report as a PDF",
     "assessment": "IMBC assessment, %",
     "assessmentHint": "Optional. From 0 to 100, a whole number or one decimal place. Only IMBC staff see the percentage",
     "assessmentInvalid": "The IMBC assessment is a number from 0 to 100 with at most one decimal place.",
     "assessmentValue": "{value}%",
-    "visitFuture": "Enter today’s date or an earlier visit date."
+    "visitFuture": "Enter today’s date or an earlier visit date",
+    "required": "Complete this field",
+    "select": "Select an option",
+    "expiryError": "Enter an expiry date on or after the visit",
+    "pdfInvalid": "Choose a valid PDF file",
+    "failed": "Could not save the record. Please try again",
+    "saving": "Saving…",
+    "inspection": "Site Inspection"
   },
   "forecastGrid": {
     "throughYear": "Total through {year}",
@@ -210,7 +220,6 @@
     "ownerNone": "No assignee",
     "ownerWithRole": "{name} · IMBC specialist",
     "editRemark": "Edit remark",
-    "cancelRemark": "Cancel",
     "tasks": "Tasks",
     "initial": "Initial profile review",
     "diff": "Profile change review",
@@ -265,7 +274,8 @@
       "remark": "The section has a remark, so it goes back to the manufacturer. Delete the remark to accept the section.",
       "files": "Some files of the section are not checked yet or are unavailable, so it cannot be accepted now.",
       "unsaved": "Save the decisions on this section first."
-    }
+    },
+    "removeRemark": "Delete"
   },
   "smeTasks": {
     "view": "View review",
@@ -4139,8 +4149,6 @@
     "loading": "Loading…",
     "opening": "Opening review…",
     "resultSaved": "Review result submitted",
-    "publishedSections": "Published sections: {sections}",
-    "retainedSections": "Accepted candidates kept for a consistent publication: {sections}",
     "pendingChanges": "Verified with pending changes",
     "frozenHint": "You are reviewing the exact version the manufacturer submitted. Manufacturer data is read-only.",
     "contactReminder": "Contact the manufacturer before approving the profile.",
@@ -4148,7 +4156,6 @@
     "saveBeforeResult": "Save all your section decisions before submitting the result.",
     "submitResult": "Submit result",
     "submitting": "Submitting…",
-    "confirmResult": "Confirm result",
     "submitInitialHint": "Submit the saved decisions. All verified sections make the profile Verified; a rejection returns it to the manufacturer.",
     "submitChangesHint": "Submit the saved decisions on changed sections. The profile stays Verified; accepted coherent changes are published and rejection comments go to the manufacturer.",
     "outcome": {
@@ -4175,18 +4182,7 @@
       "storage": "File storage is temporarily unavailable. Try again."
     },
     "registerInclusion": "Included in the Unified Register",
-    "confirmTitle": {
-      "initial_approve": "Approve and publish the profile?",
-      "initial_return": "Return the profile for revision?",
-      "changes_approve": "Approve all changes?",
-      "changes_return": "Reject the changes for revision?"
-    },
-    "confirmText": {
-      "initial_approve": "All sections are accepted. The profile becomes Verified and the manufacturer is notified. Operators will see it once the company has a due-diligence result of green or amber.",
-      "initial_return": "The manufacturer receives your comments on the rejected sections ({sections}), corrects them and submits the profile again. Operators do not see the profile.",
-      "changes_approve": "The accepted changes replace the verified values that operators see. The profile stays Verified and the manufacturer is notified.",
-      "changes_return": "The changes in {sections} go back to the manufacturer with your comments; accepted changes in other sections are published. Operators keep seeing the last verified version of the rejected sections."
-    }
+    "resultToast": "{result}. {visibility}"
   },
   "siteSurvey": {
     "title": "Site surveys",

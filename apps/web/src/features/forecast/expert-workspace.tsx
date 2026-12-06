@@ -1,12 +1,13 @@
 import { can } from "@imbc/contracts";
 import { useCallback, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { useMe } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { useFormat } from "@/i18n/format";
-import { PdfDraftPanel } from "./pdf-draft-panel";
+import { CommodityPdfPanel } from "./commodity-pdf-panel";
+import { toast } from "@/portal/ui/toast-store";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Tabs } from "@/portal/ui/tabs";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -18,7 +19,6 @@ import { Component as Requirements } from "@/routes/app/technical-requirements";
 export function StaffForecastWorkspace() {
   const me = useMe({revalidateSensitiveView:true});
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const shell = useTranslations("portal.shell"), t = useTranslations("expertPublication");
   const [openingFor, open] = useState<string | null>(null);
   const small = useSmallScreen(), fmt = useFormat(), grid = useTranslations("forecastGrid");
@@ -32,13 +32,12 @@ export function StaffForecastWorkspace() {
   return <section className={tab==="forecast"?"space-y-4":"space-y-5"} data-screen="SME-06">
     <PageTitle title={shell("forecastAndStr")} />
     <PortalPageTitle title={shell("forecastAndStr")} subtitle={tab==="forecast" && stamp?.identity===identity && stamp.at ? grid("published",{date:fmt.date(stamp.at)}) : undefined} actions={!small && (tab==="forecast" ?
-      <div className="sme-buttons"><Button primary icon="upload-simple" data-fa="sme-upload" data-fv="forecast" label={t("workbook")} onClick={()=>open(identity)} /><Button icon="file-pdf" data-fa="sme-upload" data-fv="pdf" label={t("pdf")} onClick={()=>openPdf(identity)} /></div> :
-      <Button icon="files" label={t("documents")} onClick={()=>void navigate("/imbc/forecast/standards")} />)} />
+      <div className="sme-buttons"><Button primary icon="upload-simple" data-fa="sme-upload" data-fv="forecast" label={t("workbook")} onClick={()=>open(identity)} /><Button icon="file-pdf" data-fa="sme-upload" data-fv="pdf" label={t("pdf")} onClick={()=>openPdf(identity)} /></div> : null)} />
     <Tabs scope={shell("forecastAndStr")} items={[["forecast",shell("forecast")],["standards",shell("standards")]]} current={tab} onChange={value=>{
       open(null); openPdf(null); setParams(value==="standards"?{tab:"standards"}:{});
     }} />
     {tab === "standards" ? <Requirements expertWorkspace /> : <StaffForecastPage embedded onEdition={edition} />}
-    {tab === "forecast" && !small && pdfFor === identity && <PdfDraftPanel key={identity} scope={{expectedAccountId:user.id,expectedOrganizationId:user.organizationId}} checking={me.fetchStatus!=="idle"} close={()=>openPdf(null)} />}
+    {tab === "forecast" && !small && pdfFor === identity && <CommodityPdfPanel key={identity} scope={{expectedAccountId:user.id,expectedOrganizationId:user.organizationId}} checking={me.fetchStatus!=="idle"} close={()=>openPdf(null)} saved={()=>{openPdf(null); toast(t("saved"));}} />}
     {tab === "forecast" && !small && openingFor === identity && <ImportForm key={identity} scope={{expectedAccountId:user.id,expectedOrganizationId:user.organizationId}} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"} portalClose={()=>open(null)} />}
   </section>;
 }

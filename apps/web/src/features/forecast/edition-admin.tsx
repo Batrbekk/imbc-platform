@@ -9,7 +9,6 @@ import {
   forecastAdminPreviewSchema,
   forecastPublicationStatement,
   portalForecastDeskSchema,
-  portalForecastReleaseListSchema,
   forecastEditionPublicationReceiptSchema,
   MAX_FILE_BYTES,
   type PortalForecastRelease,
@@ -25,19 +24,7 @@ import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Pagination } from "@/portal/ui/pagination";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { PdfRows, PdfPanel } from "./edition-documents";
-import { fh, polling, useForecastRoutes, type ForecastScope } from "./publication-session";
-const hist = (scope: ForecastScope, offset = 0) => ["portal-forecast-history", scope, offset] as const;
-function useHistory(scope: ForecastScope, off = 0) {
-  const ep = useForecastRoutes().api + "/editions";
-  return useQuery({
-    queryKey: hist(scope, off),
-    queryFn: ({ signal }) =>
-      api<unknown>(ep + (off ? "?offset=" + off : ""), { headers: fh(scope), signal, passive: true }).then((v) =>
-        portalForecastReleaseListSchema.parse(v),
-      ),
-    ...polling,
-  });
-}
+import { fh, polling, useForecastRoutes, useHistory, type ForecastScope } from "./publication-session";
 const reason = (e: unknown) =>
   e instanceof ApiError && (e.status === 409 || e.status === 403) ? ("conflict" as const) : ("error" as const);
 export function ForecastAdminHome({
