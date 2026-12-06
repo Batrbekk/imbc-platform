@@ -88,7 +88,8 @@ export function useFreshnessConfirmation(profileId: string) {
     if (result.isSuccess && current()) setFeedback(undefined);
   }
 
-  async function confirm(sectionKind: SectionKind | null, reviewedGeneration?: string) {
+  /** `true` — сервер принял подтверждение (для тоста на экране; повтор того же нажатия идемпотентен по `operationKey`). */
+  async function confirm(sectionKind: SectionKind | null, reviewedGeneration?: string): Promise<boolean> {
     const state = client.getQueryState<ProfileFreshnessView>(authority.queryKey);
     const latest = state?.data;
     if (window.matchMedia(SMALL_SCREEN_QUERY).matches || !canConfirm || working.current || !current() || state?.status !== "success" || state.fetchStatus !== "idle" ||
@@ -96,7 +97,7 @@ export function useFreshnessConfirmation(profileId: string) {
       latest.accountId !== user?.id || latest.generation !== view.generation || latest.version !== view.version ||
       (sectionKind !== null && latest.generation !== reviewedGeneration) ||
       (latest.state === "unresponsive") !== (sectionKind !== null) ||
-      (sectionKind !== null && latest.confirmedSections.includes(sectionKind))) return;
+      (sectionKind !== null && latest.confirmedSections.includes(sectionKind))) return false;
 
     // One explicit action owns the exact server snapshot. A transport retry reuses its UUID and
     // input; a new snapshot needs a new click and a new intent.
@@ -126,7 +127,7 @@ export function useFreshnessConfirmation(profileId: string) {
         throw scopeChanged();
       }
       intent.current = null;
-      if (!current()) return;
+      if (!current()) return false;
       setFeedback({ identity: authority.identity, confirmedAt: result.confirmedAt });
       // A replay receipt is historical, not necessarily the current profile. Read current state.
       await Promise.all([
@@ -134,14 +135,15 @@ export function useFreshnessConfirmation(profileId: string) {
         client.invalidateQueries({ queryKey: ["profile", "freshness-history", profileId] }),
         client.invalidateQueries({ queryKey: own.queryKey, exact: true }),
       ]);
+      return true;
     } catch (error) {
       if (!current()) {
         intent.current = null;
-        return;
+        return false;
       }
       if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) {
         setFeedback({ identity: authority.identity, failure: "retryConfirm" });
-        return;
+        return false;
       }
       intent.current = null;
       const scopeConflict = error.code === "quarterly_scope_changed";
@@ -152,6 +154,7 @@ export function useFreshnessConfirmation(profileId: string) {
         client.invalidateQueries({ queryKey: authority.queryKey, exact: true }),
         client.invalidateQueries({ queryKey: own.queryKey, exact: true }),
       ]);
+      return false;
     } finally {
       working.current = false;
       setBusy(false);

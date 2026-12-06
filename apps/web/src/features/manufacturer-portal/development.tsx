@@ -18,6 +18,7 @@ import { sectionPath } from "@/features/profile/profile-data";
 import { InspectionSitePicker } from "@/features/site-survey/site-picker";
 import { useInspectionSites } from "@/features/site-survey/site-choice";
 import { readOwnSurveyRequests, requestSurvey } from "@/features/site-survey/api";
+import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { Badge } from "@/portal/ui/badge";
@@ -26,6 +27,7 @@ import { DataTable } from "@/portal/ui/data-table";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Icon } from "@/portal/ui/icon";
+import { toast } from "@/portal/ui/toast-store";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Panel } from "@/portal/ui/panel";
 import { Property } from "@/portal/ui/property";
@@ -574,6 +576,7 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
     labels = useTranslations("profileEditor.sections"),
     s = useFreshnessConfirmation(v.profileId),
     f = usePortalFormat(),
+    format = useFormat(),
     [page, setPage] = useState(0),
     general = useTranslations("profileFreshness");
   const hist = useQuery({
@@ -603,6 +606,13 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
   // (the manufacturer's act) and `profile.freshness.confirmed` (the quarter restarting as its consequence,
   // quarterly_confirm → quarterly_reset). The list shows the act only: one action, one line.
   const histNames = (hist.isSuccess ? hist.data.items : []).filter((h) => h.action === "profile.update.confirmation");
+  // SYS-07: принятое подтверждение — тост общего ToastStack (не абзац под карточкой); дата в карточке берётся из ответа
+  // сразу, статус и «История подтверждений» перечитываются тем же нажатием.
+  const confirm = () =>
+    void s.confirm(null).then(async (done) => {
+      if (done) toast(t("development.confirmed"));
+      await hist.refetch();
+    });
   const last = s.confirmedAt ?? v.lastConfirmedAt,
     view = s.view,
     stale = view && view.state !== "active";
@@ -627,7 +637,7 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
                   icon="check"
                   label={t("development.freshConfirm")}
                   disabled={!s.canConfirm}
-                  onClick={() => void s.confirm(null).then(() => hist.refetch())}
+                  onClick={confirm}
                 />
               )}
             </>
@@ -637,9 +647,9 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
             <p role="status">{t("load")}</p>
           )}
         </div>
+        {/* Причина отказа остаётся в карточке, пока её не снимет новое чтение: кнопка при ней может быть выключена. */}
+        {s.failure && <p role="alert" className="mfr-dev-status-error">{general(s.failure)}</p>}
       </section>
-      {s.failure && <p role="alert">{general(s.failure)}</p>}
-      {s.confirmedAt && <p role="status">{t("development.confirmed")}</p>}
       <FreshnessBanner profile={v} />
       {stale && (
         <section className="imbc-card">
@@ -665,7 +675,7 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
                 icon="check"
                 disabled={!s.canConfirm}
                 label={t("development.freshConfirm")}
-                onClick={() => void s.confirm(null).then(() => hist.refetch())}
+                onClick={confirm}
               />
             )}
           </footer>
@@ -687,8 +697,9 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
                 <li className="mfr-dev-record" key={h.id}>
                   <Icon name="check-circle" />
                   <span>{t("development.confirmed")}</span>
+                  {/* Подтверждений за день может быть несколько (каждое — новая версия профиля): время различает строки. */}
                   <time className="tabular-nums" dateTime={h.at}>
-                    {f.date(h.at)}
+                    {h.id === "last" ? f.date(h.at) : `${f.date(h.at)}, ${format.time(h.at)}`}
                   </time>
                 </li>
               ))}
