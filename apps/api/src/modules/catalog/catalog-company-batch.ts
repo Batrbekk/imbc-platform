@@ -59,7 +59,10 @@ export async function readCatalogCompanyBatch(tx: Database, ids: readonly string
       'contractVersion',2,'view','public','profileId',p.profile_id,'bin',p.bin,'nameEn',p.name_en,'nameRu',p.name_ru,
       'legalForm',p.legal_form,'region',p.region,'commodityGroups',p.commodity_groups,'tnvedCodes',p.tnved_codes,'mainTnved',p.main_tnved,
       'headcountTotal',p.headcount_total,'siteSurveyed',survey.report IS NOT NULL,'tier',${effectiveTierSql(sql`p.profile_id`,sql`survey.report IS NOT NULL`)},
-      'siteSurvey',survey.report,'unifiedRegister',p.unified_register,'worksWithCount',works_with_major_count(p.profile_id),
+      'siteSurvey',survey.report,
+      -- OPR-10 (06.12.2026): есть ли хоть одна запись обследования — как у одиночной страницы (loadCurrentCompanySurvey).
+      'siteSurveyRecorded',EXISTS(SELECT 1 FROM site_survey_record r WHERE r.profile_id=p.profile_id AND r.organization_id=p.organization_id),
+      'unifiedRegister',p.unified_register,'worksWithCount',works_with_major_count(p.profile_id),
       'updateStatus',p.update_status,'pendingChanges',p.pending_changes,
       'verifiedAt',to_char(p.verified_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
       'profileRegisteredAt',to_char(p.registered_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
