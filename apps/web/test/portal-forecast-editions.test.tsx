@@ -46,7 +46,8 @@ it("ADM-14: current edition and history are real and a restoration requires reas
     return fallback(u, i);
   }) as typeof fetch;
   const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
-  await screen.findAllByText("Current QA edition");
+  // ADM-14 (прототип): под заголовком только «Версия от …»; название текущей версии отдельной строкой не выводится.
+  await screen.findByText("Prior QA edition");
   const hist = await screen.findByRole("region", { name: "Publication history" });
   await user.click(within(hist).getByRole("button", { name: "Actions for Prior QA edition" }));
   await user.click(screen.getByRole("menuitem", { name: "Restore version" }));
@@ -102,7 +103,8 @@ it("NFR-14: on a phone the two real releases can be read but no restoration or w
   mockSmallScreen(true);
   setup();
   renderRoute("/imbc/forecast/publication", { locale: "en" });
-  await screen.findAllByText("Current QA edition");
+  // ADM-14 (прототип): под заголовком только «Версия от …»; название текущей версии отдельной строкой не выводится.
+  await screen.findByText("Prior QA edition");
   expect(await screen.findByText("Prior QA edition")).not.toBeNull();
   expect(screen.queryAllByRole("button", { name: /restore|import version/i })).toHaveLength(0);
 });

@@ -53,7 +53,7 @@ it("P1-10: «Контент» opens on the Demand Forecast tab with the administ
     en.adminContent.forecast, en.adminContent.nda, en.adminContent.help, en.adminContent.news,
   ]);
   expect(within(tabs).getByRole("tab", { name: en.adminContent.forecast }).getAttribute("aria-selected")).toBe("true");
-  await screen.findAllByText("Current synthetic edition");
+  await screen.findByText("Prior synthetic edition");
   expect(screen.getByRole("button", { name: en.portalForecastEditions.import })).toBeTruthy();
   const history = await screen.findByRole("region", { name: en.portalForecastEditions.archive });
   await user.click(within(history).getByRole("button", { name: "Actions for Prior synthetic edition" }));
@@ -217,4 +217,28 @@ it("P1-10: the SME keeps publication and attaches a PDF to the current publicati
 
 it("P1-10: the forecast tab is named in all three languages", () => {
   expect([kk.adminContent.forecast, ru.adminContent.forecast, en.adminContent.forecast]).toEqual(["Сұраныс болжамы", "Прогноз спроса", "Demand Forecast"]);
+});
+
+// ADM-14, прототип «Контент → Прогноз спроса» (решение владельца 06.12.2026): «PDF по направлениям» — окно с этим
+// заголовком; пустая «История версий» — пустое состояние с пояснением; блок подготовленных книг — только при черновике.
+it("ADM-14: PDF window, empty history and prepared books follow the prototype", async () => {
+  mockSmallScreen(false);
+  const draft = { id: id(15), horizonEndYear: 2031, sourceRows: 2, importedAt: "2026-12-02T10:00:00Z", state: "draft", publishedAt: null };
+  stubApi({
+    "GET /api/auth/me": { body: admin },
+    ["GET " + api + "/editions"]: { body: { current: release(4, true), items: [release(4, true)], total: 1, offset: 0 } },
+    ["GET " + api + "/versions"]: { body: { reviewer: scope, rows: [draft], nextBefore: null } },
+    ["GET " + api + "/editions/" + id(14)]: { body: desk(id(14), "current", 1, "Current synthetic edition", true) },
+  });
+  const t = en.portalForecastEditions;
+  const { user } = renderRoute("/admin/content/forecast", { locale: "en" });
+  const history = await screen.findByRole("region", { name: t.archive });
+  await within(history).findByText(t.noHistory);
+  expect(within(history).getByText(t.historyHint)).toBeTruthy();
+  expect(screen.queryByText("Current synthetic edition")).toBeNull();
+  const prepared = await screen.findByRole("region", { name: t.stage });
+  expect(within(prepared).getAllByRole("row")).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: t.byCommodity }));
+  const panel = await screen.findByRole("dialog", { name: t.byCommodity });
+  await within(panel).findByText("synthetic-valves.pdf");
 });
