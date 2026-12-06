@@ -975,3 +975,10 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
   .list-toolbar .filter-reset-slot[data-reset-visible="false"],
   .list-toolbar .forecast-apply-slot[data-apply-visible="false"] { display: none; }
 }
+
+/* ADM-01 (обзор администратора, 06.12.2026): подпись KPI-плитки — текст Inter 500, как у плиток оператора, а не
+ * заголовок Roboto (семантика h2 остаётся); значение-статус словами («Работает частично») — кеглем раздела, не KPI;
+ * заголовок карточки — 16 px, как «Ход работ по стадиям». Здесь, а не в styles/admin.css: CSS прототипа не правится. */
+.admin-kpi-label h2 { font-family: var(--font-body); font-weight: 500; letter-spacing: 0; }
+.admin-kpi .kpi-value[data-kpi-text] { font-size: 20px; line-height: 1.3; font-weight: 600; }
+.admin-card-title .section-title { font-size: 16px; line-height: 1.35; font-weight: 700; }

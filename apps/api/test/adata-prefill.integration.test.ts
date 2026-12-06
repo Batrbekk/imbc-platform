@@ -365,7 +365,7 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     const email = `${randomUUID()}@example.invalid`;
     const body = {
       bin,
-      companyName: 'Registered only',
+      phone: '+7 (700) 123-45-67',
       email,
       heardAboutUs: 'Выставка',
       acceptPlatformTerms: true,
@@ -1145,7 +1145,7 @@ describe.skipIf(!databaseUrl)('чтение Adata при установке па
     await registration(subject).register(
       {
         bin,
-        companyName: 'No token',
+        phone: '+7 (700) 123-45-67',
         email,
         heardAboutUs: 'Выставка',
         acceptPlatformTerms: true,

@@ -78,16 +78,17 @@ describe('MAN-25 e-Ondiris source product reconciliation', () => {
         candidates: [{ identityId: null }],
       });
   });
-  it('registry registration identity survives a source rename/code change and preserves local associations', () => {
+  it('a registry line keeps its identity and local associations when the same record (registration + TN VED + name) is pulled again', () => {
     const existing = manual({
       source: 'e_ondiris',
       registrationNumber: '000027',
       nameEn: null,
-      nameRu: 'Old name',
-      tnVedCode: '9901000000',
+      nameRu: ' Синтетическая   деталь ',
+      tnVedCode: '0101000000',
     });
     expect(planEOndirisProducts(bin, [existing], [snapshots()[0]!])).toMatchObject({
       kind: 'ready',
+      untouchedIdentityIds: [],
       candidates: [
         {
           identityId: existing.identityId,
@@ -97,6 +98,44 @@ describe('MAN-25 e-Ondiris source product reconciliation', () => {
       ],
     });
   });
+  it.each(['rename', 'code_change'] as const)(
+    'owner decision 06.12.2026: a registry %s is another record; the old registry line is kept untouched',
+    (change) => {
+      const existing = manual({
+        source: 'e_ondiris',
+        registrationNumber: '000027',
+        nameEn: null,
+        nameRu: change === 'rename' ? 'Old name' : 'Синтетическая деталь',
+        tnVedCode: change === 'code_change' ? '9901000000' : '0101000000',
+      });
+      expect(planEOndirisProducts(bin, [existing], [snapshots()[0]!])).toMatchObject({
+        kind: 'ready',
+        untouchedIdentityIds: [existing.identityId],
+        candidates: [{ identityId: null }],
+      });
+    },
+  );
+  it('several products under one registration number are separate records and separate lines', () => {
+    const [first] = snapshots();
+    const second = structuredClone(first!);
+    second.id = 'snapshot-same-registration';
+    second.facts.productName = 'Synthetic sibling product';
+    const existing = manual({
+      source: 'e_ondiris',
+      registrationNumber: '000027',
+      nameEn: null,
+      nameRu: 'Синтетическая деталь',
+    });
+    const plan = planEOndirisProducts(bin, [existing], [first!, second]);
+    expect(plan).toMatchObject({ kind: 'ready', untouchedIdentityIds: [] });
+    if (plan.kind !== 'ready') throw new Error('Unexpected ambiguity');
+    expect(plan.candidates.map((c) => [c.snapshot.facts.productName, c.identityId])).toEqual(
+      expect.arrayContaining([
+        ['Синтетическая деталь', existing.identityId],
+        ['Synthetic sibling product', null],
+      ]),
+    );
+  });
   it('retains multiple same-code registry records as distinct source facts', () => {
     const plan = planEOndirisProducts(bin, [], snapshots());
     expect(plan).toMatchObject({ kind: 'ready', candidates: [{ identityId: null }, { identityId: null }] });
@@ -104,34 +143,31 @@ describe('MAN-25 e-Ondiris source product reconciliation', () => {
     expect(plan.candidates.map((r) => r.snapshot.facts.registrationNumber)).toEqual(['000027', '000028']);
     expect(plan.candidates.map((r) => r.positionInList)).toEqual([0, 1]);
   });
-  it.each(['rename', 'code_change'] as const)(
-    'blocks a registry %s colliding with a separate manual name+TN VED identity without a partial plan',
-    (change) => {
-      const registry = manual({
-        identityId: 'registry-stable-identity',
-        source: 'e_ondiris',
-        registrationNumber: '000027',
-        nameEn: null,
-        nameRu: change === 'rename' ? 'Old registry name' : 'Синтетическая деталь',
-        tnVedCode: change === 'code_change' ? '9901000000' : '0101000000',
-      });
-      const existing = [registry, manual()];
-      const before = structuredClone(existing);
-      const plan = planEOndirisProducts(bin, existing, [snapshots()[0]!]);
-      expect(plan).toMatchObject({
-        kind: 'ambiguous',
-        issues: [
-          {
-            code: 'ambiguous_manual_match',
-            registrationNumber: '000027',
-            identityIds: ['registry-stable-identity', 'manual-stable-identity'],
-          },
-        ],
-      });
-      expect(plan).not.toHaveProperty('candidates');
-      expect(existing).toEqual(before);
-    },
-  );
+  it('blocks a registry record colliding with a separate manual name+TN VED identity without a partial plan', () => {
+    const registry = manual({
+      identityId: 'registry-stable-identity',
+      source: 'e_ondiris',
+      registrationNumber: '000027',
+      nameEn: null,
+      nameRu: 'Синтетическая деталь',
+      tnVedCode: '0101000000',
+    });
+    const existing = [registry, manual({ nameRu: 'Синтетическая деталь' })];
+    const before = structuredClone(existing);
+    const plan = planEOndirisProducts(bin, existing, [snapshots()[0]!]);
+    expect(plan).toMatchObject({
+      kind: 'ambiguous',
+      issues: [
+        {
+          code: 'ambiguous_manual_match',
+          registrationNumber: '000027',
+          identityIds: ['registry-stable-identity', 'manual-stable-identity'],
+        },
+      ],
+    });
+    expect(plan).not.toHaveProperty('candidates');
+    expect(existing).toEqual(before);
+  });
   it('never arbitrarily chooses between two manual matches', () => {
     const plan = planEOndirisProducts(bin, [manual(), manual({ identityId: 'another-manual' })], [snapshots()[0]!]);
     expect(plan).toMatchObject({

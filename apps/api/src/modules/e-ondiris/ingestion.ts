@@ -1,7 +1,13 @@
 import type pg from 'pg';
 import { checkBin } from '@imbc/contracts';
 import type { EOndirisCapture } from './capture.js';
-import { eOndirisContentHash, eOndirisScopeHash, parseEOndirisRows, type EOndirisFacts } from './normalization.js';
+import {
+  eOndirisContentHash,
+  eOndirisRecordKey,
+  eOndirisScopeHash,
+  parseEOndirisRows,
+  type EOndirisFacts,
+} from './normalization.js';
 
 export interface EOndirisSnapshot {
   id: string;
@@ -190,7 +196,7 @@ export class EOndirisSnapshotStore {
       !Number.isFinite(capture.observedAt.getTime()) ||
       capture.records.some((r) => r.facts.bin !== capture.bin || r.contentHash !== eOndirisContentHash(r.facts)) ||
       capture.scopeHash !== eOndirisScopeHash(capture.records) ||
-      new Set(capture.records.map((r) => r.facts.registrationNumber)).size !== capture.records.length ||
+      new Set(capture.records.map((r) => eOndirisRecordKey(r.facts))).size !== capture.records.length ||
       !validateNormalized(capture)
     )
       throw new Error('Invalid normalized e-Ondiris capture');
@@ -216,7 +222,8 @@ export class EOndirisSnapshotStore {
           capture.bin,
         ])
       ).rows;
-      const old = new Map(current.map((r) => [r.registration_number, r]));
+      // Record key (owner decision 06.12.2026): registration + TN VED + product name, as in parseEOndirisRows.
+      const old = new Map(current.map((r) => [eOndirisRecordKey(facts(r)), r]));
       // Parameter count stays below PostgreSQL's 65,535 limit; neither N+1 reads nor per-row writes.
       let inserted = 0;
       for (const batch of chunks(capture.records)) {
@@ -240,20 +247,21 @@ export class EOndirisSnapshotStore {
           ON r.registration_number=k.registration AND r.content_hash=k.hash WHERE r.bin=$1`,
           [capture.bin, JSON.stringify(keys)],
         );
-        for (const r of selected.rows) chosen.set(r.registration_number, r);
+        for (const r of selected.rows) chosen.set(JSON.stringify([r.registration_number, r.content_hash]), r);
       }
       const changed = capture.records.flatMap((r) => {
-        const next = chosen.get(r.facts.registrationNumber);
+        const next = chosen.get(JSON.stringify([r.facts.registrationNumber, r.contentHash]));
         if (!next) throw new Error('Missing immutable e-Ondiris version');
-        const before = old.get(r.facts.registrationNumber);
+        const before = old.get(eOndirisRecordKey(r.facts));
         return before?.id === next.id
           ? []
           : [{ registrationNumber: r.facts.registrationNumber, beforeId: before?.id ?? null, afterId: next.id }];
       });
       for (const batch of chunks(changed)) {
+        // Only the replaced version of the same record: sibling products under one registration stay current.
         await client.query(
-          'UPDATE e_ondiris_record SET is_current=false WHERE bin=$1 AND registration_number=ANY($2::text[]) AND is_current',
-          [capture.bin, batch.map((r) => r.registrationNumber)],
+          'UPDATE e_ondiris_record SET is_current=false WHERE bin=$1 AND id=ANY($2::uuid[]) AND is_current',
+          [capture.bin, batch.flatMap((r) => (r.beforeId === null ? [] : [r.beforeId]))],
         );
         await client.query('UPDATE e_ondiris_record SET is_current=true WHERE id=ANY($1::uuid[])', [
           batch.map((r) => r.afterId),

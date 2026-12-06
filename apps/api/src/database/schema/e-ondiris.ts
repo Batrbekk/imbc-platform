@@ -31,8 +31,10 @@ export const eOndirisRecord = pgTable(
   },
   (t) => [
     uniqueIndex('e_ondiris_record_version_uq').on(t.bin, t.registrationNumber, t.contentHash),
-    uniqueIndex('e_ondiris_record_current_uq')
-      .on(t.bin, t.registrationNumber)
+    // Owner decision 06.12.2026 (MAN-25, 0131): one registration number covers several products, so the current
+    // record is (registration, TN VED, product name); NULL TN VED/name compare equal.
+    uniqueIndex('e_ondiris_record_current_product_uq')
+      .on(t.bin, t.registrationNumber, sql`coalesce(${t.tnVedCode}, '')`, sql`coalesce(${t.productName}, '')`)
       .where(sql`${t.isCurrent}`),
     index('e_ondiris_record_bin_idx').on(t.bin),
     check('e_ondiris_record_bin_ck', sql`${t.bin} ~ '^[0-9]{12}$'`),
