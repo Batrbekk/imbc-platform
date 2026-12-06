@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { ApiError } from "@/lib/api";
+import { useFormat } from "@/i18n/format";
 import { createSurvey, updateSurvey } from "./api";
 import { SurveyFailure } from "./feedback";
 import { SurveyRecord } from "./record";
@@ -25,7 +26,7 @@ export function SurveyEditor({ profileId, actorId, initial, disabled, close, sav
   reloadAccess: () => Promise<void>;
   authorityLost: (error: unknown) => void; finalFocus: RefObject<HTMLButtonElement | null>;
 }) {
-  const t = useTranslations("siteSurvey"), common = useTranslations("common");
+  const t = useTranslations("siteSurvey"), common = useTranslations("common"), format = useFormat();
   const [draft, setDraft] = useState(() => values(initial)), [baseline, setBaseline] = useState(() => values(initial)), [token, setToken] = useState(initial?.updatedAt ?? null);
   const [failure, setFailure] = useState<unknown>(null), [pending, setPending] = useState(false), [needsReload, setNeedsReload] = useState(false), [rebased, setRebased] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<string[]>([]), [fileBlocked, setFileBlocked] = useState(!initial || initial.source === "expert" && initial.result !== "no" && initial.reportFileId === null);
@@ -84,7 +85,13 @@ export function SurveyEditor({ profileId, actorId, initial, disabled, close, sav
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">{(["visitStartedOn", "visitEndedOn", "expiresOn"] as const).map(field => <Field key={field} className="min-w-0">
         <FieldLabel htmlFor={`site-survey-${field}`}>{t(field)}</FieldLabel><Input id={`site-survey-${field}`} type="date" value={draft[field]} disabled={locked} onChange={event => update({ [field]: event.target.value })} />
         {fieldErrors.includes(field) && <FieldError>{t("dateInvalid")}</FieldError>}
-      </Field>)}</div><p className="text-xs text-muted-foreground">{t("expiryHint")}</p>
+      </Field>)}
+        {/* A-06: сохранённая «Оценка IMBC» визита видна в редакторе; запись оценки — только с новым обследованием (0122). */}
+        {initial && initial.assessmentPercent !== undefined && <Field className="min-w-0"><FieldLabel htmlFor="site-survey-assessment">{t("assessment")}</FieldLabel>
+          <Input id="site-survey-assessment" readOnly aria-describedby="site-survey-assessment-hint" className="tabular-nums"
+            value={initial.assessmentPercent === null ? t("assessmentNone") : t("assessmentValue", { value: format.decimal(String(initial.assessmentPercent)) })} />
+          <p id="site-survey-assessment-hint" className="text-xs text-muted-foreground">{t("assessmentFixedHint")}</p></Field>}
+      </div><p className="text-xs text-muted-foreground">{t("expiryHint")}</p>
       <Field className="min-w-0"><FieldLabel htmlFor="site-survey-result">{t("result")}</FieldLabel><Select items={choices} value={draft.result} disabled={locked} onValueChange={value => update({ result: value as Draft["result"] })}>
         <SelectTrigger id="site-survey-result" className="w-full min-w-0"><SelectValue /></SelectTrigger><SelectContent alignItemWithTrigger={false}>{choices.map(choice => <SelectItem key={choice.value ?? "none"} value={choice.value}>{choice.label}</SelectItem>)}</SelectContent>
       </Select>{fieldErrors.includes("result") && <FieldError>{t("resultRequired")}</FieldError>}</Field>

@@ -12,7 +12,7 @@ import { Pagination } from "@/portal/ui/pagination";
 import { Panel } from "@/portal/ui/panel";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
-import { FORECAST_BOOK_COLUMNS, type ForecastBookColumn } from "./book-columns";
+import { FORECAST_BOOK_COLUMNS, type ForecastBookColumn, type ForecastBookColumnConfig } from "./book-columns";
 type Row = ForecastWorkspacePage["items"][number];
 export type GridSort = ForecastWorkspaceQuery["sort"];
 const names: Record<GridSort, string> = {
@@ -29,6 +29,19 @@ const names: Record<GridSort, string> = {
 };
 /** «Действия» (P2-20) after the book columns, px. */
 const ACTIONS_WIDTH = 88;
+/** P1-№3: the compact staff table — codes in one column, the unit next to the total. */
+type CompactColumn = "Codes";
+type GridColumn = Omit<ForecastBookColumnConfig, "key"> & { key: ForecastBookColumn | CompactColumn };
+const COMPACT_COLUMNS: readonly GridColumn[] = [
+  { key: "Commodity_group", sort: "group", width: 84 },
+  { key: "Sub_commodity_name", sort: "subcommodity", width: 230 },
+  { key: "Full_Description", sort: "description", width: 330, long: true },
+  { key: "Codes", sort: "kpved", width: 128 },
+  { key: "Total_Estimated_until_2031", sort: "quantity", width: 140, numeric: true },
+];
+/** Compact headings: the group and the codes column keep their short labels (`forecastGrid.groupHeading`, `codesHeading`). */
+const heading = (key: GridColumn["key"]) =>
+  key === "Commodity_group" ? "groupHeading" : key === "Codes" ? "codesHeading" : key;
 /** Phone sort choices: workbook order and the sortable columns of FORECAST_BOOK_COLUMNS, in their order. */
 const phoneSorts: GridSort[] = [
   "row",
@@ -131,7 +144,13 @@ export function ForecastGrid({
   // Решение IMBC 04.12.2026: every column of the book, in the order of FORECAST_BOOK_COLUMNS (book-columns.ts).
   // FPAL: the server sends it to IMBC staff only; a manufacturer item has no such key, so the column is not there.
   const staff = page.items.some((v) => v.fpalCode !== undefined);
-  const columns = FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || staff);
+  // P1-№3 (дизайнер, 06.12.2026): у SME и Администратора — компактная таблица из шести столбцов (группа, позиция с
+  // направлением, описание, коды КПВЭД / ТН ВЭД / FPAL, итог с единицей, «Действия»); все столбцы книги остаются в
+  // карточке позиции и на телефоне. У производителя — столбцы книги, как решено IMBC 04.12.2026.
+  const compact = staff;
+  const columns: readonly GridColumn[] = compact
+    ? COMPACT_COLUMNS
+    : FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || staff);
   const ownColumns = (v: Row) => FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || v.fpalCode !== undefined);
   const text = (v: Row, key: ForecastBookColumn): string =>
     ({
@@ -179,7 +198,30 @@ export function ForecastGrid({
       </div>
     ));
   };
-  const cell = (v: Row, key: ForecastBookColumn, long?: boolean): ReactNode => {
+  const cell = (v: Row, key: ForecastBookColumn | CompactColumn, long?: boolean): ReactNode => {
+    if (compact && key === "Sub_commodity_name")
+      return (
+        <>
+          <button className="forecast-open" type="button" onClick={() => primary(v)}>
+            {v.subcommodity.name}
+          </button>
+          <small>{v.commodity.name}</small>
+        </>
+      );
+    if (key === "Codes")
+      return (
+        <>
+          <abbr title={v.kpvedName ?? undefined}>{v.kpvedCode || "—"}</abbr>
+          <small title={v.tnVedName ?? undefined}>{v.tnVedCode}</small>
+          {v.fpalCode ? <small title={t("FPAL_code")}>FPAL {v.fpalCode}</small> : null}
+        </>
+      );
+    if (compact && key === "Total_Estimated_until_2031")
+      return (
+        <>
+          <span>{f.decimal(v.totalQuantity)}</span> <small>{v.unit.name}</small>
+        </>
+      );
     if (key === "Commodity_group")
       return (
         <>
@@ -267,10 +309,10 @@ export function ForecastGrid({
                           type="button"
                           className="sort-header-button"
                           data-sort-active={k === sort}
-                          aria-label={t("sort", { label: fieldLabel(key) })}
+                          aria-label={t("sort", { label: fieldLabel(heading(key)) })}
                           onClick={() => onSort(k, k === sort && direction === "asc" ? "desc" : "asc")}
                         >
-                          <span>{fieldLabel(key)}</span>
+                          <span>{fieldLabel(heading(key))}</span>
                           <SortGlyph direction={k === sort ? direction : null} />
                         </button>
                       ) : (

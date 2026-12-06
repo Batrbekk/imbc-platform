@@ -189,58 +189,56 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
         actions={role === "operator" ? <DigestButton actor={actor} onOpen={() => setDigestOpen(true)} /> : undefined}
       />
       {role === "operator" ? <DigestSummary actor={actor} onShow={(period) => update(period)} /> : null}
-      {role === "operator" && (
-        <MobileFilterDrawer
-          scope="news"
-          count={filterCount}
-          desktopPanelClass="filter-panel space-y-2.5"
-          search={<SearchInput value={draft} onChange={setDraft} placeholder={t("search")} />}
-          onOpen={() => setSheet(new URLSearchParams(params))}
-          onCancel={() => setSheet(null)}
-          onApply={() => {
-            if (sheet)
-              update(Object.fromEntries(["category", "company", "from", "to"].map((k) => [k, sheet.getAll(k)])));
-            setSheet(null);
-          }}
-          onReset={() => setSheet(new URLSearchParams())}
-        >
-          {(searchBox) => (
-            <div className="news-filter-toolbar">
-              {searchBox}
-              <Filter
-                id="news-category"
-                label={t("category")}
-                options={(value?.categories ?? PORTAL_NEWS_CATEGORIES).map((v) => ({
-                  value: v,
-                  label: t("categories." + v),
-                }))}
-                value={category}
-                onChange={(v) => filterPatch({ category: v.map(String) })}
-              />
-              <Filter
-                id="news-company"
-                label={t("company")}
-                options={(value?.companies ?? []).map((c) => ({ value: c.id, label: c.name }))}
-                value={company}
-                onChange={(v) => filterPatch({ company: v.map(String) })}
-              />
-              <PeriodFilter
-                scope="news"
-                value={{ from: filterParams.get("from") ?? "", to: filterParams.get("to") ?? "" }}
-                onChange={(v) => filterPatch(v)}
-              />
-              <span className="news-count text-xs text-slate-500 tabular-nums">
-                {value && !data.isError ? t("count", { n: format.number(value.total) }) : ""}
-              </span>
-              <InlineReset
-                scope="news"
-                active={!!(filterCount || q)}
-                onReset={() => (sheet ? setSheet(new URLSearchParams()) : reset())}
-              />
-            </div>
-          )}
-        </MobileFilterDrawer>
-      )}
+      {/* B-10: search, event type, company and period for every news reader — the observer and the director too. */}
+      <MobileFilterDrawer
+        scope="news"
+        count={filterCount}
+        desktopPanelClass="filter-panel space-y-2.5"
+        search={<SearchInput value={draft} onChange={setDraft} placeholder={t("search")} />}
+        onOpen={() => setSheet(new URLSearchParams(params))}
+        onCancel={() => setSheet(null)}
+        onApply={() => {
+          if (sheet) update(Object.fromEntries(["category", "company", "from", "to"].map((k) => [k, sheet.getAll(k)])));
+          setSheet(null);
+        }}
+        onReset={() => setSheet(new URLSearchParams())}
+      >
+        {(searchBox) => (
+          <div className="news-filter-toolbar">
+            {searchBox}
+            <Filter
+              id="news-category"
+              label={t("category")}
+              options={(value?.categories ?? PORTAL_NEWS_CATEGORIES).map((v) => ({
+                value: v,
+                label: t("categories." + v),
+              }))}
+              value={category}
+              onChange={(v) => filterPatch({ category: v.map(String) })}
+            />
+            <Filter
+              id="news-company"
+              label={t("company")}
+              options={(value?.companies ?? []).map((c) => ({ value: c.id, label: c.name }))}
+              value={company}
+              onChange={(v) => filterPatch({ company: v.map(String) })}
+            />
+            <PeriodFilter
+              scope="news"
+              value={{ from: filterParams.get("from") ?? "", to: filterParams.get("to") ?? "" }}
+              onChange={(v) => filterPatch(v)}
+            />
+            <span className="news-count text-xs text-slate-500 tabular-nums">
+              {value && !data.isError ? t("count", { n: format.number(value.total) }) : ""}
+            </span>
+            <InlineReset
+              scope="news"
+              active={!!(filterCount || q)}
+              onReset={() => (sheet ? setSheet(new URLSearchParams()) : reset())}
+            />
+          </div>
+        )}
+      </MobileFilterDrawer>
       {data.isError ? (
         <ErrorState title={t("error")} onRetry={() => void data.refetch()} />
       ) : !value ? (
@@ -271,28 +269,30 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
                 ),
               )}
             </div>
-          ) : role === "operator" ? (
+          ) : role === "operator" || filterCount || q ? (
             <div className="imbc-card" data-cabinet-result="news-feed">
               {/* B-35, C-32 (SYS-05): on a computer the one reset is in the toolbar (`InlineReset`); a phone keeps it here. */}
               <EmptyFiltered scope="news" title={t("empty")} subtitle={t("emptyHint")} onReset={small ? reset : undefined} />
             </div>
           ) : (
-            // `newsFeed` прототипа: у наблюдателя и ГД фильтров нет — пустая лента без «Сбросить».
+            // `newsFeed` прототипа: пустая лента наблюдателя и ГД без условий — без «Сбросить»; с условиями (B-10) — как у оператора.
             <div className="admin-feed" data-cabinet-result="news-feed">
               <EmptyState icon="newspaper" title={t("emptyFeed")} />
             </div>
           )}
           {/* У наблюдателя и ГД прототип выводит ленту без пагинации; она появляется, только если записей больше страницы. */}
-          {(role === "operator" || value.total > limit || offset > 0) && <div className="imbc-card overflow-hidden">
-            <Pagination
-              scope="news"
-              total={value.total}
-              page={Math.floor(offset / limit) + 1}
-              pageSize={limit}
-              onPage={(n) => update({ offset: String((n - 1) * limit) })}
-              onPageSize={(n) => update({ limit: String(n) })}
-            />
-          </div>}
+          {(role === "operator" || value.total > limit || offset > 0) && (
+            <div className="imbc-card overflow-hidden">
+              <Pagination
+                scope="news"
+                total={value.total}
+                page={Math.floor(offset / limit) + 1}
+                pageSize={limit}
+                onPage={(n) => update({ offset: String((n - 1) * limit) })}
+                onPageSize={(n) => update({ limit: String(n) })}
+              />
+            </div>
+          )}
         </>
       )}
       {digestOpen ? <SettingsPanel me={me} focusDigest onClose={() => setDigestOpen(false)} /> : null}

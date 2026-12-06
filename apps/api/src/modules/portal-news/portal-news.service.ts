@@ -206,7 +206,9 @@ export class PortalNewsService {
       const { rows } = await tx.execute<{
         v: unknown;
       }>(sql`with s as materialized(select ${editorial} item,n.updated_at,n.id ${join} where n.archived_at is null
-   and position(lower(${q.q}) in lower(concat_ws(' ',n.title_i18n->>${q.language},n.body_i18n->>${q.language},c.name_ru,c.name_en,n.trigger_type)))>0),
+   and position(lower(${q.q}) in lower(concat_ws(' ',n.title_i18n->>${q.language},n.body_i18n->>${q.language},c.name_ru,c.name_en,n.trigger_type)))>0
+   and (cardinality(${sql.param(q.source)}::text[])=0 or n.source::text=any(${sql.param(q.source)}::text[]))
+   and (cardinality(${sql.param(q.state)}::text[])=0 or n.state::text=any(${sql.param(q.state)}::text[]))),
    p as(select * from s order by updated_at desc,id desc limit ${q.limit} offset ${q.offset}) select jsonb_build_object('items',(select coalesce(jsonb_agg(item order by updated_at desc,id desc),'[]')from p),'total',(select count(*)from s),'offset',${q.offset}::int,'limit',${q.limit}::int)v`);
       return parseResponse(portalNewsEditorialList, rows[0]?.v, 'editorial news');
     });

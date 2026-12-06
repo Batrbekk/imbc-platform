@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { renderRoute } from "./support/render";
 import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
+import en from "../messages/en.json";
 const id = (n: number) => "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const me = {
   user: { id: id(1), organizationId: id(2), organizationType: "imbc", role: "expert", locale: "en" },
@@ -163,6 +164,12 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
       },
     },
     "GET /api/v1/imbc/forecast/versions": { body: { reviewer: scope, rows: [], nextBefore: null } },
+    ["DELETE " + ep + "/" + version]: () => new Response(null, { status: 204 }),
+    ["PUT " + ep + "/" + version]: (_u, init) => {
+      const b = JSON.parse(String(init?.body)) as { title: string; notes: string };
+      return Response.json({ versionId: version, state: "draft", revision: 1, title: b.title, notes: b.notes,
+        items: [{ commodityId: id(12), label: "Actual commodity", available: false, document: null }] });
+    },
   });
   const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
   await user.click(await screen.findByRole("button", { name: "Import a new version" }));
@@ -186,21 +193,44 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
   expect(within(dlg).getByText("Recognized columns (8)")).toBeTruthy();
   expect(within(dlg).getAllByText("Total through 2044").length).toBeGreaterThan(0);
   expect(within(dlg).queryByRole("button", { name: "Publish version" })).toBeNull();
+  // A-22: before the server stores the preparation, the wizard says that «Next» saves a draft.
+  expect(within(dlg).getByText(en.portalForecastEditions.stageHint)).toBeTruthy();
   await user.click(within(dlg).getByRole("checkbox"));
   await user.click(within(dlg).getByRole("button", { name: "Next" }));
   await within(dlg).findByText("Actual commodity");
+  // A-22: the step-1 title is stored with the staged draft at once (revision 0), so it survives F5.
+  await waitFor(() => {
+    const put = calls.mock.calls.find(([u, o]) => String(u).endsWith("/" + version) && o?.method === "PUT");
+    expect(put && JSON.parse(String(put[1]!.body))).toEqual({ title: "QA edition 2044", notes: "", revision: 0 });
+  });
+  expect(within(dlg).getByText(en.portalForecastEditions.laterHint)).toBeTruthy();
   expect(dlg.querySelector('[aria-current="step"]')?.textContent).toContain("Attach PDFs and publish");
   expect((within(dlg).getByRole("button", { name: "Publish version" }) as HTMLButtonElement).disabled).toBe(true);
   // Решение владельца 01.12.2026: a missing PDF is counted, not required.
   expect(within(dlg).getByText("PDF not attached")).toBeTruthy();
   expect(within(dlg).getByText(/Without a PDF: 1 commodity\. This does not block publication\./)).toBeTruthy();
   expect(within(dlg).getByDisplayValue("QA edition 2044")).toBeTruthy();
-  // Step 3 layout: labelled portal fields; attestation and publish sit in the window footer next to Cancel.
+  // Step 3 layout: labelled portal fields; attestation and publish sit in the window footer next to «Continue later»
+  // (A-22: the draft is already stored, closing keeps it).
   expect((within(dlg).getByRole("textbox", { name: "Version name / date *" }) as HTMLInputElement).value).toBe("QA edition 2044");
   const footer = dlg.querySelector("footer")!;
   expect(within(footer).getByRole("button", { name: "Publish version" })).toBeTruthy();
-  expect(within(footer).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(within(footer).getByRole("button", { name: en.portalForecastEditions.later })).toBeTruthy();
   expect(within(footer).getByRole("checkbox")).toBeTruthy();
+  expect(calls.mock.calls.some(([u]) => String(u).endsWith("/publish"))).toBe(false);
+  // A-22: «Cancel import» asks first; «Keep it» writes nothing, the confirmation discards exactly this prepared book.
+  const t = en.portalForecastEditions;
+  await user.click(within(footer).getByRole("button", { name: t.discard }));
+  expect(within(dlg).getByText(t.discardAsk)).toBeTruthy();
+  await user.click(within(footer).getByRole("button", { name: t.discardKeep }));
+  expect(within(dlg).queryByText(t.discardAsk)).toBeNull();
+  expect(calls.mock.calls.some(([, o]) => o?.method === "DELETE")).toBe(false);
+  await user.click(within(footer).getByRole("button", { name: t.discard }));
+  await user.click(within(footer).getByRole("button", { name: t.discardConfirm }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const removed = calls.mock.calls.filter(([, o]) => o?.method === "DELETE");
+  expect(removed.map(([u]) => new URL(String(u), window.location.origin).pathname)).toEqual([ep + "/" + version]);
+  expect(new Headers(removed[0]![1]!.headers).get("x-imbc-forecast-account")).toBe(scope.expectedAccountId);
   expect(calls.mock.calls.some(([u]) => String(u).endsWith("/publish"))).toBe(false);
 });
 

@@ -120,6 +120,12 @@ export class PortalForecastService {
       return this.getDesk(t, a, v);
     });
   }
+  /** A-22: «Отменить импорт» — the unpublished prepared book leaves «Prepared books»; its evidence stays. */
+  async discard(a: AuthUser, v: string, ip: string | null) {
+    await this.tx((t) =>
+      call(t, sql`select portal_forecast_discard(${a.id}::uuid,${a.organizationId}::uuid,${v}::uuid,${ip}::inet) value`),
+    );
+  }
   async upload(a: AuthUser, v: string, c: string, revision: number, up: AcceptedUpload, ip: string | null) {
     if (up.mediaType !== 'application/pdf') throw new ProblemException(415, 'forecast_pdf_required', 'Загрузите PDF.');
     const desk = await this.desk(a, v);

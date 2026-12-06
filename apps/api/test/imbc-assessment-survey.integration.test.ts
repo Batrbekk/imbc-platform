@@ -7,6 +7,7 @@ import {
   ROLES,
   catalogDownloadContext,
   imbcAssessmentReadSchema,
+  siteSurveyListReadSchema,
   siteSurveyRecordViewSchema,
   smeSurveyFieldViewSchema,
   smePlannedSurveyViewSchema,
@@ -153,6 +154,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('«Оценка IMBC» в зап
     expect(audit).toEqual([{ user_id: actors.expert!.id, object_id: record.id, diff: expect.objectContaining({ percent: 72.5, source: 'expert' }) }]);
     // The completed task shows the recorded assessment with its result.
     expect(smeSurveyFieldViewSchema.parse(await (await call('expert', path)).json()).assessmentPercent).toBe(72.5);
+    // A-06: the saved assessment comes back in the record and the list of site surveys (the editor and the details read
+    // them after F5) for IMBC readers; the write receipt itself does not carry it, so its fingerprint stays as before.
+    expect(record.assessmentPercent).toBeUndefined();
+    for (const who of ['expert', 'director']) {
+      const one = await call(who, 'profiles/' + g.profile + '/site-surveys/' + record.id);
+      expect(one.status, who).toBe(200);
+      expect(siteSurveyRecordViewSchema.parse(await one.json()).assessmentPercent, who).toBe(72.5);
+      const list = siteSurveyListReadSchema.parse(await (await call(who, 'profiles/' + g.profile + '/site-surveys')).json());
+      expect(list.items.find((item) => item.id === record.id)?.assessmentPercent, who).toBe(72.5);
+    }
   });
 
   it('текущая оценка — последний по дате визит с оценкой; визит без оценки и старая история её не меняют', async () => {
@@ -164,8 +175,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('«Оценка IMBC» в зап
       );
     const current = async (who = 'expert') => imbcAssessmentReadSchema.parse(await (await call(who, 'profiles/' + g.profile + '/imbc-assessment')).json()).current;
     expect(await current()).toMatchObject({ percent: 72.5, band: '60-80', source: 'expert', visitOn: await day(-2) });
-    expect((await plan(-1)).status).toBe(201);
+    const unscored = await plan(-1);
+    expect(unscored.status).toBe(201);
     expect(await current()).toMatchObject({ percent: 72.5, visitOn: await day(-2) });
+    // A-06: a visit without an assessment reads as an explicit empty value, not as a missing field.
+    const unscoredId = siteSurveyRecordViewSchema.parse(await unscored.json()).id;
+    const listed = siteSurveyListReadSchema.parse(await (await call('expert', 'profiles/' + g.profile + '/site-surveys')).json());
+    expect(listed.items.find((item) => item.id === unscoredId)?.assessmentPercent).toBeNull();
     // An older historical value of the analyst's workbook (owner only) does not override the newer visit.
     await pool.query(
       "insert into imbc_assessment(profile_id,organization_id,visit_on,percent,source,source_reference) values($1,$2,'2020-01-01',95,'analyst_workbook','imbc:import-enrich:assessment:v1 percent=95.0 source=0000000000000000')",

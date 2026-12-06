@@ -24,12 +24,20 @@ export const helpFields = z.strictObject({
   title: translation(240),
   content: translation(12000),
 });
+const helpLanguages = ['ru', 'kk', 'en'] as const;
+/**
+ * A-33 (SYS-06): an article is never saved empty. Every state needs an audience and at least one language with both a
+ * title and a text; publishing needs all three translations. Issues carry the field path, so the form marks the field.
+ */
 export const helpWrite = helpFields.superRefine((v, c) => {
-  if (
-    v.state === 'published' &&
-    (!v.roles.length || Object.values(v.title).some((x) => !x) || Object.values(v.content).some((x) => !x))
-  )
-    c.addIssue({ code: 'custom', message: 'Publishing requires an audience and all three translations' });
+  if (!v.roles.length) c.addIssue({ code: 'custom', path: ['roles'], message: 'help_audience_required' });
+  if (v.state === 'published') {
+    for (const l of helpLanguages) {
+      if (!v.title[l]) c.addIssue({ code: 'custom', path: ['title', l], message: 'help_translation_required' });
+      if (!v.content[l]) c.addIssue({ code: 'custom', path: ['content', l], message: 'help_translation_required' });
+    }
+  } else if (!helpLanguages.some((l) => v.title[l] && v.content[l]))
+    c.addIssue({ code: 'custom', path: ['title'], message: 'help_text_required' });
 });
 export const helpItem = helpFields.extend({
   id: z.uuid(),

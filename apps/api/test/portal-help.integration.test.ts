@@ -151,8 +151,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         await db.query('ROLLBACK');
         db.release();
       }
+      // A-33: a draft keeps an audience and one complete language; an empty article is refused and creates nothing.
       expect(
         (await write(2, { ...article, state: 'draft', roles: [], title: { ...article.title, ru: '' } })).status,
+      ).toBe(400);
+      const blank = { ru: '', kk: '', en: '' };
+      for (const state of ['draft', 'hidden'] as const)
+        expect((await write(2, { ...article, state, title: blank, content: blank })).status, state).toBe(400);
+      const ghost = randomUUID();
+      expect(
+        (await req('administrator', 'admin/help/articles/' + ghost, 'PUT', {
+          expectedVersion: 0, article: { ...article, state: 'draft', roles: [], title: blank, content: blank },
+        })).status,
+      ).toBe(400);
+      expect((await pool.query('select count(*)::int n from help_articles where id=$1', [ghost])).rows[0].n).toBe(0);
+      expect(
+        (await write(2, { ...article, state: 'draft', roles: ['director'], title: { ...article.title, ru: '' } })).status,
       ).toBe(200);
       expect(await get('director')).toBeUndefined();
       let l = helpEditorList.parse(await (await req('administrator', 'admin/help')).json());

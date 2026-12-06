@@ -145,7 +145,10 @@ describe("OP-05 — shared mailbox rendered at the operator route", () => {
         true,
       ),
     );
-    const composer = dialog.getByRole("textbox");
+    // A-24: the operator's own unanswered request has no «Your reply» form; adding to it is a separate action.
+    expect(dialog.queryByRole("textbox")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: en.portalInquiries.appendAction }));
+    const composer = dialog.getByRole("textbox", { name: en.portalInquiries.appendLabel });
     await user.type(composer, "Draft for later");
     arrived = true;
     await act(async () => {
@@ -153,6 +156,8 @@ describe("OP-05 — shared mailbox rendered at the operator route", () => {
     });
     expect(await dialog.findByText("New answer from the plant")).toBeTruthy();
     expect((composer as HTMLTextAreaElement).value).toBe("Draft for later");
+    // Once the other side has answered, the same field is the ordinary «Your reply».
+    expect(dialog.getByRole("textbox", { name: en.portalInquiries.reply })).toBe(composer);
     expect(fetch.mock.calls.some(([, o]) => o?.method === "POST")).toBe(false);
   });
   it("bulk read sends the displayed snapshot cutoff exactly once", async () => {
@@ -213,13 +218,14 @@ describe("OP-05 conversation and responsive controls", () => {
     const dialog = await screen.findByRole("dialog"),
       d = within(dialog);
     await d.findByText(message.body);
+    await user.click(d.getByRole("button", { name: en.portalInquiries.appendAction }));
     await user.type(d.getByRole("textbox"), "Confirmed response");
     await user.upload(
       dialog.querySelector("input[type=file]")!,
       new File(["pdf"], "example.pdf", { type: "application/pdf" }),
     );
     expect(await d.findByText("example.pdf")).toBeTruthy();
-    await user.click(d.getByRole("button", { name: "Send reply" }));
+    await user.click(d.getByRole("button", { name: en.portalInquiries.sendAppend }));
     const retry = await d.findByRole("button", { name: "Retry" });
     expect((d.getByRole("textbox") as HTMLTextAreaElement).disabled).toBe(true);
     await user.click(retry);
@@ -295,9 +301,10 @@ describe("OP-05 conversation and responsive controls", () => {
     await user.click(await screen.findByText(row.displayId));
     const d = within(await screen.findByRole("dialog"));
     await d.findByText(message.body);
+    await user.click(d.getByRole("button", { name: en.portalInquiries.appendAction }));
     await user.type(d.getByRole("textbox"), "Must remain private");
     switched = true;
-    await user.click(d.getByRole("button", { name: "Send reply" }));
+    await user.click(d.getByRole("button", { name: en.portalInquiries.sendAppend }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fetch.mock.calls.some(([u, o]) => String(u).endsWith("/messages") && o?.method === "POST")).toBe(false);
   });
@@ -502,7 +509,7 @@ it.each([true, false])(
     mockSmallScreen(small);
     const m = { ...me, user: { ...me.user, role: "manufacturer", organizationType: "manufacturer" } };
     let sent: Record<string, unknown> | undefined;
-    wire({
+    const fetch = wire({
       "GET /api/auth/me": { body: m },
       ["POST " + base]: (_url, req) => {
         sent = JSON.parse(String(req?.body));
@@ -526,6 +533,13 @@ it.each([true, false])(
         anonymous: false,
         attachmentIds: [],
       }),
+    );
+    // A-24: the form closes with a toast and the «Outgoing» list; the author's own thread is not opened with «Your reply».
+    expect((await screen.findAllByText(en.portalInquiries.sent)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("textbox", { name: en.portalInquiries.reply })).toBeNull();
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([u, o]) => (!o?.method || o.method === "GET") && String(u).includes(base + "?") && String(u).includes("direction=outgoing"))).toBe(true),
     );
   },
 );

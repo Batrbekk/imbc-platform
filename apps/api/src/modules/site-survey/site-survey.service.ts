@@ -2,7 +2,7 @@ import { plannedSurveyView, inspectionHistory, savePlannedSite, selectPlannedSit
 import { fieldView, lockField, finishField } from './survey-field-store.js';
 import { verifiedSurveyReceipt } from './survey-receipt.js';
 import { parseSurveyInput } from './survey-parse.js';
-import { assertAssessmentWriter, saveSurveyAssessment } from './survey-assessment.js';
+import { assertAssessmentWriter, saveSurveyAssessment, withSurveyAssessments } from './survey-assessment.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   siteSurveyCreateSchema,
@@ -117,7 +117,7 @@ export class SiteSurveyService {
             tier: profileSurveyTier(scope!.profileStatus === 'verified', summary.siteSurveyed,
               selected === 'tier_3' ? 3 : selected === 'tier_2' ? 2 : selected === 'tier_1' ? 1 : null),
             canEdit: actor.role === 'expert',
-            items: await surveyViews(tx, scope!, payload.records),
+            items: await withSurveyAssessments(tx, actor, await surveyViews(tx, scope!, payload.records)),
             total: Number(payload.total),
             ...filter,
           },
@@ -136,7 +136,7 @@ export class SiteSurveyService {
       async (tx, _queueDb, scope) => {
         const row = await lockedSurveyRecord(tx, scope!, recordId);
         if (!row) throw notFound();
-        return (await surveyViews(tx, scope!, [row]))[0]!;
+        return (await withSurveyAssessments(tx, actor, await surveyViews(tx, scope!, [row])))[0]!;
       },
     );
   }

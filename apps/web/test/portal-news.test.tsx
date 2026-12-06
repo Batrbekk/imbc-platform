@@ -93,7 +93,8 @@ describe("OP-07 portal route and editorial UI", () => {
     });
     renderRoute("/news", { locale: "en" });
     await screen.findByText(en.portalNews.emptyFeed);
-    expect(document.querySelector('[data-fa="reset-filters"]')).toBeNull();
+    // B-10: the toolbar keeps a reserved, inactive reset slot; with no conditions there is nothing to reset.
+    expect(document.querySelector('[data-fa="reset-filters"]:not([disabled])')).toBeNull();
   });
   it("waits for a validated response, searches on the server, and resets a real empty result", async () => {
     stubApi({
@@ -194,6 +195,66 @@ describe("OP-07 portal route and editorial UI", () => {
     expect(header).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+  it("B-24: «Source» and «Visibility» facets go to the server with the search, from page 1, and come off one chip at a time", async () => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: me("administrator") },
+      "GET /api/v1/admin/news": { body: { items: [itemAdmin], total: 1, offset: 0, limit: 10 } },
+      "GET /api/v1/admin/news/companies": { body: [] },
+    });
+    const { user } = renderRoute("/admin/content/news", { locale: "en" });
+    await screen.findByRole("button", { name: "Pumps" });
+    const last = () => {
+      const urls = api.mock.calls.map(([u]) => new URL(String(u), window.location.origin)).filter((u) => u.pathname === "/api/v1/admin/news");
+      const u = urls.at(-1)!;
+      return { source: u.searchParams.getAll("source"), state: u.searchParams.getAll("state"), offset: u.searchParams.get("offset") };
+    };
+    const t = en.portalNews;
+    await user.click(screen.getByRole("button", { name: new RegExp("^" + t.source) }));
+    await user.click(await screen.findByRole("checkbox", { name: t.manual }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await user.click(screen.getByRole("button", { name: new RegExp("^" + t.visibility) }));
+    await user.click(await screen.findByRole("checkbox", { name: t.hidden }));
+    await user.click(await screen.findByRole("checkbox", { name: t.published }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() => expect(last()).toEqual({ source: ["manual"], state: ["hidden", "published"], offset: "0" }));
+    // Each active condition is a chip of its own.
+    await user.click(document.querySelector<HTMLButtonElement>('[data-fa="remove-filter"][data-fv=\'["editorialNews","state","hidden"]\']')!);
+    await waitFor(() => expect(last()).toEqual({ source: ["manual"], state: ["published"], offset: "0" }));
+    await user.click(document.querySelector<HTMLButtonElement>('[data-fa="reset-filters"][data-fv="editorialNews"]:not([disabled])')!);
+    // «Reset» clears every condition; the unfiltered first page is the query the register opened with.
+    await waitFor(() => expect(document.querySelector('[data-fa="remove-filter"]')).toBeNull());
+    expect(api.mock.calls.some(([u]) => { const x = new URL(String(u), window.location.origin); return x.pathname === "/api/v1/admin/news" && !x.searchParams.has("source") && !x.searchParams.has("state"); })).toBe(true);
+  });
+  it("A-27: a retry after a lost answer repeats the same creation key, so the server replays it instead of a second item", async () => {
+    const keys: (string | null)[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: me("administrator") },
+      "GET /api/v1/admin/news": { body: { items: [itemAdmin], total: 1, offset: 0, limit: 10 } },
+      "GET /api/v1/admin/news/companies": { body: [] },
+      "POST /api/v1/admin/news": async (_url, init) => {
+        keys.push(new Headers(init?.headers).get("idempotency-key"));
+        return keys.length === 1 ? Response.json({ code: "unavailable" }, { status: 503 }) : Response.json(itemAdmin, { status: 201 });
+      },
+    });
+    const { user } = renderRoute("/admin/content/news", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: en.portalNews.add }));
+    const dialog = await screen.findByRole("dialog");
+    for (const tag of ["РУС", "ҚАЗ", "ENG"]) {
+      await user.click(within(dialog).getByRole("tab", { name: tag }));
+      const fields = within(within(dialog).getByRole("tabpanel")).getAllByRole("textbox");
+      await user.type(fields[0]!, "news " + tag);
+      await user.type(fields[1]!, "text " + tag);
+    }
+    await user.click(within(dialog).getByRole("button", { name: en.portalNews.publish }));
+    await within(dialog).findByText(en.portalNews.saveError);
+    const retry = within(dialog).getByRole("button", { name: en.portalNews.publish });
+    expect(retry.hasAttribute("disabled")).toBe(false);
+    await user.click(retry);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
 });
 
 // OP-07 «Дайджест новостей» — preliminary, owner's decision 30.11.2026 (delta v1.4): on the platform only, no email.
@@ -245,6 +306,27 @@ describe("OP-07 news digest on the platform", () => {
     await user.click(panel.getByRole("button", { name: en.portalNotices.panel.save }));
     await waitFor(() => expect(saved).toEqual({ enabled: true, frequency: "monthly", expectedVersion: 2 }));
     await screen.findByRole("region", { name: en.portalNews.digest.summaryMonthly });
+  });
+  it("B-10: the observer and the director search the feed, filter by event type and reset a real empty result", async () => {
+    for (const role of ["observer", "director"] as const) {
+      const f = stubApi({
+        "GET /api/auth/me": { body: me(role) },
+        "GET /api/v1/news": (u) =>
+          Response.json(u.searchParams.get("q") === "zzz_qa" ? { ...list, total: 0, items: [] } : list),
+      });
+      const { user, router } = renderRoute("/news", { locale: "en" });
+      await screen.findByRole("heading", { name: article.title });
+      expect(screen.getByRole("button", { name: /Event type/i })).toBeTruthy();
+      await user.type(screen.getByPlaceholderText(en.portalNews.search), "zzz_qa");
+      await screen.findByText(en.portalNews.empty);
+      expect(router.state.location.search).toContain("q=zzz_qa");
+      expect(f.mock.calls.some(([u]) => String(u).includes("q=zzz_qa"))).toBe(true);
+      await user.click(document.querySelector('[data-fa="reset-filters"]')!);
+      await screen.findByRole("heading", { name: article.title });
+      expect(router.state.location.search).toBe("");
+      router.dispose();
+      document.body.innerHTML = "";
+    }
   });
   it("is the operator's: the observer and the director see the feed without the digest", async () => {
     for (const role of ["observer", "director"] as const) {

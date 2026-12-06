@@ -1,6 +1,7 @@
 import {
   initialNdaStateSchema,
   LEGAL_PLACEHOLDER_MARKER,
+  legalTextForLocale,
   safeReturnTo,
   type CurrentNdaState,
   type InitialNdaDecision,
@@ -8,7 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
 import { SessionStatus } from "@/components/auth/session-status";
@@ -69,6 +70,7 @@ export function InitialNdaPage() {
 function NdaForm({ accountId, organizationId, target,requireProfile }: { requireProfile:boolean; accountId: string; organizationId: string; target: string }) {
   const t = useTranslations("initialNda");
   const legal = useTranslations("legal");
+  const locale = useLocale() as "kk" | "ru" | "en";
   const format = useFormat();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -186,11 +188,12 @@ function NdaForm({ accountId, organizationId, target,requireProfile }: { require
         <form noValidate onSubmit={submit}>
           <div className="auth-record">
             <h3 id={titleId}>{legal("nda.title", { version: format.number(state.nda.version) })}</h3>
-            {LEGAL_PLACEHOLDER_MARKER.test(state.nda.body.trimStart()) && (
+            {/* P1-№5: the trilingual temporary NDA in the current language only. */}
+            {legalTextForLocale(state.nda.body, locale) === state.nda.body && LEGAL_PLACEHOLDER_MARKER.test(state.nda.body.trimStart()) && (
               <Badge label={legal("placeholder")} tone="warning" />
             )}
             <div role="document" aria-labelledby={titleId} tabIndex={0}>
-              {state.nda.body}
+              {legalTextForLocale(state.nda.body, locale)}
             </div>
           </div>
           {state.accepted ? (

@@ -1,4 +1,5 @@
 import {
+  legalTextForLocale,
   ndaAdminScopeHeaders,
   ndaVersionDetailSchema,
   portalNdaDraftInput,
@@ -38,7 +39,70 @@ type Row = z.infer<typeof portalNdaList>["items"][number];
 type Mode = "new" | "view" | "edit" | "copy" | "remove";
 /** `legacy`: a copy based on a version published before the editions (P2-19, ADM-10) — its text, not an edition. */
 type Target = { id: string; mode: Mode; key: string; legacy?: number };
-type Seed = Pick<PortalNdaDraft, "texts" | "notes" | "requireReacceptance">;
+type Seed = Pick<PortalNdaDraft, "texts" | "notes" | "requireReacceptance"> & {
+  /** B-01: languages the archived version has no own text for — the administrator types them by hand. */
+  manual?: readonly Lang[];
+  /** B-01: an archived text that is not split by language is placed on this tab only. */
+  source?: Lang;
+};
+
+/**
+ * B-01 (дизайнер, 06.12.2026): a version published before the editions keeps one `body`. The stand's temporary text
+ * holds a Kazakh, a Russian and an English paragraph; each language gets its own paragraph. A text that is not split
+ * (a real legal text in one language) goes to the RU tab only, and the other languages are marked for manual entry,
+ * instead of copying one source into the three fields. The archived record itself is never changed.
+ */
+function legacyNdaTexts(body: string): { texts: Record<Lang, string>; manual: Lang[]; split: boolean } {
+  const texts = { kk: "", ru: "", en: "" };
+  for (const l of langs) texts[l] = legalTextForLocale(body, l);
+  if (langs.every((l) => texts[l] === body)) return { texts: { kk: "", ru: body, en: "" }, manual: ["kk", "en"], split: false };
+  const manual = langs.filter((l) => texts[l] === body);
+  for (const l of manual) texts[l] = "";
+  return { texts, manual, split: true };
+}
+
+/** B-01: the archived NDA text of one language, with language tabs when the text holds several; the reader's opens first. */
+export function LegacyNdaText({ body }: { body: string }) {
+  const t = useTranslations("portalNda"),
+    locale = useLocale(),
+    ids = useId(),
+    { texts, split } = legacyNdaTexts(body),
+    [lang, L] = useState<Lang>(langs.find((l) => l === locale) ?? "ru");
+  if (!split) return <p className="whitespace-pre-wrap break-words text-sm">{body}</p>;
+  return (
+    <div className="pub-form" data-nda-legacy-text="">
+      <div className="pub-languages" role="tablist" aria-label={t("text")}>
+        {langs.map((l, i) => (
+          <button
+            key={l}
+            type="button"
+            role="tab"
+            id={ids + l}
+            aria-selected={lang === l}
+            aria-controls={ids + "copy"}
+            tabIndex={lang === l ? 0 : -1}
+            data-filled={!!texts[l]}
+            onClick={() => L(l)}
+            onKeyDown={(e) => {
+              const n =
+                e.key === "ArrowRight" ? (i + 1) % 3 : e.key === "ArrowLeft" ? (i + 2) % 3 : e.key === "Home" ? 0 : e.key === "End" ? 2 : -1;
+              if (n !== -1) {
+                e.preventDefault();
+                L(langs[n]!);
+                document.getElementById(ids + langs[n])?.focus();
+              }
+            }}
+          >
+            {code[l]}
+          </button>
+        ))}
+      </div>
+      <article id={ids + "copy"} role="tabpanel" aria-labelledby={ids + lang} className="pub-legal-copy" lang={lang}>
+        {texts[lang] || "—"}
+      </article>
+    </div>
+  );
+}
 const headers = (s: NdaAdminScope) => ({
   [ndaAdminScopeHeaders.account]: s.accountId,
   [ndaAdminScopeHeaders.organization]: s.organizationId,
@@ -383,10 +447,10 @@ function DocumentWindow({
         await api("/v1/admin/nda/versions/" + target.legacy, { signal, headers: headers(scope) }),
       );
       if (value.versionNumber !== target.legacy) throw Error("NDA version mismatch");
-      // P2-19 (wave 2): a version published before the editions has one text, and every language reads that same
-      // text (`localizedNdaText` falls back to `body` without an edition). The copy keeps the full text in RU, KK
-      // and EN, so each field matches what v1 shows in that language; the administrator then edits the translations.
-      return { texts: { ru: value.body, kk: value.body, en: value.body }, notes: "", requireReacceptance: false };
+      // B-01 (replaces the P2-19 copy of one text into three fields): each language gets its own part of the archived
+      // text; a language without one stays empty and is marked for manual entry (`legacyNdaTexts`).
+      const { texts, manual, split } = legacyNdaTexts(value.body);
+      return { texts, manual, source: split ? undefined : "ru", notes: "", requireReacceptance: false };
     },
   });
   const q = useQuery({
@@ -445,7 +509,8 @@ function Editor({
     ids = useId(),
     [lang, L] = useState<Lang>(langs.find((l) => l === locale) ?? "ru");
   const [doc, D] = useState<PortalNdaDraft>(() => {
-    if (seed && target.mode === "copy") return { ...blank(basis), ...seed, texts: { ...seed.texts } };
+    if (seed && target.mode === "copy")
+      return { ...blank(basis), notes: seed.notes, requireReacceptance: seed.requireReacceptance, texts: { ...seed.texts } };
     if (!initial) return blank(basis);
     return target.mode === "copy"
       ? {
@@ -657,6 +722,15 @@ function Editor({
             </label>
           </>
         )}
+        {!view && seed?.manual?.length ? (
+          <p className="flex items-start gap-2 text-sm text-muted-foreground" role="note" data-nda-manual={seed.manual.join(" ")}>
+            <Icon name="info" />
+            <span>
+              {seed.source ? t("legacySource", { tab: code[seed.source] }) + " " : ""}
+              {t("legacyManual", { languages: seed.manual.map((l) => code[l]).join(", ") })}
+            </span>
+          </p>
+        ) : null}
         <div className="pub-languages" role="tablist" aria-label={t("text")}>
           {langs.map((l, i) => (
             <button

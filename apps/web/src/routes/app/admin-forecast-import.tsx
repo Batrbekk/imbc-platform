@@ -2,7 +2,7 @@ import {Field,inputClass} from '@/portal/ui/field';
 import {Disclosure} from '@/portal/ui/disclosure';
 import {Icon} from '@/portal/ui/icon';
 import {ForecastAdminHome,ForecastEditionDesk} from '@/features/forecast/edition-admin';
-import {useForecastRoutes} from '@/features/forecast/publication-session';
+import {fh,useForecastRoutes} from '@/features/forecast/publication-session';
 import {StaffForecastPage} from './manufacturer-forecast';
 import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
 
@@ -94,6 +94,8 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
   const [review, setReview] = useState<Review>();
   const [acknowledged, setAcknowledged] = useState(false);
   const [staged, setStaged] = useState<ForecastIntakeStageReceipt>();
+  // A-22: «Отменить импорт» on step 3 — asked once, then the server discards exactly this prepared book.
+  const [cancelling, setCancelling] = useState<"ask" | "busy" | null>(null);
   const [problem, setProblem] = useState("");
   const [forbidden, setForbidden] = useState(false);
   const mounted = useRef(true);
@@ -268,6 +270,19 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
     }
   }
 
+  async function discardDraft() {
+    if (!staged || cancelling === "busy") return;
+    setCancelling("busy");
+    setProblem("");
+    try {
+      await api(routes.api + "/editions/" + staged.versionId, { method: "DELETE", headers: fh(scope) });
+      await queryClient.invalidateQueries({ queryKey: versionsKey(scope) });
+      if (mounted.current) portalClose?.();
+    } catch {
+      if (mounted.current) { setCancelling("ask"); setProblem(p("discardError")); }
+    }
+  }
+
   if (forbidden) return <Status>{t("forbidden")}</Status>;
   if (checkingIdentity) return null;
   if(portalClose){
@@ -278,12 +293,20 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
     const preview=review?.data.preview;
     const previewKeys=preview?.hasGroup?rowKeys:rowKeys.filter(k=>k!=='group');
     return <Panel open title={p('import')} icon="file-xls" kind="forecast-import" onClose={()=>{if(!busy)portalClose();}} footer={<>
-      <PortalButton label={u('cancel')} data-fa="close-panel" disabled={busy}/>
+      {/* A-22: at step 3 the draft is already stored — closing keeps it, so the button says so; «Отменить импорт»
+          asks first and then discards exactly this prepared book. */}
+      {step===3&&cancelling?<>
+        <PortalButton label={p('discardKeep')} disabled={cancelling==='busy'} onClick={()=>{setCancelling(null);setProblem("");}}/>
+        <PortalButton danger icon="trash" label={cancelling==='busy'?p('discarding'):p('discardConfirm')} disabled={cancelling==='busy'} aria-busy={cancelling==='busy'||undefined} data-fa="forecast-import-discard-confirm" onClick={()=>void discardDraft()}/>
+      </>:<>
+      <PortalButton label={step===3?p('later'):u('cancel')} data-fa="close-panel" disabled={busy}/>
+      {step===3&&<PortalButton danger label={p('discard')} data-fa="forecast-import-discard" disabled={busy} onClick={()=>setCancelling('ask')}/>}
       {step===2&&<PortalButton label={p('back')} disabled={busy} onClick={()=>clearReview()}/>}
       {step===1&&<PortalButton form={ids+'-source'} type="submit" primary label={p('next')} disabled={busy||!ready}/>}
       {step===2&&<PortalButton primary label={p('next')} disabled={!acknowledged||busy||!review?.data.sourceRows} onClick={()=>void submitDraft()}/>}
       {/* Шаг 3: подтверждение и «Опубликовать версию» — в нижней панели, а не под списком направлений. */}
       {step===3&&<div ref={setPublishSlot} className="pub-footer-publish"/>}
+      </>}
     </>}>
      <div className="pub-form" data-wizard-step={step}><ol className="pub-steps">{([1,2,3] as const).map(n=><li key={n} className={n===step?'current':n<step?'complete':''} aria-current={n===step?'step':undefined}><span>{n<step?<Icon name="check"/>:n}</span>{p('step'+n)}</li>)}</ol>
      {step===1&&<form className="pub-form" id={ids+'-source'} onSubmit={requestReview}>
@@ -300,8 +323,11 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
        {review.data.sensitiveTerms&&<SensitiveTerms value={review.data.sensitiveTerms}/>}
        {preview&&<><details className="pub-columns"><summary>{p('recognized')} ({fmt.number((preview.hasGroup?9:8)+(preview.book?1:0))})</summary><ul>{(preview.hasGroup?['group' as const,...headerKeys]:headerKeys).map(k=><li key={k}>{column(k)}</li>)}{preview.book&&<li>{p('fpal')}</li>}</ul></details><h3 className="section-title">{p('preview')}</h3><div className="pub-preview"><table className="data-table"><thead><tr>{previewKeys.map(k=><th scope="col" key={k}>{column(k)}</th>)}</tr></thead><tbody>{preview.rows.map((r,i)=><tr key={i}>{previewKeys.map(k=><td key={k}>{r[k]??'—'}</td>)}</tr>)}</tbody></table></div></>}
        <details className="pub-columns"><summary>{t('approvedLabels')}</summary><IntakeSummary data={review.data}/></details>
-       <label className="flex items-start gap-2"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged}/>{t('attestation')}</label></>}
-     {staged&&<><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose} actionsTarget={publishSlot}/><Link to={routes.pages+'/'+staged.versionId}>{p('review')}</Link></>}
+       <label className="flex items-start gap-2"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged}/>{t('attestation')}</label>
+       {/* A-22: before the server stores the preparation, say what «Далее» does. */}
+       <p className="pub-callout" data-forecast-stage-hint=""><Icon name="info"/>{p('stageHint')}</p></>}
+     {staged&&cancelling&&<p className="pub-callout danger" role="alert" data-forecast-discard-ask=""><Icon name="warning-circle"/>{p('discardAsk')}</p>}
+     {staged&&<><p className="pub-callout" role="status" data-forecast-staged=""><Icon name="check-circle"/>{p('laterHint')}</p><ForecastEditionDesk scope={scope} version={staged.versionId} initial={{title:title.trim(),notes}} afterPublish={portalClose} actionsTarget={publishSlot}/><Link to={routes.pages+'/'+staged.versionId}>{p('review')}</Link></>}
      {busy&&<p role="status">{t('loading')}</p>}{problem&&<p className="pub-error" role="alert">{problem}</p>}
      </div></Panel>;
   }

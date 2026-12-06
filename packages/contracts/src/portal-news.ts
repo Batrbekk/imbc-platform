@@ -47,9 +47,15 @@ export const portalNewsQuery = z
     limit: z.coerce.number().int().min(1).max(100).default(20),
   })
   .refine((x) => (!x.from || !x.to || x.from <= x.to) && (!x.cursor || x.offset === 0));
+/** B-24: a repeated query key is a list; absent means «any». */
+const facet = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.preprocess((v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]), z.array(z.enum(values)).max(values.length));
 export const portalNewsAdminQuery = z.strictObject({
   language: z.enum(['kk', 'ru', 'en']).default('kk'),
   q: z.string().trim().max(256).default(''),
+  // B-24 (дизайнер, 06.12.2026): «Источник» and «Видимость» facets — AND between them, OR inside one.
+  source: facet(['manual', 'auto'] as const),
+  state: facet(['published', 'hidden'] as const),
   offset: z.coerce.number().int().min(0).max(2_000_000).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

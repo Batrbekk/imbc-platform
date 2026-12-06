@@ -432,6 +432,31 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('ADM-12–14/FC-06: upgrade preserves 
     const adminRestore = await restoreBy(admin);
     expect(adminRestore.status, await adminRestore.clone().text()).toBe(201);
     expect((await history()).current).toMatchObject({ versionId: first, previousId: adminRelease.id, restoredFrom: r1.id });
+    // A-22 (дизайнер, 06.12.2026): «Отменить импорт» takes one unpublished prepared book out of «Prepared books». Its
+    // desk is gone, edits and publication refuse, the current release does not move; a repeat is a no-op.
+    const dropped = await stage('discard', admin);
+    await save(dropped, 0, admin);
+    const prepared = async () =>
+      ((await q('select public.forecast_admin_versions($1,$2,null,50) v', [admin.id, org])).rows as { id: string }[]).map((r) => r.id);
+    expect(await prepared()).toContain(dropped);
+    const discard = (actor: AuthUser, version = dropped, path = adminDesk) =>
+      fetch(base + path + '/' + version, { method: 'DELETE', headers: hb(actor) });
+    expect((await discard(director)).status).toBe(403);
+    expect((await fetch(base + adminDesk + '/' + dropped, { method: 'DELETE', headers: { ...hb(admin), 'x-imbc-forecast-account': sme.id } })).status).toBe(409);
+    const beforeDiscard = (await history()).current;
+    const gone = await discard(admin);
+    expect(gone.status, await gone.clone().text()).toBe(204);
+    expect((await discard(admin)).status).toBe(204);
+    expect(await prepared()).not.toContain(dropped);
+    expect((await fetch(base + adminDesk + '/' + dropped, { headers: hb(admin) })).status).toBe(404);
+    await expect(save(dropped, 1, admin)).rejects.toMatchObject({ code: 'PFP01' });
+    await expect(q('select * from forecast_draft_discard')).rejects.toMatchObject({ code: '42501' });
+    await expect(owner.query('delete from forecast_draft_discard where version_id=$1', [dropped])).rejects.toMatchObject({ code: '23514' });
+    expect((await owner.query("select count(*)::int n from audit_entries where action='forecast.draft_discarded' and object_id=$1", [dropped])).rows[0].n).toBe(1);
+    // A published edition is not a prepared book: it cannot be discarded, on either route.
+    expect((await discard(admin, adminEdition)).status).toBe(409);
+    expect((await discard(sme, adminEdition, desk)).status).toBe(409);
+    expect((await history()).current).toMatchObject({ id: beforeDiscard.id });
     // NDA is a separate administrator function with its own policy; the new role never inherits it.
     await expect(owner.query('select public.portal_nda_check_editor($1,$2)',[sme.id,org])).rejects.toMatchObject({code:'42501'});
     await owner.query('select public.portal_nda_check_editor($1,$2)',[admin.id,org]);

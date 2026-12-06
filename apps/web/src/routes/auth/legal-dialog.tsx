@@ -1,6 +1,6 @@
-import { LEGAL_PLACEHOLDER_MARKER } from "@imbc/contracts";
+import { LEGAL_PLACEHOLDER_MARKER, legalTextForLocale } from "@imbc/contracts";
 import { cloneElement, type MouseEvent, type ReactElement, useState } from "react";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
@@ -23,6 +23,9 @@ export function LegalDialog({
 }) {
   const t = useTranslations("legal");
   const [open, setOpen] = useState(false);
+  // P1-№5: the trilingual temporary NDA is shown in the current language only; its paragraph itself says it is
+  // temporary, so the «Заглушка» badge stays only for a placeholder in one language.
+  const text = legalTextForLocale(body, useLocale() as "kk" | "ru" | "en");
   return (
     <>
       {cloneElement(trigger, {
@@ -39,7 +42,7 @@ export function LegalDialog({
         dirty={false}
         footer={<Button label={t("close")} data-fa="close-panel" />}
       >
-        {LEGAL_PLACEHOLDER_MARKER.test(body.trimStart()) && <Badge label={t("placeholder")} tone="warning" />}
+        {text === body && LEGAL_PLACEHOLDER_MARKER.test(body.trimStart()) && <Badge label={t("placeholder")} tone="warning" />}
         {/* Длинный текст прокручивается и с клавиатуры: область в порядке Tab, названа заголовком окна. */}
         <div
           role="document"
@@ -47,7 +50,7 @@ export function LegalDialog({
           tabIndex={0}
           className="whitespace-pre-line break-words leading-relaxed"
         >
-          {body}
+          {text}
         </div>
       </Panel>
     </>

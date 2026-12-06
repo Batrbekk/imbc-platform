@@ -16,6 +16,8 @@ export function SurveyRecord({ record, selected = false }: { record: SiteSurveyR
       <div><dt className="text-muted-foreground">{t("visitStartedOn")}</dt><dd>{record.visitStartedOn === null ? t("unknownVisitDate") : format.date(record.visitStartedOn)}</dd></div>
       <div><dt className="text-muted-foreground">{t("visitEndedOn")}</dt><dd>{record.visitEndedOn === null ? t("notProvided") : format.date(record.visitEndedOn)}</dd></div>
       <div><dt className="text-muted-foreground">{t("expiresOn")}</dt><dd>{record.expiresOn === null ? t("noExpiry") : format.date(record.expiresOn)}</dd></div>
+      {record.assessmentPercent !== undefined && <div><dt className="text-muted-foreground">{t("assessment")}</dt><dd className="tabular-nums" data-survey-assessment="">
+        {record.assessmentPercent === null ? t("assessmentNone") : t("assessmentValue", { value: format.decimal(String(record.assessmentPercent)) })}</dd></div>}
       <div><dt className="text-muted-foreground">{t("source")}</dt><dd>{t(`sources.${record.source}`)}</dd></div>
       <div><dt className="text-muted-foreground">{t("recordedBy")}</dt><dd className="whitespace-pre-wrap wrap-anywhere">{record.recordedByName ?? t("unknownActor")}</dd></div>
       <div><dt className="text-muted-foreground">{t("recordedAt")}</dt><dd>{format.dateTime(record.recordedAt)}</dd></div>

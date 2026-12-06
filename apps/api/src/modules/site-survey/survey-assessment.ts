@@ -62,6 +62,24 @@ export async function surveyAssessment(tx: Database, surveyRecordId: string): Pr
   return row ? Number(row.percent) : null;
 }
 
+/**
+ * A-06: оценки визитов к записям обследования для чтения (список и карточка записи). Только роли с
+ * `imbc_assessment.read`; у прочих читателей поле отсутствует. Квитанции записи не трогает.
+ */
+export async function withSurveyAssessments<T extends { id: string }>(tx: Database, actor: AuthUser, views: T[]) {
+  if (!views.length) return views;
+  const policy = await policyForTransaction(tx);
+  if (actor.organizationType !== 'imbc' || policy.can(actor.role, 'imbc_assessment.read', 'c_imbc') !== 'all') return views;
+  const rows = (
+    await tx.execute<{ id: string; percent: number }>(
+      sql`select survey_record_id::text as id,percent::float8 as percent from imbc_assessment
+        where survey_record_id=any(${sql.param(views.map((view) => view.id))}::uuid[])`,
+    )
+  ).rows;
+  const byRecord = new Map(rows.map((row) => [row.id, Number(row.percent)]));
+  return views.map((view) => ({ ...view, assessmentPercent: byRecord.get(view.id) ?? null }));
+}
+
 /** Текущая оценка компании из вида imbc_assessment_current (0122). */
 export async function currentAssessment(tx: Database, profileId: string) {
   const row = (

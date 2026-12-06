@@ -428,6 +428,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     ).toEqual(before.rows);
     expect(JSON.stringify(updated)).not.toMatch(/migrationKey|importRow|idpSubject|organizationId/);
   });
+  it('A-05: the business date is stored on creation and on update, reads back unchanged and clears to null', async () => {
+    // Late evening UTC is already the next day in Almaty: the stored calendar date must not shift (A-05, SYS-06).
+    const created = await create({ ...write(first), scopeDescription: 'A-05 synthetic scope', lastUpdatedOn: '2026-12-06', locations: [], contacts: [] });
+    expect(created.lastUpdatedOn).toBe('2026-12-06');
+    const read = async () =>
+      lpsEntryReadSchema.parse(await json(await http.get(`${ROOT}/entries/${created.id}?locale=ru`, 'expert')));
+    expect((await read()).lastUpdatedOn).toBe('2026-12-06');
+    const changed = lpsEntryReadSchema.parse(
+      await json(await http.send('PUT', `${ROOT}/entries/${created.id}`, 'expert', { ...write(created), lastUpdatedOn: '2026-12-07' })),
+    );
+    expect(changed.lastUpdatedOn).toBe('2026-12-07');
+    expect((await read()).lastUpdatedOn).toBe('2026-12-07');
+    expect((await list('q=A-05')).items.find((value) => value.id === created.id)?.lastUpdatedOn).toBe('2026-12-07');
+    const stored = await pool.query("select last_updated_on::text as stored_on from lps_entry where id=$1", [created.id]);
+    expect(stored.rows[0].stored_on).toBe('2026-12-07');
+    const cleared = lpsEntryReadSchema.parse(
+      await json(await http.send('PUT', `${ROOT}/entries/${created.id}`, 'expert', { ...write(changed), lastUpdatedOn: null })),
+    );
+    expect(cleared.lastUpdatedOn).toBeNull();
+    expect((await http.send('DELETE', `${ROOT}/entries/${created.id}`, 'expert')).status).toBe(204);
+  });
   it('shared company edits stamp every affected entry and audit full old facts without advancing business dates', async () => {
     const edited = await http.send('PUT', `${ROOT}/companies/${first.company.id}`, 'expert', {
       name: 'Fixture Renamed',
