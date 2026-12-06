@@ -527,10 +527,16 @@ export class CatalogService {
    * authority and snapshot; the guard runs only until the first current profile of each value.
    */
   async commodityTypesInUse(actor:AuthUser):Promise<CatalogCommodityTypes>{
-    return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/commodity-types',async tx=>{
+    return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/commodity-types',async(tx,auth)=>{
+      // A-01 (OBS-01): a reader without `tier.read_products` is offered only the types of the lines it may see, so a type
+      // that only a hidden Tier 3 line carries is not a choice (the filter itself looks at the same visible lines).
+      const hide=!auth?.policy.can(actor.role,'tier.read_products','a_register')&&await tier3LinesAvailable(tx);
+      const offers=hide
+        ?sql`exists(select 1 from jsonb_array_elements(${visibleCardTypes(sql`c.profile_id`,sql`c.card`)}) kind where kind->>'code'=e.code)`
+        :sql`e.code=any(c.commodity_types)`;
       // LATERAL … LIMIT 1, not EXISTS: the planner would turn EXISTS into a semi-join that checks every catalogue row.
       const {rows}=await tx.execute<{code:string}>(sql`select e.code from dictionary_entry e join dictionary d on d.id=e.dictionary_id and d.code='commodity_type'
-        cross join lateral (select 1 from catalog_visible c where e.code=any(c.commodity_types) and catalog_projection_current_cached(c.profile_id) limit 1) offered
+        cross join lateral (select 1 from catalog_visible c where ${offers} and catalog_projection_current_cached(c.profile_id) limit 1) offered
         where e.retired_at is null order by e.code`);
       return catalogCommodityTypesSchema.parse({codes:rows.map(row=>row.code)});
     });
