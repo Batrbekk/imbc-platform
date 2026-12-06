@@ -229,7 +229,13 @@ function Item({ item }: { item: DocumentItem }) {
   }
 }
 
-export function ProfileDocuments({ items, profileId, session }: { items: DocumentItem[]; profileId: string; session?: Me }) {
+export function ProfileDocuments({ items, profileId, session, archiveNote }: {
+  items: DocumentItem[];
+  profileId: string;
+  session?: Me;
+  /** Почему ZIP недоступен в этой проекции (B-03). */
+  archiveNote?: ReactNode;
+}) {
   const t = useTranslations("portal.company");
   const format = useFormat();
   const available = items.filter((item) => fileUrl(documentFile(item))).length;
@@ -240,7 +246,7 @@ export function ProfileDocuments({ items, profileId, session }: { items: Documen
           ? t("documentCount", { count: items.length, total: format.number(items.length) })
           : t("documentsAvailable", { count: format.number(available), total: format.number(items.length) })}
       </span>
-      <CompanyDocumentArchive items={items} profileId={profileId} session={session} />
+      <CompanyDocumentArchive items={items} profileId={profileId} session={session} unavailableNote={archiveNote} />
       <ClarifySection profileId={profileId} section="documents" />
     </div>
   );

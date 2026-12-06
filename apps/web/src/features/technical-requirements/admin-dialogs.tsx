@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useFormat } from "@/i18n/format";
+import { FilePicker, PickedFile } from "@/portal/ui/file-picker";
 
 import { activeDocument, requirementsAdminIssue, type Maintenance, type Product } from "./admin-data";
 
@@ -68,6 +69,7 @@ function EditorError({ error, refresh }: Pick<Props, "error" | "refresh">) {
 export function MaintenanceDialog(props: Props) {
   const { editor, pending, error, close, submit, groups } = props;
   const t = useTranslations("technicalRequirementsAdmin");
+  const viewer = useTranslations("portal.viewer");
   const format = useFormat();
   const labelId = useId();
   const groupId = useId();
@@ -194,17 +196,34 @@ export function MaintenanceDialog(props: Props) {
             <>
               <div className="space-y-2">
                 <Label htmlFor={fileId}>{t("pdf")}</Label>
-                <Input
-                  id={fileId}
-                  type="file"
-                  accept=".pdf,application/pdf"
-                  disabled={locked}
-                  onChange={(event) => {
-                    setFile(event.currentTarget.files?.item(0) ?? null);
-                    setPrepared(false);
-                  }}
-                  aria-invalid={!!file && !fileValid}
-                />
+                {/* B-23: общий выбор файла — своя кнопка и отдельная строка выбранного PDF, без нативного «Файл не выбран». */}
+                <div className="file-picker-field">
+                  <FilePicker
+                    id={fileId}
+                    label={viewer(file ? "replace" : "choose")}
+                    accept=".pdf,application/pdf"
+                    disabled={locked}
+                    invalid={!!file && !fileValid}
+                    describedBy={fileId + "-state"}
+                    onFiles={([picked]) => {
+                      setFile(picked ?? null);
+                      setPrepared(false);
+                    }}
+                  />
+                  <div id={fileId + "-state"}>
+                    {file ? (
+                      <PickedFile
+                        name={file.name}
+                        state={fileValid ? "ready" : "error"}
+                        meta={viewer("sizeMb", { size: format.number(Math.max(0.1, Math.round((file.size / 1024 ** 2) * 10) / 10)) })}
+                      />
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        {viewer("pdfHint", { size: format.number(MAX_FILE_BYTES / 1024 ** 2) })}
+                      </p>
+                    )}
+                  </div>
+                </div>
                 {file && !fileValid && (
                   <p role="alert" className="text-sm text-destructive">
                     {t("badPdf")}

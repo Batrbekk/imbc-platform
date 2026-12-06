@@ -36,6 +36,7 @@ import { canDownloadFile } from "./file-capabilities";
 import { useProfileChoices } from "./form-data";
 import { ProfileFieldRemark, ProfileReviewNote } from "./review-notes";
 import { StaffFilePreview } from "./staff-file-preview";
+import { FileThumbnail } from "@/portal/ui/file-viewer";
 import { useFileScope } from "./file-scope";
 import { ProfileEditModeContext } from "./workspace-state";
 
@@ -931,11 +932,15 @@ export function ProductionView({ data }: { data: ProductionRead }) {
                           onClick={() => files.open(file)}
                           disabled={!canDownloadFile(file)}
                         >
+                          {/* A-04, A-30: миниатюра — точка предпросмотра по одной (R17). Прежде все снимки грузились
+                              сразу из `content`: сервер допускает два чтения на пользователя, третий снимок получал
+                              503 и оставался пустой рамкой; каждое чтение писалось в аудит как скачивание. */}
                           {canDownloadFile(file) ? (
-                            <img
-                              className="profile-gallery-art"
-                              alt={caption}
-                              src={`/api/v1/files/${file.fileId}/content?version=${file.versionNumber}`}
+                            <FileThumbnail
+                              fileId={file.fileId}
+                              version={file.versionNumber}
+                              mediaType={file.mediaType ?? "image/png"}
+                              byteSize={file.byteSize}
                             />
                           ) : null}
                           <span className="profile-gallery-caption">

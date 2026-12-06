@@ -121,6 +121,12 @@ describe("MFR-PREVIEW · as operators see it", () => {
     // Own preview: no operator actions and no catalogue requests.
     expect(within(page).queryByText(en.portal.company.requestData)).toBeNull();
     expect(api.mock.calls.some(([url]) => String(url).includes("/catalog/"))).toBe(false);
+    // B-03: the preview builds no ZIP; the disabled button is described by a visible reason with a way to the own archive.
+    const zip = within(page).getByRole("button", { name: en.portal.company.downloadAll });
+    expect(zip).toHaveProperty("disabled", true);
+    const note = document.getElementById(zip.getAttribute("aria-describedby")!)!;
+    expect(note.textContent).toContain(en.profileDocuments.archivePreview);
+    expect(within(note).getByRole("link", { name: en.profileDocuments.archivePreviewLink }).getAttribute("href")).toBe("/profile/documents");
   });
 
   it("shows the public cooperation counter «N of 3» when the server sends it (OPR-19/20)", async () => {

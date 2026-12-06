@@ -98,6 +98,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('073fe16 verified private conten
  it('fresh persisted denied actor is rejected and audited before any storage IO',async()=>{try{
    const result=await upload();await pool.query("update user_accounts set state='blocked' where id=$1",[actor.id]);const read=await response(result.upload.fileId);expect(read.status).toBe(403);expect(storage.reads).toBe(0);expect((await pool.query("select count(*)::int n from audit_entries where action='file.read' and outcome='denied'")).rows[0].n).toBe(1);
  }finally{await cleanup()}});
+ it('A-30 preview: PDF is 415 before storage IO; current PNG bytes inline without file.downloaded; denial audited',async()=>{try{
+   const pdf=await upload();const before=storage.reads;const refused=await fetch(base+'/api/v1/files/'+pdf.upload.fileId+'/preview');
+   expect(refused.status).toBe(415);expect((await refused.json() as {code:string}).code).toBe('file_type_not_allowed');expect(storage.reads).toBe(before);
+   const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.from('synthetic-preview')]);
+   const image=await sample.upload(actor,{bytes:png,checksum:createHash('sha256').update(png).digest('hex'),originalName:'Цех.png',declaredMediaType:'image/png',mediaType:'image/png'},null);
+   const read=await fetch(base+'/api/v1/files/'+image.upload.fileId+'/preview?version=1');
+   expect(read.status).toBe(200);expect(read.headers.get('content-type')).toBe('image/png');expect(read.headers.get('content-length')).toBe(String(png.length));
+   expect(read.headers.get('content-disposition')).toMatch(/^inline; /u);expect(read.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+   expect(Buffer.from(await read.arrayBuffer())).toEqual(png);
+   expect((await pool.query("select count(*)::int n from audit_entries where action='file.downloaded'")).rows[0].n).toBe(0);
+   await pool.query("update user_accounts set state='blocked' where id=$1",[actor.id]);const reads=storage.reads;
+   expect((await fetch(base+'/api/v1/files/'+image.upload.fileId+'/preview')).status).toBe(403);expect(storage.reads).toBe(reads);
+   expect((await pool.query("select count(*)::int n from audit_entries where action='file.read' and outcome='denied'")).rows[0].n).toBe(1);
+ }finally{await cleanup()}});
  it('first-ever concurrent samples both commit with one newest current and both histories/audits',async()=>{try{
    const [one,two]=await Promise.all([upload(),upload()]);expect(one.upload.fileId).not.toBe(two.upload.fileId);
    const rows=(await pool.query('select file_object_id,is_current from org_chart_sample order by uploaded_at desc,id desc')).rows;expect(rows).toHaveLength(2);expect(rows.map(r=>r.is_current)).toEqual([true,false]);expect((await sample.state()).current?.fileId).toBe(rows[0].file_object_id);

@@ -721,8 +721,8 @@ describe.skipIf(!databaseUrl)('files: completed private registration and exact a
     expect(storage.keys(FILES)).toHaveLength(5);
   });
 
-  it('маршрут скачивания — FILE_ROUTES.content', () => {
-    expect(FILE_ROUTES).toEqual({ content: '/api/v1/files/:id/content' });
+  it('маршрут скачивания — FILE_ROUTES.content; миниатюра без записи «скачано» — FILE_ROUTES.preview (A-30, R17)', () => {
+    expect(FILE_ROUTES).toEqual({ content: '/api/v1/files/:id/content', preview: '/api/v1/files/:id/preview' });
   });
 });
 

@@ -3,7 +3,10 @@ import { useLocale, useTranslations } from "use-intl";
 import type { PortalInquiryAttachment } from "@imbc/contracts";
 import { ApiError } from "@/lib/api";
 import { useFormat } from "@/i18n/format";
-import { Field, inputClass } from "@/portal/ui/field";
+import { Field } from "@/portal/ui/field";
+import { FilePicker } from "@/portal/ui/file-picker";
+import { Button } from "@/portal/ui/button";
+import { FileViewer, isViewable } from "@/portal/ui/file-viewer";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import type { Transport } from "./client";
@@ -40,7 +43,6 @@ export function Uploads({
 }) {
   const t = useTranslations("portalInquiries"),
     size = useFileSize(),
-    input = useRef<HTMLInputElement>(null),
     alive = useRef<AbortController | null>(null),
     [err, setErr] = useState<"fileError" | "fileEncrypted" | null>(null),
     [failures, setFailures] = useState<string[]>([]),
@@ -51,8 +53,8 @@ export function Uploads({
     },
     [],
   );
-  async function upload(selected: FileList | null) {
-    if (!selected?.length || alive.current || locked) return;
+  async function upload(selected: File[]) {
+    if (!selected.length || alive.current || locked) return;
     const batch = Array.from(selected);
     if (files.length + batch.length > maxFiles || batch.some((f) => !f.size || f.size > 25 * 1024 * 1024)) {
       setErr("fileError");
@@ -80,15 +82,14 @@ export function Uploads({
         onBusy(false);
         alive.current = null;
       }
-      if (input.current) input.current.value = "";
     }
   }
   /**
    * `selectAttachments` прототипа: каждый файл проверяется отдельно; неподходящие не загружаются, ошибка — строкой
    * «имя: причина» по каждому; подходящие загружаются.
    */
-  async function uploadEach(selected: FileList | null) {
-    if (!selected?.length || alive.current || locked) return;
+  async function uploadEach(selected: File[]) {
+    if (!selected.length || alive.current || locked) return;
     const batch = Array.from(selected),
       problems: string[] = [],
       accepted: File[] = [];
@@ -100,12 +101,10 @@ export function Uploads({
     }
     if (files.length + accepted.length > maxFiles) {
       setFailures([t("fileLimit", { max: format.number(maxFiles) })]);
-      if (input.current) input.current.value = "";
       return;
     }
     setFailures(problems);
     if (!accepted.length) {
-      if (input.current) input.current.value = "";
       return;
     }
     const op = new AbortController();
@@ -131,25 +130,21 @@ export function Uploads({
         onBusy(false);
         alive.current = null;
       }
-      if (input.current) input.current.value = "";
     }
   }
   if (variant === "chips")
     return (
       <div className="profile-attachments">
-        <label htmlFor={id} className="section-nav-btn" aria-disabled={busy || locked || undefined}>
-          <Icon name="paperclip" />
-          <span>{t("addAttachment")}</span>
-        </label>
-        <input
+        {/* B-23: общий выбор файла — одна кнопка, состояние загрузки в ней и в подсказке под списком. */}
+        <FilePicker
           id={id}
-          ref={input}
-          type="file"
-          className="sr-only"
+          label={t("addAttachment")}
+          inputLabel={t("addAttachment")}
           multiple
           accept={ACCEPT.map((x) => "." + x).join(",")}
-          disabled={busy || locked}
-          onChange={(e) => void uploadEach(e.target.files)}
+          disabled={locked}
+          busy={busy}
+          onFiles={(selected) => void uploadEach(selected)}
         />
         <div className="profile-file-list" data-attachment-list="">
           {files.map((f) => (
@@ -182,16 +177,16 @@ export function Uploads({
     return (
       <div className="space-y-2">
         <Field id={id} label={t("attachmentLabel")}>
-          <input
+          {/* B-23: вместо нативного «Выбор файлов | Файлы не выбраны» — общая кнопка «Прикрепить файл». */}
+          <FilePicker
             id={id}
-            ref={input}
-            className={inputClass}
-            type="file"
+            label={t("attach")}
             multiple
             accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx,.pptx"
-            disabled={locked || busy}
-            aria-describedby={id + "-error " + id + "-hint"}
-            onChange={(e) => void upload(e.target.files)}
+            disabled={locked}
+            busy={busy}
+            describedBy={id + "-error " + id + "-hint"}
+            onFiles={(selected) => void upload(selected)}
           />
         </Field>
         <p className="text-xs text-slate-500" id={id + "-hint"}>
@@ -225,25 +220,17 @@ export function Uploads({
   return (
     <>
       <div className="conversation-upload">
-        <input
+        <FilePicker
           id={id}
-          ref={input}
-          hidden
-          type="file"
+          label={t("attach")}
+          inputLabel={t("attach")}
+          icon="plus"
           multiple
           accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx,.pptx"
-          onChange={(e) => void upload(e.target.files)}
+          disabled={locked}
+          busy={busy}
+          onFiles={(selected) => void upload(selected)}
         />
-        <button
-          type="button"
-          className="button button--secondary"
-          data-add-file=""
-          disabled={busy || locked}
-          onClick={() => input.current?.click()}
-        >
-          <Icon name="plus" />
-          {t("attach")}
-        </button>
         <small>{t(busy ? "uploading" : "chooseFileHint")}</small>
       </div>
       <p className="conversation-error" role="alert" data-upload-error="">
@@ -286,8 +273,10 @@ export function ThreadFile({
   file: PortalInquiryAttachment;
 }) {
   const t = useTranslations("portalInquiries"),
+    ui = useTranslations("portal.ui"),
+    viewer = useTranslations("portal.viewer"),
     size = useFileSize(),
-    [preview, setPreview] = useState(""),
+    [open, setOpen] = useState(false),
     [error, setError] = useState(false),
     [busy, setBusy] = useState(false),
     controller = useRef<AbortController | null>(null);
@@ -297,13 +286,7 @@ export function ThreadFile({
     },
     [],
   );
-  useEffect(
-    () => () => {
-      if (preview) URL.revokeObjectURL(preview);
-    },
-    [preview],
-  );
-  async function run(view: boolean) {
+  async function download() {
     if (controller.current) return;
     const op = new AbortController();
     controller.current = op;
@@ -312,14 +295,7 @@ export function ThreadFile({
     try {
       const blob = await client.file(id, file.id, op.signal);
       if (op.signal.aborted) return;
-      const canPreview = ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.mimeType);
-      const url = URL.createObjectURL(
-        new Blob([blob], { type: canPreview ? file.mimeType : "application/octet-stream" }),
-      );
-      if (view && canPreview) {
-        setPreview(url);
-        return;
-      }
+      const url = URL.createObjectURL(new Blob([blob], { type: "application/octet-stream" }));
       const a = document.createElement("a");
       a.href = url;
       a.download = file.name;
@@ -334,6 +310,7 @@ export function ThreadFile({
       if (!op.signal.aborted) setBusy(false);
     }
   }
+  const viewable = isViewable(file.mimeType);
   return (
     <>
       <div className="conversation-file">
@@ -343,7 +320,7 @@ export function ThreadFile({
           className="conversation-file-name"
           data-file-preview=""
           title={t("viewFile")}
-          onClick={() => void run(true)}
+          onClick={() => (viewable ? setOpen(true) : void download())}
           disabled={busy}
         >
           <span translate="no">{file.name}</span>
@@ -354,7 +331,7 @@ export function ThreadFile({
           data-file-download=""
           className="conversation-file-action"
           aria-label={t("download", { name: file.name })}
-          onClick={() => void run(false)}
+          onClick={() => void download()}
           disabled={busy}
         >
           <Icon name="download-simple" />
@@ -365,13 +342,35 @@ export function ThreadFile({
           {t("unavailable")}
         </p>
       ) : null}
-      {preview ? (
-        <Panel open title={file.name} onClose={() => setPreview("")} dirty={false}>
-          {file.mimeType === "application/pdf" ? (
-            <iframe title={file.name} sandbox="" src={preview} className="w-full min-h-96" />
-          ) : (
-            <img src={preview} alt={file.name} className="max-w-full" />
-          )}
+      {open ? (
+        // SYS-04, A-04: сохранённый PDF и снимок — в общем просмотрщике (pdf.js и `data:` URL). Прежний iframe с
+        // `sandbox` и `blob:` не открывался: Chromium показывал значок ошибки, Safari — пустую рамку, у PNG
+        // naturalWidth = 0 (CSP `img-src 'self' data:`). Скачивание вложения разрешено — оно в подвале.
+        <Panel
+          open
+          title={file.name}
+          icon={file.mimeType === "application/pdf" ? "file-pdf" : "image"}
+          kind="file-viewer"
+          dirty={false}
+          onClose={() => setOpen(false)}
+          footer={
+            <>
+              <Button
+                label={viewer("download")}
+                icon="download-simple"
+                disabled={busy}
+                onClick={() => void download()}
+              />
+              <Button label={ui("close")} data-fa="close-panel" />
+            </>
+          }
+        >
+          <FileViewer
+            queryKey={["inquiry-file", id, file.id]}
+            read={(signal) => client.file(id, file.id, signal)}
+            mediaType={file.mimeType}
+            name={file.name}
+          />
         </Panel>
       ) : null}
     </>
