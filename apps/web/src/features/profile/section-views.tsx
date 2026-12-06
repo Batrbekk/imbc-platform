@@ -8,6 +8,7 @@
 import {
   COMPANY_ISO_CODES,
   entryDisplayName,
+  PRODUCTION_GALLERY_LIMIT,
   productionPhotoCategories,
   type CertificatesRead,
   type ContactsRead,
@@ -871,7 +872,7 @@ export function ProductionView({ data }: { data: ProductionRead }) {
         />
         <ProfileFieldRemark path="equipment" />
       </Card>
-      <Card title={t("gallery")} description={t("galleryCount", { count: format.number(photos.length) })}>
+      <Card title={t("gallery")} description={t("galleryCount", { count: format.number(photos.length), limit: format.number(PRODUCTION_GALLERY_LIMIT) })}>
         {productionPhotoCategories.map((category) => {
           const matching = photos.filter((file) => (photoDetails.get(file.fileId)?.category ?? "inside") === category);
           return (
