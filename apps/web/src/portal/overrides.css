@@ -842,13 +842,12 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 [data-screen="AGAR-REG"] :is(.data-table tbody, .mobile-row-card) .sme-link::after { content: ""; position: absolute; inset: 0; }
 [data-screen="AGAR-REG"] .data-table tbody tr:has(.sme-link:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; }
 
-/* B-41 (пакет №2): страница компании AGAR/CDP — на оси реестра (без `max-w-5xl mx-auto`), блоки — белые карточки
- * `.imbc-card` с теми же внутренними отступами, что у карточек реестра; ссылки возврата на телефоне ≥ 44 px. */
-[data-screen="AGAR-CO"] .agar-co-card { padding: 20px; }
-@media (max-width: 768px) {
-  [data-screen="AGAR-CO"] .agar-co-card { padding: 16px; }
-  [data-screen="AGAR-CO"] .agar-co-link { min-height: 44px; }
-}
+/* B-41 (пакет №2), решение владельца 06.12.2026: страница компании AGAR/CDP (её нет в прототипе) — как соседние
+ * внутренние страницы компании: шапка `CompanyWorkHeader`, записи и продукты — карточки `.record-note`. */
+[data-screen="AGAR-CO"] .agar-co-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+[data-screen="AGAR-CO"] .agar-co-name { font-size: 14px; font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
+[data-screen="AGAR-CO"] .agar-co-product .record-note-header { align-items: center; margin-bottom: 0; }
+[data-screen="AGAR-CO"] .agar-co-product > :not(.record-note-header) { margin-top: 12px; }
 
 /* B-19 (пакет №2): на 1280 px якоря липкой панели профиля не помещались, а `justify-content: center` срезал края
  * без возможности дотянуться до первого. `safe center` при нехватке места прижимает ряд к началу (край виден и
