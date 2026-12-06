@@ -5667,7 +5667,8 @@
       "productDetails": "Products",
       "productType": "Commodity type",
       "productRegion": "Production Region",
-      "capacity": "Capacity"
+      "capacity": "Capacity",
+      "surveyNever": "IMBC inspection not conducted"
     },
     "auth": {
       "login": "Sign in to the portal",
