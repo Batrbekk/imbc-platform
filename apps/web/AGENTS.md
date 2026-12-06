@@ -13,6 +13,8 @@
 
 - The look of the portal screens is set by the prototype's CSS in `src/portal/`; markup is ported from `design-reference/` at the worktree root (approved design, 28.11.2026, never committed), keeping elements, order, class names, `aria-*` and `id` as in the prototype's function. shadcn/ui through the MCP registry supplies the behaviour and accessibility of interactive parts (dialog, menu, select, tabs, popover, tooltip, sheet, date field); where its default style differs from the prototype, the prototype wins. Do not edit the prototype's CSS and fonts: put overrides in `src/portal/overrides.css` with a reason.
 
+- **Owner decision 06.12.2026:** flow, logic and wording of every cabinet screen follow the prototype one to one (screens, blocks and order, steps and outcomes of actions, texts in three languages). shadcn/ui stays; adapt its look to the prototype. Do not invent blocks, steps or texts the prototype does not have; do not drop ones it has. Compare with the same prototype screen before and after the change.
+
 ## UI consistency contract (designer packs 1–2, 06.12.2026) — read before any UI change
 
 The designer judges every screen against one set of patterns. Reuse the shared piece listed here; do not build a local variant, a new spacing or a new colour. If the shared piece cannot do what a card asks, change the shared piece (and every screen that uses it), never fork it. Sources: the designer's `pattern-registry.md`, `roles-matrix.md`, the prototype `AGENTS.md` (copies in `~/IMBC-handoff/qa-2026-12-02/zip/reference/`), and the form layout rules below. The Operator cabinet is the visual reference for all roles.
