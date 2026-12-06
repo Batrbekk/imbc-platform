@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { Button } from "@/portal/ui/button";
 import { useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
 export function RecordsPaging({
@@ -24,12 +24,8 @@ export function RecordsPaging({
       <span className="text-sm">{t("total", { total: f.number(total) })}</span>
       {single ? null : (
         <>
-          <Button variant="outline" disabled={disabled || offset === 0} onClick={() => change(Math.max(0, offset - 25))}>
-            {t("previous")}
-          </Button>
-          <Button variant="outline" disabled={disabled || offset + 25 >= total} onClick={() => change(offset + 25)}>
-            {t("next")}
-          </Button>
+          <Button small icon="caret-left" label={t("previous")} disabled={disabled || offset === 0} onClick={() => change(Math.max(0, offset - 25))} />
+          <Button small label={t("next")} disabled={disabled || offset + 25 >= total} onClick={() => change(offset + 25)} />
         </>
       )}
     </nav>

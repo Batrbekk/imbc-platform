@@ -671,3 +671,28 @@ describe("Site Survey exact read projections", () => {
     },
   );
 });
+
+describe("Site surveys page in the portal design (owner remarks 06.12.2026, SYS-05)", () => {
+  it.each(["en", "ru", "kk"] as const)("%s: no records show the status card and an empty state with an icon, and no pager", async (locale) => {
+    stubSurvey("expert", {}, list({ items: [], total: 0, summary: { siteSurveyed: false, siteSurveyedOn: null, currentSurveyId: null } }));
+    mount(<SurveyPage profileId={PROFILE} />, locale);
+    await screen.findByText(messages[locale].noRecordsTitle);
+    expect(screen.getByRole("heading", { name: messages[locale].statusTitle })).toBeTruthy();
+    expect(screen.getByText(messages[locale].notSurveyed)).toBeTruthy();
+    expect(document.querySelector("[data-survey-empty] .ph")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: messages[locale].pagination })).toBeNull();
+    expect(document.querySelector('[data-cabinet-result="survey-count"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("MISSING_MESSAGE");
+  });
+  it("a single page shows the record count without Previous/Next; the company pages are one click away", async () => {
+    stubSurvey("director", {}, list({ canEdit: false }));
+    mount(<SurveyPage profileId={PROFILE} />);
+    await screen.findByText("Demo original survey comment");
+    const pager = screen.getByRole("navigation", { name: messages.en.pagination });
+    expect(within(pager).queryByRole("button")).toBeNull();
+    expect(pager.textContent).toContain(messages.en.recordCount.replace("{total}", "1"));
+    const nav = screen.getByRole("navigation", { name: en.companyWork.nav });
+    expect(within(nav).getByRole("link", { name: messages.en.title }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: en.diligence.title }).getAttribute("href")).toBe(`/imbc/profiles/${PROFILE}/due-diligence`);
+  });
+});

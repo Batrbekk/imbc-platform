@@ -1,7 +1,6 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useFormat } from "@/i18n/format";
 import { Badge } from "@/portal/ui/badge";
 import { useCopyValue } from "@/portal/ui/copy-value";
@@ -12,6 +11,7 @@ import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import type { Report } from "./client";
 import { taxRoundingGap } from "./tax-rounding";
+import { useCheckName } from "@/features/diligence/check-names";
 const tabs = {
   overview: "tabOverview",
   registries: "tabRegistries",
@@ -113,6 +113,8 @@ function DataTable({
   );
 }
 function Registries({ rows }: { rows: Report["registries"] }) {
+  // B-22: the provider title by its canonical key in the interface language; unknown titles stay as received.
+  const name = useCheckName();
   const t = useTranslations("portalDiligence"),
     f = useFormat(),
     [expanded, setExpanded] = useState<string[]>(["enterprise"]);
@@ -171,9 +173,9 @@ function Registries({ rows }: { rows: Report["registries"] }) {
                       )[r.mark],
                     );
                     return {
-                      text: [r.label, mark],
+                      text: [name(r.label), mark],
                       cells: [
-                        r.label,
+                        name(r.label),
                         <Badge
                           label={mark}
                           tone={
@@ -205,6 +207,7 @@ function Provenance({ report, field }: { report: Report; field: string }) {
   ) : null;
 }
 function Overview({ report }: { report: Report }) {
+  const name = useCheckName();
   const t = useTranslations("portalDiligence"),
     f = useFormat(),
     rows = report.registries,
@@ -222,7 +225,7 @@ function Overview({ report }: { report: Report }) {
         <li key={x.code}>
           <div>
             <small>{t("report." + x.code.split(".")[0]!.replace("company_", ""))}</small>
-            <strong>{x.label}</strong>
+            <strong>{name(x.label)}</strong>
           </div>
           <Badge label={t("finding")} tone="warning" />
         </li>
@@ -256,15 +259,14 @@ function Overview({ report }: { report: Report }) {
           <>
             {list(factors.slice(0, 4))}
             {factors.length > 4 ? (
-              // Collapsible shadcn/ui вместо нативного `<details>` (голый треугольник ▶): подпись и стрелка меняются при раскрытии.
-              <Collapsible className="adata-more">
-                <CollapsibleTrigger className="adata-more-trigger">
+              // Как в прототипе (shared-views.js `reportOverview`): `<details class="adata-more">`, подпись меняется при раскрытии.
+              <details className="adata-more">
+                <summary>
                   <span>{t("report.showFindings", { count: f.number(factors.length) })}</span>
                   <span>{t("report.fewerFindings")}</span>
-                  <Icon name="caret-down" />
-                </CollapsibleTrigger>
-                <CollapsibleContent>{list(factors.slice(4))}</CollapsibleContent>
-              </Collapsible>
+                </summary>
+                {list(factors.slice(4))}
+              </details>
             ) : null}
           </>
         ) : (

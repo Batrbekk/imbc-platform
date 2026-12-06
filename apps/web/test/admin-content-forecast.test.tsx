@@ -202,11 +202,13 @@ it("P1-10: the SME keeps publication and attaches a PDF to the current publicati
   const { user } = renderRoute("/imbc/forecast", { locale: "en" });
   await user.click(await screen.findByRole("button", { name: en.expertPublication.pdf }));
   const panel = await screen.findByRole("dialog");
-  const choices = await within(panel).findAllByRole("button", { name: /Open forecast through 2031/ });
+  // Замечания владельца 06.12.2026 (SME-06): выпуски — варианты-радиокнопки одинаковой ширины, переход — «Продолжить».
+  const choices = await within(panel).findAllByRole("radio", { name: /Forecast through 2031/ });
   // The superseded release is not offered; the current one is marked as such.
   expect(choices).toHaveLength(1);
-  expect(choices[0]!.textContent).toContain(en.forecastAdmin.versionStates.current);
+  expect(choices[0]!.closest("label")!.textContent).toContain(en.forecastAdmin.versionStates.current);
   await user.click(choices[0]!);
+  await user.click(within(panel).getByRole("button", { name: en.expertPublication.continue }));
   await within(panel).findByText("PDF not attached");
   await user.upload(within(panel).getByLabelText("Add PDF Synthetic valves"), new File(["%PDF-1.4"], "synthetic-valves.pdf", { type: "application/pdf" }));
   await within(panel).findByText("synthetic-valves.pdf");
