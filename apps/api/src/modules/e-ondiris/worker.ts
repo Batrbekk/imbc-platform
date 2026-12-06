@@ -38,6 +38,8 @@ export interface EOndirisDailyResult {
   quarantined?: number;
   unavailable?: number;
   failed?: number;
+  /** Per-BIN walk: how many BINs were quarantined per `field/code` (codes only, never values; MAN-25). */
+  quarantineReasons?: Record<string, number>;
 }
 
 /**
@@ -144,10 +146,15 @@ export class EOndirisWorker {
     signal?: AbortSignal,
   ): Promise<EOndirisDailyResult> {
     const counts = { bins: 0, accepted: 0, changed: 0, rejected: 0, quarantined: 0, unavailable: 0, failed: 0 };
+    const quarantineReasons: Record<string, number> = {};
     try {
       for await (const result of walk(signal)) {
         counts.bins++;
-        if (result.kind === 'quarantined') counts.quarantined++;
+        if (result.kind === 'quarantined') {
+          counts.quarantined++;
+          for (const reason of new Set(result.issues.map((issue) => `${issue.field}/${issue.code}`)))
+            quarantineReasons[reason] = (quarantineReasons[reason] ?? 0) + 1;
+        }
         else if (result.kind === 'unavailable') counts.unavailable++;
         else
           try {
@@ -170,9 +177,10 @@ export class EOndirisWorker {
     const state = counts.bins > 0 && counts.unavailable === counts.bins ? 'unavailable' : 'processed';
     this.logger.log(
       `e-Ondiris daily copy: ${state}, bins=${counts.bins} accepted=${counts.accepted} changed=${counts.changed} ` +
-        `rejected=${counts.rejected} quarantined=${counts.quarantined} unavailable=${counts.unavailable} failed=${counts.failed}`,
+        `rejected=${counts.rejected} quarantined=${counts.quarantined} unavailable=${counts.unavailable} failed=${counts.failed}` +
+        (counts.quarantined > 0 ? ` reasons=${JSON.stringify(quarantineReasons)}` : ''),
     );
-    return { state, ...counts };
+    return { state, ...counts, ...(counts.quarantined > 0 ? { quarantineReasons } : {}) };
   }
 
   /**
