@@ -911,6 +911,13 @@
       "when": 1796011067317,
       "tag": "0129_forecast_live_names",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1796011068317,
+      "tag": "0130_registration_phone_name_source",
+      "breakpoints": true
     }
   ]
 }

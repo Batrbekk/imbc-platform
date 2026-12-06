@@ -744,7 +744,8 @@ describe.skipIf(!databaseUrl)('auth on real PostgreSQL', () => {
 
   const registrationBody = (bin = validBin()) => ({
     bin,
-    companyName: 'Integration manufacturer',
+    // MAN-01 (06.12.2026): телефон вместо названия.
+    phone: '+7 (700) 123-45-67',
     email: `${randomUUID()}@stage1.local`,
     heardAboutUs: 'Выставка',
     acceptPlatformTerms: true,

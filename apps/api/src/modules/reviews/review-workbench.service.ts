@@ -31,6 +31,7 @@ import {
   type ReviewEvidence,
 } from '../profiles/profile-review.service.js';
 import { readCatalogSection } from '../catalog/catalog-company-projector.js';
+import { manufacturerRegistrationInstalled } from '../profiles/organization-source-name.js';
 import { PROFILE_SECTION_HANDLERS, type SectionHandler } from '../profiles/section-handler.js';
 
 const decisionDto = (item: ReviewEvidence | undefined) =>
@@ -301,9 +302,23 @@ export class ReviewWorkbenchService {
     const organizationName = (
       await tx.execute<{ name: string }>(sql`select name from organizations where id=${graph.profile.organizationId}`)
     ).rows[0]!.name;
+    // MAN-01 (06.12.2026), section «Out of scope»: IMBC checks the applicant by calling the contacts — the phone and the
+    // «How did you hear about us?» answer of the application, for IMBC only (never operators or observers).
+    // NFR-06: before migration 0130 there is no application phone; the answer is read anyway.
+    const registration = (
+      (await manufacturerRegistrationInstalled(tx))
+        ? await tx.execute<{ phone: string | null; heardAboutUs: string | null }>(sql`
+            select r.phone,p.heard_about_us as "heardAboutUs" from manufacturer_profile p
+            left join manufacturer_registration r on r.organization_id=p.organization_id
+            where p.id=${graph.profile.id} and p.organization_id=${graph.profile.organizationId}`)
+        : await tx.execute<{ phone: string | null; heardAboutUs: string | null }>(sql`
+            select null::text as phone,p.heard_about_us as "heardAboutUs" from manufacturer_profile p
+            where p.id=${graph.profile.id} and p.organization_id=${graph.profile.organizationId}`)
+    ).rows[0] ?? { phone: null, heardAboutUs: null };
     return {
         profileId: graph.profile.id,
         organizationName,
+        registration: { phone: registration.phone, heardAboutUs: registration.heardAboutUs },
         profileStatus: graph.profile.status,
         hasPendingChanges: graph.assignment.submissionMode === 'verified_changes',
         sections: SECTION_KINDS.map((kind) => {

@@ -106,6 +106,33 @@ export const userAccounts = pgTable(
 );
 
 /**
+ * Не в DBML. Заявка самостоятельно зарегистрированного производителя (MAN-01, решение владельца 06.12.2026), одна
+ * строка на организацию. Отдельная таблица, а не колонки `organizations`/`user_accounts`: миграция только добавляет
+ * (NFR-06), прежняя версия приложения строк не пишет, и запись в эти общие таблицы не меняется.
+ * - `phone` — телефон из заявки в E.164 `+7XXXXXXXXXX`; IMBC перезванивает по нему для проверки (раздел «Вне объёма»),
+ *   а пустой телефон компании в профиле он предзаполняет (MAN-11). Профиль его не очищает. NULL — старая сборка формы.
+ * - `name_source` — откуда `organizations.name` (MAN-06, MAN-09): `registration` — временное (почта-логин или название
+ *   старой сборки формы; не БИН, его администратор не видит, ADM-06), `e_ondiris`, `adata` — из источника. Нет строки —
+ *   название до этой таблицы (миграция, импорт): источник его не заменяет.
+ */
+export const manufacturerRegistration = pgTable(
+  'manufacturer_registration',
+  {
+    organizationId: uuid('organization_id')
+      .primaryKey()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    phone: text('phone'),
+    nameSource: text('name_source').notNull().default('registration'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('manufacturer_registration_phone_ck', sql`${t.phone} is null or ${t.phone} ~ '^\\+7[0-9]{10}$'`),
+    check('manufacturer_registration_name_source_ck', sql`${t.nameSource} in ('registration','adata','e_ondiris')`),
+  ],
+);
+
+/**
  * Версия NDA платформы (DBML `nda_version`, FC-02, FC-03). Прежние версии остаются вместе с принятиями;
  * текущая — одна. Отступления от DBML: `published_by` допускает null — версию, загруженную релизом,
  * никто из администраторов не публиковал; `published_at` по умолчанию — момент вставки.

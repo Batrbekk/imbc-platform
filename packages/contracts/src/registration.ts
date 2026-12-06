@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LOCALES } from './enums.js';
+import { normalizeProfilePhone } from './profile-fields.js';
 
 /** Почта-логин: без пробелов по краям, в нижнем регистре, не длиннее 254 символов (GEN-01). */
 export const loginEmailSchema = z
@@ -44,14 +45,46 @@ export const personNameSchema = z
   .refine(isPersonNameAllowed, { message: PROHIBITED_CHARACTERS_ISSUE });
 
 /**
- * Саморегистрация производителя (MAN-01): название, БИН, почта компании, ответ «Как вы узнали о нас»,
- * два согласия (условия платформы, политика персональных данных) и принятие текущей версии NDA (FC-02).
- * Пароля в форме нет (AUTH-01); лишний ключ — отказ.
+ * Телефон заявки (MAN-01, решение владельца 06.12.2026): номер Казахстана, `+7` и ровно 10 цифр. Запись та же, что у
+ * телефона компании в профиле (MAN-11, MAN-15): `normalizeProfilePhone` убирает пробелы, скобки и дефисы маски
+ * `+7 (___) ___-__-__` и даёт E.164 (`+77001234567`); номер другой страны или другой длины — null.
+ */
+export function normalizeRegistrationPhone(value: string): string | null {
+  const phone = normalizeProfilePhone(value);
+  return phone !== null && /^\+7\d{10}$/.test(phone) ? phone : null;
+}
+
+/** Сообщение zod о неверном телефоне заявки — тот же код, что у телефона профиля. */
+export const REGISTRATION_PHONE_ISSUE = 'phone_format';
+
+export const registrationPhoneSchema = z
+  .string()
+  .trim()
+  .max(100)
+  .transform((value, ctx) => {
+    const phone = normalizeRegistrationPhone(value);
+    if (phone === null) {
+      ctx.addIssue({ code: 'custom', message: REGISTRATION_PHONE_ISSUE });
+      return z.NEVER;
+    }
+    return phone;
+  });
+
+/**
+ * Саморегистрация производителя (MAN-01, решение владельца 06.12.2026): БИН, телефон, почта компании, ответ
+ * «Как вы узнали о нас», два согласия (условия платформы, политика персональных данных) и принятие текущей версии
+ * NDA (FC-02). Пароля в форме нет (AUTH-01); лишний ключ — отказ.
+ *
+ * Названия в форме больше нет: его приносят источники при создании профиля — e-Ondiris, затем Adata (MAN-06,
+ * MAN-07, MAN-09). Совместимость со старой сборкой формы (NFR-06): `companyName` принимается, но не требуется
+ * (сервер берёт его временным названием организации); `phone` старая сборка не шлёт, поэтому на сервере он
+ * необязателен, а новая форма требует его сама.
  */
 export const registrationRequestSchema = z
   .object({
-    companyName: z.string().trim().min(2).max(300),
+    companyName: z.string().trim().min(2).max(300).optional(),
     bin: z.string().trim(),
+    phone: registrationPhoneSchema.optional(),
     email: identityLoginEmailSchema,
     heardAboutUs: z.string().trim().min(1).max(500),
     acceptPlatformTerms: z.literal(true),

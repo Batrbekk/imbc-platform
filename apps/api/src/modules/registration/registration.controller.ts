@@ -18,12 +18,13 @@ import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { parseResponse } from '../../common/response.js';
 import { DB, type Database } from '../../database/database.module.js';
 import { boundLockWaits, lockWaitExceeded } from '../../database/lock-waits.js';
-import { ndaVersion, organizations, userAccounts } from '../../database/schema/index.js';
+import { manufacturerRegistration, ndaVersion, organizations, userAccounts } from '../../database/schema/index.js';
 import { QUEUE } from '../../infra/infra.module.js';
 import { QUEUES } from '../../jobs/queues.js';
 import { Public } from '../auth/guards.js';
 import { IdentityProvisioningService, provisioningConflict } from '../auth/identity-provisioning.service.js';
 import { AuthRateLimitService } from '../auth/rate-limit.service.js';
+import { manufacturerRegistrationInstalled } from '../profiles/organization-source-name.js';
 import { recordAccountNdaAcceptance } from './nda-evidence.js';
 
 const ndaUnavailable = () =>
@@ -59,8 +60,9 @@ const binExists = () =>
   new ProblemException(409, 'bin_exists', 'Компания с этим БИН уже зарегистрирована', 'Обратитесь в IMBC');
 
 /**
- * Manufacturer registration, v1.4 MAN-01…03 / NOT-23. An exact BIN + login retry may resend an
- * unfinished initial invitation; it never creates consent, changes an account, or resets a migrated profile.
+ * Manufacturer registration, v1.4 MAN-01…03 / NOT-23 (owner's ruling 06.12.2026: BIN and phone, no legal name). An
+ * exact BIN + login retry may resend an unfinished initial invitation; it never creates consent, changes an account,
+ * or resets a migrated profile.
  */
 @ApiTags('registration')
 @Controller('v1/registrations')
@@ -149,9 +151,14 @@ export class RegistrationController {
           if (accepted?.versionNumber !== input.ndaVersion) throw ndaVersionChanged();
           if (!accepted.body.trim()) throw ndaUnavailable();
 
+          // MAN-01 (решение 06.12.2026), MAN-06: названия в форме нет. Временное название организации — почта-логин
+          // компании (MAN-05): её уже видят все, кому видно название (администратор — в списке аккаунтов, SME — в
+          // профиле), она уникальна и понятна сотруднику. Не БИН: администратор не видит БИН и данные профиля
+          // (ADM-06). Название из старой сборки формы (NFR-06) — тоже временное. Первое юридическое название из
+          // e-Ondiris или Adata заменяет его после создания профиля (organization-source-name.ts).
           const [org] = await tx
             .insert(organizations)
-            .values({ type: 'manufacturer', name: input.companyName, bin: bin.bin })
+            .values({ type: 'manufacturer', name: input.companyName ?? input.email, bin: bin.bin })
             .returning({ id: organizations.id });
           // Три согласия MAN-01 — одним временем; принятие NDA ждёт профиля у аккаунта (FC-02).
           const [account] = await tx
@@ -170,6 +177,12 @@ export class RegistrationController {
               registrationHeardAboutUs: input.heardAboutUs,
             })
             .returning();
+          // Телефон заявки (E.164 из контракта; старая сборка формы его не шлёт, NFR-06) и отметка временного
+          // названия (manufacturer_registration, миграция 0130). До миграции 0130 строки нет (NFR-06).
+          if (await manufacturerRegistrationInstalled(tx))
+            await tx
+              .insert(manufacturerRegistration)
+              .values({ organizationId: org!.id, phone: input.phone ?? null, nameSource: 'registration' });
           const consent = await recordAccountNdaAcceptance(tx, {
             accountId: account!.id,
             organizationId: org!.id,

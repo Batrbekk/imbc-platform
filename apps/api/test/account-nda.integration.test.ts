@@ -527,8 +527,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         ],
       });
       const body = {
-        companyName: 'Synthetic registration',
         bin: bin(),
+        phone: '+7 (700) 123-45-67',
         email: `${randomUUID()}@nda.local`,
         locale: 'en',
         heardAboutUs: 'Synthetic test',
