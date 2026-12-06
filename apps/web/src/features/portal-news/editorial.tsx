@@ -470,6 +470,8 @@ function NewsEditor({ user, initial, close }: { user: Me["user"]; initial: Modal
                   name="profileId"
                   ariaLabel={t("company")}
                   fieldPopover
+                  // B-34: «Без привязки» — сброс связи, не совпадение; пустой поиск называет себя.
+                  notFound={cq.trim() && choices.isSuccess && !choices.data.length ? t("noCompanies") : undefined}
                   value={p.profileId ?? ""}
                   options={[
                     { value: "", label: t("notSelected") },

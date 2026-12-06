@@ -49,6 +49,8 @@ export function ContactsForm({
   const t = useTranslations("profileEditor"),
     w = useTranslations("manufacturerProfileWorkspace"),
     ui = useTranslations("portal.ui");
+  // B-30: частые должности контакта на языке интерфейса — подсказки поля «Должность».
+  const positions = Object.values(t.raw("positionSuggestions") as Record<string, string>);
   const fieldId = useProfileFieldId(),
     id = useId(),
     small = useSmallScreen(),
@@ -301,6 +303,7 @@ export function ContactsForm({
                   errors={currentErrors}
                   type={key === "phone" ? "tel" : key === "email" ? "email" : "text"}
                   hint={key === "phone" && editable ? t("phoneHint") : undefined}
+                  suggestions={key === "position" ? positions : undefined}
                   onChange={(text) => patch({ [key]: text })}
                 />
               ))}
