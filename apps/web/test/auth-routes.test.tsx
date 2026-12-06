@@ -94,8 +94,8 @@ async function fillRegistration(
   user: ReturnType<typeof renderRoute>["user"],
   { email = "owner@company.local", skip, ndaVersion = 1 }: { email?: string; skip?: Omitted; ndaVersion?: number } = {},
 ) {
-  await user.type(await screen.findByLabelText(kk.register.companyName), "ТОО Тест");
-  await user.type(screen.getByLabelText(kk.register.bin), BIN);
+  await user.type(await screen.findByLabelText(kk.register.bin), BIN);
+  await user.type(screen.getByLabelText(kk.register.phone), "+77001234567");
   await user.type(screen.getByLabelText(kk.register.email), email);
   if (skip !== "heard") await user.type(screen.getByLabelText(kk.register.heardAboutUs), "Выставка");
   if (skip !== "platform") await user.click(screen.getByRole("checkbox", { name: kk.register.acceptPlatformTerms }));
@@ -619,15 +619,17 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     }
   });
 
-  it("тело запроса — ровно восемь полей, без acceptTerms и пароля, ndaVersion из API", async () => {
+  it("тело запроса — ровно восемь полей: телефон в E.164 вместо названия, без acceptTerms и пароля, ndaVersion из API (MAN-01, 06.12.2026)", async () => {
     const api = stubApi({
       ...terms(3),
       "POST /api/v1/registrations": { status: 202, body: { status: "password_email_queued" } },
     });
     const { user } = renderRoute("/register");
 
-    await user.type(await screen.findByLabelText(kk.register.companyName), "  ТОО Тест ");
-    await user.type(screen.getByLabelText(kk.register.bin), BIN);
+    // Названия в форме нет: его приносят e-Ondiris и Adata при создании профиля (MAN-06).
+    expect(screen.queryByLabelText(/атауы/)).toBeNull();
+    await user.type(await screen.findByLabelText(kk.register.bin), BIN);
+    await user.type(screen.getByLabelText(kk.register.phone), "8 700 123 45 67");
     await user.type(screen.getByLabelText(kk.register.email), "owner@company.local");
     await user.type(screen.getByLabelText(kk.register.heardAboutUs), " Выставка ");
     await user.click(screen.getByRole("checkbox", { name: kk.register.acceptPlatformTerms }));
@@ -640,8 +642,8 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     expect(posts).toHaveLength(1);
     const body = JSON.parse(String(posts[0]?.[1]?.body)) as Record<string, unknown>;
     expect(body).toStrictEqual({
-      companyName: "ТОО Тест",
       bin: BIN,
+      phone: "+77001234567",
       email: "owner@company.local",
       heardAboutUs: "Выставка",
       acceptPlatformTerms: true,
@@ -717,7 +719,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     expect(describedBy(nda)).toContain(kk.register.errors.nda_version_changed);
     await waitFor(() => expect(document.activeElement).toBe(nda));
     // Остальное, что человек ввёл и отметил, на месте.
-    expect((screen.getByLabelText(kk.register.companyName) as HTMLInputElement).value).toBe("ТОО Тест");
+    expect((screen.getByLabelText(kk.register.phone) as HTMLInputElement).value).toBe("+7 (700) 123-45-67");
     expect((screen.getByLabelText(kk.register.heardAboutUs) as HTMLInputElement).value).toBe("Выставка");
     for (const name of [kk.register.acceptPlatformTerms, kk.register.acceptPersonalData])
       expect((screen.getByRole("checkbox", { name }) as HTMLInputElement).checked, name).toBe(true);
@@ -743,7 +745,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
           : Response.json({ nda: { version: 1, body: "NDA body" } }),
     });
     const { user } = renderRoute("/register");
-    await user.type(await screen.findByLabelText(kk.register.companyName), "ТОО Тест");
+    await user.type(await screen.findByLabelText(kk.register.phone), "+77001234567");
     await user.click(await screen.findByRole("checkbox", { name: ndaLabel(kk) }));
 
     unpublished = true;
@@ -754,7 +756,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
       expect(screen.queryByRole("checkbox", { name: ndaLabel(kk) })).toBeNull();
       expect(submitButton().disabled).toBe(true);
       expect(describedBy(submitButton())).toContain(kk.register.ndaUnavailable);
-      expect((screen.getByLabelText(kk.register.companyName) as HTMLInputElement).value).toBe("ТОО Тест");
+      expect((screen.getByLabelText(kk.register.phone) as HTMLInputElement).value).toBe("+7 (700) 123-45-67");
     } finally {
       focusManager.setFocused(undefined);
     }
@@ -780,7 +782,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
       },
     });
     const { user } = renderRoute("/register");
-    await user.type(await screen.findByLabelText(kk.register.companyName), "ТОО Тест");
+    await user.type(await screen.findByLabelText(kk.register.phone), "+77001234567");
 
     expect(await screen.findByText(kk.register.termsLoadError)).toBeTruthy();
     // Кнопка «Повторить» — под текстом, а не в AlertAction: у того справа 4,5rem, на 390 px кнопка легла бы на текст.
@@ -796,7 +798,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     expect(screen.queryByText(kk.register.termsLoadError)).toBeNull();
     expect((screen.getByRole("button", { name: kk.register.submit }) as HTMLButtonElement).disabled).toBe(false);
     // Повтор загрузки не стирает введённое.
-    expect((screen.getByLabelText(kk.register.companyName) as HTMLInputElement).value).toBe("ТОО Тест");
+    expect((screen.getByLabelText(kk.register.phone) as HTMLInputElement).value).toBe("+7 (700) 123-45-67");
   });
 
   it("отметка «Заглушка» есть тогда и только тогда, когда текст начинается с маркера временного текста (FC-02)", async () => {
@@ -942,9 +944,9 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(kk.register.heardAboutUs)));
 
     // Несколько ошибок — фокус на первой по порядку полей.
-    await user.clear(screen.getByLabelText(kk.register.companyName));
+    await user.clear(screen.getByLabelText(kk.register.phone));
     await user.click(submitButton());
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(kk.register.companyName)));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(kk.register.phone)));
     expect(filledAlerts()).toHaveLength(2);
     cleanup();
 
@@ -954,6 +956,51 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
 
     expect(await screen.findByText(kk.register.errors.bin_exists)).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(kk.register.bin)));
+  });
+
+  it("телефон: маска профиля +7 (___) ___-__-__, tel/autocomplete, пусто и не 10 цифр — ошибка под полем на трёх языках (MAN-01, 06.12.2026)", async () => {
+    for (const [locale, messages] of [
+      ["kk", kk],
+      ["ru", ru],
+      ["en", en],
+    ] as const) {
+      const api = stubApi(terms());
+      const { user } = renderRoute("/register", { locale });
+      const phone = (await screen.findByLabelText(messages.register.phone)) as HTMLInputElement;
+      expect(phone.type, locale).toBe("tel");
+      expect(phone.autocomplete, locale).toBe("tel");
+      expect(phone.inputMode, locale).toBe("tel");
+      expect(phone.placeholder, locale).toBe("+7 (___) ___-__-__");
+      expect(describedBy(phone), locale).toContain(messages.register.phoneHint);
+      await screen.findByRole("checkbox", { name: ndaLabel(messages) });
+
+      // Пустой телефон — «укажите телефон».
+      await user.click(screen.getByRole("button", { name: messages.register.submit }));
+      expect(await screen.findByText(messages.register.errors.phone_required), locale).toBeTruthy();
+      expect(phone.getAttribute("aria-invalid"), locale).toBe("true");
+      expect(describedBy(phone), locale).toContain(messages.register.errors.phone_required);
+
+      // Маска при вводе: 8 и 7 — код +7; лишние цифры не входят.
+      await user.type(phone, "8700123456789");
+      expect(phone.value, locale).toBe("+7 (700) 123-45-67");
+      expect(phone.getAttribute("aria-invalid"), locale).toBeNull();
+
+      // Девять цифр после +7 — ошибка формата под полем, заявка не уходит.
+      await user.clear(phone);
+      await user.type(phone, "+7700123456");
+      expect(phone.value, locale).toBe("+7 (700) 123-45-6");
+      await user.click(screen.getByRole("button", { name: messages.register.submit }));
+      expect(await screen.findByText(messages.register.errors.phone_format), locale).toBeTruthy();
+      expect(describedBy(phone), locale).toContain(messages.register.errors.phone_format);
+
+      // Номер другой страны маска не трогает, но заявка требует +7 и 10 цифр.
+      await user.clear(phone);
+      await user.type(phone, "+998901234567");
+      await user.click(screen.getByRole("button", { name: messages.register.submit }));
+      expect(await screen.findByText(messages.register.errors.phone_format), locale).toBeTruthy();
+      expect(registrationPosts(api), locale).toHaveLength(0);
+      cleanup();
+    }
   });
 
   it("две отправки формы подряд, пока первая в пути, — одна заявка", async () => {
@@ -1006,8 +1053,8 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
     expect(screen.getByLabelText(kk.register.bin).getAttribute("aria-invalid")).toBe("true");
     const [, init] = registrationPosts(api)[0] ?? [];
     expect(JSON.parse(String(init?.body))).toEqual({
-      companyName: "ТОО Тест",
       bin: BIN,
+      phone: "+77001234567",
       email: "owner@company.local",
       heardAboutUs: "Выставка",
       acceptPlatformTerms: true,
@@ -1016,7 +1063,7 @@ describe("регистрация производителя (MAN-01, MAN-02, FC-
       locale: "kk",
     });
     // Неудачная отправка не стирает введённое и отмеченное.
-    expect((screen.getByLabelText(kk.register.companyName) as HTMLInputElement).value).toBe("ТОО Тест");
+    expect((screen.getByLabelText(kk.register.phone) as HTMLInputElement).value).toBe("+7 (700) 123-45-67");
     expect((screen.getByRole("checkbox", { name: ndaLabel(kk) }) as HTMLInputElement).checked).toBe(true);
   });
 

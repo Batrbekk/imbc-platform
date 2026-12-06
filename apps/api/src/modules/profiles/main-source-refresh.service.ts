@@ -16,6 +16,7 @@ import * as schema from '../../database/schema/index.js';
 import { mainSourceRefreshOutbox } from '../../database/schema/main-source-ownership.js';
 import { captureRevisionFileVersions } from '../files/revision-file-snapshot.js';
 import { applyMainSourcePlan, planMainSource } from './main-source-materializer.js';
+import { syncOrganizationSourceName } from './organization-source-name.js';
 import { ownRevisions, ownSections, selectedRevision } from './profile-store.js';
 import { copyRevisionContent, revisionContent } from './revision-copy.js';
 import type { SectionContext, SectionHandler } from './section-handler.js';
@@ -54,6 +55,20 @@ export class MainSourceRefreshService {
   }
 
   async applyProfile(profileId: string): Promise<'applied' | 'unchanged' | 'deferred' | 'not_requested'> {
+    const result = await this.applyProfileOnce(profileId);
+    // MAN-01 (06.12.2026), MAN-06: the committed Adata read may carry the first legal name of a self-registered
+    // organisation. Its own short transaction, after the COW commit (organization-source-name.ts).
+    if (result !== 'not_requested') {
+      const { rows } = await this.pool.query<{ organizationId: string }>(
+        'select organization_id as "organizationId" from manufacturer_profile where id=$1',
+        [profileId],
+      );
+      if (rows[0]) await syncOrganizationSourceName(this.pool, this.audit, rows[0].organizationId);
+    }
+    return result;
+  }
+
+  private async applyProfileOnce(profileId: string): Promise<'applied' | 'unchanged' | 'deferred' | 'not_requested'> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
