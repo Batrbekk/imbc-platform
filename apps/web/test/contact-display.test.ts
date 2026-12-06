@@ -9,7 +9,7 @@ const merged = "Synthetic Person, Manager,  , Second Synthetic, Senior tender sp
 
 describe("contact display (A-11, P1-№7)", () => {
   it("drops parse tails without touching real names", () => {
-    expect(cleanContactText("Madina, mob")).toBe("Madina");
+    expect(cleanContactText("Ivan, mob")).toBe("Ivan");
     expect(cleanContactText("Айгерим, тел.: ")).toBe("Айгерим");
     expect(cleanContactText("Сотникова Анна")).toBe("Сотникова Анна");
     expect(cleanContactText("Next Telman")).toBe("Next Telman");
