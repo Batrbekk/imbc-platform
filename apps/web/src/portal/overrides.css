@@ -642,3 +642,6 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .portal-combobox-content { display: flex; flex-direction: column; }
 .portal-combobox-content > * { flex: none; }
 .portal-combobox-content > [data-slot="combobox-list"] { flex: 0 1 auto; min-height: 0; max-height: 260px; }
+/* C-32 (SYS-05): у кнопки фильтра в тулбаре списка нет своего крестика (снимается чипом или «Сбросить»), поэтому
+ * место под крестик справа не резервируется; выбранное состояние (рамка, фон) остаётся. */
+.filter-control[data-filter-active="true"]:not(:has(> .filter-clear)) > .filter-selection-trigger { padding-right: 12px; }

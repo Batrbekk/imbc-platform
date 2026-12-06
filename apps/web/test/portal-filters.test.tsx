@@ -128,7 +128,8 @@ describe("Filter (F.filter, drawFacet) и FilterChips (F.chips)", () => {
     expect(control.getAttribute("data-filter-active")).toBe("true");
     expect(control.querySelector(".filter-selection-label")?.textContent).toBe("Бета");
     expect(control.querySelector("button.filter-selection-trigger")?.getAttribute("aria-label")).toBe("Регион: Бета");
-    expect(control.querySelector(".filter-clear")?.getAttribute("aria-label")).toBe("Сбросить фильтр: Регион");
+    // C-32 (пакет №2): в тулбаре списка у кнопки нет своего крестика — значение снимает его чип или «Сбросить».
+    expect(control.querySelector(".filter-clear")).toBeNull();
     expect(document.querySelector("button.selected-chip")?.textContent).toBe("Бета");
     await user.click(within(pop).getByRole("checkbox", { name: "Гамма" }));
     expect(control.querySelector(".filter-selection-label")?.textContent).toBe("Регион");
@@ -376,9 +377,10 @@ describe("FilterChoice (F.filterChoice)", () => {
       />
     );
   }
-  it("кнопка с сводкой, выбор, очистка", async () => {
+  it("кнопка с сводкой, выбор, очистка крестиком в форме диалога", async () => {
     const user = userEvent.setup();
-    render(intl(<Wrapper />));
+    // C-32: крестик на кнопке остаётся только в формах диалогов, где нет чипов.
+    render(intl(<section role="dialog"><Wrapper /></section>));
     const trigger = document.getElementById("status") as HTMLElement;
     expect(trigger.className).toBe("filter-btn filter-selection-trigger");
     expect(trigger.getAttribute("data-fa")).toBe("choice-open");
@@ -427,7 +429,9 @@ describe("PeriodFilter (F.period) и InlineReset (F.inlineReset)", () => {
     expect(document.querySelector(".filter-control")?.getAttribute("data-filter-active")).toBe("true");
     expect(document.querySelector(".filter-selection-label")?.textContent).toBe("05.03.2026 — 01.04.2026");
     expect(document.querySelector("button.selected-chip")?.textContent).toBe("05.03.2026 — 01.04.2026");
-    await user.click(document.querySelector(".filter-clear") as HTMLElement);
+    // C-32: в тулбаре период снимает его чип, у кнопки крестика нет.
+    expect(document.querySelector(".filter-clear")).toBeNull();
+    await user.click(document.querySelector("button.selected-chip") as HTMLElement);
     expect(document.querySelector(".filter-control")?.getAttribute("data-filter-active")).toBe("false");
     expect(document.querySelector("button.selected-chip")).toBeNull();
   });
