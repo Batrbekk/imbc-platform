@@ -265,6 +265,32 @@ describe('e-Ondiris registry-front connector (EXT-02, MAN-25)', () => {
     expect(JSON.stringify(result.capture)).not.toContain('Synthetic exclusion reason');
   });
 
+  it('owner decision 06.12.2026: several products under one registration number are separate records', async () => {
+    // registry-front for an example company: 91 rows, 18 registration numbers (groups of 1–9).
+    const sizes = [1, 1, 3, 4, 4, 4, 4, 5, 5, 5, 6, 6, 6, 6, 7, 7, 8, 9];
+    const rows = sizes.flatMap((size, group) =>
+      Array.from({ length: size }, (_, item) =>
+        row(group * 10 + item, { registration_number: String(5000 + group), product_name: `Product ${group}-${item}` }),
+      ),
+    );
+    const { fetch } = paged(rows);
+    const result = await connector(fetch).pull(BIN);
+    if (result.kind !== 'received') throw new Error('expected capture');
+    expect(result.capture.records).toHaveLength(91);
+    expect(new Set(result.capture.records.map((r) => r.facts.registrationNumber)).size).toBe(18);
+    // Same registration + TN VED + name (whitespace collapsed, case kept) with other facts is a conflict.
+    const conflict = paged([
+      row(0),
+      row(1, { registration_number: '1000', product_name: ' Synthetic   product 0 ', dvc_percent: '1' }),
+    ]);
+    expect(await connector(conflict.fetch).pull(BIN)).toMatchObject({
+      kind: 'quarantined',
+      issues: [{ row: 1, field: 'registration_number', code: 'conflicting_registration' }],
+    });
+    const otherCase = paged([row(0), row(1, { registration_number: '1000', product_name: 'SYNTHETIC PRODUCT 0' })]);
+    expect((await connector(otherCase.fetch).pull(BIN)).kind).toBe('received');
+  });
+
   it('refuses the real registry host under the test runner unless fetch is stubbed', () => {
     expect(() => new EOndirisRegistryFrontConnector()).toThrow(/test runner/);
     expect(
