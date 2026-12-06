@@ -338,4 +338,27 @@ describe("technical requirements administration", () => {
     expect(screen.queryByRole("link", { name: en.technicalRequirementsAdmin.title })).toBeNull();
     expect(calls.mock.calls.some(([url]) => String(url).includes(api))).toBe(false);
   });
+
+  it("C-46: shows a neutral loading state for the commodity group until the dictionary answers, then its name", async () => {
+    const t = ru.technicalRequirementsAdmin;
+    let release!: () => void;
+    const answered = new Promise<void>((resolve) => (release = resolve));
+    stubApi({
+      "GET /api/auth/me": { body: { ...session, user: { ...session.user, locale: "ru" } } },
+      [`GET ${dictionary}`]: async () => {
+        await answered;
+        return Response.json(choices);
+      },
+      [`GET ${api}`]: () => Response.json(list(initial)),
+      [`GET ${api}/${initial.id}`]: () => Response.json(detail(initial, [str])),
+    });
+    renderRoute(`${route}/${initial.id}`, { locale: "ru" });
+    await waitFor(() => expect(document.querySelectorAll("[data-group-loading]").length).toBeGreaterThan(0), { timeout: 5000 });
+    expect(screen.queryByText(t.unknownGroup)).toBeNull();
+    expect(screen.getAllByText(t.groupLoading).length).toBeGreaterThan(0);
+    release();
+    await waitFor(() => expect(document.querySelector("[data-group-loading]")).toBeNull());
+    expect(screen.getAllByText("Synthetic commodity group").length).toBeGreaterThan(0);
+    expect(screen.queryByText(t.unknownGroup)).toBeNull();
+  }, 15000);
 });

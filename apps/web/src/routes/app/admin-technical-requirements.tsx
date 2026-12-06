@@ -72,6 +72,19 @@ export function Component() {
   );
 }
 
+/** Название группы продукта; пока справочник групп не загружен — нейтральная заготовка, не «недоступна» (C-46, W-11). */
+function GroupName({ id, groupById }: { id: string; groupById: Map<string, string> | undefined }) {
+  const t = useTranslations("technicalRequirementsAdmin");
+  if (!groupById)
+    return (
+      <span data-group-loading="">
+        <span aria-hidden="true" data-slot="skeleton" className="inline-block h-3 w-24 animate-pulse rounded-md bg-muted align-middle" />
+        <span className="sr-only">{t("groupLoading")}</span>
+      </span>
+    );
+  return <>{groupById.get(id) ?? t("unknownGroup")}</>;
+}
+
 function Loading() {
   const t = useTranslations("technicalRequirementsAdmin");
   return (
@@ -154,7 +167,12 @@ function Workspace({ reviewer }: { reviewer: Reviewer }) {
   }
   if (products.isError && !products.isFetchNextPageError) return <Failure error={products.error} refresh={refresh} />;
   if (!products.data || (products.fetchStatus !== "idle" && !products.isFetchingNextPage)) return <Loading />;
-  const groupById = new Map((groups.data ?? []).map((group) => [group.id, group.name]));
+  // До ответа справочника групп карта не задана: подпись — загрузка; «недоступна» — по готовому списку или отказу (C-46).
+  const groupById = groups.isSuccess
+    ? new Map(groups.data.map((group) => [group.id, group.name]))
+    : groups.isError
+      ? new Map<string, string>()
+      : undefined;
   const rows = [
     ...new Map(products.data.pages.flatMap((page) => page.items).map((product) => [product.id, product])).values(),
   ];
@@ -198,7 +216,7 @@ function Workspace({ reviewer }: { reviewer: Reviewer }) {
                     <span className="min-w-0 space-y-1">
                       <span className="block font-medium [overflow-wrap:anywhere]">{product.productLabel}</span>
                       <span className="block text-xs text-muted-foreground">
-                        {groupById.get(product.commodityGroupId) ?? t("unknownGroup")}
+                        <GroupName id={product.commodityGroupId} groupById={groupById} />
                       </span>
                       <span className="flex flex-wrap gap-1">
                         {kinds.map((kind) =>
@@ -276,7 +294,7 @@ function Detail({
   reviewer: Reviewer;
   id: string;
   edit(editor: Editor): void;
-  groupById: Map<string, string>;
+  groupById: Map<string, string> | undefined;
   loseAuthority(error: unknown): void;
 }) {
   const t = useTranslations("technicalRequirementsAdmin");
@@ -324,7 +342,9 @@ function Detail({
         >
           {t("closeProduct")}
         </Link>
-        <CardDescription>{groupById.get(product.commodityGroupId) ?? t("unknownGroup")}</CardDescription>
+        <CardDescription>
+          <GroupName id={product.commodityGroupId} groupById={groupById} />
+        </CardDescription>
         <CardTitle className="text-lg [overflow-wrap:anywhere]">{product.productLabel}</CardTitle>
         {product.retiredAt ? (
           <Badge variant="secondary">{t("retiredOn", { date: format.dateTime(product.retiredAt) })}</Badge>

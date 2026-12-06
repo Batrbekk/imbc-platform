@@ -1330,6 +1330,7 @@
     "pickGroup": "Choose a commodity group",
     "noGroups": "There are no active commodity groups to choose from.",
     "unknownGroup": "Commodity group unavailable",
+    "groupLoading": "Loading the commodity group…",
     "noProducts": "No products have been added.",
     "moreProducts": "Show more products",
     "pickProduct": "Select a product to view its documents and history.",
