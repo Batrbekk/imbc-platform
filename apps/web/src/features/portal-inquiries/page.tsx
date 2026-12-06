@@ -41,9 +41,11 @@ function filtersAt(params: URLSearchParams): FilterModel {
     counterparty: ["imbc", "manufacturer", "operator"].includes(params.get("counterparty") ?? "")
       ? params.get("counterparty")!
       : "",
-    status: params
+    // A-38: an old link with the retired third state means «Ожидает ответа».
+    status: [...new Set(params
       .getAll("status")
-      .filter((s) => s === "open" || s === "received_reply" || s === "closed_without_reply"),
+      .map((s) => (s === "closed_without_reply" ? "open" : s))
+      .filter((s) => s === "open" || s === "received_reply"))],
     author: params.getAll("author").slice(0, 50),
     type: params.getAll("type").filter((s) => s === "operators" || s === "manufacturers" || s === "diligence"),
     anonymous: params.get("anonymous") === "true",

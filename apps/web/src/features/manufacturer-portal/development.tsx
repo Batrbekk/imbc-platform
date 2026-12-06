@@ -1,7 +1,5 @@
 import {
   manufacturerPortalSchema,
-  AGAR_ASSESSMENT_STATUS_HEADER,
-  ownAgarAssessmentStatusListSchema,
   profileFreshnessHistorySchema,
   SECTION_KINDS,
   type AgarVerifiedProductChoice,
@@ -34,11 +32,11 @@ import { Property } from "@/portal/ui/property";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { agarRecordsKey, developmentKey, readAgarRecords } from "./agar-records";
 import "./manufacturer-portal.css";
 
 const scope = (v: ManufacturerPortal) => ({ expectedAccountId: v.accountId, expectedOrganizationId: v.organizationId });
-const key = (v: ManufacturerPortal) =>
-  ["manufacturer-development", v.accountId, v.organizationId, v.profileId] as const;
+const key = developmentKey;
 async function fresh(v: ManufacturerPortal, signal: AbortSignal) {
   const current = manufacturerPortalSchema.parse(await api("/v1/profiles/own/portal", { signal, passive: true }));
   if (
@@ -128,18 +126,8 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
       }),
   });
   const records = useQuery({
-    queryKey: [...key(v), "records", offset],
-    queryFn: async ({ signal }) => {
-      const result = ownAgarAssessmentStatusListSchema.parse(
-        await api("/v1/profiles/own/agar-cdp-statuses?offset=" + offset + "&limit=25", {
-          signal,
-          passive: true,
-          headers: { [AGAR_ASSESSMENT_STATUS_HEADER]: "1" },
-        }),
-      );
-      if (result.profileId !== v.profileId || result.offset !== offset) throw new ApiError(403, "forbidden", "");
-      return result;
-    },
+    queryKey: agarRecordsKey(v, offset),
+    queryFn: ({ signal }) => readAgarRecords(v, offset, signal),
   });
   useLiveRefresh(true, WORKFLOW_REFRESH_MS, async () => {
     await Promise.all([

@@ -22,6 +22,18 @@ describe('ADM-01: administrator operations start page',()=>{
  expect(api.mock.calls.some(([p])=>String(p).includes('adata.'))).toBe(false);
  });
 });
+it('B-20: each critical event names its initiator or says it is not determined, the time on its own line',async()=>{
+ const now='2026-11-12T10:00:00.000Z',id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const data={asOf:now,metrics:{activeUsers:1,activeRoles:1,userOrganizations:1,organizations:1,activeKeys:0,events24h:2},
+ integrations:[{provider:'adata',state:'unobserved',observedAt:null},{provider:'e_ondiris',state:'unobserved',observedAt:null}],
+ critical:[{id:id(31),at:now,kind:'denied',actorLabel:'Synthetic Admin'},{id:id(32),at:now,kind:'denied',actorLabel:null}]};
+ stubApi({'GET /api/auth/me':{body:{user,gates:{responsibility:true,mfa:true}}},'GET /api/v1/admin/portal/overview':{body:data},'GET /api/v1/notifications/badge':{body:{unread:0}}});
+ renderRoute('/admin/overview',{locale:'en'});
+ const lines=await screen.findAllByRole('link',{name:'Access denied'});
+ const text=lines.map((link)=>link.closest('.admin-line')?.textContent??'');
+ expect(text[0]).toContain('Synthetic Admin');
+ expect(text[1]).toContain('Initiator not determined');
+});
 it('deactivates a company from the shared catalogue with the displayed registry version and lists it for restoration (ADM-03, delta v1.4)',async()=>{
  const id='00000000-0000-4000-9000-000000000212',name='Synthetic Components',stamp='2026-11-10T00:00:00.000Z';
  let archived=false;const writes:unknown[]=[];

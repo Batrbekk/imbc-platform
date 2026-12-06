@@ -66,7 +66,7 @@ export function InquiryFilters({
           <Filter
             id="ra:status"
             label={t("status")}
-            options={["open", "received_reply", "closed_without_reply"].map((s) => ({ value: s, label: t(s) }))}
+            options={["open", "received_reply"].map((s) => ({ value: s, label: t(s) }))}
             value={f.status}
             onChange={(v) => patch({ status: v.map(String) })}
           />

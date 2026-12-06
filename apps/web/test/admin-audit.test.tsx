@@ -43,9 +43,12 @@ describe("Administrator audit log (ADM-06, AUD-03)", () => {
     expect(document.querySelector("[data-audit-kpi]")).toBeNull();
     await user.click(within(table).getByRole("button", { name: "User blocked" }));
     const sheet = await screen.findByRole("dialog", { name: "Event details" });
-    await waitFor(() => expect(sheet.querySelectorAll("pre.admin-diff")).toHaveLength(2));
-    expect(sheet.querySelectorAll("pre.admin-diff")[0]!.textContent).toContain('"active"');
-    expect(sheet.querySelectorAll("pre.admin-diff")[1]!.textContent).toContain('"blocked"');
+    // A-23 (ADM-12): localized field names and values, never the raw JSON of the event.
+    await waitFor(() => expect(sheet.querySelectorAll("[data-audit-side]")).toHaveLength(2));
+    expect(sheet.querySelector('[data-audit-side="before"]')!.textContent).toContain("State: Active");
+    expect(sheet.querySelector('[data-audit-side="after"]')!.textContent).toContain("State: Blocked");
+    expect(sheet.querySelector("pre")).toBeNull();
+    expect(sheet.textContent).not.toContain('"state"');
     expect(
       api.mock.calls
         .filter(([url]) => String(url).startsWith(base))
@@ -104,5 +107,34 @@ describe("Administrator audit log (ADM-06, AUD-03)", () => {
     expect(api.mock.calls.find(([url]) => String(url).startsWith(base + "?"))![0]).not.toContain("event=");
     await waitFor(() => expect(document.querySelector("[data-card-key]")).toBeTruthy());
     expect(screen.queryByRole("button", { name: "CSV жүктеп алу" })).toBeNull();
+  });
+
+  it("A-23, A-19: a creation names its stored fields and explains the missing «До»; an older event without values or IP says so", async () => {
+    const created = { ...entry, action: "organization.created", object: { type: "organization", id: lpsId(5), name: "Demo Org" }, ip: null };
+    stubApi({
+      ...routes,
+      ["GET " + base]: { body: { ...page, items: [created] } },
+      ["GET " + base + "/" + id]: { body: { ...created, changes: [], before: null, after: { type: "observer", isMajorOperator: false } } },
+    });
+    const { user } = renderRoute("/admin/audit", { locale: "ru" });
+    const table = await screen.findByRole("table");
+    await user.click(within(table).getAllByRole("button")[0]!);
+    const sheet = await screen.findByRole("dialog");
+    await waitFor(() => expect(sheet.querySelector('[data-audit-side="after"]')).toBeTruthy());
+    expect(sheet.querySelector('[data-audit-side="after"]')!.textContent).toContain("Тип организации: Наблюдатель");
+    expect(sheet.querySelector('[data-audit-side="after"]')!.textContent).toContain("Основной Оператор: Нет");
+    expect(sheet.querySelector('[data-audit-side="before"]')!.textContent).toContain("До создания записи не было.");
+    expect(sheet.textContent).not.toContain("isMajorOperator");
+    expect(sheet.textContent).toContain("Не записан");
+  });
+
+  it("A-23: an event that stored no values says so instead of two empty blocks", async () => {
+    stubApi({ ...routes, ["GET " + base + "/" + id]: { body: { ...entry, action: "news.updated", changes: [], before: null, after: null } } });
+    const { user } = renderRoute("/admin/audit", { locale: "en" });
+    const table = await screen.findByRole("table");
+    await user.click(within(table).getAllByRole("button")[0]!);
+    const sheet = await screen.findByRole("dialog");
+    await waitFor(() => expect(sheet.querySelector("[data-audit-sides-missing]")).toBeTruthy());
+    expect(sheet.querySelector("[data-audit-sides-missing]")!.textContent).toBe("Values before and after were not recorded for this event.");
   });
 });

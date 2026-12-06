@@ -187,14 +187,12 @@ function Journal({ me }: { me: Me }) {
   const badge = (v: SmeDiligenceRun) => {
     const state = v.risk === "green" ? "low" : v.risk === "amber" ? "medium" : v.risk === "red" ? "high" : null;
     const label = state ? t(state) : v.state === "succeeded" ? t("unknown") : t(v.state);
-    // The column is narrow: a long state ("Проверка не выполнена") is cut with an ellipsis, the full text is the tooltip.
+    // A-12 (SME-04): the status reads in full on one line (Badge nowrap, Hug); the column is sized for the longest one.
     return (
-      <span className="inline-flex max-w-full" title={label}>
-        <Badge
-          label={label}
-          tone={state === "low" ? "success" : state === "medium" ? "warning" : state === "high" ? "danger" : "neutral"}
-        />
-      </span>
+      <Badge
+        label={label}
+        tone={state === "low" ? "success" : state === "medium" ? "warning" : state === "high" ? "danger" : "neutral"}
+      />
     );
   };
   const menu = (v: SmeDiligenceRun) => (
@@ -282,7 +280,8 @@ function Journal({ me }: { me: Me }) {
         <div className="sme-kpis">
           {(
             [
-              ["totalDD", "reports", "files"],
+              // A-10 (M-05.1): the KPI counts completed checks of the whole journal, not the rows of the filtered table.
+              ["checks", "reports", "files"],
               ["lowRisk", "lowRisk", "shield-check"],
               ["otherRisk", "otherRisk", "warning-circle"],
               ["fromOperators", "pendingRequests", "tray"],
@@ -296,6 +295,7 @@ function Journal({ me }: { me: Me }) {
                 </span>
               </span>
               <strong className="kpi-value tabular-nums" data-journal-stat={n}>{f.number(data.summary[n])}</strong>
+              {n === "reports" ? <small className="text-xs text-slate-500">{t("checksScope")}</small> : null}
             </article>
           ))}
         </div>
@@ -463,7 +463,7 @@ function Journal({ me }: { me: Me }) {
           rows={data.items}
           rowKey={(v) => v.id}
           empty={t("noItems")}
-          columnWidths={[29, 13, 14, 17, 17, 10]}
+          columnWidths={[25, 19, 12, 16, 18, 10]}
           columns={[
             {
               id: "company",

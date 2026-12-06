@@ -168,6 +168,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage7 on whole current AppModu
   const count=async()=>Number((await pool.query("select count(*) n from audit_entries where action='company_page_opened' and user_id=$1",[actors.operator.id])).rows[0].n),before=await count();
   expect((await call('/v1/catalog/companies/'+g.profile,'operator')).status).toBe(200);expect(await count()).toBe(before+1);expect((await call('/v1/catalog/companies/'+randomUUID(),'operator')).status).toBe(404);expect((await call('/v1/catalog/companies/'+g.profile,'manufacturer')).status).toBe(403);expect(await count()).toBe(before+1);
   const audit=(await pool.query("select * from audit_entries where action='company_page_opened' and user_id=$1 order by at desc limit 1",[actors.operator.id])).rows[0];expect(audit).toMatchObject({object_id:g.profile,user_id:actors.operator.id,outcome:'ok'});
+  // A-19 (OBS-S12, M-09.2): the page read keeps the trusted source address of the request.
+  expect(audit.ip).toMatch(/^[0-9a-f:.]+$/i);
  });
  it('actual WorkerModule bootstrap resolves FreshnessWorker, registers real PG queues and Almaty schedules; captured processing prevents provider side effects',async()=>{
   await app!.close();app=undefined;process.env.PROCESS_ROLE='worker';const captured=new Map<string,(jobs:{data:unknown}[])=>Promise<unknown>>();

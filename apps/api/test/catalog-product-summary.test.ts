@@ -23,6 +23,8 @@ let currentTx: unknown;
 function fakeTx(rows: Record<string, unknown>[]) {
   let calls = 0;
   return {
+    // A-01: a database without the Tier 3 membership (NFR-06, previous release) — no line is hidden.
+    execute: async () => ({ rows: [{ available: false }] }),
     select: () => {
       calls += 1;
       const result = calls === 1 ? [{ total: rows.length }] : rows;

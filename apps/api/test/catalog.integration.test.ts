@@ -337,6 +337,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
     await expect(catalog.dashboard(filter())).rejects.toMatchObject({ status: 401 });
   });
 
+  it('pack 1, item 1 (P2-09): «Показать неактивные» changes the selection when an unresponsive profile exists — search and overview, Operator and Observer', async () => {
+    // The stand had 324 → 324 because none of its published profiles is unresponsive; this fixture has two (UPD-04).
+    for (const actor of [actors.operator, actors.observer]) {
+      const off = await search({ updateStatus: 'active,outdated', pageSize: 100 }, actor);
+      const on = await search({ pageSize: 100 }, actor);
+      expect(on.total).toBe(COMPANIES.length);
+      expect(off.total).toBe(COMPANIES.length - tail.length);
+      expect(names(off)).not.toEqual(expect.arrayContaining(tail));
+      expect(names(on)).toEqual(expect.arrayContaining(tail));
+      const overviewOff = await catalog.overview(filter({ updateStatus: 'active,outdated' }), actor, 'ru');
+      const overviewOn = await catalog.overview(filter(), actor, 'ru');
+      expect(overviewOn.total - overviewOff.total).toBe(tail.length);
+      expect(overviewOff.updateStatus.unresponsive).toBe(0);
+      expect(overviewOn.updateStatus.unresponsive).toBe(tail.length);
+    }
+  });
+
   it('public company routes hide unpublished profiles and retain a published unresponsive profile (UPD-04)', async () => {
     for (const role of ['operator', 'observer'] as const) {
       const missing = { status: 404, code: 'not_found', title: 'Компания не найдена' };

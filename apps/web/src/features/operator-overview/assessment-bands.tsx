@@ -46,7 +46,9 @@ export function AssessmentBands({ data, total, chosen, toggle, preview, error }:
               </span>
             )}
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">{toggle ? t("assessmentClickHint") : t("assessmentHint")}</p>
+          {/* A-25 (OP-05, OBS-S06b): the widget names its source, which differs from «Обследованы IMBC». */}
+          <p className="text-xs text-slate-500 mt-0.5 max-w-[640px]" id="op01-assessment-source">{t("assessmentHint")}</p>
+          {toggle && <p className="text-xs text-slate-500 mt-0.5">{t("assessmentClickHint")}</p>}
         </div>
         <span id="op01-assessment-assessed" className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium whitespace-nowrap tabular-nums">
           <Icon name="clipboard-text" className="text-[13px]" />

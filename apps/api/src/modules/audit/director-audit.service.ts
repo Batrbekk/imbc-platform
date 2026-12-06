@@ -28,8 +28,14 @@ function guard(actor: AuthUser, policy?: PolicyEngine): boolean {
     throw new ProblemException(403, 'forbidden', 'Нет доступа к журналу.');
   return actor.role === 'administrator';
 }
+/**
+ * Pack 1, item 9 (designer 06.12.2026): a one-off technical record of the data migration is not a business event of the
+ * director's journal (rows, counts, event types and CSV agree). The administrator's journal keeps it.
+ */
+const DIRECTOR_HIDDEN_ACTIONS = ['migration.import_retyped'];
 function where(f: DirectorAuditFilters, admin: boolean): SQL {
   const w = [sql`true`];
+  if (!admin) w.push(sql`action<>all(${sql.param(DIRECTOR_HIDDEN_ACTIONS)}::text[])`);
   for (const [vals, col] of [
     [f.roles, sql`coalesce(actor_role,'unknown')`],
     [f.actions, sql`action`],
@@ -46,7 +52,7 @@ function where(f: DirectorAuditFilters, admin: boolean): SQL {
   if (f.to) w.push(sql`at<((${f.to}::date+1)::timestamp at time zone 'Asia/Almaty')`);
   for (const term of f.q.split(/\s+/u).filter(Boolean))
     w.push(
-      sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,kind,result,object_type,object_id,ip,${objectName})))>0`,
+      sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,kind,result,object_type,object_id,search_ip,${objectName})))>0`,
     );
   // Filter only the reader's projection: rows, counts, facets and CSV membership disclose the same fields.
   return sql`with public_events as (${publicRow(admin)}), scoped as (select p.* from public_events p where ${sql.join(w, sql` and `)})`;
@@ -129,7 +135,8 @@ export class DirectorAuditService {
       const r = (
         await tx.execute<PublicRow>(
           // P1-08 (wave 2): the event card shows the IP to both readers (the list and the CSV keep the reader's projection).
-          sql`with public_events as (${publicRow(true)}) select p.*,raw.diff,${objectName} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid`,
+          sql`with public_events as (${publicRow(true)}) select p.*,raw.diff,${objectName} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid
+            ${admin ? sql`` : sql`and p.action<>all(${sql.param(DIRECTOR_HIDDEN_ACTIONS)}::text[])`}`,
         )
       ).rows[0];
       if (!r) throw new ProblemException(404, 'not_found', 'Событие не найдено.');

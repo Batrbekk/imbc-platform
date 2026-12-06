@@ -52,5 +52,18 @@ export function useAuditLabels() {
           : t("recordedObject", { value: type }),
     field: (code: string) => (t.has("field." + code) ? t("field." + code) : code),
     value: (value: string | null) => (value === null ? "—" : t.has("values." + value) ? t("values." + value) : value),
+    /**
+     * A-23 (ADM-12, OBS-S09b): a stored value in the reader's language — a role, an event, a level or a dictionary state —
+     * instead of its key. An address, a number or an identifier stays as recorded.
+     */
+    fieldValue: (field: string, value: string | number | boolean | null, number: (value: number) => string) => {
+      if (value === null) return "—";
+      if (typeof value === "boolean") return t("values." + String(value));
+      if (typeof value === "number") return number(value);
+      if (field === "role") return r.has(value) ? r(value) : value;
+      if (field === "requestedAction") return actions[value] && t.has("action." + actions[value]) ? t("action." + actions[value]) : value;
+      if ((field === "tier" || field === "selected") && /^tier_[123]$/.test(value)) return "Tier " + value.slice(5);
+      return t.has("values." + value) ? t("values." + value) : value;
+    },
   };
 }

@@ -12,14 +12,14 @@ import { RowMenu } from "@/portal/ui/row-menu";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { columnNames, columns, filtered, type FilterModel } from "./client";
 
+/**
+ * A-38 (OP-11, MAK-18; pattern-registry «Запросы»): two user states — «Ожидает ответа» and «Получен ответ». A legacy
+ * request closed without a reply has no reply: it reads, filters and counts as «Ожидает ответа» (the server does the same).
+ */
 export function Status({ row }: { row: PortalInquiryRow }) {
   const t = useTranslations("portalInquiries");
-  return (
-    <Badge
-      label={t(row.status)}
-      tone={row.status === "open" ? "warning" : row.status === "received_reply" ? "success" : "neutral"}
-    />
-  );
+  const replied = row.status === "received_reply";
+  return <Badge label={t(replied ? "received_reply" : "open")} tone={replied ? "success" : "warning"} />;
 }
 export function InquiryRows({
   list,

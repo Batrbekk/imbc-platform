@@ -258,7 +258,68 @@ describe("P1-08: subscription operation in the director's card", () => {
     const before = await within(sheet).findByText((_, el) => el?.getAttribute("data-audit-side") === "before");
     expect(before.textContent).toContain("Weekly");
     expect(before.textContent).toContain("Paused");
-    expect(sheet.querySelector('[data-audit-side="after"]')?.textContent).toContain("—");
+    // A-23: an empty side says why instead of a bare «—».
+    expect(sheet.querySelector('[data-audit-side="after"]')?.textContent).toContain("No values were recorded after this event.");
     expect(within(sheet).getByText("192.0.2.8")).toBeTruthy();
+  });
+});
+
+describe("Pack 1, item 9: one choice per event meaning in «Event type»", () => {
+  it("lists «Access Denied» once and selecting it filters by every code behind the label", async () => {
+    const api = stubApi({
+      ...routes,
+      ["GET " + base]: {
+        body: { ...response, facets: { ...response.facets, actions: ["auth.gate_denied", "access.denied", "lps.edit"] } },
+      },
+    });
+    const { user } = renderRoute("/admin/audit", { locale: "en" });
+    const trigger = '[data-fa=filter][data-fv="director-audit-actions"]';
+    await waitFor(() => expect(document.querySelector(trigger)).toBeTruthy());
+    await user.click(document.querySelector<HTMLElement>(trigger)!);
+    const pop = document.querySelector("#final-popover > [data-final-pop]") as HTMLElement;
+    await waitFor(() => expect(within(pop).queryAllByRole("checkbox").length).toBeGreaterThan(0));
+    const labels = within(pop).getAllByRole("checkbox").map((box) => box.closest("label")?.textContent);
+    expect(labels.filter((label) => label === "Access Denied")).toHaveLength(1);
+    expect(labels).toHaveLength(2);
+    await user.click(within(pop).getByRole("checkbox", { name: "Access Denied" }));
+    await waitFor(() =>
+      expect(
+        api.mock.calls.some(([url]) => {
+          const u = decodeURIComponent(String(url));
+          return u.startsWith(base + "?") && u.includes("auth.gate_denied") && u.includes("access.denied");
+        }),
+      ).toBe(true),
+    );
+  });
+});
+
+describe("B-29: the category from the address is a removable chip", () => {
+  it("shows «Category: Inquiries» from the URL and its cross removes only that condition", async () => {
+    const api = stubApi(routes);
+    const { user } = renderRoute("/admin/audit?categories=inquiries&results=denied", { locale: "en" });
+    const chip = await screen.findByRole("button", { name: "Remove the condition «Inquiries»" });
+    expect(chip.textContent).toContain("Category: Inquiries");
+    await user.click(chip);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove the condition «Inquiries»" })).toBeNull());
+    const last = new URL(String(api.mock.calls.filter(([url]) => String(url).startsWith(base + "?") || String(url) === base).at(-1)![0]), location.origin);
+    expect(last.searchParams.getAll("categories")).toEqual([]);
+    expect(last.searchParams.getAll("results")).toEqual(["denied"]);
+  });
+});
+
+describe("B-14 (ADM-13): forecast and organisation events have readable names", () => {
+  it("names forecast preparation, its approval object and an organisation edit instead of the stored code", async () => {
+    const items = [
+      { ...entry, id: lpsId(61), action: "forecast.staged", category: "forecast", object: { type: "forecast_version", id: lpsId(6) } },
+      { ...entry, id: lpsId(62), action: "forecast.preparation.approved", category: "forecast", object: { type: "forecast_preparation_approval", id: lpsId(7) } },
+      { ...entry, id: lpsId(63), action: "organization.updated", category: "administration", object: { type: "organization", id: lpsId(8) } },
+    ];
+    stubApi({ ...routes, ["GET " + base]: { body: { ...response, total: 3, items, facets: { ...response.facets, actions: items.map((i) => i.action) } } } });
+    renderRoute("/admin/audit", { locale: "ru" });
+    expect(await screen.findByText(ruMessages.directorAudit.actionCode.forecast_staged)).toBeTruthy();
+    expect(screen.getByText(ruMessages.directorAudit.actionCode.forecast_preparation_approved)).toBeTruthy();
+    expect(screen.getByText(ruMessages.directorAudit.actionCode.organization_updated)).toBeTruthy();
+    expect(screen.getByText(ruMessages.directorAudit.type.forecast_preparation_approval)).toBeTruthy();
+    expect(screen.queryByText(/Записанное действие|Тип объекта:/)).toBeNull();
   });
 });

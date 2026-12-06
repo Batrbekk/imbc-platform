@@ -36,20 +36,23 @@ export function AdminOverview(){
  const analytics=!!a&&allowed&&me.fetchStatus==='idle'&&!!can(a.user.role,'dashboard.read');
  if(!d){const state=q.isError||me.isError||me.isSuccess&&!allowed?<ErrorState onRetry={()=>void q.refetch()}/>:<p role="status">{common('loading')}</p>;
   return analytics?<OverviewWorkspace authority={authority} role="administrator" lead={<><PortalPageTitle title={t('overview')} subtitle={t('overviewSub')}/>{state}</>}/>:<><PageTitle title={t('overview')}/>{state}</>;}
- const latest=d.integrations.flatMap(v=>v.observedAt?[v.observedAt]:[]).sort().at(-1);
- const status=d.integrations.some(v=>v.state==='unavailable')?'unavailable':d.integrations.some(v=>v.state==='unobserved')?'unobserved':d.integrations.some(v=>v.state==='working')?'working':'accepted';
+ // A-35 (ADM-01): each source keeps its own status and date; the summary tells a partial success from no data at all.
+ const states=d.integrations.map(v=>v.state);
+ const status=states.includes('unavailable')?'unavailable':states.length&&states.every(v=>v==='accepted')?'accepted':states.includes('accepted')?'partial':states.includes('working')?'working':'unobserved';
+ const provider=(name:string)=>name==='adata'?'Adata':'e-Ondiris';
+ const sources=d.integrations.map(r=>provider(r.provider)+': '+(r.observedAt?f.dateTime(r.observedAt):t('noDate'))).join(' · ');
  const from=new Date(Date.parse(d.asOf)-86400000).toISOString(),auditQuery=new URLSearchParams({from,to:d.asOf});
  const lead=<>
  <PortalPageTitle title={t('overview')} subtitle={t('overviewSub')}/>
  <div className="admin-kpis" data-account-count={d.metrics.activeUsers} data-organization-count={d.metrics.organizations} data-events-count={d.metrics.events24h}>
  <Metric title={t('activeUsers')} value={f.number(d.metrics.activeUsers)} icon="users" caption={t('activeContext',{roles:d.metrics.activeRoles,orgs:d.metrics.userOrganizations})} to="/admin/accounts?state=active"/>
  <Metric title={t('organizations')} value={f.number(d.metrics.organizations)} icon="buildings" caption={t('organizationContext',{keys:d.metrics.activeKeys})} to="/admin/accounts?tab=organizations"/>
- <Metric title={t('syncKpi')} value={t('state.'+status)} icon="arrows-clockwise" caption={latest?t('updated')+', '+f.dateTime(latest):undefined}/>
+ <Metric title={t('syncKpi')} value={t('state.'+status)} icon="arrows-clockwise" caption={sources||undefined}/>
  <Metric title={t('last24')} value={f.number(d.metrics.events24h)} icon="clipboard-text" to={'/admin/audit?'+auditQuery}/>
  </div><div className="admin-dashboard"><section className="imbc-card admin-section" data-admin-integrations><CardTitle>{t('integrations')}</CardTitle>
- {d.integrations.map(r=><div key={r.provider} className="admin-line"><div className="min-w-0"><div className="admin-inline"><strong>{r.provider==='adata'?'Adata':'e-Ondiris'}</strong><Badge tone={r.state==='accepted'?'success':r.state==='unavailable'?'danger':r.state==='working'?'info':'neutral'} label={t('state.'+r.state)}/></div><p className="admin-secondary">{t('updated')}, {r.observedAt?f.dateTime(r.observedAt):'—'}</p></div></div>)}
+ {d.integrations.map(r=><div key={r.provider} className="admin-line"><div className="min-w-0"><div className="admin-inline"><strong>{provider(r.provider)}</strong><Badge tone={r.state==='accepted'?'success':r.state==='unavailable'?'danger':r.state==='working'?'info':'neutral'} label={t('state.'+r.state)}/></div><p className="admin-secondary">{t('updated')}, {r.observedAt?f.dateTime(r.observedAt):t('noDate')}</p></div></div>)}
  </section><section className="imbc-card admin-section"><CardTitle action={<Link className={buttonClass({small:true})} to="/admin/audit">{t('allAudit')} <Icon name="arrow-right"/></Link>}>{t('critical')}</CardTitle>
- {!d.critical.length?<p className="admin-secondary">{t('emptyCritical')}</p>:d.critical.map(r=><div key={r.id} className="admin-line"><div><Link className="text-primary hover:underline font-medium text-left" to={'/admin/audit?event='+r.id}>{t('event.'+r.kind)}</Link><p className="admin-secondary">{r.actorLabel&&r.actorLabel+', '}{f.dateTime(r.at)}</p></div>{r.kind==='denied'||r.kind==='failed'?<Badge tone={r.kind==='denied'?'warning':'danger'} label={result('result.'+r.kind)}/>:null}</div>)}
+ {!d.critical.length?<p className="admin-secondary">{t('emptyCritical')}</p>:d.critical.map(r=><div key={r.id} className="admin-line"><div><Link className="text-primary hover:underline font-medium text-left" to={'/admin/audit?event='+r.id}>{t('event.'+r.kind)}</Link><p className="admin-secondary">{/* B-20: the initiator, then the time; an unnamed one is said so, not left out. */}{r.actorLabel??t('unknownActor')}<span className="block tabular-nums">{f.dateTime(r.at)}</span></p></div>{r.kind==='denied'||r.kind==='failed'?<Badge tone={r.kind==='denied'?'warning':'danger'} label={result('result.'+r.kind)}/>:null}</div>)}
  </section></div></>;
  return analytics?<OverviewWorkspace authority={authority} role="administrator" lead={lead}/>
   :<section data-screen="ADM-01" className="space-y-5"><PageTitle title={t('overview')}/><div className="space-y-5" data-overview-lead="">{lead}</div></section>;

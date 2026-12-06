@@ -63,7 +63,8 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
   administration: group({
     account: 'became_inactive blocked email_changed invitation_resent invited password_reset_sent reactivated role_changed unblocked',
     accounts: 'manage',
-    organization: 'created mailbox_changed major_operator_changed',
+    // B-14 (ADM-13): an organisation's edit and deletion are classified events, not «Неклассифицированное действие».
+    organization: 'created deleted mailbox_changed major_operator_changed updated',
     audit: 'read',
     activity: 'snapshot.created',
     dictionary: 'entry_created entry_deleted entry_mandatory_changed entry_restored entry_retired entry_updated',
@@ -105,7 +106,7 @@ function group(def: Record<string, string>) {
   return Object.entries(def).flatMap(([p, codes]) => codes.split(' ').map((c) => p + '.' + c));
 }
 const objects = [ADATA_ATTEMPT_AUDIT_OBJECT,
-  ...'subscription_run account account_nda_acceptance activity_snapshot adata_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file test_publication works_with'.split(
+  ...'subscription_run account account_nda_acceptance activity_snapshot adata_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version forecast_preparation_approval help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file test_publication works_with'.split(
     ' ',
   )];
 const map = Object.fromEntries(
@@ -165,6 +166,7 @@ export const publicRow = (admin: boolean) => sql`select a.id,a.at,a.user_id,a.or
 coalesce(c.organization_name,case when a.action='pull_api.use' then (select left(o.name,512) from organizations o where o.id=a.organization_id) end) as organization_name,c.actor_role::text as actor_role,
 case when dict.value is not null then code.value else 'unclassified' end as action,coalesce(dict.value,'other') as category,
 coalesce(${JSON.stringify(kinds)}::jsonb->>code.value,'moderation') as kind,${admin ? sql`host(a.ip)` : sql`null::text`} as ip,
+host(a.ip) as search_ip,
 a.action as stored_action,
 case a.outcome when 'ok' then 'success' when 'success' then 'success' when 'denied' then 'denied' when 'failed' then 'failed' else 'other' end as result,
 case when a.object_type=any(${sql.param(objects)}::text[]) then a.object_type else 'unknown' end as object_type,

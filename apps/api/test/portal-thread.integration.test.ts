@@ -218,7 +218,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 PostgreSQL mailbox', () =
     expect(direct.items[0]).toMatchObject({direction:'direct',staffDirect:{operator:expect.any(String),manufacturer:expect.any(String)}});
     expect((await list(manufacturer,{q:'Temporal'})).items[0]).not.toHaveProperty('staffDirect');
     const archived=(await list(expert,{q:'Closed no answer fixture'}));expect(archived.items[0]?.status).toBe('closed_without_reply');
-    expect(archived.kpis.waiting).toBe(0);expect(archived.kpis.replied).toBe(0);
+    // A-38: the legacy state is shown and counted as «Ожидает ответа» (no reply), never as a third status.
+    expect(archived.kpis.waiting).toBe(1);expect(archived.kpis.replied).toBe(0);
+    expect((await list(expert,{q:'Closed no answer fixture',status:'open'})).items.map(r=>r.id)).toEqual([archived.items[0]!.id]);
+    expect((await list(expert,{q:'Closed no answer fixture',status:'received_reply'})).items).toHaveLength(0);
     expect((await detail(expert,archived.items[0]!.id)).canReply).toBe(false);
     await expect(post(expert,archived.items[0]!.id,'This is terminal')).rejects.toMatchObject({status:409});
   });

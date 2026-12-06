@@ -25,6 +25,7 @@ import {
   type CatalogAuthority,
 } from "@/features/catalog-downloads/session-proof";
 import { useAuditLabels } from "@/features/director-audit/labels";
+import { AuditSides } from "@/features/director-audit/sides";
 import { localizeAuditCsv, useAuditCsvLabels } from "@/features/director-audit/csv";
 import { auditParams, patchAuditParams, readAuditParams } from "@/features/director-audit/params";
 import { useFormat } from "@/i18n/format";
@@ -495,13 +496,6 @@ function EventPanel({
 }) {
   const t = useTranslations("adminAudit"),
     director = useTranslations("directorAudit");
-  const block = (label: string, value: DirectorAuditDetail["before"]) => (
-    <div>
-      <Property label={label}>
-        <pre className="admin-diff">{value == null ? "—" : JSON.stringify(value, null, 2)}</pre>
-      </Property>
-    </div>
-  );
   return (
     <Panel
       open
@@ -527,10 +521,10 @@ function EventPanel({
               <Property label={t("column.result")}>
                 <Badge label={director("result." + entry.result)} tone={resultTone[entry.result]} />
               </Property>
-              <Property label="IP">{entry.ip ?? "—"}</Property>
+              <Property label="IP">{entry.ip ?? director("detail.ipMissing")}</Property>
             </div>
-            {block(t("column.before"), entry.before ?? null)}
-            {block(t("column.after"), entry.after ?? null)}
+            {/* A-23 (ADM-12): localized fields and values, the same block as the director's card — never raw JSON. */}
+            <AuditSides entry={entry} />
           </div>
         ) : null)}
     </Panel>

@@ -4,6 +4,7 @@ import { ProblemException } from '../../common/problem.js';
 import type { Database } from '../../database/database.module.js';
 import { selectedTierSql } from '../profiles/profile-tier.js';
 import { projectionGuard } from './projection-guard.js';
+import { tier3LineSql } from './catalog-tier3-lines.js';
 
 /** Neither row membership nor filtered totals may reveal Tier 3 or the AGAR roster to a reader without its policy. */
 export function assertOverviewFiltersAllowed(f: CatalogFilter, products: boolean, publicAgar = products, unpublished = false, profileStatus = false, diligence = false, assessment = false) {
@@ -79,7 +80,7 @@ export async function requestedAgarRoster(tx: Database, year: number) {
  * (the unfiltered `matched` set), so the roster needs no projection guard of its own; `undefined` — the guard runs
  * once per distinct participant profile (`offset 0` keeps the planner from pushing it below the `distinct`).
  */
-export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean, canReadAgar = canReadProducts, roster?: 'omit' | SQL) {
+export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter, locale: Locale, canReadProducts: boolean, canReadAgar = canReadProducts, roster?: 'omit' | SQL, hideTier3Lines = false) {
   const [production] = (await tx.execute<{ products: number; groups: unknown; types: unknown; tier3Manufacturers?: number; assessment: unknown }>(sql`
     with matched as materialized (
       select profile_id, organization_id from catalog_visible where ${matched}
@@ -97,6 +98,7 @@ export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter
       left join dictionary_entry_translation primary_label on primary_label.dictionary_entry_id=e.id and primary_label.language=${locale}
       left join dictionary_entry_translation russian_label on russian_label.dictionary_entry_id=e.id and russian_label.language='ru'
       where true
+        ${hideTier3Lines ? sql`and not ${tier3LineSql(sql`m.profile_id`, sql`i.id`)}` : sql``}
         ${f.group?.length ? sql`and g.code=any(${sql.param(f.group)}::text[])` : sql``}
         ${f.type?.length ? sql`and e.code=any(${sql.param(f.type)}::text[])` : sql``}
 

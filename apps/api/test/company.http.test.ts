@@ -69,6 +69,7 @@ describe('GET /api/v1/catalog/companies/:profileId', () => {
       ID,
       'operator',
       expect.objectContaining({ role: 'operator', organizationType: 'operator' }),
+      expect.any(String), // A-19: the reader's IP goes into the opening event
     );
   });
 
@@ -79,6 +80,7 @@ describe('GET /api/v1/catalog/companies/:profileId', () => {
       ID,
       'administrator',
       expect.objectContaining({ role: 'administrator', organizationType: 'imbc' }),
+      expect.any(String), // A-19: the reader's IP goes into the opening event
     );
   });
 
@@ -90,6 +92,7 @@ describe('GET /api/v1/catalog/companies/:profileId', () => {
       ID,
       'observer',
       expect.objectContaining({ role: 'observer', organizationType: 'observer' }),
+      expect.any(String), // A-19: the reader's IP goes into the opening event
     );
     expect(Object.keys(body)).not.toContain('focalPoint');
     expect(body).toMatchObject({ companyPhone: PAGE.companyPhone, companyEmail: PAGE.companyEmail, tier: 'tier_2' });

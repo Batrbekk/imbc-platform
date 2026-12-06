@@ -141,6 +141,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ADM-01: actual scoped admin ope
   expect(body.critical.map((event:{id:string})=>event.id)).toContain(counted.rows[0]!.id);
   // The new overview covers the full journal (AUD-03); the legacy account journal above stays scoped.
   expect(body.critical).toContainEqual(expect.objectContaining({id:hidden!.id,kind:'denied'}));
+  // B-20: the initiator is the account's name when the event has no recorded name; an event without a user has none.
+  const named=(await owner.query('select full_name from user_accounts where id=$1',[admin.user.id])).rows[0]?.full_name??null;
+  expect(body.critical.find((event:{id:string})=>event.id===counted.rows[0]!.id)?.actorLabel).toBe(named||null);
+  expect(body.critical.find((event:{id:string})=>event.id===hidden!.id)?.actorLabel).toBeNull();
   expect(JSON.stringify(body)).not.toContain(secretMarker);
   expect(JSON.stringify(body)).not.toContain(admin.user.email);
   for(const role of ROLES.filter(r=>r!=='administrator'))expect((await read(actors[role])).status,role).toBe(403);

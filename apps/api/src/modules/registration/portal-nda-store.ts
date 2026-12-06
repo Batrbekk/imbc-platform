@@ -42,7 +42,10 @@ export async function listDocuments(tx: Database, offset: number) {
  'active',(select to_jsonb(docs) from docs where state='active'),
  'activeCounts',(select jsonb_build_object('eligible',count(*),'signed',count(*) filter(where exists(
  select from nda_version v where v.is_current and (exists(select from account_nda_acceptance m where m.user_account_id=u.id and m.organization_id=u.organization_id and m.nda_version_id=v.id)
- or exists(select from portal_nda_staff_acceptance s where s.account_id=u.id and s.organization_id=u.organization_id and s.nda_version_id=v.id))))) from user_accounts u where u.state='active'),
+ or exists(select from portal_nda_staff_acceptance s where s.account_id=u.id and s.organization_id=u.organization_id and s.nda_version_id=v.id))))) from user_accounts u where u.state='active'
+   -- A-21 (M-09.4): the audience of the current version. A version without re-acceptance is accepted by Manufacturers only
+   -- (registration and first sign-in); one with re-acceptance asks every active account (renewalRequired).
+   and (u.role='manufacturer' or exists(select from nda_version cv join portal_nda_document cd on cd.nda_version_id=cv.id and cd.require_reacceptance where cv.is_current))),
  'total',(select count(*) from docs),
  'currentVersionNumber',(select version_number from nda_version where is_current),'offset',${offset}::int,'limit',25) as result`);
   return portalNdaList.parse(rows[0]?.result);

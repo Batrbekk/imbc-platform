@@ -226,6 +226,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
       const workspace = portalNdaList.parse(await (await call(a, 'admin/nda/documents')).json());
       expect(workspace.active).toMatchObject({ versionNumber: 44, requireReacceptance: false, signed: 0 });
+      // A-21 (M-09.4): a version without re-acceptance is the Manufacturers' agreement — its denominator is their accounts.
+      const manufacturers = (await owner.query("select count(*)::int n from user_accounts where state='active' and role='manufacturer'")).rows[0].n;
+      expect(manufacturers).toBeGreaterThan(0);
+      expect(manufacturers).toBeLessThan((await owner.query("select count(*)::int n from user_accounts where state='active'")).rows[0].n);
+      expect(workspace.activeCounts).toEqual({ signed: 0, eligible: manufacturers });
       expect(workspace.items.find((d) => d.versionNumber === 43)?.state).toBe('archived');
       expect(workspace.items.find((d) => d.versionNumber === 43)?.validUntil).toBeTruthy();
       for (const role of ROLES)

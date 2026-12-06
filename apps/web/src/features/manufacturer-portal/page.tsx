@@ -26,6 +26,7 @@ import { Property } from "@/portal/ui/property";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useManufacturerPortal } from "./data";
+import { agarRecordsKey, readAgarRecords } from "./agar-records";
 import { Development, FreshnessBanner } from "./development";
 
 const order: SectionKind[] = [
@@ -338,7 +339,23 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
     incoming.refetch({ cancelRefetch: false, throwOnError: true }),
   );
   const agar = useTranslations("portal.overview.agar.status"),
+    states = useTranslations("agarCdp.statuses"),
     inquiries = useTranslations("portalInquiries");
+  // A-26 (MAK-16): the status comes from the product records of «Развитие» (the same request and cache entry), not only
+  // from the annual AGAR roster; «Нет сведений» only when both are really empty.
+  const records = useQuery({
+    queryKey: agarRecordsKey(view, 0),
+    enabled: view.expanded,
+    queryFn: ({ signal }) => readAgarRecords(view, 0, signal),
+  });
+  const firstRecord = records.data?.items[0];
+  const agarState = records.data && records.data.total > 1
+    ? t("assessmentRecords", { count: records.data.total, total: f.number(records.data.total) })
+    : firstRecord
+      ? firstRecord.assessmentStatus ? agar(firstRecord.assessmentStatus) : states(firstRecord.status)
+      : view.agarProgramme
+        ? agar(view.agarProgramme.status)
+        : view.expanded && !records.isSuccess ? "—" : t("assessmentNone");
   const rows = !incoming.isError && !scope.authorityDenied ? incoming.data : undefined;
   const deadlines = view.certificates.filter((c) => c.expiresOn).slice(0, 4);
   return (
@@ -441,7 +458,7 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
                 {t(view.surveyed ? "development.surveyDone" : "development.surveyAvailable")}
               </Property>
               <Property label={t("assessmentStatus")}>
-                {view.agarProgramme ? agar(view.agarProgramme.status) : t("assessmentNone")}
+                {agarState}
               </Property>
               <Link className={buttonClass({ small: true })} to="/manufacturer/development">
                 {t("development.title")}

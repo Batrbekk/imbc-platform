@@ -97,7 +97,11 @@ export class AdminPortalOverviewController{
    if(!policy.can(original.user.role,'audit.read','e_administration')||!policy.can(original.user.role,'pull_api.manage'))throw denied();
    const {rows}=await tx.execute<{value:unknown}>(sql`
     with observed as (select transaction_timestamp() as t), visible_events as materialized
-    (select a.id,a.at,a.action,a.outcome,ctx.actor_name from audit_entries a left join audit_event_actor_context ctx on ctx.event_id=a.id
+    (select a.id,a.at,a.action,a.outcome,
+      -- B-20 (SYS-07): the initiator — the recorded name, else the account's current name; never an e-mail (the overview
+      -- carries no contact data), so an initiator without a name stays null and the screen says it is not determined.
+      left(coalesce(nullif(ctx.actor_name,''),nullif(u.full_name,'')),512) as actor_name
+      from audit_entries a left join audit_event_actor_context ctx on ctx.event_id=a.id left join user_accounts u on u.id=a.user_id
       where a.at<=(select t from observed) and a.at>=(select t from observed)-interval '90 days'),critical as
     (select e.*,case when e.outcome='denied' then 'denied' when e.outcome<>'ok' then 'failed' when e.action='account.blocked' then 'accountBlocked' when e.action='pull_api.revoked' then 'apiKeyRevoked'
       when e.action='manufacturer.archived' then 'companyArchived' when e.action='nda.published' then 'ndaPublished' else 'other' end as kind
