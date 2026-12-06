@@ -222,7 +222,8 @@
     ],
     "release2_forecast_read": [
       "test/forecast-read.integration.test.ts",
-      "test/forecast-read-volume.integration.test.ts"
+      "test/forecast-read-volume.integration.test.ts",
+      "test/forecast-live-names.integration.test.ts"
     ],
     "release2_subscription_execution": [
       "test/export-subscription-execution.integration.test.ts"

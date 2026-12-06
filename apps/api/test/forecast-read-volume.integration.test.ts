@@ -24,6 +24,33 @@ const ROWS = 77_000;
 const LIMIT_MS = 2_000;
 const ip = '192.0.2.72';
 
+// P1-№3 (0129): the hot statements of the readers with the frozen names only (as before), with the current
+// translations joined to the rows through a CTE (rejected) and with the map 0129 builds once per request ($2).
+// Prepared under the generic plan a PL/pgSQL function gets after five calls. Plans are recorded, not asserted.
+type Mode = 'frozen' | 'join' | 'map';
+const live = `live as materialized (select el.entry_id,t.name from forecast_edition_label el join dictionary_entry_translation t
+  on t.dictionary_entry_id=el.entry_id and t.language::text='ru' where el.version_id=$1 and t.name ~ '[^[:space:]]')`;
+const liveMap = `select coalesce(jsonb_object_agg(el.entry_id::text,t.name),'{}'::jsonb) m from forecast_edition_label el
+  join dictionary_entry_translation t on t.dictionary_entry_id=el.entry_id and t.language::text='ru' and t.name ~ '[^[:space:]]' where el.version_id=$1`;
+const liveJoins = (alias: string) => `left join live lc on lc.entry_id=${alias}.commodity_id left join live ls on ls.entry_id=${alias}.subcommodity_id
+  left join live lu on lu.entry_id=${alias}.unit_id`;
+const named = (mode: Mode, alias: string, key: string, frozen: string) =>
+  mode === 'join' ? `coalesce(l${key[0]}.name,${frozen})` : mode === 'map' ? `coalesce($2->>${alias}.${key}_id::text,${frozen})` : frozen;
+const catalog = (mode: Mode, search: boolean) => `${mode === 'join' ? 'with ' + live + ' ' : ''}select l.line_id,n.* from forecast_edition_lines l
+  ${mode === 'join' ? liveJoins('l') : ''} cross join lateral (select ${['commodity', 'subcommodity', 'unit'].map((k) =>
+    named(mode, 'l', k, `forecast_local_label(l.${k}_labels,'ru')`) + ' ' + k).join(',')}) n
+  where l.is_current and l.version_id=$1${search ? " and (strpos(lower(l.description),'category 7')>0 or strpos(lower(n.commodity),'category 7')>0 or strpos(lower(n.subcommodity),'category 7')>0 or strpos(lower(n.unit),'category 7')>0)" : ''}
+  order by l.line_id limit 51`;
+const workspace = (mode: Mode) => `with ${mode === 'join' ? live + ',' : ''} named as (select r.line_id,r.row_number,
+  ${['commodity', 'subcommodity', 'unit'].map((k) => named(mode, 'r', k, `r.${k}_ru`) + ' ' + k).join(',')}
+  from forecast_edition_row r ${mode === 'join' ? liveJoins('r') : ''} where r.version_id=$1), matches as materialized (
+  select x.line_id,x.row_number,lower(x.commodity) sort_text from named x where strpos(lower(x.commodity),'category')>0 or strpos(lower(x.unit),'category')>0)
+  select (select count(*) from matches),(select array_agg(line_id) from (select m.line_id from matches m order by m.sort_text collate "C",m.row_number limit 10) p)`;
+const liveNamePlans = (['frozen', 'join', 'map'] as const).flatMap((mode) => [
+  [`catalog_first_page:${mode}`, catalog(mode, false)], [`catalog_search:${mode}`, catalog(mode, true)],
+  [`workspace_commodity_sort:${mode}`, workspace(mode)],
+] as const);
+
 async function book() {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Synthetic sheet');
@@ -103,6 +130,11 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('NFR: every forecast read path answers
       expert.id, imbc, version, randomUUID(), preview.expectedCurrentVersionId, preview.scopeSha256, forecastPublicationStatement]);
     const publishMs = Date.now() - publishStarted;
     console.log(`FORECAST_VOLUME_PATH publish ${publishMs}`);
+    // P1-№3 (0129): the reference gets Russian names of categories and units after publication, as on the stand;
+    // every Russian read below joins these current names instead of the frozen English ones.
+    await owner.query(`insert into dictionary_entry_translation(dictionary_entry_id,language,name)
+      select el.entry_id,'ru','Синтетическая '||e.code from forecast_edition_label el join dictionary_entry e on e.id=el.entry_id
+        join dictionary d on d.id=e.dictionary_id where el.version_id=$1 and d.code in ('forecast_commodity','unit') on conflict do nothing`, [version]);
     await owner.query('analyze');
 
     const timings: Record<string, number> = {};
@@ -182,6 +214,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('NFR: every forecast read path answers
     // Plans of the hot statements, for the record (not asserted): the gate's first page over the view,
     // the source-order page and a filtered count over the projection.
     const plans = await owner.connect();
+    const explained: Record<string, string[]> = {};
     try {
       await plans.query("set work_mem='4MB'");
       const size = (await plans.query('select pg_column_size(classification_labels) b from forecast_publication where version_id=$1', [version])).rows[0].b;
@@ -193,7 +226,19 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('NFR: every forecast read path answers
       ] as const) {
         const plan = (await plans.query(`explain (analyze, buffers, format text) ${text}`, [version])).rows.map((r) => r['QUERY PLAN'] as string);
         console.log(`FORECAST_VOLUME_PLAN ${name}\n${plan.join('\n')}`);
+        explained[name] = plan;
       }
+      const map = JSON.stringify((await plans.query(liveMap, [version])).rows[0].m);
+      await plans.query('set plan_cache_mode=force_generic_plan');
+      for (const [name, text] of liveNamePlans) {
+        await plans.query(`prepare live_names_plan(uuid,jsonb) as ${text}`);
+        const plan = (await plans.query(`explain (analyze, buffers, format text) execute live_names_plan(${pg.escapeLiteral(version)},${pg.escapeLiteral(map)})`))
+          .rows.map((r) => r['QUERY PLAN'] as string);
+        await plans.query('deallocate live_names_plan');
+        console.log(`FORECAST_VOLUME_PLAN ${name}\n${plan.join('\n')}`);
+        explained[name] = plan;
+      }
+      await plans.query('reset plan_cache_mode');
     } finally {
       plans.release();
     }
@@ -223,6 +268,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('NFR: every forecast read path answers
     for (const table of ['forecast_edition_row', 'forecast_edition_label', 'forecast_edition_summary'])
       await expect(runtime.query(`select 1 from public.${table} limit 1`)).rejects.toMatchObject({ code: '42501' });
     writeNativeArtifact('forecast-read-volume.json', JSON.stringify({ rows: ROWS, publishMs, limitMs: LIMIT_MS, timings }, null, 2) + '\n');
+    writeNativeArtifact('forecast-read-volume-plans.json', JSON.stringify(explained, null, 2) + '\n');
     console.log('FORECAST_VOLUME ' + JSON.stringify({ publishMs, timings }));
     const slow = Object.entries(timings).filter(([, ms]) => ms > LIMIT_MS);
     expect(slow).toEqual([]);
