@@ -2705,7 +2705,7 @@
     "denied": "You do not have access to this system.",
     "tab": {
       "api": "API access",
-      "references": "Directories and integrations",
+      "references": "Directories",
       "settings": "Settings"
     },
     "loadingMailbox": "Loading the address…",
