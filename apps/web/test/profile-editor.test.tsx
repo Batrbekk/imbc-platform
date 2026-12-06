@@ -546,9 +546,9 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
       const mail=dialog.getByRole("textbox",{name:m.email});
       expect(document.getElementById(mail.getAttribute("aria-describedby")!)?.textContent).toBe(m.errors.contact_method_required);
       await waitFor(()=>expect(document.activeElement).toBe(name));
-      await user.type(dialog.getByRole("textbox",{name:m.position}),"Engineer");
+      await user.type(dialog.getByRole("combobox",{name:m.position}),"Zeta QA");
       await user.click(dialog.getByRole("button",{name:{en,ru,kk}[locale].manufacturerProfileWorkspace.rowApply}));
-      expect(valueOf(dialog.getByRole("textbox",{name:m.position}))).toBe("Engineer");
+      expect(valueOf(dialog.getByRole("combobox",{name:m.position}))).toBe("Zeta QA");
       expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(4);expect(api.writes).toHaveLength(0);
       cleanup();
     }
