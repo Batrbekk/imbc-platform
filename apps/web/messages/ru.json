@@ -3740,7 +3740,7 @@
     "retired": "Выведено из оборота",
     "legacy": "Исторический тип",
     "lcLegacy": "LC (исторический тип)",
-    "tbd": "Срок не определён",
+    "tbd": "Срок уточняется",
     "page": "Страница {page} из {pages}",
     "found": "{count, plural, one {{total} запись} few {{total} записи} many {{total} записей} other {{total} записи}}",
     "foundCompanies": "{count, plural, one {{total} компания} few {{total} компании} many {{total} компаний} other {{total} компании}}",
@@ -4805,7 +4805,7 @@
     "launch": {
       "quarter": "{quarter} кв. {year}",
       "range": "{from} – {to}",
-      "tbd": "Срок не определён"
+      "tbd": "Срок уточняется"
     },
     "profileLookup": {
       "label": "Производитель из реестра",

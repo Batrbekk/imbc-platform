@@ -3740,7 +3740,7 @@
     "retired": "Айналымнан шығарылған",
     "legacy": "Бұрынғы түр",
     "lcLegacy": "LC (бұрынғы түр)",
-    "tbd": "Мерзімі анықталмаған",
+    "tbd": "Мерзімі нақтыланады",
     "page": "{pages} беттің {page}-беті",
     "found": "{count, plural, other {{total} жазба табылды}}",
     "foundCompanies": "{count, plural, other {{total} компания табылды}}",
@@ -4805,7 +4805,7 @@
     "launch": {
       "quarter": "{year} ж. {quarter} тоқсан",
       "range": "{from} – {to}",
-      "tbd": "Мерзімі анықталмаған"
+      "tbd": "Мерзімі нақтыланады"
     },
     "profileLookup": {
       "label": "Тізілімдегі өндіруші",

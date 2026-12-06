@@ -32,7 +32,7 @@ const columns = ["company", "scopeDescription", "regions", "status", "potential"
 const tableCell = {
   company:"py-3.5 px-4 whitespace-nowrap", scopeDescription:"py-3.5 px-3.5 text-slate-900 font-medium max-w-[250px]",
   regions:"py-3.5 px-3.5 max-w-[260px]",status:"py-3.5 px-3.5 whitespace-nowrap",potential:"py-3.5 px-3.5 whitespace-nowrap",
-  // P2-02: «Срок не определён» / «Мерзімі анықталмаған» and quarter ranges are shown whole — they wrap, never end in «…».
+  // P2-02: «Срок уточняется» / «Мерзімі нақтыланады» and quarter ranges are shown whole — they wrap, never end in «…».
   plannedLaunch:"py-3.5 px-3.5 text-slate-800 font-medium tabular-nums [text-wrap:balance]",lastUpdatedOn:"py-3.5 px-3.5 text-right text-slate-500 tabular-nums whitespace-nowrap text-[12.5px]",
 };
 const pageButtons = ["table", "cards"] as const;

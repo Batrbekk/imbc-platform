@@ -3740,7 +3740,7 @@
     "retired": "Retired",
     "legacy": "Legacy",
     "lcLegacy": "LC (legacy)",
-    "tbd": "To be determined",
+    "tbd": "To be confirmed",
     "page": "Page {page} of {pages}",
     "found": "{count, plural, one {{total} entry} other {{total} entries}}",
     "foundCompanies": "{count, plural, one {{total} company} other {{total} companies}}",
@@ -4805,7 +4805,7 @@
     "launch": {
       "quarter": "Q{quarter} {year}",
       "range": "{from} – {to}",
-      "tbd": "To be determined"
+      "tbd": "To be confirmed"
     },
     "profileLookup": {
       "label": "Registry manufacturer",
