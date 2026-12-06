@@ -212,7 +212,7 @@ export class FilesService {
    * Предпросмотр снимка (A-30, решение R17 в delta-v1.4 OPR-12): те же права, тот же снимок полномочий, проверка
    * байтов и бюджет чтения, что у `open`, но без аудита `file.downloaded` — миниатюра в сетке не скачивание.
    * Отказ в правах пишется в аудит так же, как у `open`. Только PNG/JPEG до 10 МБ: тип и размер проверяются до
-   * чтения хранилища (415 `file_preview_unsupported`, 413 `file_preview_too_large`).
+   * чтения хранилища (415 `file_type_not_allowed`, 413 `file_too_large` — коды из FILE_PROBLEM_CODES).
    */
   async preview(auth: AuthContext, fileObjectId: string, version: number | null, ip: string | null,
     signal?: AbortSignal): Promise<OpenedFile> {
@@ -220,9 +220,9 @@ export class FilesService {
     try {
       const result = await this.authorizedOperation(auth, fileObjectId, version, ip, async (_tx, row) => {
         if (!FILE_PREVIEW_MEDIA_TYPES.includes(row.detectedMediaType ?? ''))
-          throw new ProblemException(415, 'file_preview_unsupported', 'Предпросмотр доступен только для снимков PNG и JPEG.');
+          throw new ProblemException(415, 'file_type_not_allowed', 'Предпросмотр доступен только для снимков PNG и JPEG.');
         if (row.byteSize > FILE_PREVIEW_MAX_BYTES)
-          throw new ProblemException(413, 'file_preview_too_large', 'Снимок слишком большой для предпросмотра.');
+          throw new ProblemException(413, 'file_too_large', 'Снимок слишком большой для предпросмотра.');
         retained = await this.readVerified(row, auth.user.id, true, signal);
         return { row, verified: retained };
       });

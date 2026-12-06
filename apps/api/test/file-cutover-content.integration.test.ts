@@ -100,7 +100,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('073fe16 verified private conten
  }finally{await cleanup()}});
  it('A-30 preview: PDF is 415 before storage IO; current PNG bytes inline without file.downloaded; denial audited',async()=>{try{
    const pdf=await upload();const before=storage.reads;const refused=await fetch(base+'/api/v1/files/'+pdf.upload.fileId+'/preview');
-   expect(refused.status).toBe(415);expect((await refused.json() as {code:string}).code).toBe('file_preview_unsupported');expect(storage.reads).toBe(before);
+   expect(refused.status).toBe(415);expect((await refused.json() as {code:string}).code).toBe('file_type_not_allowed');expect(storage.reads).toBe(before);
    const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.from('synthetic-preview')]);
    const image=await sample.upload(actor,{bytes:png,checksum:createHash('sha256').update(png).digest('hex'),originalName:'Цех.png',declaredMediaType:'image/png',mediaType:'image/png'},null);
    const read=await fetch(base+'/api/v1/files/'+image.upload.fileId+'/preview?version=1');
