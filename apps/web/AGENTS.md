@@ -43,6 +43,16 @@ The designer judges every screen against one set of patterns. Reuse the shared p
 
 **Focus.** Keep a visible keyboard focus ring (`:focus-visible`); no outline after a mouse click (`:focus:not(:focus-visible) { outline: none }`), including the SVG map.
 
+**Widths and grids (owner, 06.12.2026: «переиспользуй компоненты правильно по ширине, гриды правильно используй, чтобы по мелочам не обращаться»).** Before a screen is handed in, every one of these holds at 1440, 1280, 390 and 360 px:
+- Forms use `FormGrid` with the column count from the Form layout rule. No hand-made `grid`, `flex` or fixed `w-[…px]` for field rows, and no input stretched across a wide card when its content is short (code, date, phone, number, percent).
+- Cards, KPI rows and dashboards use the same grid as the matching prototype screen: equal columns, the same gap, collapsing to fewer columns at smaller widths. No lone card on a second row, and no uneven heights in one row.
+- A popover or list is the width of its trigger (anchor width) unless the prototype shows it wider. It never leaves the viewport or the dialog.
+- Filter buttons and choices are as wide as their label. A toolbar wraps by whole controls (`ListToolbar`).
+- Dialogs use the prototype's size for that kind of window. Content never scrolls sideways, and the footer stays on one line.
+- Tables keep column widths from the content: identifiers, dates and numbers are narrow, names are wide. «Действия» sits on the right, and text wraps instead of being cut.
+- Nothing overflows: no horizontal scroll of the page, and no text or control cut by its container. Check with `document.documentElement.scrollWidth <= innerWidth` and an `elementFromPoint` probe on each control, not by eye only.
+- A fix to a width or grid goes into the shared piece (`FormGrid`, `ListToolbar`, the popover, the dialog size), never into one screen.
+
 **Verification for every UI card.** 1440×900, 1280×800, 390×844 and 360×800 where widths apply; RU, KK and EN; mouse and keyboard; F5 after writes; screenshots from a real browser, not only tests. Look at the shadcn MCP registry examples before adding markup.
 
 ## Routes
