@@ -399,6 +399,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     expect(csv).toContain('"export_subscription.resumed"');
     expect(csv).not.toMatch(/fixture-private|192\.0\.2\.80/);
   });
+  it('pack 1, item 9: the technical migration record stays out of the director journal (rows, facets, card, CSV); IP is searchable', async () => {
+    const technical = randomUUID();
+    await app.query(
+      "insert into audit_entries(id,action,object_type,object_id,outcome,ip,diff) values($1,'migration.import_retyped','dictionary',$2,'ok','192.0.2.91',$3)",
+      [technical, randomUUID(), JSON.stringify({ from: 'temporary', to: 'workbook' })],
+    );
+    const director = directorAuditPageSchema.parse(await (await get('director', '?q=migration.import_retyped')).json());
+    expect(director.items.map((x) => x.id)).not.toContain(technical);
+    expect(director.items).toEqual([]);
+    const whole = directorAuditPageSchema.parse(await (await get('director')).json());
+    expect(whole.facets.actions).not.toContain('migration.import_retyped');
+    expect((await get('director', '/' + technical)).status).toBe(404);
+    expect(await (await get('director', '/export')).text()).not.toContain(technical);
+    const admin = directorAuditPageSchema.parse(await (await get('administrator', '?actions=migration.import_retyped')).json());
+    expect(admin.items.map((x) => x.id)).toEqual([technical]);
+    // «Пользователь, объект или IP»: the director finds an event by its address (shown in the director's event card).
+    const byIp = directorAuditPageSchema.parse(await (await get('director', '?q=192.0.2.44')).json());
+    expect(byIp.items.length).toBeGreaterThan(0);
+    expect(byIp.items.every((x) => !('ip' in x))).toBe(true);
+  });
   it('projects the original from/to format used by account management and ignores unrecognised metadata', async () => {
     const event = randomUUID();
     await app.query("insert into audit_entries(id,action,object_type,object_id,diff) values($1,'account.role_changed','account',$2,$3)", [
