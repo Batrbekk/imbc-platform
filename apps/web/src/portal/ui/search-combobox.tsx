@@ -50,7 +50,7 @@ export function SearchCombobox<T>({
   maxLength?: number;
 }) {
   const t = useTranslations("portal.ui");
-  const emptyText = empty === undefined ? t("nothingFound") : empty;
+  const emptyText = empty === undefined ? t("noResults") : empty;
   return (
     <Combobox<T>
       items={items}

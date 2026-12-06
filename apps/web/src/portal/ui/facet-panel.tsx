@@ -89,7 +89,7 @@ export function FacetPanel({
           })
         ) : (
           <p className="px-3 py-5 text-center text-xs text-slate-500" role="status">
-            {status ?? t("nothingFound")}
+            {status ?? t("noResults")}
           </p>
         )}
         {status && matches.length ? (
