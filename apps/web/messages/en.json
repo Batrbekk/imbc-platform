@@ -5290,8 +5290,6 @@
       "pdfHint": "PDF, up to {size} MB"
     },
     "overview": {
-      "registrySummary": "Registry indicators",
-      "tierTotal": "Tier 1 + Tier 2 + Tier 3 = {total}: every company of the current selection has one level",
       "title": "Overview",
       "subtitle": "Manufacturer analytics by region and commodity group",
       "catalogue": "All manufacturers",
