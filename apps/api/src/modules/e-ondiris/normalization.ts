@@ -98,11 +98,40 @@ export function eOndirisContentHash(f: EOndirisFacts): string {
   ]);
 }
 
+/** MAN-25 product name comparison: trimmed, inner whitespace collapsed, case kept. Stored spelling is unchanged. */
+export const eOndirisProductNameKey = (name: string | null): string | null =>
+  name === null ? null : name.trim().replace(/\s+/gu, ' ') || null;
+
+/**
+ * Identity of one registry record inside a BIN (owner decision 06.12.2026; MAN-25 "same product" = same name and
+ * TN VED): one registration number covers several products in registry-front. The barcode is never part of it.
+ */
+export function eOndirisRecordKey(f: Pick<EOndirisFacts, 'registrationNumber' | 'tnVedCode' | 'productName'>): string {
+  return JSON.stringify([f.registrationNumber, f.tnVedCode, eOndirisProductNameKey(f.productName)]);
+}
+
+/** Deterministic record order: registration number, then the record key, then the content hash. */
+export function compareEOndirisRecords(
+  a: Pick<EOndirisNormalizedRecord, 'facts' | 'contentHash'>,
+  b: Pick<EOndirisNormalizedRecord, 'facts' | 'contentHash'>,
+): number {
+  return (
+    a.facts.registrationNumber.localeCompare(b.facts.registrationNumber, 'en') ||
+    eOndirisRecordKey(a.facts).localeCompare(eOndirisRecordKey(b.facts), 'en') ||
+    a.contentHash.localeCompare(b.contentHash, 'en')
+  );
+}
+
+/** Unchanged for one record per registration; ties under one registration are ordered by content hash. */
 export function eOndirisScopeHash(records: readonly EOndirisNormalizedRecord[]): string {
   return digest([
     'e-ondiris-scope-v1',
     [...records]
-      .sort((a, b) => a.facts.registrationNumber.localeCompare(b.facts.registrationNumber, 'en'))
+      .sort(
+        (a, b) =>
+          a.facts.registrationNumber.localeCompare(b.facts.registrationNumber, 'en') ||
+          a.contentHash.localeCompare(b.contentHash, 'en'),
+      )
       .map((r) => [r.facts.registrationNumber, r.contentHash]),
   ]);
 }
@@ -199,17 +228,18 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
       active: hidden ? false : (active as boolean | null),
     };
     const normalized = { facts, contentHash: eOndirisContentHash(facts) };
-    const previous = records.get(registrationNumber);
+    // Owner decision 06.12.2026: registration + TN VED + product name is the record; a second row with the same
+    // key and other facts is a conflict that quarantines the whole BIN.
+    const key = eOndirisRecordKey(facts);
+    const previous = records.get(key);
     if (previous && previous.contentHash !== normalized.contentHash)
       fail('registration_number', 'conflicting_registration');
-    else records.set(registrationNumber, normalized);
+    else records.set(key, normalized);
   });
   return issues.length > 0
     ? { kind: 'quarantined', issues }
     : {
         kind: 'valid',
-        records: [...records.values()].sort((a, b) =>
-          a.facts.registrationNumber.localeCompare(b.facts.registrationNumber, 'en'),
-        ),
+        records: [...records.values()].sort(compareEOndirisRecords),
       };
 }
