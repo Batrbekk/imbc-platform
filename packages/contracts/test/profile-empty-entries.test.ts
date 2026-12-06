@@ -34,11 +34,13 @@ describe('SYS-06 empty profile rows (A-17, A-18, A-31)', () => {
     expect(contactsSaveSchema.safeParse({ contacts: [{ ...contact, fullName: 'Name' }] }).success).toBe(true);
     expect(contactsReadSchema.safeParse({ contacts: [contact] }).success).toBe(true);
   });
-  it('A-18: refuses an empty site; a region-only imported site stays a valid partial row', () => {
+  it('A-18: refuses a new empty site; a region-only imported site and a stored cleared site stay valid', () => {
     expect(issues(mainInformationSaveSchema.safeParse({ ...main, sites: [site, { ...site, city: ' ', address: '  ' }] }))).toEqual([
       ['sites.0', 'empty_entry'], ['sites.1', 'empty_entry'],
     ]);
     expect(mainInformationSaveSchema.safeParse({ ...main, sites: [{ ...site, regionId: randomUUID() }] }).success).toBe(true);
+    // A stored (source-pinned) site may keep an explicitly cleared address.
+    expect(mainInformationSaveSchema.safeParse({ ...main, sites: [{ ...site, identityId: randomUUID() }] }).success).toBe(true);
     expect(mainInformationWriteSchema.safeParse({ ...main, sites: [site] }).success).toBe(true);
   });
   it('A-31: refuses an empty manual line, never a registry line, and keeps reads lenient', () => {
