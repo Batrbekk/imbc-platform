@@ -5105,6 +5105,7 @@
         "selected": "Selected: {n}",
         "apply": "Apply in Overview",
         "open": "Open in Manufacturers",
+        "openShort": "To the registry",
         "empty": "No commodity types found",
         "emptyHint": "Change the search or select another group",
         "title": "All commodity types ({n})",

@@ -655,3 +655,19 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
   .profile-sticky-tabs a { font-size: 12px; }
   .profile-sticky-name { max-width: 150px; }
 }
+
+/* B-39 (пакет №2): в списке «Производители по регионам» длинные названия («Восточно-Казахстанская область»,
+ * kk «Шығыс Қазақстан облысы») не режутся многоточием: подпись шире и переносится по словам до двух строк;
+ * полоса и число справа остаются, полное имя — в тексте кнопки (диктор) и в `title`. */
+#region-bars-list .region-bar-label {
+  width: 142px;
+  white-space: normal;
+  overflow: hidden;
+  text-overflow: clip;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}

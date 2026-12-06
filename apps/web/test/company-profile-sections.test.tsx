@@ -777,7 +777,8 @@ describe("телефон (NFR-14)", () => {
     expect(cards[0]!.textContent).toContain("Valves");
     expect(Array.from(cards[0]!.querySelectorAll(".badge")).map((b) => b.textContent)).toEqual(["Group A", "Tier 3"]);
     expect(cards[0]!.querySelector("button.mobile-card-open")?.getAttribute("data-fa")).toBe("profile-product-details");
-    expect(cards[0]!.querySelector("[data-row-menu]")).toBeTruthy();
+    // B-25: на телефоне один переход — нажатие по карточке; меню с тем же «Карточка товара» не дублируется.
+    expect(cards[0]!.querySelector("[data-row-menu]")).toBeNull();
   });
 });
 

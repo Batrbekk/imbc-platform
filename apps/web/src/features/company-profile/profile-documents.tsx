@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useFormat } from "@/i18n/format";
+import { withoutEditorHint } from "@/lib/reference-label";
 import { buttonClass } from "@/portal/ui/button";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { Icon } from "@/portal/ui/icon";
@@ -141,7 +142,16 @@ function Item({ item }: { item: DocumentItem }) {
   switch (item.kind) {
     case "certificate": {
       const { certificate: c } = item;
-      const title = joinParts([refLabel(c.certificateType, locale) ?? c.customTypeName, c.number]) ?? certificates("type");
+      // B-27: у «Другого» типа — название, которое ввёл производитель; без него — короткая подпись справочника
+      // без редакторской подсказки «(укажите название)».
+      const typeLabel = refLabel(c.certificateType, locale);
+      const typeName =
+        c.customTypeName && (!typeLabel || withoutEditorHint(typeLabel) !== typeLabel)
+          ? c.customTypeName
+          : typeLabel
+            ? withoutEditorHint(typeLabel)
+            : c.customTypeName;
+      const title = joinParts([typeName, c.number]) ?? certificates("type");
       const validity =
         c.validity === "valid"
           ? c.expiresOn

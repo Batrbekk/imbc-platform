@@ -167,7 +167,8 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusin
     <input id="op04-search-input" type="search" maxLength={200} value={draft} aria-label={t("search")} placeholder={t("placeholder")}
       className="w-full h-9 pl-9 pr-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 placeholder:text-slate-400 shadow-xs"
       onChange={event=>setDraft(event.currentTarget.value)}/>
-    <button className="sr-only" type="submit">{legacy("searchAction")}</button>
+    {/* B-44: кнопка только для Enter (неявная отправка формы); в порядок Tab невидимая кнопка не попадает. */}
+    <button className="sr-only" type="submit" tabIndex={-1} aria-hidden="true">{legacy("searchAction")}</button>
   </form>;
   const cancel=()=>{setFacetDraft(null);setSortDraft(null);};
   return <MobileFilterDrawer scope="op04" count={filters.filter(filter=>query[filter.key].length).length}
