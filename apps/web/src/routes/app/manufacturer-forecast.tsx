@@ -11,7 +11,6 @@ import {
   type ForecastWorkspacePage,
 } from "@imbc/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { cn } from "cn";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -21,8 +20,6 @@ import { Disclosure } from "@/portal/ui/disclosure";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { PageTitle } from "@/components/app/page-title";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
 import { ListToolbar } from "@/portal/ui/list-toolbar";
 import { Field as PortalField, inputClass } from "@/portal/ui/field";
 import { FormGrid } from "@/portal/ui/form-grid";
@@ -39,7 +36,7 @@ import {
 import { ForecastFacet } from "@/features/forecast/facets";
 import { ForecastGrid, ForecastOrder, type GridSort } from "@/features/forecast/grid";
 import { Icon } from "@/portal/ui/icon";
-import { Button as PortalButton } from "@/portal/ui/button";
+import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
@@ -294,7 +291,7 @@ function ForecastContent({
   if (manufacturer && failure === "profile_verification_required")
     return (
       <Status message={t("verification")}>
-        <Link className={cn(buttonVariants({ variant: "outline" }))} to="/profile">
+        <Link className={buttonClass()} to="/profile">
           {t("profile")}
         </Link>
       </Status>
@@ -324,14 +321,14 @@ function ForecastContent({
   if (lostPage || obsoleteChoices)
     return (
       <Status message={t("changed")}>
-        <Button
+        <PortalButton
+          primary
+          label={t("firstPage")}
           onClick={() => {
             resetClassification();
             setChanged(false);
           }}
-        >
-          {t("firstPage")}
-        </Button>
+        />
       </Status>
     );
   if (forecast.isError) return <Status message={t("error")} retry={() => void forecast.refetch()} />;
@@ -527,8 +524,8 @@ function ForecastContent({
           Замечание владельца 06.12.2026: у всех четырёх полей видимая подпись, контролы одной высоты на одной линии,
           сетка форм дизайнера (4 колонки, уже — 2, ≤ 768 px — одна), строка пояснения под заголовком. */}
       <Disclosure title={gridT("advanced")} keepMounted className="forecast-detail-filters">
-        <p className="forecast-detail-hint">{gridT(manufacturer ? "advancedHint" : "advancedHintStaff")}</p>
-        <FormGrid cols={4} className="forecast-detail-grid">
+        <p className="text-xs text-slate-500 leading-relaxed mb-3">{gridT(manufacturer ? "advancedHint" : "advancedHintStaff")}</p>
+        <FormGrid cols={4}>
           {dimensions.slice(6).map((d) => (
             <PortalField key={d} id={`forecast-facet-${d}`} label={label(d)}>
               {facetButton(d, { id: `forecast-facet-${d}`, idleText: gridT("anyValue") })}
@@ -673,16 +670,20 @@ function ForecastNda({
 function Status({ message, retry, children }: { message: string; retry?: () => void; children?: React.ReactNode }) {
   const t = useTranslations("manufacturerForecast");
   return (
-    <Alert>
-      <AlertDescription className="space-y-2">
-        <p>{message}</p>
-        {retry && (
-          <Button variant="outline" onClick={retry}>
-            {t("retry")}
-          </Button>
-        )}
-        {children}
-      </AlertDescription>
-    </Alert>
+    // Состояние прогноза — карточка с `F.empty` прототипа (без shadcn Alert, решение владельца 06.12.2026).
+    <div className="imbc-card" role="status">
+      <EmptyState
+        icon="chart-bar"
+        title={message}
+        action={
+          retry || children ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              {retry && <PortalButton label={t("retry")} icon="arrow-clockwise" onClick={retry} />}
+              {children}
+            </div>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }

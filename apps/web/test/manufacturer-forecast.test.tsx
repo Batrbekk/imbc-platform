@@ -140,12 +140,12 @@ describe("read-only director forecast", () => {
     // «IMBC classification and code prefixes»: a visible label on each of the four controls, one hint line, examples.
     const block = document.querySelector<HTMLElement>(".forecast-detail-filters")!;
     expect(within(block).getByText(en.forecastGrid.advancedHint)).toBeTruthy();
-    const labels = [...block.querySelectorAll(".forecast-detail-grid label")].map((node) => node.textContent);
+    const labels = [...block.querySelectorAll("[data-form-grid] label")].map((node) => node.textContent);
     expect(labels).toEqual([en.forecastGrid.classified, label.type, label.tnVedPrefix, label.kpvedPrefix]);
-    for (const node of block.querySelectorAll<HTMLLabelElement>(".forecast-detail-grid label"))
+    for (const node of block.querySelectorAll<HTMLLabelElement>("[data-form-grid] label"))
       expect(document.getElementById(node.htmlFor)).toBeTruthy();
     expect((block.querySelector('input[name="tnVedPrefix"]') as HTMLInputElement).placeholder).toBe(en.forecastGrid.tnVedPlaceholder);
-    expect(block.querySelector(".forecast-detail-grid")?.getAttribute("data-form-grid")).toBe("4");
+    expect(block.querySelector("[data-form-grid]")?.getAttribute("data-form-grid")).toBe("4");
   });
 
   it("selects more than one source group and requests the published values for that group and account only", async () => {

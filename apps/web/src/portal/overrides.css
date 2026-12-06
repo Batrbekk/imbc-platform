@@ -821,10 +821,9 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .list-toolbar-end #forecast-order { max-width: 320px; }
 /* Прогноз, «Классификация IMBC и префиксы кодов» (замечание владельца 06.12.2026): строка пояснения под заголовком;
  * кнопки выбора — во всю ячейку сетки FormGrid, той же высоты 36 px, что и поля префиксов. */
-.forecast-detail-hint { margin: 0 0 var(--space-3); font-size: var(--text-sm); line-height: 1.45; color: var(--muted-foreground); }
-.forecast-detail-grid .filter-control,
-.forecast-detail-grid .filter-control > .filter-selection-trigger { width: 100%; max-width: none; }
-.forecast-detail-grid .filter-selection-label { max-width: none; }
+.forecast-detail-filters .form-grid .filter-control,
+.forecast-detail-filters .form-grid .filter-control > .filter-selection-trigger { width: 100%; max-width: none; }
+.forecast-detail-filters .form-grid .filter-selection-label { max-width: none; }
 /* LPS (OP-04 и реестр сотрудников): CSS прототипа раскладывает `#op04-filter-toolbar` сеткой в две строки (фильтры
  * равными долями, сортировка и вид отдельной строкой справа). Владелец 06.12.2026 — одна строка общего тулбара. */
 @media (min-width: 769px) {
