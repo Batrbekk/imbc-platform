@@ -1,6 +1,6 @@
 import { entryDisplayName, type DictionaryCode, type DictionaryChoicesPage, type ProductReference } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -77,13 +77,33 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
     <SearchablePicker path={path} label={label} value={value} choices={choices} errors={errors}
       // Пустая выдача поиска не подмешивает уже выбранное значение: оно остаётся только на кнопке поля.
       listed={query ? choices.slice(0, found) : choices} search={search} onSearch={setSearch}
-      disabled={result.isPending || result.isError} onChange={pick}
-      pager={pages > 1 ? <div className="flex flex-wrap items-center gap-2 border-t p-2 text-xs text-muted-foreground">
+      disabled={result.isPending || result.isError} onChange={pick} page={page}
+      pager={pages > 1 ? <div className="flex flex-wrap items-center gap-2 border-t p-2 text-xs text-muted-foreground" data-combobox-footer="">
         <Button type="button" variant="outline" size="sm" disabled={result.isFetching || page === 1} onClick={() => setPage((value) => value - 1)}>{t("previous")}</Button>
-        <span>{t("page", { page: format.number(page), pages: format.number(pages), total: format.number(result.data?.total ?? 0) })}</span>
+        <span aria-live="polite">{t("page", { page: format.number(page), pages: format.number(pages), total: format.number(result.data?.total ?? 0) })}</span>
         <Button type="button" variant="outline" size="sm" disabled={result.isFetching || page >= pages} onClick={() => setPage((value) => value + 1)}>{t("next")}</Button>
       </div> : null} />
     {failed}
+  </div>;
+}
+
+/**
+ * A-02: длинный закрытый справочник формы (регионы площадки, 20 значений) — выбор с поиском внутри списка, как у КПВЭД
+ * (UI-контракт: 20+ значений → список с поиском). Недоступное для правки поле остаётся прежним `ProfileChoiceField`.
+ */
+export function ProfileSearchChoiceField({ path, label, value, choices, errors, disabled, onChange, className }: {
+  path: string; label: string; value: string | null; choices: readonly { value: string; label: string; disabled?: boolean }[];
+  errors: SectionFieldErrors; disabled: boolean; onChange: (value: string | null) => void; className?: string;
+}) {
+  const locale = useLocale();
+  const [search, setSearch] = useState("");
+  if (disabled) return <ProfileChoiceField path={path} label={label} value={value} choices={choices} errors={errors} disabled onChange={onChange} className={className} />;
+  const all = choices.map((choice) => ({ value: choice.value, label: choice.label, disabled: Boolean(choice.disabled) }));
+  const query = search.trim().toLocaleLowerCase(locale);
+  const listed = query ? all.filter((choice) => choice.label.toLocaleLowerCase(locale).includes(query)) : all;
+  return <div className={className}>
+    <SearchablePicker path={path} label={label} value={value} choices={all} listed={listed} errors={errors} search={search}
+      onSearch={setSearch} disabled={false} onChange={onChange} pager={null} page={1} />
   </div>;
 }
 
@@ -92,10 +112,14 @@ const ComboboxInputPopup = ComboboxPrimitive.Input;
 const selectTriggerClass = "flex h-8 items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent py-2 pr-2 pl-2.5 text-sm transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20";
 type PickerChoice = { value: string; label: string; disabled: boolean };
 /** Кнопка поля как у `Select` и поповер Base UI `Combobox` с полем поиска внутри («Input inside popup»). */
-function SearchablePicker({ path, label, value, choices, listed, errors, search, onSearch, disabled, onChange, pager }: {
+function SearchablePicker({ path, label, value, choices, listed, errors, search, onSearch, disabled, onChange, pager, page }: {
   path: string; label: string; value: string | null; choices: readonly PickerChoice[]; listed: readonly PickerChoice[]; errors: SectionFieldErrors;
   search: string; onSearch: (value: string) => void; disabled: boolean; onChange: (id: string | null) => void; pager: ReactNode;
+  /** Номер страницы справочника: при смене список прокручивается к началу (A-29). */
+  page: number;
 }) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => { list.current?.scrollTo?.({ top: 0 }); }, [page]);
   const fieldId = useProfileFieldId();
   const error = useFieldMessage(errors[path]);
   const editor = useTranslations("profileEditor"); const ui = useTranslations("portal.ui"); const t = useTranslations("profileRecords");
@@ -115,7 +139,7 @@ function SearchablePicker({ path, label, value, choices, listed, errors, search,
         <ComboboxInputPopup aria-label={t("searchReference", { label })} placeholder={ui("search")} maxLength={100}
           className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring" />
         <ComboboxEmpty>{ui("noResults")}</ComboboxEmpty>
-        <ComboboxList>
+        <ComboboxList ref={list}>
           {(choice: PickerChoice) => <ComboboxItem key={choice.value} value={choice} disabled={choice.disabled} className="portal-combobox-item">
             <span className="whitespace-normal break-words">{choice.label}</span>
           </ComboboxItem>}

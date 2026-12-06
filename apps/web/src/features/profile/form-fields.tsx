@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { SectionFieldErrors } from "./section-draft";
 import { maskPhone, PHONE_MASK_PLACEHOLDER } from "./phone-mask";
 import { formatPhone } from "@/portal/ui/validate";
+import { SuggestInput } from "@/portal/ui/search-combobox";
 
 export function ProfileTextField({
   path,
@@ -23,6 +24,7 @@ export function ProfileTextField({
   type = "text",
   hint,
   className,
+  suggestions,
 }: {
   path: string;
   label: string;
@@ -32,6 +34,8 @@ export function ProfileTextField({
   errors: SectionFieldErrors;
   type?: "text" | "email" | "tel" | "url" | "date";
   hint?: string;
+  /** B-30: подсказки при вводе (должность); своё значение тоже принимается. */
+  suggestions?: readonly string[];
   /** Ячейка сетки формы, например `formGridFull`. */
   className?: string;
 }) {
@@ -53,6 +57,13 @@ export function ProfileTextField({
         className="min-h-9 resize-none overflow-hidden [overflow-wrap:anywhere]"
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${fieldId(path)}-error` : undefined}
+      /> : suggestions?.length ? <SuggestInput
+        id={fieldId(path)}
+        value={value ?? ""}
+        onChange={onChange}
+        suggestions={suggestions}
+        invalid={Boolean(error)}
+        describedBy={error ? `${fieldId(path)}-error` : undefined}
       /> : <Input
         id={fieldId(path)}
         type={type}

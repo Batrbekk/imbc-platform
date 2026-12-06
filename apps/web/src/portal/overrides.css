@@ -756,3 +756,30 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
   line-height: 1.3;
   overflow-wrap: break-word;
 }
+
+/* SYS-01 (пакет дизайнера №2, 06.12.2026; A-02, A-07, A-29): все панели `#final-popover` размещает одна геометрия
+ * (src/lib/overlay-geometry.ts) и ограничивает их высоту свободным местом над подвалом диалога или краем окна. Чтобы
+ * при этом не обрезались последние строки и подвал панели («Сбросить / Готово», «Назад / Далее»), панель — колонка:
+ * заголовок, поиск и подвал сохраняют высоту, прокручивается только область вариантов (`data-pop-scroll`). Панель без
+ * такой области (форма периода) прокручивается целиком. Прежний предел 240 px списка поля резал седьмой вариант
+ * сортировки LPS при свободных 185 px под ним; теперь предел — общий `.choice-list` и свободное место. */
+#final-popover > [data-final-pop] { display: flex; flex-direction: column; }
+#final-popover > [data-final-pop] > * { flex: none; }
+#final-popover > [data-final-pop] > [data-pop-scroll] { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+#final-popover > [data-final-pop]:not(:has(> [data-pop-scroll])) { overflow-y: auto; }
+[data-field-choice] .choice-list { max-height: min(360px, 65vh); scroll-padding-block: 6px; }
+/* SYS-02: пустой список Base UI `Combobox` (`data-empty`) скрыт вместе с отступом 4 px — остаётся только «Ничего не найдено». */
+.portal-combobox-content [data-slot="combobox-list"][data-empty] { display: none; }
+/* SYS-01: список Base UI, чья кнопка ушла из вида (прокрутка тела диалога или страницы), не висит без неё (A-07). */
+[data-anchor-hidden] { visibility: hidden; }
+/* P1-№11 (пакет дизайнера №1): после щелчка мышью по области карты Обзора вокруг SVG оставалась рамка фокуса
+ * (outline: auto у `path.kz-region` при `:focus-visible` = false). Рамка — только для фокуса с клавиатуры. */
+svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
+/* SYS-01, A-29: в списке Base UI с поиском и страницами (КПВЭД) прокручиваются только варианты; поле поиска и подвал
+ * «Назад / Страница N из M / Далее» остаются целиком в границах окна над подвалом диалога. */
+.portal-combobox-content { display: flex; flex-direction: column; }
+.portal-combobox-content > * { flex: none; }
+.portal-combobox-content > [data-slot="combobox-list"] { flex: 0 1 auto; min-height: 0; max-height: 260px; }
+/* C-32 (SYS-05): у кнопки фильтра в тулбаре списка нет своего крестика (снимается чипом или «Сбросить»), поэтому
+ * место под крестик справа не резервируется; выбранное состояние (рамка, фон) остаётся. */
+.filter-control[data-filter-active="true"]:not(:has(> .filter-clear)) > .filter-selection-trigger { padding-right: 12px; }

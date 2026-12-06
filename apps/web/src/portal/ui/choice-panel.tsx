@@ -21,6 +21,11 @@ export type ChoicePanelProps = {
   filterTitle?: string;
   filterLabels?: string[];
   markers?: Record<string, string>;
+  /**
+   * SYS-02, B-34: внешний поиск не нашёл значений, хотя в списке остались служебные варианты (например, «Без привязки»
+   * в новости) — показать это состояние над ними, а не выдавать служебный вариант за совпадение.
+   */
+  notFound?: string;
 };
 
 /** Открытый список из `F.actions['choice-open']` и `choiceItems`: поиск (необязательно), заголовок и варианты. */
@@ -36,6 +41,7 @@ export function ChoicePanel(props: ChoicePanelProps) {
     filterTitle,
     filterLabels,
     markers,
+    notFound,
   } = props;
   const t = useTranslations("portal.ui");
   const locale = useLocale();
@@ -115,9 +121,15 @@ export function ChoicePanel(props: ChoicePanelProps) {
       onKeyDown={onKeyDown}
     >
       {title}
-      <div className="choice-list" role="listbox" aria-label={anchor?.getAttribute("aria-label") || t("selectValue")}>
-        {items.length ? (
-          items.map((option) => {
+      {notFound && items.length ? (
+        <p className="choice-not-found px-3 pt-3 pb-1 text-xs text-slate-500" role="status">
+          {notFound}
+        </p>
+      ) : null}
+      {/* SYS-02: без вариантов списка нет — ни пустого listbox, ни его отступов; одно «Ничего не найдено». */}
+      {items.length ? (
+        <div className="choice-list" role="listbox" data-pop-scroll="" aria-label={anchor?.getAttribute("aria-label") || t("selectValue")}>
+          {items.map((option) => {
             const selected = String(option.value) === value;
             const marker = markers?.[String(option.value)];
             return (
@@ -142,13 +154,13 @@ export function ChoicePanel(props: ChoicePanelProps) {
                 {selected ? <Icon name="check" /> : null}
               </button>
             );
-          })
-        ) : (
-          <p className="p-3 text-xs text-slate-500" role="status">
-            {t("noResults")}
-          </p>
-        )}
-      </div>
+          })}
+        </div>
+      ) : (
+        <p className="choice-empty px-3 py-5 text-center text-xs text-slate-500" role="status">
+          {notFound ?? t("noResults")}
+        </p>
+      )}
     </PopoverPanel>
   );
 }

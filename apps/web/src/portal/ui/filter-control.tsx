@@ -1,4 +1,4 @@
-import { type ButtonHTMLAttributes, type Ref } from "react";
+import { type ButtonHTMLAttributes, type Ref, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { Icon } from "./icon";
@@ -35,6 +35,7 @@ export function FilterControl({
   onClear,
   idleText,
   idleLabel,
+  clearable,
 }: {
   label: string;
   labels: string[];
@@ -46,14 +47,24 @@ export function FilterControl({
   onClear: () => void;
   idleText?: string;
   idleLabel?: string;
+  /**
+   * Крестик очистки на самой кнопке. По умолчанию — только в формах диалогов (подписка, выгрузка): там это
+   * единственная очистка одного условия. В тулбаре списка его нет (C-32, SYS-05): выбранное снимается крестиком
+   * своего чипа под тулбаром или общим «Сбросить».
+   */
+  clearable?: boolean;
 }) {
   const t = useTranslations("portal.ui");
+  const root = useRef<HTMLDivElement>(null);
+  const [inDialog, setInDialog] = useState(false);
+  useLayoutEffect(() => setInDialog(Boolean(root.current?.closest('[role="dialog"], [role="alertdialog"]'))), []);
+  const showClear = clearable ?? inDialog;
   const n = labels.length;
   const text = n === 1 ? labels[0] : n > 1 ? label : idleText || idleLabel || label;
   const summary = n ? `${label}: ${labels.join(", ")}` : idleLabel || label;
   const clear = t("resetFilter", { name: label });
   return (
-    <div className="filter-control" data-filter-active={String(n > 0)}>
+    <div ref={root} className="filter-control" data-filter-active={String(n > 0)}>
       <button
         {...trigger}
         ref={triggerRef}
@@ -70,7 +81,7 @@ export function FilterControl({
         {n > 1 ? <span className="filter-count-badge">{n}</span> : null}
         <Chevron />
       </button>
-      {n ? (
+      {n && showClear ? (
         <button
           type="button"
           className="filter-clear"

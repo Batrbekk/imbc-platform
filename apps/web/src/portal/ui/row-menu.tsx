@@ -50,7 +50,7 @@ export function RowMenu({ name, items, fa, fv }: { name: string; items: RowMenuI
       <RowMenuButton name={name} data-fa={fa} data-fv={fv} expanded={shown} ref={setAnchor} onClick={() => setOpen((value) => !value)} />
       {shown ? (
         <PopoverPanel anchor={anchor} onClose={() => setOpen(false)} width={248} closeOnTab panelRef={panel} onKeyDown={onKeyDown}>
-          <div role="menu" data-row-actions="" aria-label={anchor?.getAttribute("aria-label") ?? undefined} className="row-menu p-1.5">
+          <div role="menu" data-row-actions="" aria-label={anchor?.getAttribute("aria-label") ?? undefined} className="row-menu p-1.5" data-pop-scroll="">
             {items.map((item) => (
               <button
                 key={item.id}

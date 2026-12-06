@@ -15,7 +15,8 @@ import { useLocale, useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "@/i18n/format";
-import { ProfileChoiceField, ProfileGroupError, ProfileTextField } from "./form-fields";
+import { ProfileGroupError, ProfileTextField } from "./form-fields";
+import { ProfileSearchChoiceField } from "./reference-picker";
 import type { SectionFieldErrors } from "./section-draft";
 import { Icon } from "@/portal/ui/icon";
 import { Property } from "@/portal/ui/property";
@@ -299,7 +300,7 @@ function ProductionSites({
         fields={(row, index, locked, rowErrors, patch) => (
           <>
             <ProfileGroupError path={`sites.${index}.identityId`} errors={rowErrors} />
-            <ProfileChoiceField
+            <ProfileSearchChoiceField
               className={formGridFull}
               path={`sites.${index}.regionId`}
               label={t("region")}

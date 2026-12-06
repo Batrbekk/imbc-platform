@@ -101,9 +101,8 @@ export function useDictionaryFilter({
     ? t("choicesError")
     : choices.isFetching
       ? t("choicesLoading")
-      : !items.length
-        ? t("choicesEmpty")
-        : page && page.total > page.items.length
+      : // P1-№9, SYS-02: нет совпадений — общее «Ничего не найдено» панели (`portal.ui.nothingFound`), как у всех списков с поиском.
+        items.length && page && page.total > page.items.length
           ? t("choicesMore")
           : undefined;
   return { options, status, query: { value: search, onChange: setSearch }, groupOf: (code) => parents[code] };

@@ -247,8 +247,9 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const region = dialog.getByRole("combobox", { name: ru.profileEditor.region });
     await waitFor(() => expect(disabled(region)).toBe(false));
     await user.click(region);
+    // A-02 (пакет №2): регионов 20 — список с поиском, без пустого пункта-заглушки.
     const options = (await screen.findAllByRole("option")).map((option) => option.textContent);
-    expect(options.slice(1)).toEqual(["Акмолинская область", "Алматы", "Павлодарская область"]);
+    expect(options).toEqual(["Акмолинская область", "Алматы", "Павлодарская область"]);
   });
 
   it.each(["rejected", "working"] as const)(
@@ -448,7 +449,9 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
   it("adds incomplete contacts, reorders entered rows, cancels a deletion and confirms the selected row", async()=>{
     const api=sectionApi("contacts",contactsSection({contacts:[contact(1,{fullName:"Existing"})]}));
     const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user);
-    await user.clear(input(t.position));await user.type(input(t.position),"Инженер");await apply(user);
+    // B-30: «Должность» — поле с подсказками (combobox), своё значение по-прежнему принимается.
+    const position=()=>screen.getByRole("combobox",{name:t.position});
+    await user.clear(position());await user.type(position(),"Инженер");await apply(user);
     await user.click(screen.getByRole("button",{name:t.addContact}));await user.type(input(t.fullName),"Second");await apply(user);
     await action(user,0,t.moveDown);
     const table=screen.getByRole("table");expect(within(table).getAllByRole("row").slice(1).map((row)=>row.firstElementChild?.textContent)).toEqual(["Second","Existing"]);
