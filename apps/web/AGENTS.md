@@ -5,14 +5,13 @@
 - React 19 + TypeScript single-page application built with Vite (specification 11.1). There is no server rendering: sessions, OIDC and rights live in the NestJS BFF (`apps/api`), and the browser talks only to `/api` and `/kc` on its own origin.
 - The BFF client `src/lib/api.ts` sends every request with `cache: "no-store"`, and the API answers every request with `Cache-Control: no-store`, so the browser never draws application data from its HTTP cache, also after sign-out and Back (NFR-11).
 - React Router 8 data router; nuqs (React Router v8 adapter) for state in the address; use-intl for translations; TanStack Query for server data; Tailwind CSS 4.
-- Portal UI: the designer's prototype components ported to `src/portal/ui/*` and `src/portal/styles/*` (owner decision 06.12.2026, see Portal screens). shadcn/ui on Base UI (`@base-ui/react`, preset `base-nova`) remains in the code from earlier work and on the authentication screens; it is not used for new portal UI.
+- shadcn/ui on Base UI (`@base-ui/react`), preset `base-nova`. IMBC colours are CSS variables in `src/index.css` on top of the preset.
 - Vitest + jsdom + Testing Library. Run `pnpm --filter @imbc/web test`; `pnpm --filter @imbc/web dev` serves on `:3000`.
 - In Docker the static `dist/` is served by nginx (`infrastructure/docker/web.Dockerfile`, `infrastructure/nginx/web.conf`) as `web:3000`, without root.
 
 ## Portal screens
 
-- **Owner decision 06.12.2026: every cabinet and flow is the designer's prototype, one to one.** The prototype (`~/Downloads/imbc-portal/`, approved 28.11.2026, never committed; it holds demo contacts) is plain HTML, CSS and JavaScript with its own components: `js/ui.js` (`createFinalUI`: choice lists, popovers, facets, field checks, phone), `styles/components.css`, `styles/tokens.css`, rules in `ux-patterns.md`. Before any UI change find the element in the prototype and reuse its markup, class names, `aria-*` and order, or the component already ported to `src/portal/ui/*`. Do not create a new component, class, spacing or colour where the prototype has one. Do not use shadcn/ui for new portal UI: the prototype does not use it. A shadcn/ui piece already on a portal screen (Accordion, Tabs, Card, Select, Dialog and so on) is replaced by the prototype's component when the screen is touched. Do not edit the prototype's CSS and fonts: put overrides in `src/portal/overrides.css` with a reason. Acceptance is pairs of screenshots, prototype and ours.
-- The authentication screens stay as they are (owner, 06.12.2026); only the registration fields changed.
+- The look of the portal screens is set by the prototype's CSS in `src/portal/`; markup is ported from `design-reference/` at the worktree root (approved design, 28.11.2026, never committed), keeping elements, order, class names, `aria-*` and `id` as in the prototype's function. shadcn/ui through the MCP registry supplies the behaviour and accessibility of interactive parts (dialog, menu, select, tabs, popover, tooltip, sheet, date field); where its default style differs from the prototype, the prototype wins. Do not edit the prototype's CSS and fonts: put overrides in `src/portal/overrides.css` with a reason.
 
 ## UI consistency contract (designer packs 1–2, 06.12.2026) — read before any UI change
 
@@ -42,7 +41,7 @@ The designer judges every screen against one set of patterns. Reuse the shared p
 
 **Focus.** Keep a visible keyboard focus ring (`:focus-visible`); no outline after a mouse click (`:focus:not(:focus-visible) { outline: none }`), including the SVG map.
 
-**Verification for every UI card.** 1440×900, 1280×800, 390×844 and 360×800 where widths apply; RU, KK and EN; mouse and keyboard; F5 after writes; screenshots from a real browser, not only tests. Compare with the same screen of the prototype before and after the change.
+**Verification for every UI card.** 1440×900, 1280×800, 390×844 and 360×800 where widths apply; RU, KK and EN; mouse and keyboard; F5 after writes; screenshots from a real browser, not only tests. Look at the shadcn MCP registry examples before adding markup.
 
 ## Routes
 
@@ -63,7 +62,7 @@ The designer judges every screen against one set of patterns. Reuse the shared p
 
 ## Components
 
-- Portal screens take no new shadcn/ui components (owner, 06.12.2026). For the authentication screens and existing code only: add shadcn/ui components only with the CLI, from this directory: `pnpm dlx shadcn@4.23.0 add <name>`. That is the version locked in `pnpm-lock.yaml` (`package.json` has the range `^4.23.0`); the style `base-nova` comes from `components.json`. Do not write components from memory.
+- Add shadcn/ui components only with the CLI, from this directory: `pnpm dlx shadcn@4.23.0 add <name>`. That is the version locked in `pnpm-lock.yaml` (`package.json` has the range `^4.23.0`); the style `base-nova` comes from `components.json`. Do not write components from memory.
 - You can inspect components first with the shadcn MCP tools (`.mcp.json` points here). The MCP server is started with `shadcn@latest` because it only reads the registry; files are added with the pinned CLI so that generated code stays reproducible.
 - If the generated sidebar is ever restored, expose its mobile Sheet title and description as translated props (formerly `mobileTitle` and `mobileDescription`). The current portal shell supplies its own navigation.
 
