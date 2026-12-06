@@ -17,7 +17,7 @@ import {
   type Scope,
   type InternalCatalogPage, type CatalogInternalCompany, type CatalogPublicCompany,
   catalogInternalCompanySchema, catalogPublicCompanySchema, catalogObserverCompanySchema, SECTION_KINDS, type SectionKind,
-  internalCatalogPageSchema,catalogPublicPageSchema,catalogProductSummarySchema,type CatalogProductSummary,
+  internalCatalogPageSchema,catalogPublicPageSchema,catalogProductSummarySchema,type CatalogProductSummary,catalogProductsSchema,
 } from '@imbc/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, arrayOverlaps, asc, desc, eq, gte, inArray, lte, type SQL, sql } from 'drizzle-orm';
@@ -42,6 +42,7 @@ import { catalogLegalFormAvailable, catalogV2Available, readCatalogSection, read
 import { profileCandidateRevisions } from '../profiles/profile-candidate.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import type { AuthContext } from '../auth/auth.types.js';
+import { lineFacts, lineSummary, tier3LinesAvailable, tier3LinesOf, visibleCardGroups, visibleCardTypes, visibleCardLines, withoutLines } from './catalog-tier3-lines.js';
 import { lacksPublishedRegion, assertOverviewFiltersAllowed, hasAssessmentBand, hasCurrentTier3, overviewFacts, requestedAgarRoster } from './catalog-overview.js';
 
 const t = catalogVisible;
@@ -128,8 +129,11 @@ export class CatalogService {
   }
 
   /** Между фильтрами — AND, внутри одного фильтра — OR (OPR-04). */
-  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent', workOwner:string|null=null, manualTier=true, projectionCache=true): SQL[] {
+  buildConditions(f: CatalogFilter, mode: 'legacy'|'public'|'internal'='legacy', groupAndType: CatalogProductMatch='independent', workOwner:string|null=null, manualTier=true, projectionCache=true, hideTier3Lines=false): SQL[] {
     const where: SQL[] = [];
+    // A-01: a reader without `tier.read_products` filters by the product lines it is shown — Tier 3 lines are not among them.
+    const hide = hideTier3Lines && mode === 'public';
+    const visibleTypes = hide ? sql`array(select kind->>'code' from jsonb_array_elements(${visibleCardTypes(t.profileId, t.card)}) kind)` : null;
     if (f.register === 'unpublished' && mode === 'internal') where.push(sql`not catalog_visible.published`);
     // REV-04: «Статус профиля» (право проверяет вызывающий: assertOverviewFiltersAllowed). Во внутренней выборке — её
     // столбцы, в опубликованной — текущая анкета профиля.
@@ -149,8 +153,8 @@ export class CatalogService {
     }
     if (f.region?.length) where.push(mode==='legacy'?inArray(t.region,f.region):mode==='internal'?sql`catalog_visible.regions && ${sql.param(f.region)}::text[]`:
       sql`exists(select 1 from catalog_profile_facet facet where facet.profile_id=${t.profileId} and facet.facet='region' and facet.code=any(${sql.param(f.region)}::text[]))`);
-    if (f.group?.length) where.push(arrayOverlaps(t.commodityGroups, f.group));
-    if (f.type?.length) where.push(arrayOverlaps(t.commodityTypes, f.type));
+    if (f.group?.length) where.push(hide ? sql`${visibleCardGroups(t.profileId, t.card)} && ${sql.param(f.group)}::text[]` : arrayOverlaps(t.commodityGroups, f.group));
+    if (f.type?.length) where.push(visibleTypes ? sql`${visibleTypes} && ${sql.param(f.type)}::text[]` : arrayOverlaps(t.commodityTypes, f.type));
     if (mode !== 'legacy' && groupAndType === 'same-product' && f.group?.length && f.type?.length) {
       // Both registers select a company once; a single product type must belong to a selected group.
       where.push(sql`exists (
@@ -158,7 +162,7 @@ export class CatalogService {
         join dictionary kind_dictionary on kind_dictionary.id=kind.dictionary_id and kind_dictionary.code='commodity_type'
         join dictionary_entry parent on parent.id=kind.parent_entry_id
         join dictionary parent_dictionary on parent_dictionary.id=parent.dictionary_id and parent_dictionary.code='commodity_group'
-        where kind.code=any(${t.commodityTypes}) and kind.code=any(${sql.param(f.type)}::text[])
+        where kind.code=any(${visibleTypes ?? t.commodityTypes}) and kind.code=any(${sql.param(f.type)}::text[])
           and parent.code=any(${sql.param(f.group)}::text[])
       )`);
     }
@@ -191,8 +195,14 @@ export class CatalogService {
           and a.program_year=${f.agarYear} ${status}
       )`);
     }
-    if (f.tnved) where.push(sql`exists (select 1 from unnest(${t.tnvedCodes}) c where c like ${`${f.tnved}%`})`);
-    if (f.kpved) where.push(sql`exists (select 1 from unnest(${t.kpvedCodes}) c where c like ${`${f.kpved}%`})`);
+    if (f.tnved) where.push(hide
+      ? sql`exists (select 1 from jsonb_array_elements(${visibleCardLines(t.profileId, t.card)}) line where line->>'tnVedCode' like ${`${f.tnved}%`})`
+      : sql`exists (select 1 from unnest(${t.tnvedCodes}) c where c like ${`${f.tnved}%`})`);
+    if (f.kpved) where.push(hide
+      ? sql`exists (select 1 from jsonb_array_elements(${visibleCardLines(t.profileId, t.card)}) line
+          cross join jsonb_array_elements(case when jsonb_typeof(line->'kpved')='array' then line->'kpved' else '[]'::jsonb end) code
+          where code->>'code' like ${`${f.kpved}%`})`
+      : sql`exists (select 1 from unnest(${t.kpvedCodes}) c where c like ${`${f.kpved}%`})`);
     if (f.oked?.length) where.push(arrayOverlaps(t.okedCodes, f.oked));
     if (f.worksWith?.length) where.push(inArray(sql<number>`works_with_major_count(${t.profileId})`, f.worksWith));
     if (f.headcountMin !== undefined) where.push(gte(t.headcountTotal, f.headcountMin));
@@ -249,7 +259,8 @@ export class CatalogService {
           return {...row,nameRu:names.nameRu,nameEn:names.nameEn,legalForm:names.legalForm,view:'internal',verifiedAt:row.verifiedAt?new Date(row.verifiedAt as string).toISOString():null};
         }),total,page:f.page,pageSize:f.pageSize});
       }
-      const conditions=this.buildConditions(f,v2?'public':'legacy',v2?'same-product':'independent',workOwner);
+      const hideTier3=v2&&!productScope&&await tier3LinesAvailable(tx);
+      const conditions=this.buildConditions(f,v2?'public':'legacy',v2?'same-product':'independent',workOwner,true,true,hideTier3);
       if(v2)conditions.push(sql`catalog_projection_current_cached(${t.profileId})`);
       const where=conditions.length?and(...conditions):undefined;
       const totals=await tx.select({total:sql<number>`count(*)`.mapWith(Number)}).from(t).where(where);
@@ -263,9 +274,30 @@ export class CatalogService {
         commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?publicTier():t.tier,
         verifiedAt:t.verifiedAt,updateStatus:v2?sql<'active'|'outdated'|'unresponsive'>`${currentUpdate()}`:t.updateStatus,pendingChanges:v2?sql<boolean>`${currentPending()}`:t.pendingChanges,worksWithCount:sql<number>`works_with_major_count(${t.profileId})`})
         .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy')).limit(f.pageSize).offset((f.page-1)*f.pageSize);
+      if(hideTier3)await this.hideTier3Rows(tx,rows);
       const page={...roster,...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,legalForm,...row})=>({...(v2?this.validSummary(row):row),...(v2?{view:'public' as const,legalForm:knownLegalForm(legalForm)}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
       return v2?catalogPublicPageSchema.parse(page):page;
     });
+  }
+
+  /**
+   * A-01: catalogue rows of a reader without `tier.read_products` — the counter, the first product, TN VED and groups of a
+   * row come from its lines without Tier 3 ones (the same membership the Operator reads as `tier3Products`).
+   */
+  private async hideTier3Rows(tx:Database,rows:{profileId:string;productSummary?:unknown;mainTnved:string|null;commodityGroups:unknown}[]){
+    const hidden=await tier3LinesOf(tx,rows.map(row=>row.profileId));
+    if(!hidden.size)return;
+    const cards=(await tx.execute<{profileId:string;products:unknown}>(sql`select profile_id as "profileId",card #> '{verifiedSections,products}' as products
+      from catalog_visible where profile_id=any(${sql.param([...hidden.keys()])}::uuid[])`)).rows;
+    for(const row of rows){
+      const lines=hidden.get(row.profileId),card=cards.find(c=>c.profileId===row.profileId)?.products;
+      if(!lines)continue;
+      const parsed=catalogProductsSchema.safeParse(card);
+      // A card that does not match the contract shows no product facts at all rather than a hidden line.
+      if(!parsed.success){row.productSummary={count:0,first:null};row.mainTnved=null;row.commodityGroups=[];continue;}
+      const visible=withoutLines(parsed.data,lines),facts=lineFacts(visible);
+      row.productSummary=lineSummary(visible);row.mainTnved=facts.mainTnved;row.commodityGroups=facts.commodityGroups;
+    }
   }
 
   /**
@@ -274,13 +306,13 @@ export class CatalogService {
    * Внутренней проекции для scope `all` пока нет (см. search). Ключ focalPoint есть в ответе только
    * у роли с focal_point.read: наблюдатель его не получает (GEN-13).
    */
-  async company(profileId:string,role:Role,actor?:AuthUser):Promise<CompanyPage|CatalogInternalCompany>{
+  async company(profileId:string,role:Role,actor?:AuthUser,ip:string|null=null):Promise<CompanyPage|CatalogInternalCompany>{
     return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/companies/:profileId',async(tx,auth)=>{
       if(await catalogV2Available(tx)){
         if(!actor)throw new ProblemException(401,'unauthenticated','Требуется вход');
         if(role!==actor.role)throw new ProblemException(403,'forbidden','Нет прав на это действие');
         const company=auth?.scope==='all'?await this.internalCompany(tx,profileId,actor):await this.publicCompany(tx,profileId,actor.role,actor);
-        await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'company_page_opened',objectType:'manufacturer_profile',objectId:profileId},tx);
+        await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'company_page_opened',objectType:'manufacturer_profile',objectId:profileId,ip},tx);
         return company;
       }
       return this.companyFromSnapshot(tx,profileId,role,'legacy',actor);
@@ -298,7 +330,18 @@ export class CatalogService {
       select kind,profile_section_id as "sectionId",section_revision_id as "revisionId",organization_id as "organizationId" from catalog_projection_section where profile_id=${profileId}`)).rows;
     const contexts={} as Record<SectionKind,{profileId:string;organizationId:string;sectionId:string;revisionId:string}>;
     for(const p of pointers)contexts[p.kind]={profileId,organizationId:p.organizationId,sectionId:p.sectionId,revisionId:p.revisionId};
-    const sections=await readCatalogVerifiedSections(tx,contexts);
+    const policy=await policyForTransaction(tx);
+    let sections=await readCatalogVerifiedSections(tx,contexts);
+    // A-01 (OBS-01): without `tier.read_products` the profile, its mobile card and its PDF have no Tier 3 product line.
+    const hideTier3=!policy.can(role,'tier.read_products','a_register');
+    if(hideTier3){
+      const hidden=new Set([...(await tier3LinesOf(tx,[profileId])).get(profileId)??[],
+        ...(contexts.products?await readCurrentCatalogTier3Products(tx,{profileId,organizationId:contexts.products.organizationId}):[]).map(p=>p.productLineIdentityId)]);
+      if(hidden.size){
+        sections={...sections,products:withoutLines(sections.products,hidden)};
+        Object.assign(base,lineFacts(sections.products));
+      }
+    }
     const page={...base,contractVersion:2 as const,view:'public' as const,...row.legalForm,legalName:sections.main_information.legalInformation.legalName,
       suppliedNameEn:sections.main_information.legalInformation.alternativeName,profileRegisteredAt:row.card.profileRegisteredAt,regions:row.regions,verifiedSections:sections,companyPhone:sections.main_information.companyPhone,companyEmail:sections.main_information.contactEmail,
       certificates:sections.certificates.certificates.filter(c=>c.verified&&!c.notHeld).map(c=>({type:c.certificateType?.code??c.customTypeName??'',validUntil:c.expiresOn}))};
@@ -307,7 +350,6 @@ export class CatalogService {
       from manufacturer_profile p left join due_diligence_record d on d.profile_id=p.id and d.organization_id=p.organization_id where p.id=${profileId}`)).rows[0]!;
     page.updateStatus=state.updateStatus;page.pendingChanges=state.pendingChanges;page.profileRegisteredAt=new Date(state.profileRegisteredAt).toISOString();
     page.diligence={checkedOn:state.checkedOn,enhancedDone:state.enhancedDone};
-    const policy=await policyForTransaction(tx);
     if(policy.can(role,'focal_point.read')){
       const focal=(await new ContactsHandler().read(tx,contexts.contacts)).contacts.find(c=>c.isFocalPoint);
       page.focalPoint=focal&&focal.fullName&&focal.position&&focal.email&&focal.phone?{fullName:focal.fullName,position:focal.position,email:focal.email,phone:focal.phone}:null;
@@ -431,13 +473,15 @@ export class CatalogService {
       const canReadProducts=!!auth?.policy.can(actor.role,'tier.read_products','a_register');
       const canReadAgar=canReadProducts || (overview && actor.role==='observer' && auth?.scope==='visible' && auth.policy.can(actor.role,'catalog.search','a_register')==='visible' && auth.policy.can(actor.role,'agar.read_published_statistics','a_register')==='visible');
       assertOverviewFiltersAllowed(f,canReadProducts,canReadAgar,false,false,false,!!auth?.policy.can(actor.role,'imbc_assessment.filter','a_register'));
-      const criteria=this.buildConditions(f,'public','same-product',privateWorkTenant(f,actor,auth?.policy));
+      // A-01: the overview of a reader without `tier.read_products` neither counts nor selects by Tier 3 product lines.
+      const hideTier3=!canReadProducts&&await tier3LinesAvailable(tx);
+      const criteria=this.buildConditions(f,'public','same-product',privateWorkTenant(f,actor,auth?.policy),true,true,hideTier3);
       const conditions=[...criteria,sql`catalog_projection_current_cached(${t.profileId})`],where=and(...conditions)!;
       // OPR-31…34: the filter and the projection guard run once; both aggregates below read exactly this set in the same
       // repeatable-read snapshot instead of re-evaluating `catalog_projection_current` for every row of every statement.
       const ids=(await tx.execute<{ids:string[]}>(sql`select coalesce(array_agg(profile_id),'{}') as ids from catalog_visible where ${where}`)).rows[0]!.ids;
       const matchedSet=sql`${t.profileId}=any(${sql.param(ids)}::uuid[])`;
-      const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${matchedSet})
+      const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,${hideTier3?sql`${visibleCardGroups(t.profileId,t.card)}`:sql`commodity_groups`} as commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${matchedSet})
         select count(*)::int as total,
         ${overview?sql`count(*) filter(where ${lacksPublishedRegion(sql`matched.profile_id`)})::int as "unknownRegionCount",`:sql`` }
         count(*) filter(where site_surveyed)::int as "siteSurveyed",count(*) filter(where unified_register)::int as "unifiedRegister",
@@ -452,7 +496,7 @@ export class CatalogService {
         ? catalogOverviewSchema.parse({...base,...await overviewFacts(tx,matchedSet,f,lang ?? (actor.locale === 'ru' || actor.locale === 'en' ? actor.locale : 'kk'),canReadProducts,canReadAgar,
           // The AGAR summary does not depend on the filters: without criteria `ids` is the whole current catalogue of this
           // snapshot and the roster reuses it instead of running the projection guard for each participant again.
-          omitRoster?'omit':criteria.length?undefined:sql`c.profile_id=any(${sql.param(ids)}::uuid[])`)})
+          omitRoster?'omit':criteria.length?undefined:sql`c.profile_id=any(${sql.param(ids)}::uuid[])`,hideTier3)})
         : dashboardSchema.parse(base);
     });
   }

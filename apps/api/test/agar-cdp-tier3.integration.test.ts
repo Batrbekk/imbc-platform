@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { AGAR_CDP_STATUSES, qualifiesProductTier3, type AgarCdpRecordView, type Role } from '@imbc/contracts';
+import { AGAR_CDP_STATUSES, catalogFilterSchema, catalogObserverCompanySchema, catalogPublicCompanySchema, qualifiesProductTier3, type AgarCdpRecordView, type Role } from '@imbc/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuditService } from '../src/common/audit.service.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
@@ -247,6 +247,72 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         s.id,
       ]);
       expect(await membership()).toEqual([product]);
+    });
+    it('A-01 (OBS-01): Tier 3 product lines leave the Observer projection of all six roles; the company and its level stay', async () => {
+      await w.green(g);
+      current = await records.update(w.expert, g.profile, current.id, statusInput('report_issued', '0.00'), randomUUID());
+      expect(await membership()).toEqual([product]);
+      const imbc = w.expert.organizationId;
+      const staff = {} as Record<'director' | 'administrator', AuthUser>;
+      for (const r of ['director', 'administrator'] as const) {
+        const id = (await pool.query("insert into user_accounts(organization_id,role,state,email) values($1,$2,'active',$3) returning id",
+          [imbc, r, randomUUID() + '@agar-public.local'])).rows[0].id;
+        staff[r] = { id, organizationId: imbc, organizationType: 'imbc', role: r, email: r + '@agar-public.local', fullName: null, locale: 'en' };
+      }
+      const filter = (fields: Record<string, unknown> = {}) => catalogFilterSchema.parse(fields);
+      const operator = catalogPublicCompanySchema.parse(await catalog.company(g.profile, 'operator', actors.operator));
+      const line = operator.verifiedSections.products.lines.find((l) => l.identityId === product)!;
+      expect(line).toBeDefined();
+      const code = line.tnVedCode!;
+      expect(code).toBeTruthy();
+      expect(operator.tnvedCodes).toContain(code);
+      expect(operator.tier3Products?.map((p) => p.productLineIdentityId)).toEqual([product]);
+
+      // Observer: the company is found by the Tier 3 filter, its level is shown, no Tier 3 line, code, capacity or counter.
+      const observer = catalogObserverCompanySchema.parse(await catalog.company(g.profile, 'observer', actors.observer));
+      expect(observer.tier).toBe(operator.tier);
+      expect(observer.nameRu).toBe(operator.nameRu);
+      expect(observer).not.toHaveProperty('tier3Products');
+      expect(observer.verifiedSections.products.lines).toEqual([]);
+      expect(observer.tnvedCodes).not.toContain(code);
+      expect(observer.mainTnved).not.toBe(code);
+      const body = JSON.stringify(observer);
+      expect(body).not.toContain(product);
+      expect(body).not.toContain(code);
+      if (line.capacityText) expect(body).not.toContain(line.capacityText);
+      const seen = await catalog.search(filter({ tier: 'tier_3,tier_1,tier_2' }), 'visible', actors.observer);
+      const row = seen.items.find((i) => i.profileId === g.profile) as { productSummary?: { count: number; first: unknown }; mainTnved: string | null };
+      expect(row).toBeDefined();
+      expect(row.productSummary).toEqual({ count: 0, first: null });
+      expect(row.mainTnved).not.toBe(code);
+      expect((await catalog.search(filter({ tnved: code }), 'visible', actors.observer)).total).toBe(0);
+      const opRow = (await catalog.search(filter({}), 'visible', actors.operator)).items.find((i) => i.profileId === g.profile) as { productSummary?: { count: number } };
+      expect(opRow.productSummary?.count).toBe(1);
+      expect((await catalog.search(filter({ tnved: code }), 'visible', actors.operator)).total).toBe(1);
+      const seenOverview = await catalog.overview(filter({}), actors.observer, 'en');
+      const opOverview = await catalog.overview(filter({}), actors.operator, 'en');
+      expect(seenOverview.total).toBe(opOverview.total);
+      expect(seenOverview.production.products).toBe(opOverview.production.products - 1);
+      expect(seenOverview).not.toHaveProperty('tier3Manufacturers');
+
+      // IMBC staff read the internal view; its published part keeps the Tier 3 line (they hold `tier.read_products`).
+      for (const actor of [w.expert, staff.director, staff.administrator]) {
+        const internal = (await catalog.company(g.profile, actor.role, actor)) as import('@imbc/contracts').CatalogInternalCompany;
+        expect(internal.view).toBe('internal');
+        expect(internal.published?.verifiedSections.products.lines.map((l) => l.identityId)).toEqual([product]);
+        expect(internal.published?.tier3Products?.map((p) => p.productLineIdentityId)).toEqual([product]);
+      }
+      // The manufacturer has no catalogue read of a company page.
+      await expect(catalog.company(g.profile, 'manufacturer', g.actor)).rejects.toMatchObject({ code: 'forbidden' });
+
+      // A line that is not Tier 3 any more is the Observer's again.
+      current = await records.update(w.expert, g.profile, current.id, statusInput('requested', null), randomUUID());
+      expect(await membership()).toEqual([]);
+      const back = catalogObserverCompanySchema.parse(await catalog.company(g.profile, 'observer', actors.observer));
+      expect(back.verifiedSections.products.lines.map((l) => l.identityId)).toEqual([product]);
+      expect(back.tnvedCodes).toContain(code);
+      expect((await catalog.search(filter({ tnved: code }), 'visible', actors.observer)).total).toBe(1);
+      expect((await catalog.overview(filter({}), actors.observer, 'en')).production.products).toBe(opOverview.production.products);
     });
   },
 );

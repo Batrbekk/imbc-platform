@@ -9,6 +9,7 @@ import type { AuthContext } from '../auth/auth.types.js';
 import { Auth, Can } from '../auth/guards.js';
 import { CatalogService } from './catalog.service.js';
 import { requireCatalogContext } from './catalog-context.js';
+import { auditIp } from '../../common/audit-ip.js';
 
 @ApiTags('catalog')
 @Controller('v1')
@@ -43,10 +44,11 @@ export class CatalogController {
    */
   @Get('catalog/companies/:profileId')
   @Can('catalog.search')
-  company(@Param('profileId') profileId: string, @Auth() auth: AuthContext,
+  company(@Param('profileId') profileId: string, @Auth() auth: AuthContext, @Req() req: Request,
     @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string) {
     requireCatalogContext(auth, expected);
-    return this.catalog.company(parseOrThrow(z.uuid(), profileId), auth.user.role, auth.user);
+    // A-19 (OBS-S12, M-09.2): the event «Открыт профиль компании» keeps the trusted source address (the proxy rule of auditIp).
+    return this.catalog.company(parseOrThrow(z.uuid(), profileId), auth.user.role, auth.user, auditIp(req));
   }
 
   @Get('dashboard/director-summary')
