@@ -33,6 +33,8 @@ export const QUEUES = {
   adminPasswordReset: 'admin-password-reset',
   eOndirisDaily: 'eondiris-daily-copy',
   eOndirisProfileRefresh: 'eondiris-profile-refresh',
+  // Чтение реестра e-Ondiris по БИН нового профиля (MAN-25, решение владельца 06.12.2026).
+  eOndirisProfileRead: 'eondiris-profile-read',
   mainSourceRefresh: 'main-source-refresh',
   diligenceRefresh: 'diligence-refresh',
   siteSurveyRefresh: 'site-survey-refresh',
@@ -93,10 +95,25 @@ export async function retireQueues(boss: PgBoss): Promise<{ deleted: string[]; k
   return { deleted, kept };
 }
 
+/**
+ * Суточный обход ~830 БИН последовательно, ~1,4 запроса в секунду: 10–20 минут, с повторами 429/5xx дольше.
+ * Срок задания pg-boss по умолчанию 15 минут оборвал бы обход; повтор не нужен — завтра следующий (EXT-02).
+ */
+export const E_ONDIRIS_DAILY_QUEUE_OPTIONS = {
+  retryLimit: 0,
+  expireInSeconds: 4 * 60 * 60,
+} satisfies QueueOptions;
+
 export const PLATFORM_TZ = 'Asia/Almaty';
 
 /** Расписания (раздел 12 спецификации, архитектура §8). */
-export const SCHEDULES: ReadonlyArray<{ queue: QueueName; cron: string; note: string }> = [
+export const SCHEDULES: ReadonlyArray<{
+  queue: QueueName;
+  cron: string;
+  note: string;
+  /** Параметры задания расписания поверх параметров очереди (созданная раньше очередь их не меняет). */
+  job?: QueueOptions;
+}> = [
   {
     queue: QUEUES.siteSurveyRefresh,
     cron: '* * * * *',
@@ -115,7 +132,8 @@ export const SCHEDULES: ReadonlyArray<{ queue: QueueName; cron: string; note: st
   {
     queue: QUEUES.eOndirisDaily,
     cron: '0 4 * * *',
-    note: 'суточная локальная копия e-Ondiris; при неподтверждённом транспорте explicit disabled (EXT-02)',
+    note: 'суточная локальная копия e-Ondiris: обход БИН производителей по registry-front; без E_ONDIRIS_ENABLED — disabled (EXT-02)',
+    job: E_ONDIRIS_DAILY_QUEUE_OPTIONS,
   },
   {
     queue: QUEUES.eOndirisProfileRefresh,
@@ -194,6 +212,20 @@ export interface RefreshCatalogJob {
 export interface AdataPrefillJob {
   attemptId: string;
 }
+
+/**
+ * Чтение e-Ondiris при создании профиля (MAN-25): в задании только id профиля, БИН worker берёт из БД.
+ * Повтор — на сбое транспорта; суточный обход всё равно прочтёт этот БИН.
+ */
+export interface EOndirisProfileReadJob {
+  profileId: string;
+}
+export const E_ONDIRIS_PROFILE_READ_QUEUE_OPTIONS = {
+  retryLimit: 5,
+  retryDelay: 60,
+  retryBackoff: true,
+  expireInSeconds: 600,
+} satisfies QueueOptions;
 
 /** Срок задания больше срока опроса (120 с + запрос): живое задание не повторяется параллельно. */
 export const ADATA_QUEUE_OPTIONS = {

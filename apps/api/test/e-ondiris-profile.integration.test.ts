@@ -204,6 +204,54 @@ describe.skipIf(!url)('Stage 4a actual profile graph, handlers and source COW', 
       (await db.select().from(s.manufacturerProfile).where(eq(s.manufacturerProfile.id, graph.profile)))[0]!.status,
     ).toBe('draft');
   });
+  it('owner decision 06.12.2026: 91 products under 18 registration numbers are 91 records and 91 registry lines', async () => {
+    // Same shape as registry-front for BIN 951140000042: groups of 1–9 products per registration number.
+    const sizes = [1, 1, 3, 4, 4, 4, 4, 5, 5, 5, 6, 6, 6, 6, 7, 7, 8, 9];
+    const rows = sizes.flatMap((size, group) =>
+      Array.from({ length: size }, (_, item) => ({
+        ...fixture.rows[0]!,
+        bin_iin: bin,
+        registration_number: String(5000 + group),
+        production_address: `Synthetic registration site ${group}`,
+        product_name: `Synthetic product ${group}-${item}`,
+        tnved_code_10: item % 2 === 0 ? '0101000000' : '0102000000',
+      })),
+    );
+    expect(rows).toHaveLength(91);
+    const first = validateEOndirisCapture(rows, { ...fixture.metadata, bin });
+    if (first.kind !== 'received') throw new Error('Invalid fixture');
+    expect(first.capture.records).toHaveLength(91);
+    expect(await source.ingest(first.capture, undefined, requestEOndirisProfileRefresh)).toMatchObject({
+      kind: 'accepted',
+      inserted: 91,
+    });
+    expect(await source.current(bin)).toHaveLength(91);
+    expect(await refresh.applyBin(bin)).toMatchObject({ kind: 'applied' });
+    const lines = (await readProducts()).lines.filter((line) => line.source === 'e_ondiris');
+    expect(lines).toHaveLength(91);
+    expect(new Set(lines.map((line) => line.identityId)).size).toBe(91);
+    // A later pull that changes one product of a registration replaces that product only; siblings stay current.
+    const changed = rows.map((row, index) =>
+      index === 10 ? { ...row, production_capacity: 'Changed capacity' } : row,
+    );
+    const second = validateEOndirisCapture(changed, {
+      ...fixture.metadata,
+      bin,
+      observedAt: '2026-11-15T10:30:00.000Z',
+    });
+    if (second.kind !== 'received') throw new Error('Invalid fixture');
+    expect(await source.ingest(second.capture, undefined, requestEOndirisProfileRefresh)).toMatchObject({
+      kind: 'accepted',
+      inserted: 1,
+      changed: [{ registrationNumber: String(rows[10]!.registration_number) }],
+    });
+    expect(await source.current(bin)).toHaveLength(91);
+    expect(await refresh.applyBin(bin)).toMatchObject({ kind: 'applied' });
+    const after = (await readProducts()).lines.filter((line) => line.source === 'e_ondiris');
+    expect(after).toHaveLength(91);
+    expect(new Set(after.map((line) => line.identityId))).toEqual(new Set(lines.map((line) => line.identityId)));
+    expect(after.filter((line) => line.capacityText === 'Changed capacity')).toHaveLength(1);
+  });
   it('a replay/no fact change creates no further COW revisions or source field audit', async () => {
     await ingest();
     await refresh.applyBin(bin);

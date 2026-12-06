@@ -45,6 +45,7 @@ import { InvitationsService } from './modules/admin/invitations.service.js';
 import { OrganizationsController } from './modules/admin/organizations.controller.js';
 import { OrganizationsService } from './modules/admin/organizations.service.js';
 import { AdataScheduler } from './modules/adata/adata.scheduler.js';
+import { EOndirisReadScheduler } from './modules/e-ondiris/read-scheduler.js';
 import { AuthController } from './modules/auth/auth.controller.js';
 import { SessionGuard } from './modules/auth/guards.js';
 import { IdentityProvisioningService } from './modules/auth/identity-provisioning.service.js';
@@ -397,6 +398,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     },
     MailService,
     AdataScheduler,
+    EOndirisReadScheduler,
     IdentityProvisioningService,
     ManufacturerOnboardingService,
     CurrentNdaService,
