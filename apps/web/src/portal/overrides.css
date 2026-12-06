@@ -833,3 +833,7 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
   #op04-filter-toolbar.list-toolbar > .list-toolbar-end { margin-inline-start: auto; justify-self: auto; }
   #op04-filter-toolbar.list-toolbar .filter-control > .filter-selection-trigger { width: auto; max-width: 100%; }
 }
+/* SYS-07 (подтверждение актуальности, 06.12.2026): причина отказа — отдельной строкой внутри карточки «Актуальность
+ * профиля», не под ней. Здесь, а не в styles/manufacturer-development.css: CSS прототипа не правится. */
+.mfr-dev-status:has(> .mfr-dev-status-error) { flex-wrap: wrap; }
+.mfr-dev-status-error { flex-basis: 100%; font-size: var(--text-sm); color: var(--destructive); }

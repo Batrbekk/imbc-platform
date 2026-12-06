@@ -68,9 +68,6 @@
 .mfr-dev-table-card .data-table td { overflow-wrap: break-word; }
 #mfr-freshness { scroll-margin-top: 110px; }
 .mfr-dev-status-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
-/* SYS-07: причина отказа подтверждения — отдельной строкой внутри карточки «Актуальность профиля», не под ней. */
-.mfr-dev-status:has(> .mfr-dev-status-error) { flex-wrap: wrap; }
-.mfr-dev-status-error { flex-basis: 100%; font-size: var(--text-sm); color: var(--destructive); }
 .mfr-dev-table-card .mfr-forecast-table :is(td,th):nth-child(5),
 .mfr-dev-table-card .mfr-forecast-table :is(td,th):last-child { white-space: nowrap; }
 .mfr-dev-table-card .data-table.mfr-forecast-table td:last-child { text-align: end; }
