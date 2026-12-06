@@ -791,3 +791,9 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 /* C-32 (SYS-05): у кнопки фильтра в тулбаре списка нет своего крестика (снимается чипом или «Сбросить»), поэтому
  * место под крестик справа не резервируется; выбранное состояние (рамка, фон) остаётся. */
 .filter-control[data-filter-active="true"]:not(:has(> .filter-clear)) > .filter-selection-trigger { padding-right: 12px; }
+/* SYS-03 (замечание владельца 06.12.2026): стопка тостов не закрывает открытую всплывающую панель — уходит под неё по
+ * z-index, а не сдвигается (сдвинуть ниже края окна некуда, а подъём только увеличил бы пересечение с панелью у шапки).
+ * Слои tokens.css: тост 1200 ниже всплывающих 1210. Колокольчик и меню языка и аккаунта лежат в шапке (слой 40), поэтому,
+ * пока одно из них открыто, шапка поднимается на слой всплывающих; списки Base UI Select и меню — тоже на этот слой. */
+#portal-header:has(#notifications-popover:not([hidden]), .shell-menu:not([hidden]), .shell-mobile-menu:not([hidden])) { z-index: var(--layer-popover); }
+:has(> [data-slot="select-content"]), :has(> [data-slot="dropdown-menu-content"]) { z-index: var(--layer-popover); }
