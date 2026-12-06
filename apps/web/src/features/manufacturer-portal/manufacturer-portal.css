@@ -68,3 +68,21 @@
 .mfr-dev-product > .button {
   flex: none;
 }
+
+/* «Перед подтверждением»: в прототипе пункты — кнопки (`.mfr-dev-checks button`), у нас — ссылки на разделы профиля
+   (правило Base UI 2: переход остаётся ссылкой). Тот же вид, что у кнопок прототипа. */
+.mfr-dev-checks a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--control-mobile-height);
+  padding: var(--space-2) var(--space-control);
+  border-radius: var(--radius-control);
+  color: var(--primary);
+  text-align: start;
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+.mfr-dev-checks a:hover { background: var(--surface-muted); }
+.mfr-dev-checks a .ph:last-child { margin-inline-start: auto; }

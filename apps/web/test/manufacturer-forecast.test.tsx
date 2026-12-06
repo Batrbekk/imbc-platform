@@ -638,3 +638,15 @@ describe("every column of the approved book", () => {
     expect([...panel.querySelectorAll("[data-column]")].map((x) => x.getAttribute("data-column"))).toEqual(book);
   });
 });
+
+it("SYS-07: filters, columns and the PDF list name the forecast fields as the prototype does in kk, ru and en", () => {
+  // Prototype `@forecast-data`: «Группа / Товарное направление / Подкатегория» in the filters and the columns alike.
+  for (const m of [en, kk, ru]) {
+    expect(m.forecastGrid.declared).toBe(m.forecastGrid.Commodity_group);
+    expect(m.manufacturerForecast.commodity).toBe(m.forecastGrid.Commodity_name);
+    expect(m.manufacturerForecast.subcommodity).toBe(m.forecastGrid.Sub_commodity_name);
+    expect(m.portalForecastEditions.commodity).toBe(m.forecastGrid.Commodity_name);
+  }
+  expect([ru.manufacturerForecast.commodity, ru.manufacturerForecast.subcommodity]).toEqual(["Товарное направление", "Подкатегория"]);
+  expect([kk.manufacturerForecast.commodity, kk.manufacturerForecast.subcommodity]).toEqual(["Тауар бағыты", "Ішкі санат"]);
+});
