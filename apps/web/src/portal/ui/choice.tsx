@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { syncClippedTitle } from "./clipped-title";
 import { Chevron } from "./filter-control";
 import { type ChoiceOption } from "./filter-state";
 import { type ChoicePanelProps, ChoicePanel } from "./choice-panel";
@@ -58,8 +59,8 @@ export function Choice({
         data-fv={id}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={aria}
         aria-label={aria}
+        onPointerEnter={(event) => syncClippedTitle(event.currentTarget, aria)}
         onClick={() => setOpen((was) => !was)}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {

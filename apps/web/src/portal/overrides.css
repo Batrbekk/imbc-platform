@@ -797,3 +797,39 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
  * пока одно из них открыто, шапка поднимается на слой всплывающих; списки Base UI Select и меню — тоже на этот слой. */
 #portal-header:has(#notifications-popover:not([hidden]), .shell-menu:not([hidden]), .shell-mobile-menu:not([hidden])) { z-index: var(--layer-popover); }
 :has(> [data-slot="select-content"]), :has(> [data-slot="dropdown-menu-content"]) { z-index: var(--layer-popover); }
+/* Общий тулбар реестров `ListToolbar` (src/portal/ui/list-toolbar.tsx; контракт «List toolbar», замечания владельца
+ * 06.12.2026 по прогнозу и LPS): одна строка с переносом целого контрола. Поиск эластичный (уступает место первым,
+ * растёт до своей ширины по дизайну), кнопки фильтров и сортировки — по ширине подписи, многоточие только при реальной
+ * нехватке места; сортировка и вид прижаты вправо. Не помещается — поиск отдельной строкой, остальное ниже. */
+.list-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.list-toolbar-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); margin-inline-start: auto; }
+/* Ширины — только на компьютере: на телефоне (≤768 px) экраны раскладывают тулбар своей сеткой в одну колонку. */
+@media (min-width: 769px) {
+  .list-toolbar > * { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+  .list-toolbar > .list-toolbar-search { flex: 1 1 180px; max-width: 320px; }
+  .list-toolbar > .list-toolbar-search > * { width: 100%; max-width: none; }
+  .list-toolbar[data-stacked="true"] > .list-toolbar-search { flex-basis: 100%; max-width: none; }
+  .list-toolbar > .filter-control { width: auto; max-width: 280px; }
+  .list-toolbar > .filter-control > .filter-selection-trigger { width: auto; max-width: 100%; }
+  .list-toolbar > .filter-control .filter-selection-label { max-width: 240px; }
+  .list-toolbar-end .filter-btn { max-width: 320px; }
+  /* Прежние 210 px минимальной ширины у сортировки — «фиксированная ширина»: здесь кнопка по своей подписи. */
+  .list-toolbar-end :is(#op04-sort-select, #requests-sort, #catalogue-sort-select, #forecast-order) { min-width: 0; width: max-content; }
+  .list-toolbar-end .filter-btn > [data-choice-label] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* Прогноз: сортировка в конце общего тулбара — по ширине поля сортировки (прежний предел 220 px резал подпись). */
+.list-toolbar-end #forecast-order { max-width: 320px; }
+/* Прогноз, «Классификация IMBC и префиксы кодов» (замечание владельца 06.12.2026): строка пояснения под заголовком;
+ * кнопки выбора — во всю ячейку сетки FormGrid, той же высоты 36 px, что и поля префиксов. */
+.forecast-detail-hint { margin: 0 0 var(--space-3); font-size: var(--text-sm); line-height: 1.45; color: var(--muted-foreground); }
+.forecast-detail-grid .filter-control,
+.forecast-detail-grid .filter-control > .filter-selection-trigger { width: 100%; max-width: none; }
+.forecast-detail-grid .filter-selection-label { max-width: none; }
+/* LPS (OP-04 и реестр сотрудников): CSS прототипа раскладывает `#op04-filter-toolbar` сеткой в две строки (фильтры
+ * равными долями, сортировка и вид отдельной строкой справа). Владелец 06.12.2026 — одна строка общего тулбара. */
+@media (min-width: 769px) {
+  #op04-filter-toolbar.list-toolbar { display: flex; flex-direction: row; min-height: 0; gap: var(--space-2); }
+  #op04-filter-toolbar.list-toolbar > .list-toolbar-search { display: block; width: auto; }
+  #op04-filter-toolbar.list-toolbar > .list-toolbar-end { margin-inline-start: auto; justify-self: auto; }
+  #op04-filter-toolbar.list-toolbar .filter-control > .filter-selection-trigger { width: auto; max-width: 100%; }
+}

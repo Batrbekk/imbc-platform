@@ -95,7 +95,12 @@ export function InquiryFilters({
               if (sort) patch({ sort, order: d === "asc" ? "asc" : "desc" });
             }}
           />
-          <InlineReset scope="ra" active={!!(count(f) || f.q)} onReset={reset} />
+          <InlineReset
+            scope="ra"
+            active={!!(count(f) || f.q)}
+            sortChanged={f.sort !== defaults.sort || f.order !== defaults.order}
+            onReset={reset}
+          />
         </div>
       )}
     </MobileFilterDrawer>

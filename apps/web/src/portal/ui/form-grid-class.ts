@@ -4,7 +4,7 @@ import { cn } from "cn";
 import "@/components/app/form-grid.css";
 
 /** Классы сетки (`FormGrid`, form-grid.tsx) для элемента, который сам должен быть `<form>` или `<fieldset>`. */
-export function formGridClass(cols: 1 | 2 | 3 = 2, narrow = false, alignRows = false): string {
+export function formGridClass(cols: 1 | 2 | 3 | 4 = 2, narrow = false, alignRows = false): string {
   return cn("form-grid", cols > 1 && `form-grid--${cols}`, narrow && "form-grid--narrow", alignRows && "form-grid--rows");
 }
 

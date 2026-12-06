@@ -57,11 +57,14 @@ export function ForecastOrder({
   onSort: (sort: GridSort, dir: "asc" | "desc") => void;
 }) {
   const t = useTranslations("forecastGrid");
+  const order = t(direction === "asc" ? "ascending" : "descending");
   return (
     <Choice
       id="forecast-order"
-      label={sort === "row" ? t("sortBy") : undefined}
-      ariaLabel={t("sortBy")}
+      // Кнопка — поле сортировки, направление показывает стрелка (как «Сортировка» запросов и каталога): подпись
+      // «Наименование по КПВЭД · По возрастанию» не выталкивала её из строки тулбара. Полный текст — в доступном имени.
+      label={sort === "row" ? t("sortBy") : t(names[sort])}
+      ariaLabel={sort === "row" ? t("sortBy") : `${t("sortBy")}: ${t(names[sort])} · ${order}`}
       iconSvg={<SortGlyph direction={sort === "row" ? null : direction} />}
       value={sort + "|" + direction}
       options={phoneSorts.flatMap((k) =>

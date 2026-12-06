@@ -110,6 +110,44 @@ describe("read-only director forecast", () => {
     await waitFor(() => expect(requests.at(-1)?.searchParams.get("offset")).toBe("10"));
     expect(requests.at(-1)?.searchParams.get("editionId")).toBe(edition.id);
   });
+  it("a non-default sort shows the one toolbar «Reset», which returns the file order; the classification block labels every field", async () => {
+    const requests: URL[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: session },
+      [`GET ${forecast}`]: (url) => {
+        requests.push(url);
+        return Response.json(published);
+      },
+    });
+    const { user } = renderRoute(route, { locale: "en" });
+    await screen.findByText(item.description);
+    const toolbar = document.querySelector<HTMLElement>("#forecast-filters .list-toolbar")!;
+    const slot = toolbar.querySelector(".filter-reset-slot")!;
+    // Room for «Reset» is reserved before it is needed (the toolbar does not jump).
+    expect(slot.getAttribute("data-reset-visible")).toBe("false");
+    expect(toolbar.querySelector(".list-toolbar-end #forecast-order")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /total through 2031/i }));
+    await waitFor(() => expect(requests.at(-1)?.searchParams.get("sort")).toBe("quantity"));
+    expect(slot.getAttribute("data-reset-visible")).toBe("true");
+    // The sort button names the field; the direction is the arrow and the full accessible name.
+    const order = document.getElementById("forecast-order")!;
+    expect(order.querySelector("[data-choice-label]")?.textContent).not.toContain(en.forecastGrid.ascending);
+    expect(order.getAttribute("aria-label")).toContain(en.forecastGrid.sortBy);
+    await user.click(within(toolbar).getByRole("button", { name: en.portal.ui.reset }));
+    await waitFor(() => expect(requests.at(-1)?.searchParams.get("sort")).toBe("row"));
+    expect(requests.at(-1)?.searchParams.get("direction")).toBe("asc");
+    expect(slot.getAttribute("data-reset-visible")).toBe("false");
+    // «IMBC classification and code prefixes»: a visible label on each of the four controls, one hint line, examples.
+    const block = document.querySelector<HTMLElement>(".forecast-detail-filters")!;
+    expect(within(block).getByText(en.forecastGrid.advancedHint)).toBeTruthy();
+    const labels = [...block.querySelectorAll(".forecast-detail-grid label")].map((node) => node.textContent);
+    expect(labels).toEqual([en.forecastGrid.classified, label.type, label.tnVedPrefix, label.kpvedPrefix]);
+    for (const node of block.querySelectorAll<HTMLLabelElement>(".forecast-detail-grid label"))
+      expect(document.getElementById(node.htmlFor)).toBeTruthy();
+    expect((block.querySelector('input[name="tnVedPrefix"]') as HTMLInputElement).placeholder).toBe(en.forecastGrid.tnVedPlaceholder);
+    expect(block.querySelector(".forecast-detail-grid")?.getAttribute("data-form-grid")).toBe("4");
+  });
+
   it("selects more than one source group and requests the published values for that group and account only", async () => {
     const calls: URL[] = [];
     stubApi({
