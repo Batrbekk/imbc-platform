@@ -309,14 +309,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
       const response = await get(role, filtered);
       expect(response.status).toBe(200);
       const page = directorAuditPageSchema.parse(await response.json());
-      const ids = role === 'administrator' ? [secretEvent] : [];
+      // P1-№9 (owner's decision 05.12.2026, P1-08: the director's card shows the IP): «Пользователь, объект или IP» finds the
+      // event by its IP for both readers; the director's rows and CSV still carry no IP.
+      const ids = [secretEvent];
       expect(page.items.map(r => r.id)).toEqual(ids);
       expect([page.total, page.summary.entries]).toEqual([ids.length, ids.length]);
       expect(page.facets.actions).toEqual(ids.length ? ['account.blocked'] : []);
       const exportResponse = await get(role, '/export' + filtered);
       expect(exportResponse.status).toBe(200);
       const contents = await exportResponse.text();
-      expect(contents.includes(secretEvent)).toBe(role === 'administrator');
+      expect(contents.includes(secretEvent)).toBe(true); // the same selection as the list
       expect(contents).not.toContain('192.0.2.44');
     }
     expect((await get('administrator', '?kinds=nothing')).status).toBe(400);

@@ -338,7 +338,9 @@ export class CatalogService {
       const hidden=new Set([...(await tier3LinesOf(tx,[profileId])).get(profileId)??[],
         ...(contexts.products?await readCurrentCatalogTier3Products(tx,{profileId,organizationId:contexts.products.organizationId}):[]).map(p=>p.productLineIdentityId)]);
       if(hidden.size){
-        sections={...sections,products:withoutLines(sections.products,hidden)};
+        // The equipment that makes a hidden line keeps its name and count but no longer points at that line.
+        sections={...sections,products:withoutLines(sections.products,hidden),production:{...sections.production,
+          equipment:sections.production.equipment.map(item=>({...item,productIdentityIds:item.productIdentityIds.filter(id=>!hidden.has(id))}))}};
         Object.assign(base,lineFacts(sections.products));
       }
     }
