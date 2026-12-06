@@ -167,8 +167,8 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
           search={locationSearch}
           labels={labels}
           role={role}
-          sort={filters.sort}
-          onSort={(sort) => set({ sort })}
+          sort={filters}
+          onSort={(sort) => set(sort)}
           page={filters.page}
           pageSize={pageSize}
           onPage={(page) => set({ page })}

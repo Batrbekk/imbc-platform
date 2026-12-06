@@ -1,4 +1,4 @@
-import { AGAR_PROGRAM_STATUSES, CATALOG_PRIVATE_WORK, CATALOG_PROFILE_STATUSES, COMMODITY_GROUPS, IMBC_ASSESSMENT_BAND_KEYS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
+import { AGAR_PROGRAM_STATUSES, CATALOG_PRIVATE_WORK, CATALOG_SORT_DIRECTIONS, CATALOG_SORTS, CATALOG_PROFILE_STATUSES, COMMODITY_GROUPS, IMBC_ASSESSMENT_BAND_KEYS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
 import {
   createSerializer,
   type inferParserType,
@@ -49,7 +49,11 @@ export const catalogParsers = {
   adata: parseAsStringLiteral(["yes", "no"] as const),
   // «Оценка IMBC» (B12 от 03.12.2026): диапазон оценки из «Обзора»; отбирать по нему могут только роли IMBC (сервер — 403).
   assessment: parseAsArrayOf(parseAsStringLiteral(IMBC_ASSESSMENT_BAND_KEYS)).withDefault([]),
-  sort: parseAsStringLiteral(["name", "verified_at", "region"] as const).withDefault("name"),
+  // OP-02: «Рекомендуемые» по умолчанию, как в прототипе; в адрес умолчание не пишется, в API уходит всегда
+  // (`serializeCatalogRequest`). `verified_at` — значение старых ссылок (NFR-06).
+  sort: parseAsStringLiteral(CATALOG_SORTS).withDefault("recommended"),
+  // Направление выбранной сортировки; без значения — по возрастанию (`dir: 1` прототипа).
+  dir: parseAsStringLiteral(CATALOG_SORT_DIRECTIONS),
   page: parseAsInteger.withDefault(1),
   // Размер страницы выбирает пользователь (OPR-06); без умолчания: 20 на компьютере и 10 на телефоне подставляет страница,
   // неизвестное значение отбрасывается, как tier_4.
@@ -57,5 +61,11 @@ export const catalogParsers = {
 };
 
 export const serializeCatalog = createSerializer(catalogParsers);
+
+/**
+ * Запрос к API: тот же порядок ключей, но сортировка передаётся и по умолчанию — у API своё умолчание (`name`, Pull API
+ * и подписки, NFR-06), а каталог открывается «Рекомендуемыми» (OP-02).
+ */
+export const serializeCatalogRequest = createSerializer({ ...catalogParsers, sort: parseAsStringLiteral(CATALOG_SORTS) });
 
 export type CatalogueFilters = inferParserType<typeof catalogParsers>;

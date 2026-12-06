@@ -78,7 +78,7 @@ describe("дашборд (OPR-32, OPR-35)", () => {
     expect(router.state.location.pathname).toBe("/catalog");
     expect(router.state.location.search).toBe("?tier=tier_2");
     // P2-09: без «Показать неактивные» в адресе каталог ищет активные и устаревшие.
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?tier=tier_2&updateStatus=active,outdated&pageSize=20"]));
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?tier=tier_2&updateStatus=active,outdated&sort=recommended&pageSize=20"]));
     const search = api.mock.calls.find(([url]) => String(url).startsWith("/api/v1/catalog/search"));
     expect(new Headers(search?.[1]?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER)).toBe(catalogDownloadContext(OBSERVER.user));
     const tier = screen.getByRole("button", {
@@ -95,7 +95,7 @@ describe("дашборд (OPR-32, OPR-35)", () => {
     });
     const { user } = renderRoute("/dashboard", { locale: "en" });
     await user.click((await screen.findByText(en.dashboard[status])).closest("a")!);
-    await waitFor(() => expect(searches(api)).toEqual([`/api/v1/catalog/search?updateStatus=${status}&pageSize=20`]));
+    await waitFor(() => expect(searches(api)).toEqual([`/api/v1/catalog/search?updateStatus=${status}&sort=recommended&pageSize=20`]));
   });
 
   it("не подставляет устаревшую сводку при неполной проекции нового контракта", async () => {

@@ -42,10 +42,14 @@ export function CreateSubscriptionAction({
       owner.expectedOrganizationId !== scope.expectedOrganizationId
     )
       return;
-    const filters: PortalExportSelection & {register?: string; page?: number; pageSize?: number} = { ...source.data };
+    const filters: PortalExportSelection & {register?: string; page?: number; pageSize?: number; dir?: string} = { ...source.data };
     delete filters.register;
     delete filters.page;
     delete filters.pageSize;
+    // OP-02: порядок показа каталога не входит в подписку — файл от него не зависит, а прежняя версия приложения (NFR-06)
+    // знает только прежние значения `sort`.
+    delete filters.dir;
+    filters.sort = "name";
     setDraft({ filters, me });
   }
   return (

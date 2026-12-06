@@ -5548,7 +5548,8 @@
         "submitting": "Generating",
         "empty": "There are no products to export in this selection",
         "failed": "Could not generate the file. Try again"
-      }
+      },
+      "sortRecommended": "Recommended"
     },
     "company": {
       "smePanel": {

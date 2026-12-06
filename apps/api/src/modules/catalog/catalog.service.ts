@@ -90,14 +90,73 @@ const profileStatusMatch = (values: readonly CatalogProfileStatus[], status: SQL
   verified: sql`(${status}='verified' and not ${pending})`,
   draft: sql`${status}='draft'`,
 })[value]), sql` or `)})`;
-export function catalogOrder(sort: CatalogFilter['sort'],mode:'legacy'|'public'='legacy',name:SQL=sql`${t.nameRu}`): SQL[] {
+export type CatalogOrderMode = 'legacy' | 'public' | 'internal';
+export type CatalogOrderOptions = {
+  dir?: CatalogFilter['dir'];
+  /** Как в `buildConditions`: уровень компании — выбор эксперта (решение владельца 30.11.2026). */
+  manualTier?: boolean;
+  /** A-01: читатель без `tier.read_products` — «Продукция» сортируется по первой видимой ему позиции. */
+  hideTier3Lines?: boolean;
+};
+/** Русская подпись записи справочника (порядок прототипа — `localeCompare('ru')`), без записи — сам код. */
+const dictionaryLabel = (dictionaryCode: string, code: SQL) => sql`coalesce((select tr.name from dictionary_entry e
+  join dictionary d on d.id=e.dictionary_id and d.code=${dictionaryCode}
+  join dictionary_entry_translation tr on tr.dictionary_entry_id=e.id and tr.language='ru'
+  where e.code=${code} limit 1),nullif(${code},''))`;
+const tierRank = (tier: SQL) => sql`(case ${tier}::text when 'tier_3' then 3 when 'tier_2' then 2 when 'tier_1' then 1 end)`;
+const freshRank = (status: SQL) => sql`(case ${status}::text when 'active' then 0 when 'outdated' then 1 when 'unresponsive' then 2 end)`;
+/** Пустое значение — в конце при любом направлении (прототип `catalogueRows`, OPR-41). */
+const by = (value: SQL, descending: boolean) => sql`${value} ${descending ? sql`desc` : sql`asc`} nulls last`;
+
+/**
+ * Порядок выдачи (OP-02, сортировки прототипа `catalogueSortValue`): unresponsive ниже active и outdated при любой
+ * сортировке и направлении (UPD-04, OPR-01, OPR-33), затем ключи выбранной сортировки, при равенстве — название.
+ * Последний ключ — первичный ключ проекции profile_id: смысла не несёт, только делает страницы устойчивыми.
+ *
+ * «Рекомендуемые»: в прототипе это демо-поля `completenessRank` и `demoPriority`, формулы нет. Правило по спецификации:
+ * выше уровень (Tier 3 → 1, IMBC-19…26), затем актуальность (active выше outdated, UPD-04), затем свежая проверка
+ * (`verified_at`), затем название. Это порядок, а не рейтинг: число или место компании нигде не показывается (IMBC-06).
+ */
+export function catalogOrder(sort: CatalogFilter['sort'],mode:CatalogOrderMode='legacy',name:SQL=sql`${t.nameRu}`,options:CatalogOrderOptions={}): SQL[] {
   // Delta v1.4: the internal selection passes its short-name key (companySortNameSql) instead of the full legal name.
-  const keys = {
-    name: [asc(name)],
-    verified_at: [desc(t.verifiedAt)],
-    region: [asc(t.region), asc(name)],
-  }[sort];
-  return [sql`(${mode==='public'?currentUpdate():t.updateStatus} = 'unresponsive') asc`, ...keys, asc(t.profileId)];
+  const update = mode==='public' ? currentUpdate() : sql`${t.updateStatus}`;
+  const reverse = options.dir === 'desc';
+  const tier = mode==='public' ? publicTier(options.manualTier ?? true) : sql`${t.tier}`;
+  // Первый регион строки — тот, что показывает каталог (`regions[0]`, коды по возрастанию).
+  const region = mode==='public'
+    ? sql`(select f.code from catalog_profile_facet f where f.profile_id=${t.profileId} and f.facet='region' order by f.code limit 1)`
+    : sql`${t.region}`;
+  const certificates = sql`nullif(array_to_string(array(select ${dictionaryLabel('certificate_type', sql`u.code`)}
+    from unnest(${t.certificateTypes}) with ordinality u(code,n) order by u.n),', '),'')`;
+  const product = (): SQL => {
+    if (mode === 'internal')
+      return sql`(select nullif(btrim(concat_ws(' ',(select tr.name from dictionary_entry_translation tr where tr.dictionary_entry_id=line.commodity_type_id and tr.language='ru'),line.name_ru)),'')
+        from products line where line.profile_id=${t.profileId} order by line.position_in_list,line.identity_id limit 1)`;
+    const line = options.hideTier3Lines ? sql`(${visibleCardLines(t.profileId, t.card)} -> 0)` : sql`(${t.card} #> '{verifiedSections,products,lines,0}')`;
+    return sql`nullif(btrim(concat_ws(' ',(select ct->'names'->>'ru' from jsonb_array_elements(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}')='array'
+      then ${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}' else '[]'::jsonb end) ct where ct->>'id'=${line}->>'commodityTypeId' limit 1),${line}->>'nameRu')),'')`;
+  };
+  const keys: SQL[] = (() => {
+    switch (mode === 'legacy' && (sort === 'product' || sort === 'recommended') ? 'name' : sort) {
+      case 'recommended':
+        return [by(tierRank(tier), !reverse), by(freshRank(update), reverse), by(sql`${t.verifiedAt}`, !reverse), asc(name)];
+      case 'verified_at':
+        return [options.dir === 'asc' ? by(sql`${t.verifiedAt}`, false) : desc(t.verifiedAt)];
+      case 'region':
+        return mode === 'legacy' ? [reverse ? desc(t.region) : asc(t.region), asc(name)] : [by(dictionaryLabel('region', region), reverse), asc(name)];
+      case 'product':
+        return [by(product(), reverse), asc(name)];
+      case 'tier':
+        return [by(tierRank(tier), reverse), asc(name)];
+      case 'certificates':
+        return [by(certificates, reverse), asc(name)];
+      case 'fresh':
+        return [by(freshRank(update), reverse), asc(name)];
+      default:
+        return [reverse ? desc(name) : asc(name)];
+    }
+  })();
+  return [sql`(${update} = 'unresponsive') asc`, ...keys, asc(t.profileId)];
 }
 
 /**
@@ -251,7 +310,7 @@ export class CatalogService {
           verified_at as "verifiedAt",update_status as "updateStatus",pending_changes as "pendingChanges",works_with_major_count(profile_id) as "worksWithCount",
           profile_status as "profileStatus",published,organization_name as "organizationName",legal_name as "legalName",
           alternative_name as "alternativeName",legal_form_source as "legalFormSource" from catalog_visible where ${where}
-          order by ${sql.join(catalogOrder(f.sort,'legacy',sql`name_sort`),sql`, `)}
+          order by ${sql.join(catalogOrder(f.sort,'internal',sql`name_sort`,{dir:f.dir}),sql`, `)}
           limit ${f.pageSize} offset ${(f.page-1)*f.pageSize}`)).rows;
         return internalCatalogPageSchema.parse({...roster,contractVersion:2,view:'internal',items:rows.map(({organizationName,legalName,alternativeName,legalFormSource,...row})=>{
           // Delta v1.4: the same short names and legal form as the published projection, from the current legal name.
@@ -273,7 +332,7 @@ export class CatalogService {
               where ct->>'id'=${t.card} #>> '{verifiedSections,products,lines,0,commodityTypeId}' limit 1)) end))`}:{}),
         commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?publicTier():t.tier,
         verifiedAt:t.verifiedAt,updateStatus:v2?sql<'active'|'outdated'|'unresponsive'>`${currentUpdate()}`:t.updateStatus,pendingChanges:v2?sql<boolean>`${currentPending()}`:t.pendingChanges,worksWithCount:sql<number>`works_with_major_count(${t.profileId})`})
-        .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy')).limit(f.pageSize).offset((f.page-1)*f.pageSize);
+        .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy',undefined,{dir:f.dir,hideTier3Lines:hideTier3})).limit(f.pageSize).offset((f.page-1)*f.pageSize);
       if(hideTier3)await this.hideTier3Rows(tx,rows);
       const page={...roster,...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,legalForm,...row})=>({...(v2?this.validSummary(row):row),...(v2?{view:'public' as const,legalForm:knownLegalForm(legalForm)}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
       return v2?catalogPublicPageSchema.parse(page):page;

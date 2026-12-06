@@ -59,7 +59,7 @@ describe("выпадающие фильтры (OPR-02, REV-04)", () => {
     });
     const { user } = renderRoute("/catalog", { locale: "en" });
 
-    for (const name of [en.portal.catalogue.survey, en.portal.catalogue.tierLabel, `Sort: ${en.portal.catalogue.columns.name}`]) {
+    for (const name of [en.portal.catalogue.survey, en.portal.catalogue.tierLabel, `Sort: ${en.portal.catalogue.sortRecommended}`]) {
       await user.click(await screen.findByRole("button", { name }));
       const list = await screen.findByRole("listbox");
       expect(list.closest("#final-popover"), name).toBeTruthy();

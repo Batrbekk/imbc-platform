@@ -7,7 +7,7 @@ import { useEffect } from "react";
 import { useLocation } from "react-router";
 
 import { type CatalogAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
-import { type CatalogueFilters, catalogParsers, serializeCatalog } from "@/lib/catalog-params";
+import { type CatalogueFilters, catalogParsers, serializeCatalog, serializeCatalogRequest } from "@/lib/catalog-params";
 import { keepPreviousWithin } from "@/lib/keep-previous";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
@@ -67,7 +67,8 @@ export function useCatalogueSearch({ identity, proof, authority }: {
   // Запрос — из записанного адреса целиком, включая размер страницы: оптимистичное состояние nuqs
   // не даёт промежуточного запроса «?page=3&pageSize=50».
   // P2-09: без «Показать неактивные» в адресе запрос берёт только активные и устаревшие (`withActivityDefault`).
-  const query = serializeCatalog(withActivityDefault({ ...loaded, pageSize: loaded.pageSize ?? defaultSize }));
+  // OP-02: сортировка уходит в API и по умолчанию («Рекомендуемые»).
+  const query = serializeCatalogRequest(withActivityDefault({ ...loaded, pageSize: loaded.pageSize ?? defaultSize }));
   const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
   const requestAuthority = { identity, proof };
 
@@ -90,7 +91,7 @@ export function useCatalogueSearch({ identity, proof, authority }: {
   const settled =
     authority &&
     valid &&
-    serializeCatalog(withActivityDefault({ ...filters, pageSize })) === query &&
+    serializeCatalogRequest(withActivityDefault({ ...filters, pageSize })) === query &&
     result.isSuccess &&
     result.fetchStatus === "idle" &&
     !result.isPlaceholderData;
