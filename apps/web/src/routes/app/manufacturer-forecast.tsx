@@ -39,6 +39,7 @@ import {
 import { ForecastFacet } from "@/features/forecast/facets";
 import { ForecastGrid, ForecastOrder, type GridSort } from "@/features/forecast/grid";
 import { Icon } from "@/portal/ui/icon";
+import { Button as PortalButton } from "@/portal/ui/button";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
@@ -157,6 +158,7 @@ function ForecastContent({
   const [activeFacet, setActiveFacet] = useState<Dimension | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [facetBlocked, setFacetBlocked] = useState(false);
+  const ui = useTranslations("portal.ui");
   const gridT = useTranslations("forecastGrid"),
     small = useSmallScreen();
   const [window, setWindow] = useState({ offset: 0, size: 10, editionId: "" }),
@@ -338,7 +340,7 @@ function ForecastContent({
         {heading}
         {/* Пустое состояние прототипа (`F.empty`) в карточке таблицы прогноза. */}
         <section className="imbc-card mfr-dev-table-card" data-cabinet-result={result ? `forecast-${reader}` : undefined} role="status">
-          <EmptyState
+          <EmptyState icon="chart-bar"
             title={manufacturer ? nda("forecastEmpty") : t("unpublished")}
             subtitle={manufacturer ? nda("forecastEmptyText") : undefined}
           />
@@ -355,6 +357,9 @@ function ForecastContent({
           : d === "group"
             ? gridT("classified")
             : t(d);
+  const textDirty = Object.keys(filters).some(
+    (key) => filters[key as keyof TextFilters] !== textDraft[key as keyof TextFilters],
+  );
   const facetButton = (d: Dimension) => (
     <FilterControl
       key={d}
@@ -414,6 +419,18 @@ function ForecastContent({
               {gridT("more")}
             </button>
           )}
+          {/* A-09 (SYS-05): «Применить» — в строке тулбара, место зарезервировано заранее, как у «Сбросить»: ввод до
+              отправки не добавляет ряд и не сдвигает таблицу. Enter в поиске и эта кнопка отправляют одну форму. */}
+          <span className="forecast-apply-slot" data-apply-visible={String(textDirty)}>
+            <PortalButton
+              type="submit"
+              primary
+              // Короткая подпись помещает кнопку в строку на 1280–1440 px; доступное имя — полное «Применить фильтры».
+              label={ui("apply")}
+              aria-label={t("apply")}
+              {...(textDirty ? {} : ({ disabled: true, tabIndex: -1, "aria-hidden": true } as const))}
+            />
+          </span>
           <InlineReset
             scope="forecast"
             active={Object.values(textDraft).some(Boolean) || Object.values(filters).some(Boolean) || !!classification}
@@ -479,9 +496,6 @@ function ForecastContent({
             save={(items) => choose(activeFacet, items)}
           />
         )}
-        {Object.keys(filters).some(
-          (key) => filters[key as keyof TextFilters] !== textDraft[key as keyof TextFilters],
-        ) && <Button type="submit">{t("apply")}</Button>}
         {invalid && <Status message={t("invalidFilters")} />}
       </form>
       <ForecastGrid

@@ -28,8 +28,12 @@ export function useInquiryNavCount(me: Me | undefined, onMailbox: boolean, sessi
         await api("/v1/inquiries/badge", { signal, passive: true, headers: { "x-imbc-inquiry-context": id } }),
       ).unreadRepliedCount,
   });
-  useLiveRefresh(available && !onMailbox, REQUEST_REFRESH_MS, () =>
-    q.refetch({ cancelRefetch: false, throwOnError: true }),
+  // P1-№13: a navigation counter — may refresh quietly in an unfocused window.
+  useLiveRefresh(
+    available && !onMailbox,
+    REQUEST_REFRESH_MS,
+    () => q.refetch({ cancelRefetch: false, throwOnError: true }),
+    { background: true },
   );
   return available && !q.isError ? q.data : undefined;
 }

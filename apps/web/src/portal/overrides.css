@@ -281,6 +281,14 @@
 /* The divider of a pinned column shows only while columns are hidden under it (`useScrollEdges` in grid.tsx). */
 .forecast-table-scroll[data-hidden-start] .forecast-pin-start { box-shadow: inset -1px 0 0 var(--border), 6px 0 8px -6px rgb(15 23 42 / 0.18); }
 .forecast-table-scroll[data-hidden-end] .row-actions-cell { box-shadow: inset 1px 0 0 var(--border), -6px 0 8px -6px rgb(15 23 42 / 0.18); }
+/* A-09 (пакет №2, SYS-05): тулбар прогноза. «Применить» — в строке тулбара в зарезервированном слоте (как «Сбросить»):
+ * появление кнопки после ввода не добавляет ряд и не сдвигает таблицу на 32 px. Сортировка — по ширине своей подписи
+ * («Наименование по КПВЭД · По возрастанию» и шеврон видны целиком, прежний предел 220 px резал их); не помещается в ряд —
+ * переносится целиком, справа. */
+.forecast-apply-slot { display: inline-flex; flex: 0 0 auto; }
+.forecast-apply-slot[data-apply-visible="false"] { visibility: hidden; pointer-events: none; }
+.forecast-filter-bar #forecast-order { max-width: none; }
+.forecast-filter-bar #forecast-order [data-choice-label] { overflow: visible; text-overflow: clip; }
 /* The forecast item panel lists every book field as label/value rows; the panel body already has the inner padding. */
 .forecast-detail-fields { margin: 0; }
 .forecast-detail-fields .kv-row { grid-template-columns: minmax(120px, 35%) minmax(0, 1fr); align-items: baseline; padding-inline: 0; }
@@ -601,16 +609,30 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
  * поиска видны целиком. Общее поле SearchInput само не уже своей подсказки (usePlaceholderFit); здесь — сетки, где поле
  * занимает дорожку, и поля со своей шириной. Замер на стенде (1280 px, ru/kk/en): полезная ширина ≥ эталонной строки. */
 @media (min-width: 1101px) {
-  /* Запросы Оператора: ru/en ≥ 201 px; kk (≥ 294 px) — поиск отдельной строкой над фильтрами, подписи фильтров не режутся. */
-  [data-screen="OP-05"] .requests-filters {
-    grid-template-columns: minmax(302px, 1.7fr) minmax(155px, 1.1fr) minmax(110px, 1fr) minmax(110px, 1fr)
-      minmax(130px, 1fr) minmax(155px, 1.2fr) auto;
+  /* Запросы Оператора и Производителя — A-03 (P1, пакет №2, SYS-05): сетка из семи дорожек не переносилась, и на 1280 px
+   * «Сортировка: Создано» (шире своей дорожки) уходила под слот «Сбросить» на 19–30 px, шеврон оказывался под сбросом.
+   * Теперь ряд гибкий: каждый контрол — своей ширины по содержимому и растёт до края; не помещается — переносится
+   * целиком (сортировка со сбросом — вместе, справа), ничего не перекрывается. Слот «Сбросить» (96 px) зарезервирован
+   * всегда. Поле поиска не уже подсказки (P2-17, `SearchInput`); в kk — отдельной строкой над фильтрами, как прежде. */
+  :is([data-screen="OP-05"], [data-screen="MFR-03"]) .requests-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
-  :lang(kk) [data-screen="OP-05"] .requests-filters {
-    grid-template-columns: minmax(155px, 1.3fr) minmax(110px, 1fr) minmax(110px, 1fr) minmax(130px, 1fr)
-      minmax(155px, 1.2fr) auto;
+  /* `:is(button, div, span)` — не слабее правила прототипа `.requests-filters > button { width: 100% }`. */
+  :is([data-screen="OP-05"], [data-screen="MFR-03"]) .requests-filters > :is(button, div, span) {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
   }
-  :lang(kk) [data-screen="OP-05"] .requests-filters > .toolbar-search { grid-column: 1 / -1; }
+  :is([data-screen="OP-05"], [data-screen="MFR-03"]) .requests-filters > .toolbar-search { flex: 1.7 1 280px; }
+  :is([data-screen="OP-05"], [data-screen="MFR-03"]) .requests-filters > #requests-sort {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+  }
+  :is([data-screen="OP-05"], [data-screen="MFR-03"]) .requests-filters > .filter-reset-slot { flex: 0 0 96px; }
+  :lang(kk) :is([data-screen="OP-05"], [data-screen="MFR-03"]) .requests-filters > .toolbar-search { flex-basis: 100%; }
   /* Новости Оператора: kk ≥ 253 px. */
   .news-filter-toolbar {
     grid-template-columns: minmax(352px, 1fr) minmax(150px, 180px) minmax(150px, 190px) minmax(180px, 230px) 108px 96px;

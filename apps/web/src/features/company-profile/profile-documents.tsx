@@ -244,7 +244,7 @@ export function ProfileDocuments({ items, profileId, session }: { items: Documen
         </div>
       ) : (
         <div className="profile-documents-empty">
-          <EmptyState title={t("documentsEmpty")} />
+          <EmptyState icon="files" title={t("documentsEmpty")} />
         </div>
       )}
     </ProfileCard>

@@ -17,6 +17,8 @@ import { LpsDeleteDialog } from "@/features/lps/delete-dialog";
 import { LpsError, LpsLeaveGuard } from "@/features/lps/feedback";
 import { useFormat } from "@/i18n/format";
 import { useMe } from "@/lib/session";
+import { Pagination } from "@/portal/ui/pagination";
+import { PAGE_SIZES } from "@/portal/ui/table-layout";
 import { cn } from "@/lib/utils";
 export function LpsCompaniesPage() { return <LpsStaffBoundary><ScopedCompaniesPage /></LpsStaffBoundary>; }
 
@@ -26,8 +28,14 @@ function ScopedCompaniesPage() {
   const [editor, setEditor] = useState<LpsCompanyRead | null | undefined>(), [deleted, setDeleted] = useState<LpsCompanyRead | null>(null), [dirty, setDirty] = useState(false), [pending, setPending] = useState(false), [notice, setNotice] = useState("");
   const q = search.get("q") ?? "", parsed = lpsCompanyQuerySchema.safeParse({ q, offset: search.get("offset") ?? 0, locale }), offset = parsed.success ? parsed.data.offset : 0;
   const allowed = authority.visible, editable = !authority.readOnlyViewport && Boolean(isLpsStaff(me.data) && can(me.data.user.role, "lps.edit"));
-  const queryKey = [...authority.key, "companies-page", locale, q, offset];
-  const params = new URLSearchParams({ q, offset: String(offset), limit: "50", locale }).toString();
+  // C-06 (SYS-05): the shared «На странице» control (10/20/50/100, 50 by default); the size lives in the address.
+  const limit = PAGE_SIZES.find((n) => n === Number(search.get("limit"))) ?? 50;
+  const keep = (next: { q?: string; offset?: number; limit?: number }) => {
+    const size = next.limit ?? limit, text = next.q ?? q;
+    setSearch({ ...(text ? { q: text } : {}), ...(size !== 50 ? { limit: String(size) } : {}), ...(next.offset ? { offset: String(next.offset) } : {}) });
+  };
+  const queryKey = [...authority.key, "companies-page", locale, q, offset, limit];
+  const params = new URLSearchParams({ q, offset: String(offset), limit: String(limit), locale }).toString();
   const result = useQuery({ queryKey, enabled: allowed && parsed.success, gcTime: 0,
     queryFn: ({ signal }) => authority.read(signal, () => lpsApi.companies(params, signal)) });
   const retry = () => void authority.recover(async signal => {
@@ -43,14 +51,14 @@ function ScopedCompaniesPage() {
   return <div className="mx-auto flex max-w-7xl flex-col gap-4">{title}<LpsLeaveGuard dirty={dirty} pending={pending} />{!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">{t("companies")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("companyDescription")}</p></div>
     <div className="flex flex-wrap gap-2"><Link to="/lps" className={cn(buttonVariants({ variant: "outline" }))}>{t("title")}</Link>{editable && <Button onClick={() => { setEditor(null); setDirty(false); }}>{t("newCompany")}</Button>}</div></div>
     <div aria-live="polite">{notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}</div>
-    <CompanySearch key={q} initial={q} search={(q) => setSearch(q ? { q } : {})} />
+    <CompanySearch key={q} initial={q} search={(q) => keep({ q, offset: 0 })} />
     {result.isError ? <LpsError error={result.error} retry={() => void result.refetch()} /> : result.isPending ? <p role="status">{t("loading")}</p> : result.data && <>
       <p data-cabinet-result="lps-companies" role="status" className="text-sm text-muted-foreground">{t("foundCompanies", { count: result.data.total, total: format.number(result.data.total) })}</p>
       {result.data.items.length ? <div className="overflow-x-auto rounded-lg border"><Table><TableHeader><TableRow><TableHead>{t("columns.company")}</TableHead><TableHead>{t("columns.countries")}</TableHead><TableHead>{t("savedAt")}</TableHead>{editable && <TableHead>{t("actions")}</TableHead>}</TableRow></TableHeader><TableBody>{result.data.items.map((row) => <TableRow key={row.id}>
         <TableCell className="font-medium wrap-anywhere">{row.name}</TableCell><TableCell>{row.countries.length ? row.countries.map((item) => <div key={item.id}>{entryDisplayName(item.names, locale, item.code)}</div>) : t("unknown")}</TableCell><TableCell>{format.dateTime(row.updatedAt)}</TableCell>
         {editable && <TableCell><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setEditor(row); setDirty(false); }}>{t("edit")}</Button><Button size="sm" variant="outline" onClick={() => setDeleted(row)}>{t("delete")}</Button></div></TableCell>}
       </TableRow>)}</TableBody></Table></div> : <p className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">{t(q ? "noMatches" : "emptyCompanies")}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3"><span>{t("page", { page: format.number(Math.floor(offset / 50) + 1), pages: format.number(Math.max(1, Math.ceil(result.data.total / 50))) })}</span><div className="flex gap-2"><Button variant="outline" disabled={offset === 0 || result.isFetching} onClick={() => setSearch({ ...(q ? { q } : {}), offset: String(Math.max(0, offset - 50)) })}>{t("previous")}</Button><Button variant="outline" disabled={result.isFetching || offset + 50 >= result.data.total} onClick={() => setSearch({ ...(q ? { q } : {}), offset: String(offset + 50) })}>{t("next")}</Button></div></div>
+      <Pagination scope="lpsCompanies" page={Math.floor(offset / limit) + 1} pageSize={limit} total={result.data.total} onPage={(page) => keep({ offset: (page - 1) * limit })} onPageSize={(size) => keep({ limit: size, offset: 0 })} />
     </>}
     </>}
     {editor !== undefined && editable && <LpsCompanyEditor retry={retry} initial={editor} onDirtyChange={setDirty} onPendingChange={setPending} onClose={() => { setEditor(undefined); setDirty(false); setPending(false); }} onSaved={() => { setEditor(undefined); setDirty(false); setPending(false); setNotice(t("saved")); }} />}

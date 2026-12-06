@@ -388,7 +388,9 @@ describe("каталог (OPR-04, OPR-05)", () => {
 
     await router.navigate("/catalog?q=none");
     expect(await screen.findByText(en.portal.catalogue.emptyTitle)).toBeTruthy();
-    expect(screen.getByRole("button", { name: en.portal.ui.resetFilters })).toBeTruthy();
+    // B-35, C-32 (SYS-05): one reset — in the toolbar; the empty state explains, it has no second reset.
+    expect(screen.queryByRole("button", { name: en.portal.ui.resetFilters })).toBeNull();
+    expect(screen.getAllByRole("button", { name: en.portal.ui.reset })).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

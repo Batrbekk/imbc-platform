@@ -144,7 +144,10 @@ export function AccountDirectory({
       pageSize={size}
       total={filtered.length}
       onPage={at}
-      onPageSize={setSize}
+      onPageSize={(n) => {
+        setSize(n);
+        at(1);
+      }}
     />
   );
   const ok = result.isSuccess && !result.isError;
@@ -279,7 +282,8 @@ export function AccountDirectory({
             {rows.length === 0 ? (
               <div className="imbc-card p-5">
                 <h2 className="section-title">{narrowed ? t("noMatches") : a("empty")}</h2>
-                {narrowed && (
+                {/* C-32 (SYS-05): on a computer the one reset is in the toolbar; a phone keeps it here (drawer toolbar). */}
+                {narrowed && mobile && (
                   <button type="button" onClick={clean} className={button}>
                     {t("reset")}
                   </button>

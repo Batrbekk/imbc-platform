@@ -356,7 +356,7 @@ function CooperationWorkbench({ profileId, staff, actor }: { profileId: string; 
               </Button>
             )}
             {list.data.items.length === 0 ? (
-              <EmptyState title={t("empty")} />
+              <EmptyState icon="handshake" title={t("empty")} />
             ) : (
               <DataTable
                 rows={list.data.items}

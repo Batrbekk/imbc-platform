@@ -110,8 +110,9 @@ describe("OP-03 diligence / IMBC-09", () => {
       "/operator/requests?inquiry=" + thread,
     );
     expect(post).toHaveBeenCalledTimes(1);
+    // P1-№13: focus coming back to a visible window does not re-read at once; a tab shown again does.
     await act(async () => {
-      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
     });
     await screen.findByText(/request completed/i);
   });

@@ -191,7 +191,7 @@ function Reader({ role, context }: { role: Role; context: string }) {
               );
             })}
             {!rows.length && (
-              <EmptyState
+              <EmptyState icon="question"
                 title={t("empty")}
                 subtitle={search || sel ? t("emptyHint") : ""}
                 action={

@@ -222,10 +222,11 @@ export function OrganizationsTab() {
           </MobileFilterDrawer>
           {rows.length === 0 ? (
             <div className="imbc-card">
-              <EmptyState
+              <EmptyState icon="buildings"
                 title={t("empty")}
                 subtitle={t("emptyHint")}
-                action={filtering ? <Button small icon="x" label={t("reset")} onClick={reset} /> : undefined}
+                // C-32 (SYS-05): on a computer the one reset is in the toolbar; a phone keeps it here (the toolbar is a drawer).
+                action={filtering && mobile ? <Button small icon="x" label={t("reset")} onClick={reset} /> : undefined}
               />
             </div>
           ) : mobile ? (

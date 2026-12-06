@@ -134,7 +134,7 @@ export function PortalReferences() {
           ) : data.items.length === 0 ? (
             data.total > 0 ? null : (
               <div className="imbc-card">
-                <EmptyState
+                <EmptyState icon="books"
                   title={applied.q.trim() ? t("noResults", { q: applied.q.trim() }) : applied.status === "retired" ? t("emptyRetired") : applied.status === "active" && data.dictionary.retired ? t("emptyActive") : t("empty")}
                   action={applied.q.trim() ? <Button small icon="x" label={p("reset")} onClick={() => void setParams({ q: null, page: null })} /> : add || undefined}
                 />

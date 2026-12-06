@@ -556,6 +556,7 @@
     },
     "exportTooLarge": "This selection is too large. Narrow the date range or filters to download the CSV.",
     "exportLimit": "Events in this selection: {total}. One CSV file holds up to {limit}. Narrow the period or filters to export.",
+    "exportEmpty": "No records to export",
     "csv": {
       "column": {
         "event_id": "Event ID",
@@ -5507,6 +5508,8 @@
     "markUnread": "Mark as unread",
     "none": "No inquiries found",
     "noneHint": "Change your search criteria or reset the filters",
+    "noneYet": "No inquiries yet",
+    "noneYetHint": "New inquiries and replies will appear here",
     "newImbc": "Contact IMBC",
     "newManufacturer": "Inquiry to Manufacturer",
     "subject": "Subject",
@@ -5946,6 +5949,7 @@
     "exportError": "Could not export the log. Try again.",
     "exportTooLarge": "Too many events for one file. Narrow the period or filters.",
     "exportLimit": "Events in this selection: {total}. One CSV file holds up to {limit}. Narrow the period or filters to export.",
+    "exportEmpty": "No records to export",
     "search": "Search events, users or objects",
     "role": "Role",
     "kind": "Event type",

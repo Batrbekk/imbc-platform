@@ -81,7 +81,7 @@ export function CatalogueTable({
     />
   );
   const empty = (
-    <EmptyFiltered scope="catalogue" title={data.agarRoster?.loaded === false ? agar("notLoaded", { year: String(data.agarRoster.year) }) : t("emptyTitle")} subtitle={t("emptyHint")} onReset={onReset} />
+    <EmptyFiltered scope="catalogue" title={data.agarRoster?.loaded === false ? agar("notLoaded", { year: String(data.agarRoster.year) }) : t("emptyTitle")} subtitle={t("emptyHint")} onReset={small ? onReset : undefined} />
   );
 
   if (small)

@@ -101,7 +101,7 @@ export function ProfileProducts({
               })
             ) : (
               <li className="mobile-row-card card">
-                <EmptyState title={t("productsEmpty")} />
+                <EmptyState icon="package" title={t("productsEmpty")} />
               </li>
             )}
           </MobileCardList>
@@ -178,7 +178,7 @@ export function ProfileProducts({
               ) : (
                 <tr>
                   <td colSpan={4}>
-                    <EmptyState title={t("productsEmpty")} />
+                    <EmptyState icon="package" title={t("productsEmpty")} />
                   </td>
                 </tr>
               )}

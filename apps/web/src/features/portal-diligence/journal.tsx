@@ -433,7 +433,7 @@ function Journal({ me }: { me: Me }) {
       {!data ? (
         <Feedback retry={q.isError ? () => void q.refetch() : undefined} />
       ) : !data.items.length ? (
-        <EmptyState title={t("noItems")} />
+        <EmptyState icon="shield-check" title={t("noItems")} />
       ) : small ? (
         <ul className="mobile-card-list">
           {data.items.map((v) => (

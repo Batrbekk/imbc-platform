@@ -378,7 +378,7 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
                 <p role="status">{t("load")}</p>
               )
             ) : !rows.items.length ? (
-              <EmptyState title={t("request.noWaiting")} />
+              <EmptyState icon="envelope-simple" title={t("request.noWaiting")} />
             ) : (
               rows.items.map((row) => (
                 <article key={row.id} className="rounded-[8px] border border-border p-3 space-y-2">
@@ -433,7 +433,7 @@ function Published({ view, pct, expiring }: { view: ManufacturerPortal; pct: num
                   </div>
                 ))
               ) : (
-                <EmptyState title={t("noDeadlines")} />
+                <EmptyState icon="calendar-blank" title={t("noDeadlines")} />
               )}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">

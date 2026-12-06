@@ -33,10 +33,10 @@ export function StandardsGrid({groups,reader,hasNext,loading,more,renderViewer,e
  {!!selected.length&&<div className="mfr-dev-chips">{selected.map(id=><button key={id} type="button" className="selected-chip" aria-label={t("remove",{name:groups.find(g=>g.id===id)?.label??t("group")})} onClick={()=>set(selected.filter(v=>v!==id))}>{groups.find(g=>g.id===id)?.label??t("group")} <Icon name="x"/></button>)}</div>}</div>}
  {!visible.length&&(!hasNext||!wantsIndex)&&(reader==="manufacturer"&&!selected.length
   // MFR-STANDARDS: STR ещё не опубликованы экспертом — пустое состояние прототипа в карточке группы.
-  ?<section className="imbc-card mfr-dev-table-card"><EmptyState title={nda("standardsEmpty")} subtitle={nda("standardsEmptyText")}/></section>
-  :<EmptyState title={old("emptyCatalog")}/>)}
+  ?<section className="imbc-card mfr-dev-table-card"><EmptyState icon="clipboard-text" title={nda("standardsEmpty")} subtitle={nda("standardsEmptyText")}/></section>
+  :<EmptyState icon="clipboard-text" title={old("emptyCatalog")}/>)}
  {visible.map(g=><section key={g.id} className={expertWorkspace?"imbc-card sme-block":"imbc-card mfr-dev-table-card"}><header className={expertWorkspace?undefined:"mfr-dev-table-head"}><h2 className="section-title">{expertWorkspace?t("group")+" "+g.label:g.label}</h2></header>{small?<ul className="mobile-card-list mfr-dev-cards">{g.products.map(p=><li key={p.id} className="mobile-row-card card"><header className="mobile-card-header"><h3 className="mobile-card-heading">{p.label}</h3>{menu(p)}</header><dl className="mobile-card-fields">{kinds.map(k=><div key={k} className="mobile-card-field"><dt className="mobile-card-label">{old(k)}</dt><dd className="mobile-card-value">{status(p,k)}</dd></div>)}</dl></li>)}</ul>:
- <DataTable rows={g.products} columns={[{id:"product",header:t("product"),cell:p=>p.label},...kinds.map(k=>({id:k,header:old(k),cell:(p:Product)=>status(p,k)})),{id:"actions",className:"row-actions-cell text-right",header:ui("rowActions.heading"),cell:menu}]} rowKey={p=>p.id} columnWidths={expertWorkspace?[33,28,28,11]:[45,21,21,13]} empty={<EmptyState title={old("emptyCatalog")}/>}/>}</section>)}
+ <DataTable rows={g.products} columns={[{id:"product",header:t("product"),cell:p=>p.label},...kinds.map(k=>({id:k,header:old(k),cell:(p:Product)=>status(p,k)})),{id:"actions",className:"row-actions-cell text-right",header:ui("rowActions.heading"),cell:menu}]} rowKey={p=>p.id} columnWidths={expertWorkspace?[33,28,28,11]:[45,21,21,13]} empty={<EmptyState icon="clipboard-text" title={old("emptyCatalog")}/>}/>}</section>)}
  {hasNext&&<Button disabled={loading} label={old(loading?"loading":"loadMore")} onClick={()=>void more()}/>}
  {product&&doc&&renderViewer(product,doc,()=>V(null))}</div>
 }
