@@ -350,6 +350,7 @@ describe('e-Ondiris daily walk (EXT-02)', () => {
       quarantined: 1,
       unavailable: 1,
       failed: 1,
+      quarantineReasons: { 'bin_iin/scope_mismatch': 1 },
     });
     expect(pull.mock.calls.map((call) => call[0])).toEqual(bins);
     expect(s.ingest.mock.calls.map((call) => (call[0] as { bin: string }).bin)).toEqual([bins[0], bins[3], bins[4]]);
