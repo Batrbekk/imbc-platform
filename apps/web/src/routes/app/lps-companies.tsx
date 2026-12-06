@@ -6,26 +6,33 @@ import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { SessionStatus } from "@/components/auth/session-status";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
 import { lpsApi } from "@/features/lps/api";
 import { isLpsStaff, useLpsAuthority } from "@/features/lps/authority";
 import { LpsStaffBoundary } from "@/features/lps/authority-boundary";
 import { LpsCompanyEditor } from "@/features/lps/company-editor";
-import { LpsField } from "@/features/lps/controls";
 import { LpsDeleteDialog } from "@/features/lps/delete-dialog";
 import { LpsError, LpsLeaveGuard } from "@/features/lps/feedback";
 import { useFormat } from "@/i18n/format";
 import { useMe } from "@/lib/session";
 import { Pagination } from "@/portal/ui/pagination";
 import { PAGE_SIZES } from "@/portal/ui/table-layout";
-import { cn } from "@/lib/utils";
+import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
+import { DataTable, type DataTableColumn } from "@/portal/ui/data-table";
+import { EmptyFiltered, EmptyState } from "@/portal/ui/empty-state";
+import { Icon } from "@/portal/ui/icon";
+import { ListToolbar } from "@/portal/ui/list-toolbar";
+import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { SearchInput } from "@/portal/ui/search-input";
+import { toast } from "@/portal/ui/toast-store";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 export function LpsCompaniesPage() { return <LpsStaffBoundary><ScopedCompaniesPage /></LpsStaffBoundary>; }
 
 function ScopedCompaniesPage() {
   const t = useTranslations("lps"), locale = useLocale() as "en" | "ru" | "kk", format = useFormat(), me = useMe(), [search, setSearch] = useSearchParams();
-  const authority = useLpsAuthority(), client = useQueryClient();
-  const [editor, setEditor] = useState<LpsCompanyRead | null | undefined>(), [deleted, setDeleted] = useState<LpsCompanyRead | null>(null), [dirty, setDirty] = useState(false), [pending, setPending] = useState(false), [notice, setNotice] = useState("");
+  const authority = useLpsAuthority(), client = useQueryClient(), small = useSmallScreen();
+  const [editor, setEditor] = useState<LpsCompanyRead | null | undefined>(), [deleted, setDeleted] = useState<LpsCompanyRead | null>(null), [dirty, setDirty] = useState(false), [pending, setPending] = useState(false);
   const q = search.get("q") ?? "", parsed = lpsCompanyQuerySchema.safeParse({ q, offset: search.get("offset") ?? 0, locale }), offset = parsed.success ? parsed.data.offset : 0;
   const allowed = authority.visible, editable = !authority.readOnlyViewport && Boolean(isLpsStaff(me.data) && can(me.data.user.role, "lps.edit"));
   // C-06 (SYS-05): the shared «На странице» control (10/20/50/100, 50 by default); the size lives in the address.
@@ -48,24 +55,48 @@ function ScopedCompaniesPage() {
   if (!me.data) return <>{title}<SessionStatus error={me.isError} retry={() => void me.refetch()} /></>;
   if (!isLpsStaff(me.data)) return <>{title}<Alert variant="destructive"><AlertDescription>{t("errors.forbidden")}</AlertDescription></Alert></>;
   if (!parsed.success) return <>{title}<Alert variant="destructive"><AlertDescription>{t("invalidFilters")}</AlertDescription></Alert><Button onClick={() => setSearch({})}>{t("clearFilters")}</Button></>;
-  return <div className="mx-auto flex max-w-7xl flex-col gap-4">{title}<LpsLeaveGuard dirty={dirty} pending={pending} />{!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">{t("companies")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("companyDescription")}</p></div>
-    <div className="flex flex-wrap gap-2"><Link to="/lps" className={cn(buttonVariants({ variant: "outline" }))}>{t("title")}</Link>{editable && <Button onClick={() => { setEditor(null); setDirty(false); }}>{t("newCompany")}</Button>}</div></div>
-    <div aria-live="polite">{notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}</div>
+  // Решение владельца 06.12.2026: экрана нет в прототипе — он остаётся, но выглядит как реестр «Локализация» рядом:
+  // заголовок страницы с действиями, общий тулбар поиска, таблица-карточка `DataTable`, на телефоне — карточки строк.
+  const countries = (row: LpsCompanyRead) =>
+    row.countries.length ? row.countries.map((item) => entryDisplayName(item.names, locale, item.code)).join(", ") : t("unknown");
+  const columns: DataTableColumn<LpsCompanyRead>[] = [
+    { id: "company", header: t("columns.company"), cell: (row) => <span className="font-medium text-slate-900 wrap-anywhere">{row.name}</span> },
+    { id: "countries", header: t("columns.countries"), cell: countries },
+    { id: "savedAt", header: t("savedAt"), cell: (row) => <span className="tabular-nums">{format.dateTime(row.updatedAt)}</span> },
+  ];
+  const actions = (row: LpsCompanyRead) => (
+    <div className="lps-company-actions">
+      <PortalButton small icon="pencil-simple" label={t("edit")} onClick={() => { setEditor(row); setDirty(false); }} />
+      <PortalButton small icon="trash" label={t("delete")} onClick={() => setDeleted(row)} />
+    </div>
+  );
+  return <section className="space-y-5" data-screen="LPS-CO">{title}<LpsLeaveGuard dirty={dirty} pending={pending} />{!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <>
+    <PortalPageTitle title={t("companies")} subtitle={t("companyDescription")} actions={<>
+      <Link to="/lps" className={buttonClass()}><Icon name="arrow-left" /><span>{t("title")}</span></Link>
+      {editable && <PortalButton primary icon="plus" label={t("newCompany")} onClick={() => { setEditor(null); setDirty(false); }} />}
+    </>} />
     <CompanySearch key={q} initial={q} search={(q) => keep({ q, offset: 0 })} />
     {result.isError ? <LpsError error={result.error} retry={() => void result.refetch()} /> : result.isPending ? <p role="status">{t("loading")}</p> : result.data && <>
-      <p data-cabinet-result="lps-companies" role="status" className="text-sm text-muted-foreground">{t("foundCompanies", { count: result.data.total, total: format.number(result.data.total) })}</p>
-      {result.data.items.length ? <div className="overflow-x-auto rounded-lg border"><Table><TableHeader><TableRow><TableHead>{t("columns.company")}</TableHead><TableHead>{t("columns.countries")}</TableHead><TableHead>{t("savedAt")}</TableHead>{editable && <TableHead>{t("actions")}</TableHead>}</TableRow></TableHeader><TableBody>{result.data.items.map((row) => <TableRow key={row.id}>
-        <TableCell className="font-medium wrap-anywhere">{row.name}</TableCell><TableCell>{row.countries.length ? row.countries.map((item) => <div key={item.id}>{entryDisplayName(item.names, locale, item.code)}</div>) : t("unknown")}</TableCell><TableCell>{format.dateTime(row.updatedAt)}</TableCell>
-        {editable && <TableCell><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setEditor(row); setDirty(false); }}>{t("edit")}</Button><Button size="sm" variant="outline" onClick={() => setDeleted(row)}>{t("delete")}</Button></div></TableCell>}
-      </TableRow>)}</TableBody></Table></div> : <p className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">{t(q ? "noMatches" : "emptyCompanies")}</p>}
+      <p data-cabinet-result="lps-companies" role="status" className="section-subtitle">{t("foundCompanies", { count: result.data.total, total: format.number(result.data.total) })}</p>
+      {!result.data.items.length ? <div className="imbc-card">{q ? <EmptyFiltered scope="lps-companies" title={t("noMatches")} onReset={() => keep({ q: "", offset: 0 })} /> : <EmptyState icon="buildings" title={t("emptyCompanies")} />}</div>
+        : small ? <MobileCardList label={t("companies")}>{result.data.items.map((row) => <MobileRowCard key={row.id} title={row.name}
+          fields={[{ label: t("columns.countries"), value: countries(row) }, { label: t("savedAt"), value: format.dateTime(row.updatedAt) }]} />)}</MobileCardList>
+        : <DataTable columns={columns} rows={result.data.items} rowKey={(row) => row.id} empty={null} rowActions={editable ? actions : undefined}
+          columnWidths={editable ? [34, 26, 18, 22] : [44, 34, 22]} />}
       <Pagination scope="lpsCompanies" page={Math.floor(offset / limit) + 1} pageSize={limit} total={result.data.total} onPage={(page) => keep({ offset: (page - 1) * limit })} onPageSize={(size) => keep({ limit: size, offset: 0 })} />
     </>}
     </>}
-    {editor !== undefined && editable && <LpsCompanyEditor retry={retry} initial={editor} onDirtyChange={setDirty} onPendingChange={setPending} onClose={() => { setEditor(undefined); setDirty(false); setPending(false); }} onSaved={() => { setEditor(undefined); setDirty(false); setPending(false); setNotice(t("saved")); }} />}
-    {deleted && editable && <LpsDeleteDialog retry={retry} kind="company" id={deleted.id} name={deleted.name} onPendingChange={setPending} onClose={() => { setDeleted(null); setPending(false); }} onDeleted={() => { setDeleted(null); setPending(false); setNotice(t("deleted")); }} />}
-  </div>;
+    {editor !== undefined && editable && <LpsCompanyEditor retry={retry} initial={editor} onDirtyChange={setDirty} onPendingChange={setPending} onClose={() => { setEditor(undefined); setDirty(false); setPending(false); }} onSaved={() => { setEditor(undefined); setDirty(false); setPending(false); toast(t("saved")); }} />}
+    {deleted && editable && <LpsDeleteDialog retry={retry} kind="company" id={deleted.id} name={deleted.name} onPendingChange={setPending} onClose={() => { setDeleted(null); setPending(false); }} onDeleted={() => { setDeleted(null); setPending(false); toast(t("deleted")); }} />}
+  </section>;
 }
 function CompanySearch({ initial, search }: { initial: string; search: (value: string) => void }) {
-  const t = useTranslations("lps"), [value, setValue] = useState(initial);
-  return <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); search(value.trim()); }}><div className="min-w-64 flex-1"><LpsField label={t("companySearch")} value={value} onChange={setValue} /></div><div className="flex flex-wrap gap-2"><Button type="submit">{t("searchAction")}</Button><Button type="button" variant="outline" onClick={() => search("")}>{t("clearFilters")}</Button></div></form>;
+  const t = useTranslations("lps"), [value, setValue] = useState(initial), small = useSmallScreen();
+  // Общий тулбар реестров: поиск по Enter (B-44: скрытая кнопка только для неявной отправки), один «Сбросить»; на
+  // телефоне, как в других реестрах, «Сбросить» нет — очищенное поле само снимает поиск.
+  return <ListToolbar id="lps-companies-toolbar" reset={small ? undefined : { scope: "lps-companies", filtersActive: !!initial, onReset: () => { setValue(""); search(""); } }}
+    search={<form role="search" aria-label={t("companySearch")} className="w-full" onSubmit={(event) => { event.preventDefault(); search(value.trim()); }}>
+      <SearchInput value={value} onChange={(next) => { setValue(next); if (!next && initial) search(""); }} placeholder={t("companySearch")} />
+      <button className="sr-only" type="submit" tabIndex={-1} aria-hidden="true">{t("searchAction")}</button>
+    </form>} />;
 }

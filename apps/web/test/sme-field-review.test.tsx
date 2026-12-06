@@ -5,6 +5,7 @@ import { catalogDownloadContext } from "@imbc/contracts";
 import { renderRoute } from "./support/render";
 import { stubApi } from "./support/api";
 import { mockSmallScreen } from "./support/media";
+import { dismissAllToasts, getToasts } from "@/portal/ui/toast-store";
 const id = (n: number) => "70000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const actor = {
   id: id(1),
@@ -88,12 +89,15 @@ function setup() {
 }
 describe("SME field inspection", () => {
   it("saves a negative visit without a report using the pinned site, task revision and current account", async () => {
+    dismissAllToasts();
     const posts = setup();
-    const { user } = renderRoute(route, { locale: "en" });
+    const { user, router } = renderRoute(route, { locale: "en" });
     await screen.findByText("North workshop");
     const submit = screen.getByRole("button", { name: en.smeField.save });
+    // js/sme-field-review.js: первая ошибка — под своим полем, фокус на нём.
     await user.click(submit);
-    expect(await screen.findByRole("alert")).toHaveProperty("textContent", en.smeField.invalid);
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", en.smeField.required);
+    expect(document.activeElement).toBe(screen.getByLabelText("Visit date"));
     expect(posts).toEqual([]);
     await user.type(screen.getByLabelText("Visit date"), "2026-11-23");
     await user.click(screen.getByRole("button", { name: en.smeField.outcome }));
@@ -108,7 +112,35 @@ describe("SME field inspection", () => {
       reportFileId: null,
       result: "no",
     });
-    await waitFor(() => expect(screen.queryByRole("button", { name: en.smeField.save })).toBeNull());
+    // Прототип: после сохранения — к задачам с тостом «Обследование сохранено».
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe("/reviews?tab=mine"));
+    expect(getToasts().map((item) => item.message)).toContain(en.smeField.saved);
+  });
+  it("checks the fields in the prototype order: result, expiry, then the signed report for a positive result", async () => {
+    const posts = setup();
+    const { user } = renderRoute(route, { locale: "en" });
+    await screen.findByText("North workshop");
+    // Пока результат не выбран, отчёт помечен обязательным, как в прототипе.
+    expect(screen.getByText(en.smeField.report + " *")).toBeTruthy();
+    await user.type(screen.getByLabelText("Visit date"), "2026-11-23");
+    const submit = screen.getByRole("button", { name: en.smeField.save });
+    await user.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toBe(en.smeField.select);
+    await user.click(screen.getByRole("button", { name: en.smeField.outcome }));
+    await user.click(await screen.findByRole("option", { name: en.smeField.positive }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: en.smeField.until }));
+    await user.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toBe(en.smeField.required);
+    expect(document.activeElement).toBe(screen.getByLabelText(en.smeField.expires + " *"));
+    await user.type(screen.getByLabelText(en.smeField.expires + " *"), "2026-11-01");
+    await user.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toBe(en.smeField.expiryError);
+    await user.clear(screen.getByLabelText(en.smeField.expires + " *"));
+    await user.type(screen.getByLabelText(en.smeField.expires + " *"), "2027-11-23");
+    await user.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toBe(en.smeField.signedRequired);
+    expect(posts).toEqual([]);
   });
   it("shows the assigned site on a phone without a decision or upload", async () => {
     mockSmallScreen(true);
@@ -135,6 +167,20 @@ describe("SME field inspection", () => {
     await waitFor(()=>expect(posted).toHaveLength(1));expect(posted[0]).toMatchObject({site:{siteId:second.siteId,revisionId:second.revisionId}});
     expect(posted[0]).not.toHaveProperty('expectedRevision');expect(posted[0]).not.toHaveProperty('requestId');
     await waitFor(()=>expect(router.state.location.pathname+router.state.location.search).toBe('/companies/'+profileId+'?tab=history'));
+    expect(getToasts().map((item)=>item.message)).toContain(en.smeField.saved);
+  });
+  it('a planned visit at the only site needs no site choice, as in the prototype', async()=>{
+    const path='/api/v1/profiles/'+profileId+'/site-surveys/planned',posted:Record<string,unknown>[]=[];
+    stubApi({'GET /api/auth/me':{body:me},['GET '+path]:{body:{profileId,companyName:'Synthetic works',bin:null,sites:[site]}},
+      ['POST '+path]:(_u,init)=>{posted.push(JSON.parse(String(init?.body)));return Response.json({},{status:500})}});
+    const {user}=renderRoute('/imbc/profiles/'+profileId+'/inspections/new',{locale:'en'});
+    await screen.findByText('Synthetic works');
+    expect(screen.queryByRole('button',{name:en.smeField.site})).toBeNull();
+    expect(screen.getByRole('link',{name:en.smeField.back}).getAttribute('href')).toBe('/reviews?tab=mine');
+    await user.type(screen.getByLabelText('Visit date'),'2026-11-23');await user.click(screen.getByRole('button',{name:en.smeField.outcome}));await user.click(await screen.findByRole('option',{name:en.smeField.negative}));
+    await user.click(screen.getByRole('button',{name:en.smeField.save}));
+    await waitFor(()=>expect(posted).toHaveLength(1));expect(posted[0]).toMatchObject({site:{siteId:site.siteId,revisionId:site.revisionId}});
+    expect((await screen.findByRole('alert')).textContent).toBe(en.smeField.failed);
   });
   it('opens a direct mobile planned inspection only for reading, without a site mutation', async()=>{
     mockSmallScreen(true);stubApi({'GET /api/auth/me':{body:me},['GET /api/v1/profiles/'+profileId+'/site-surveys/planned']:{body:{profileId,companyName:'Synthetic works',bin:null,sites:[site]}}});
