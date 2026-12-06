@@ -8,8 +8,7 @@ import { Panel } from "@/portal/ui/panel";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 import { SurveyPaging } from "@/features/site-survey/paging";
-import { SurveyReport } from "@/features/site-survey/report";
-import { Property } from "@/portal/ui/property";
+import { InspectionDetails } from "./inspection-details";
 import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import type { Me } from "@/lib/session";
 import { useSmeClient } from "./client";
@@ -122,28 +121,7 @@ export function InspectionHistory({ me, profileId, active }: { me: Me; profileId
         {record.isError ? (
           <p role="alert">{t("historyError")}</p>
         ) : record.data ? (
-          // `recordDetails`: дата визита, результат, площадка, срок действия, комментарий, отчёт; «Оценка IMBC, %» — B12.
-          <div className="field-review-properties">
-            <Property label={t("visit")}>
-              {record.data.visitStartedOn ? f.dateNumeric(record.data.visitStartedOn) : null}
-            </Property>
-            <Property label={t("outcome")}>{t(record.data.result === "yes" ? "positive" : "negative")}</Property>
-            <Property label={t("site")}>
-              {row?.site ? [row.site.address, row.site.city].filter(Boolean).join(", ") || t("unknown") : t("unknown")}
-            </Property>
-            <Property label={t("validity")}>
-              {record.data.expiresOn ? f.dateNumeric(record.data.expiresOn) : t("indefinite")}
-            </Property>
-            {record.data.comment && <Property label={t("comment")}>{record.data.comment}</Property>}
-            {record.data.assessmentPercent != null && (
-              <Property label={t("assessment")}>
-                <span className="tabular-nums" data-survey-assessment="">
-                  {t("assessmentValue", { value: f.decimal(String(record.data.assessmentPercent)) })}
-                </span>
-              </Property>
-            )}
-            {record.data.report && <SurveyReport file={record.data.report} label={t("report")} />}
-          </div>
+          <InspectionDetails record={record.data} site={row?.site} />
         ) : (
           <p role="status">{common("loading")}</p>
         )}

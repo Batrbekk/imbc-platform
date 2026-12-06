@@ -19,12 +19,15 @@ import { toast } from "@/portal/ui/toast-store";
 import { useSmeActor, useSmeClient } from "./client";
 import { isReviewQueueOrigin } from "@/features/reviews/params";
 import { SurveyReportUpload } from "@/features/site-survey/report-upload";
-import { SurveyRecord } from "@/features/site-survey/record";
+import { InspectionDetails } from "./inspection-details";
 import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 const siteName = (s: SurveySiteOption) => [s.address, s.city].filter(Boolean).join(", ");
 /** js/sme-field-review.js `error(key, text)`: одна ошибка за раз — под своим полем, фокус на нём. */
 type FieldKey = "inspection-site" | "fr-visit" | "fr-assessment" | "fr-result" | "fr-expires" | "fr-report";
-type FieldError = { field: FieldKey; text: "select" | "required" | "visitFuture" | "expiryError" | "signedRequired" | "pdfInvalid" | "assessmentInvalid" };
+type FieldError = {
+  field: FieldKey;
+  text: "select" | "required" | "visitFuture" | "expiryError" | "signedRequired" | "pdfInvalid" | "assessmentInvalid";
+};
 export function SurveyFieldPage() {
   const me = useSmeActor(),
     { profileId, requestId } = useParams(),
@@ -251,17 +254,13 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
                 </div>
               )}
               {v.result && (
-                <div className="field-review-card-body">
-                  {v.resultSite ? <p>{siteName(v.resultSite) || t("unknown")}</p> : null}
-                  <SurveyRecord record={v.result} />
-                  {v.assessmentPercent != null && (
-                    <Property label={t("assessment")}>
-                      <span className="tabular-nums" data-survey-assessment="">
-                        {t("assessmentValue", { value: f.decimal(String(v.assessmentPercent)) })}
-                      </span>
-                    </Property>
-                  )}
-                </div>
+                <InspectionDetails
+                  record={v.result}
+                  site={v.resultSite}
+                  assessment={v.assessmentPercent ?? v.result.assessmentPercent}
+                >
+                  <Badge label={t("readonly")} />
+                </InspectionDetails>
               )}
             </section>
           ) : (
