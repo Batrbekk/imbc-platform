@@ -1,3 +1,4 @@
+import { RequiredMark } from "@/portal/ui/field";
 import { ProfileFieldRemark } from "./review-notes";
 import { LegalDetailsCard } from "./section-views";
 import { useProfileFieldId, moveRow, useProfileChoices, siteLocation, requiredErrors } from "./form-data";
@@ -74,7 +75,10 @@ export function MainInformationForm({
             </div>
           </div>
           <Field>
-            <FieldLabel htmlFor={fieldId("description")}>{w("description")}</FieldLabel>
+            <FieldLabel htmlFor={fieldId("description")}>
+              {w("description")}
+              {!disabled && <RequiredMark />}
+            </FieldLabel>
             {disabled ? (
               <p id={fieldId("description")} className="mfr-read-value">
                 {value.description || "—"}
@@ -87,6 +91,7 @@ export function MainInformationForm({
                 maxLength={2000}
                 value={value.description ?? ""}
                 onChange={(event) => onChange({ ...value, description: event.target.value })}
+                aria-required
                 aria-invalid={Boolean(brandError)}
                 aria-describedby={brandError ? `${fieldId("description")}-error` : undefined}
               />
@@ -102,11 +107,10 @@ export function MainInformationForm({
           <h3>{w("connection")}</h3>
         </header>
         <div className="profile-card-body">
-          {/* PP:458: сайт, телефон и контактный email компании — в порядке прототипа. Компоновка форм (QA 02.12):
-              сайт на всю ширину, «Телефон» и «Email» — парой. */}
+          {/* PP:58 `generalFields`: сайт, телефон и контактный email компании — в порядке и сетке прототипа (две колонки);
+              телефон и email обязательны (SYS-06). */}
           <FormGrid cols={2}>
             <ProfileTextField
-              className={formGridFull}
               path="website"
               label={v("website")}
               value={value.website}
@@ -118,6 +122,7 @@ export function MainInformationForm({
             />
             <ProfileTextField
               path="companyPhone"
+              required
               label={v("companyPhone")}
               value={value.companyPhone}
               onChange={(next) => set("companyPhone", next)}
@@ -128,6 +133,7 @@ export function MainInformationForm({
             />
             <ProfileTextField
               path="contactEmail"
+              required
               label={v("companyEmail")}
               value={value.contactEmail}
               onChange={(next) => set("contactEmail", next)}

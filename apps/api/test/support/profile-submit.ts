@@ -91,7 +91,8 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
   const unit = await entry('unit', 'pieces');
   await db
     .update(s.mainInformation)
-    .set({ companyPhone: '+7 777 111 2233' })
+    // Обязательность как в прототипе (решение владельца 06.12.2026): описание, телефон и контактный email.
+    .set({ companyPhone: '+7 777 111 2233', companyDescription: 'Fixture company description', contactEmail: 'company@submit.local' })
     .where(eq(s.mainInformation.id, String(graph.rows.main_information!.id)));
   await db
     .update(s.productionSite)

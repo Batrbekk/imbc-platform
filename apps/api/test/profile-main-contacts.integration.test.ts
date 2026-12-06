@@ -138,7 +138,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
     });
   const contactsSave = (data: ContactsWrite, editVersion = 0) =>
     http.send('PUT', `${ROOT}/contacts`, 'manufacturer', { editVersion, data });
+  // Обязательность как в прототипе (решение владельца 06.12.2026): описание и контактный email обязательны.
   const main = (sites = 2): MainInformationWrite => ({
+    description: 'Fixture company description',
     website: 'https://company.example',
     companyPhone: PHONE,
     contactEmail: 'Company@Test.local',

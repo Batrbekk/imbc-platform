@@ -51,6 +51,8 @@ export function useMissingLabelFor() {
         : list === "photoIds"
           ? production("gallery")
           : production("equipment");
+    if (kind === "main_information" && path === "description") return t("descriptionLabel");
+    if (kind === "main_information" && path === "contactEmail") return t("contactEmail");
     return t(path === "companyPhone" ? "companyPhone" : kind === "contacts" ? "contactsTitle" : "sitesTitle");
   };
 }
