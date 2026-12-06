@@ -2714,7 +2714,14 @@
     "quarterValue": "A calendar quarter from the profile date",
     "answerValue": "7 days after the email to the manufacturer",
     "freshnessFixed": "These periods are a platform rule and cannot be changed in the settings.",
-    "copied": "Identifier copied"
+    "copied": "Identifier copied",
+    "enterPurpose": "Enter the key purpose",
+    "keyCreated": "Key created",
+    "secretWarning": "After closing this window, you cannot view the secret again",
+    "copySecret": "Copy secret",
+    "revokeKey": "Revoke key",
+    "revokeTitle": "Revoke key {id}?",
+    "revokeBody": "Integrations using this key will lose access immediately"
   },
   "adminCompanySync": {
     "title": "Sync Adata and e-Ondiris",
