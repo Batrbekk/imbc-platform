@@ -896,7 +896,8 @@ describe("раунд 1: факты Release 2 не теряются (OPR-10, OPR-
     await ready();
     await user.click(section("production").querySelector("button.profile-gallery-preview") as HTMLElement);
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("0.001 MB");
+    // Меньше 1 МБ — в КБ (замечание владельца 06.12.2026, lib/file-size).
+    expect(dialog.textContent).toContain("1 KB");
     const link = within(dialog).getByRole("link", { name: new RegExp(en.profileAttachments.download.replace("{version}", "4")) });
     expect(link.getAttribute("href")).toBe(`/api/v1/files/${uuid(104)}/content?version=4`);
     expect(link.tagName).toBe("A");
