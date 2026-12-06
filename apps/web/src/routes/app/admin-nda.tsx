@@ -1,4 +1,5 @@
 import {LegacyNdaText,NdaEditions} from '@/features/admin-portal/nda-editions';
+import { ErrorState } from '@/portal/ui/error-state';
 import {AdminContentFrame} from '@/features/admin-portal/content-frame';
 import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
 import {SMALL_SCREEN_QUERY,useSmallScreen} from '@/portal/ui/use-small-screen';
@@ -266,6 +267,8 @@ function Workspace({
     setProposal(input.data);
   }
 
+  // ADM-10: версии не прочитаны — одно состояние ошибки вместо двух карточек с ошибкой.
+  if (!modern && head.isError && page === head) return <Failure retry={() => void head.refetch()} />;
   return (
     <div className="space-y-6">
       {modern&&<NdaEditions scope={scope} legacyCurrent={current?{version:current.versionNumber,date:current.publishedAt,open:()=>select(current.versionNumber)}:undefined} legacy={head.data?.items.map(v=>({version:v.versionNumber,publishedAt:v.publishedAt,current:v.isCurrent,author:v.publishedByName??null,publisher:v.publishedBy}))} openLegacy={select} verify={async()=>{
@@ -467,14 +470,8 @@ function Workspace({
   );
 }
 
+/** ADM-10: ошибка чтения — `ui.empty` прототипа (`ErrorState`), как у основного вида «Версии NDA». */
 function Failure({ retry }: { retry: () => void }) {
   const t = useTranslations("ndaAdmin");
-  return (
-    <Alert variant="destructive">
-      <AlertDescription>{t("loadFailed")}</AlertDescription>
-      <Button className="mt-2" size="sm" variant="outline" onClick={retry}>
-        {t("refresh")}
-      </Button>
-    </Alert>
-  );
+  return <ErrorState title={t("loadFailed")} onRetry={retry} />;
 }
