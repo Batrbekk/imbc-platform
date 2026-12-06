@@ -7,7 +7,12 @@
     "workbook": "Загрузить версию прогноза (XLSX)",
     "pdf": "Обновить PDF по направлению",
     "replace": "Заменить {kind}",
-    "documents": "Управление документами"
+    "documents": "Управление документами",
+    "draftTitle": "Прогноз до {year} года",
+    "draftImported": "Импортирован {date}",
+    "continue": "Продолжить",
+    "backToDrafts": "К выбору выпуска",
+    "noDraftsTitle": "Выпусков прогноза нет"
   },
   "smeAgarField": {
     "title": "Оценка продукции AGAR",

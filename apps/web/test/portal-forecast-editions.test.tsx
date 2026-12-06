@@ -317,3 +317,32 @@ it("SME-06: expert selects real XLSX and direction PDF workflows; standards show
   await waitFor(()=>expect(router.state.location.pathname).toBe("/imbc/forecast/standards/"+id(21)));
   expect(calls.mock.calls.some(([url])=>String(url).includes("/api/v1/imbc/forecast/versions"))).toBe(true);
 });
+
+it("SME-06 (замечания 06.12.2026): PDF dialog lists versions as equal-width radio choices with state apart from the title", async () => {
+  mockSmallScreen(false);
+  const scope={expectedAccountId:id(1),expectedOrganizationId:id(2)};
+  stubApi({
+    "GET /api/auth/me": {body:me},
+    "GET /api/v1/imbc/forecast/versions": {body:{reviewer:scope,nextBefore:null,rows:[
+      {id:id(31),horizonEndYear:2031,sourceRows:3,importedAt:"2026-12-06T01:07:00Z",state:"draft",publishedAt:null},
+      {id:id(32),horizonEndYear:2031,sourceRows:3,importedAt:"2026-12-01T13:30:00Z",state:"current",publishedAt:"2026-12-01T13:36:00Z"},
+      {id:id(33),horizonEndYear:2030,sourceRows:3,importedAt:"2026-11-30T05:02:00Z",state:"superseded",publishedAt:"2026-11-30T05:10:00Z"},
+    ]}},
+  });
+  const {user}=renderRoute("/imbc/forecast",{locale:"en"});
+  await user.click(await screen.findByRole("button",{name:"Update commodity PDF"}));
+  const dialog=within(await screen.findByRole("dialog"));
+  const choices=await dialog.findAllByRole("radio");
+  // Superseded releases are not offered; the draft and the current publication are.
+  expect(choices).toHaveLength(2);
+  expect(dialog.getAllByText("Forecast through 2031")).toHaveLength(2);
+  expect(dialog.getByText(en.forecastAdmin.versionStates.current)).toBeTruthy();
+  expect(dialog.getByText(en.forecastAdmin.versionStates.draft)).toBeTruthy();
+  expect(dialog.queryByText(/Current publication ·|· Current publication/)).toBeNull();
+  const go=dialog.getByRole("button",{name:en.expertPublication.continue}) as HTMLButtonElement;
+  expect(go.disabled).toBe(true);
+  expect(dialog.getByRole("button",{name:en.portal.ui.cancel})).toBeTruthy();
+  await user.click(choices[1]!);
+  expect(go.disabled).toBe(false);
+  expect(screen.getByRole("dialog").getAttribute("data-panel-kind")).toBe("forecast-pdf-drafts");
+});

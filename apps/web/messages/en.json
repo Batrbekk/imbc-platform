@@ -7,7 +7,12 @@
     "workbook": "Upload forecast version (XLSX)",
     "pdf": "Update commodity PDF",
     "replace": "Replace {kind}",
-    "documents": "Manage documents"
+    "documents": "Manage documents",
+    "draftTitle": "Forecast through {year}",
+    "draftImported": "Imported {date}",
+    "continue": "Continue",
+    "backToDrafts": "Back to versions",
+    "noDraftsTitle": "No forecast versions"
   },
   "smeAgarField": {
     "title": "AGAR product assessment",

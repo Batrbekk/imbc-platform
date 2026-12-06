@@ -615,6 +615,25 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
    одна колонка и единый подвал «Отмена» слева, первичное действие справа. */
 .final-dialog.final-dialog-simple { max-width: 520px; }
 
+/* Замечания владельца 06.12.2026, SME «Прогноз и STR»: «Обновить PDF по направлению» — той же ширины 800 px, что и
+   соседнее «Загрузить версию прогноза» (`forecast-import`, admin-publications.css); выпуски — варианты одинаковой
+   ширины (`field-choice-card` реестра shadcn в стиле `.sme-radios`): название и дата слева, состояние справа.
+   «К выбору выпуска» в подвале — слева, как «Отмена». */
+.final-dialog[data-panel-kind="forecast-pdf-drafts"] { width: min(800px, 100%); max-width: 800px; }
+[data-panel-kind="forecast-pdf-drafts"] footer > [data-fa="pdf-drafts-back"] { margin-inline-end: auto; }
+.pdf-drafts { display: grid; gap: 16px; }
+.pdf-draft-list { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.pdf-draft-list > legend { margin-bottom: 12px; padding: 0; }
+.pdf-draft-option { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 56px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); cursor: pointer; transition: border-color 120ms, background-color 120ms; }
+.pdf-draft-option:hover { background: var(--surface-muted); }
+.pdf-draft-option:has(:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.pdf-draft-option:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pdf-draft-option input { flex: none; width: 16px; height: 16px; accent-color: var(--primary); }
+.pdf-draft-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.pdf-draft-text strong { font-size: 13px; font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
+.pdf-draft-text small { font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.pdf-draft-pages { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* P2-17 (QA 02.12.2026): подсказка поиска журнала аудита (администратор и директор) видна целиком на трёх языках
    (самая длинная — kk, 364 px при 13 px Inter). На телефоне поле во всю ширину шторки. */
 @media (min-width: 641px) {
