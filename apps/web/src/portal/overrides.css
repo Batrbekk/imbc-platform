@@ -608,23 +608,6 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
    одна колонка и единый подвал «Отмена» слева, первичное действие справа. */
 .final-dialog.final-dialog-simple { max-width: 520px; }
 
-/* Замечания владельца 06.12.2026, SME «Прогноз и STR»: «Обновить PDF по направлению» — той же ширины 800 px, что и
-   соседнее «Загрузить версию прогноза» (`forecast-import`, admin-publications.css); выпуски — варианты одинаковой
-   ширины (`field-choice-card` реестра shadcn в стиле `.sme-radios`): название и дата слева, состояние справа.
-   «К выбору выпуска» в подвале — слева, как «Отмена». */
-.final-dialog[data-panel-kind="forecast-pdf-drafts"] { width: min(800px, 100%); max-width: 800px; }
-[data-panel-kind="forecast-pdf-drafts"] footer > [data-fa="pdf-drafts-back"] { margin-inline-end: auto; }
-.pdf-drafts { display: grid; gap: 16px; }
-.pdf-draft-list { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.pdf-draft-list > legend { margin-bottom: 12px; padding: 0; }
-/* Вариант выпуска — радиокарточка прототипа `.task-assignee` (task-views.js, назначение задачи); здесь только высота и текст в две строки. */
-.pdf-draft-option.task-assignee { min-height: 56px; margin-bottom: 0; gap: 12px; }
-.pdf-draft-option:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
-.pdf-draft-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.pdf-draft-text strong { font-size: 13px; font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
-.pdf-draft-text small { margin-left: 0; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.pdf-draft-pages { display: flex; flex-wrap: wrap; gap: 8px; }
-
 /* Замечания владельца 06.12.2026, внутренние страницы компании Специалиста IMBC и ГД (records, site-surveys,
    due-diligence): шапка — заголовок, компания, возврат и переход между страницами компании ссылками
    (`aria-current="page"`), подписи не переносятся. */

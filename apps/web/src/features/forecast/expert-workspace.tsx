@@ -6,7 +6,8 @@ import { PageTitle } from "@/components/app/page-title";
 import { useMe } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { useFormat } from "@/i18n/format";
-import { PdfDraftPanel } from "./pdf-draft-panel";
+import { CommodityPdfPanel } from "./commodity-pdf-panel";
+import { toast } from "@/portal/ui/toast-store";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Tabs } from "@/portal/ui/tabs";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -36,7 +37,7 @@ export function StaffForecastWorkspace() {
       open(null); openPdf(null); setParams(value==="standards"?{tab:"standards"}:{});
     }} />
     {tab === "standards" ? <Requirements expertWorkspace /> : <StaffForecastPage embedded onEdition={edition} />}
-    {tab === "forecast" && !small && pdfFor === identity && <PdfDraftPanel key={identity} scope={{expectedAccountId:user.id,expectedOrganizationId:user.organizationId}} checking={me.fetchStatus!=="idle"} close={()=>openPdf(null)} />}
+    {tab === "forecast" && !small && pdfFor === identity && <CommodityPdfPanel key={identity} scope={{expectedAccountId:user.id,expectedOrganizationId:user.organizationId}} checking={me.fetchStatus!=="idle"} close={()=>openPdf(null)} saved={()=>{openPdf(null); toast(t("saved"));}} />}
     {tab === "forecast" && !small && openingFor === identity && <ImportForm key={identity} scope={{expectedAccountId:user.id,expectedOrganizationId:user.organizationId}} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"} portalClose={()=>open(null)} />}
   </section>;
 }

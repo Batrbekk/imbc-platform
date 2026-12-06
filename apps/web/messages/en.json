@@ -1,22 +1,19 @@
 {
   "expertPublication": {
     "missing": "Unpublished",
-    "draftHint": "Select a draft forecast version, then upload the PDF for its commodity. Published releases keep their original documents.",
-    "noDrafts": "There are no draft versions on this page. Upload a forecast workbook to start a new release.",
     "verified": "Published, {date}",
     "workbook": "Upload forecast version (XLSX)",
     "pdf": "Update commodity PDF",
     "replace": "Upload / replace {kind}",
-    "documents": "Manage documents",
-    "draftTitle": "Forecast through {year}",
-    "draftImported": "Imported {date}",
-    "continue": "Continue",
-    "backToDrafts": "Back to versions",
-    "noDraftsTitle": "No forecast versions",
     "file": "Attachment",
     "upload": "Upload",
     "saved": "Saved",
-    "confirmPrepared": "Confirm that the PDF was prepared by IMBC"
+    "confirmPrepared": "Confirm that the PDF was prepared by IMBC",
+    "commodity": "Commodity",
+    "selectOne": "Choose an item from the list",
+    "pdfAttached": "PDF already published",
+    "noCurrentTitle": "No published forecast",
+    "noCurrent": "Upload and publish a forecast version (XLSX) first. A commodity PDF is added to the published forecast."
   },
   "smeAgarField": {
     "title": "AGAR product assessment",
