@@ -7,6 +7,7 @@ import { ENV, type Env } from '../config/env.js';
 import { databaseErrorSummary } from '../database/pg-errors.js';
 import {
   ADATA_QUEUE_OPTIONS,
+  E_ONDIRIS_PROFILE_READ_QUEUE_OPTIONS,
   NOTIFY_QUEUE_OPTIONS,
   QUEUES,
   retireQueues,
@@ -114,6 +115,8 @@ export class InfraModule implements OnModuleInit, OnApplicationShutdown {
     }
     // Чтение Adata ставит и API (первый вход), и worker (событие пароля) — до старта обработчиков.
     await this.queue.createQueue(QUEUES.adataPrefill, ADATA_QUEUE_OPTIONS);
+    // Чтение e-Ondiris при создании профиля ставят API и worker в транзакции профиля (MAN-25).
+    await this.queue.createQueue(QUEUES.eOndirisProfileRead, E_ONDIRIS_PROFILE_READ_QUEUE_OPTIONS);
     // Действия администратора ставят identity-sync в своей транзакции (ADM-02, ADM-05); повторы — как у worker.
     await this.queue.createQueue(QUEUES.identitySync, { retryLimit: 5, retryDelay: 30, retryBackoff: true });
     // Ссылку сброса пароля ставит действие администратора (AUTH-08) — до старта worker; повторы — как у worker.

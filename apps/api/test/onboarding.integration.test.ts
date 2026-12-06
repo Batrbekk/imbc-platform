@@ -12,9 +12,10 @@ import type { Env } from '../src/config/env.js';
 import { applyAppRoleGrants } from '../src/database/app-role.js';
 import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
-import { ADATA_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
+import { ADATA_QUEUE_OPTIONS, E_ONDIRIS_PROFILE_READ_QUEUE_OPTIONS, QUEUES } from '../src/jobs/queues.js';
 import { AdataScheduler } from '../src/modules/adata/adata.scheduler.js';
 import { AuthController } from '../src/modules/auth/auth.controller.js';
+import { EOndirisReadScheduler } from '../src/modules/e-ondiris/read-scheduler.js';
 import { sign } from '../src/modules/auth/crypto.js';
 import { IdentityProvisioningService } from '../src/modules/auth/identity-provisioning.service.js';
 import { KeycloakRequestError } from '../src/modules/auth/keycloak-admin.service.js';
@@ -57,6 +58,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     boss = new PgBoss({ connectionString: databaseUrl, schema: 'pgboss_auth_test', supervise: false, schedule: false });
     await boss.start();
     await boss.createQueue(QUEUES.adataPrefill, ADATA_QUEUE_OPTIONS);
+    await boss.createQueue(QUEUES.eOndirisProfileRead, E_ONDIRIS_PROFILE_READ_QUEUE_OPTIONS);
     await boss.createQueue(QUEUES.sendPasswordEmail, { retryLimit: 10, retryDelay: 0 });
     await boss.createQueue(QUEUES.cleanupIdentity);
     audit = new AuditService(db);
@@ -64,7 +66,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     rates = new AuthRateLimitService(db);
     profiles = new ProfilesService(db);
     scheduler = new AdataScheduler(pool, boss, audit);
-    onboarding = new ManufacturerOnboardingService(pool, profiles, scheduler, audit);
+    onboarding = new ManufacturerOnboardingService(pool, profiles, scheduler, audit, new EOndirisReadScheduler(boss));
     const [current] = await db
       .insert(schema.ndaVersion)
       .values({ versionNumber: 1, body: testAgreement, isCurrent: true })
@@ -79,6 +81,7 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
 
   beforeEach(async () => {
     await boss.deleteAllJobs(QUEUES.adataPrefill);
+    await boss.deleteAllJobs(QUEUES.eOndirisProfileRead);
   });
 
   function validBin(): string {
@@ -447,6 +450,8 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     const attempts = await attemptsOf(organization.id);
     expect(attempts).toEqual([{ id: expect.any(String), state: 'queued', trigger: 'profile_created' }]);
     expect(await jobs(QUEUES.adataPrefill)).toEqual([{ attemptId: attempts[0]!.id }]);
+    // MAN-25: e-Ondiris is read when the profile is created; the job holds only the profile id, never the BIN.
+    expect(await jobs(QUEUES.eOndirisProfileRead)).toEqual([{ profileId: profile!.id }]);
 
     expect((await auditOf(organization.id, 'profile.created')).map((e) => [e.diff, e.objectId, e.ip])).toEqual([
       [{ origin: 'password_set' }, profile!.id, null],
@@ -570,6 +575,8 @@ describe.skipIf(!databaseUrl)('регистрация v1.3 и профиль п�
     expect(await acceptancesOf(organization.id)).toHaveLength(1);
     expect((await attemptsOf(organization.id)).filter((a) => a.trigger === 'profile_created')).toHaveLength(1);
     expect(await jobs(QUEUES.adataPrefill)).toHaveLength(1);
+    // MAN-25: one e-Ondiris read for the one created profile; existing/repeat events do not queue another.
+    expect(await jobs(QUEUES.eOndirisProfileRead)).toHaveLength(1);
     expect(await auditOf(organization.id, 'profile.created')).toHaveLength(1);
     expect(await auditOf(organization.id, 'nda.accepted')).toHaveLength(1);
     expect(await auditOf(organization.id, 'adata.read_requested')).toHaveLength(1);

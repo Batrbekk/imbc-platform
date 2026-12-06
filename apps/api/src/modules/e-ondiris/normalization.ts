@@ -40,7 +40,11 @@ export type EOndirisIssueCode =
   | 'scope_mismatch'
   | 'conflicting_registration'
   | 'rows_required'
-  | 'capture_too_large';
+  | 'capture_too_large'
+  /** Connector envelope (registry-front `success`/`data`/`meta`) is not the documented shape. */
+  | 'envelope_invalid'
+  /** `meta.total` disagrees with the rows assembled from all pages: never a partial copy (MAN-25). */
+  | 'total_mismatch';
 /** Safe quarantine metadata: no rejected values, raw rows, company names, or contact details. */
 export interface EOndirisIssue {
   row: number | null;
@@ -127,7 +131,9 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
         fail(field, 'string_required');
         return null;
       }
-      return value.trim() || null;
+      const text = value.trim();
+      // MAN-25: "-", null and an empty string are empty.
+      return text === '' || text === '-' ? null : text;
     };
     const identifier = (field: string, pattern: RegExp, required: boolean): string | null => {
       const value = optionalText(field);
@@ -176,6 +182,12 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
       fail('registry_inclusion_date', 'date_format');
     const active = raw.is_active === null || raw.is_active === undefined ? null : raw.is_active;
     if (active !== null && typeof active !== 'boolean') fail('is_active', 'boolean_required');
+    // MAN-25: an excluded entry is shown as Not active. registry-front marks an excluded (hidden) entry with
+    // `hidden_at`; the reason text is neither kept nor hashed, only the resulting inactive state.
+    const hiddenAt = raw.hidden_at;
+    if (hiddenAt !== null && hiddenAt !== undefined && typeof hiddenAt !== 'string')
+      fail('hidden_at', 'string_required');
+    const hidden = typeof hiddenAt === 'string' && hiddenAt.trim() !== '';
     if (issues.length !== startIssues || bin === null || registrationNumber === null) return;
     const facts: EOndirisFacts = {
       bin,
@@ -184,7 +196,7 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
       tnVedCode,
       inCountryValueShare,
       includedOn,
-      active: active as boolean | null,
+      active: hidden ? false : (active as boolean | null),
     };
     const normalized = { facts, contentHash: eOndirisContentHash(facts) };
     const previous = records.get(registrationNumber);
