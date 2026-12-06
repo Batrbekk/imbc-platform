@@ -130,7 +130,8 @@ export function AuditToolbar({
             <button
               key={code}
               type="button"
-              className="selected-chip"
+              // The look of `F.chips` (`filter-chips.tsx`), which also brings its own reset: the toolbar keeps one global reset.
+              className="selected-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] bg-primary-soft border border-primary-border text-primary text-xs font-medium"
               data-fa="remove-filter"
               data-fv={JSON.stringify(["director-audit", "categories", code])}
               aria-label={t("filter.removeCategory", { name: t("category." + code) })}
