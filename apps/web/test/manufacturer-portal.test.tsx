@@ -266,18 +266,17 @@ it("submits a site request only on confirmation and refreshes the scoped list", 
   expect(dialog.getByRole("heading", { name: en.manufacturerPortal.development.surveyConfirm })).toBeTruthy();
   expect(dialog.getByText(en.manufacturerPortal.development.surveyHint)).toBeTruthy();
   // P2-07: an explicit «Cancel» closes the dialog without a request.
-  await dialog.findByRole("button", { name: "Production site" });
+  await dialog.findByRole("group", { name: "Production site" });
   await user.click(dialog.getByRole("button", { name: en.portal.ui.cancel }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(submitted).toBe(false);
   await user.click(screen.getByRole("button", { name: "Request a site inspection" }));
   dialog = within(await screen.findByRole("dialog"));
-  // P2-07, SYS-01: the site is chosen with the shared portal Choice (not a native <select>), by mouse or keyboard.
-  const site = await dialog.findByRole("button", { name: "Production site" });
-  expect(site.getAttribute("aria-haspopup")).toBe("listbox");
+  // P2-07, form rule: two sites are radio choices in the window (no popup over its title or footer), by mouse or keyboard.
+  const site = await dialog.findByRole("radio", { name: "South workshop" });
+  expect(dialog.getAllByRole("radio")).toHaveLength(2);
   await user.click(site);
-  await user.click(await screen.findByRole("option", { name: "South workshop" }));
-  expect(site.textContent).toContain("South workshop");
+  expect((site as HTMLInputElement).checked).toBe(true);
   await user.click(dialog.getByRole("button", { name: "Send inquiry" }));
   await waitFor(() => expect(submitted).toBe(true));
   await waitFor(() => expect(within(document.getElementById("sonner-toast")!).getByText(en.manufacturerPortal.development.surveyNotice)).toBeTruthy());
