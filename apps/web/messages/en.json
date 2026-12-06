@@ -4140,8 +4140,6 @@
     "loading": "Loading…",
     "opening": "Opening review…",
     "resultSaved": "Review result submitted",
-    "publishedSections": "Published sections: {sections}",
-    "retainedSections": "Accepted candidates kept for a consistent publication: {sections}",
     "pendingChanges": "Verified with pending changes",
     "frozenHint": "You are reviewing the exact version the manufacturer submitted. Manufacturer data is read-only.",
     "contactReminder": "Contact the manufacturer before approving the profile.",
@@ -4174,7 +4172,8 @@
       "fileCorrupt": "The stored file content is damaged. Choose another file or contact IMBC.",
       "storage": "File storage is temporarily unavailable. Try again."
     },
-    "registerInclusion": "Included in the Unified Register"
+    "registerInclusion": "Included in the Unified Register",
+    "resultToast": "{result}. {visibility}"
   },
   "siteSurvey": {
     "title": "Site surveys",
