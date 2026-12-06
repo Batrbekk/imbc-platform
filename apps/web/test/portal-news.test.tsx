@@ -93,7 +93,8 @@ describe("OP-07 portal route and editorial UI", () => {
     });
     renderRoute("/news", { locale: "en" });
     await screen.findByText(en.portalNews.emptyFeed);
-    expect(document.querySelector('[data-fa="reset-filters"]')).toBeNull();
+    // B-10: the toolbar keeps a reserved, inactive reset slot; with no conditions there is nothing to reset.
+    expect(document.querySelector('[data-fa="reset-filters"]:not([disabled])')).toBeNull();
   });
   it("waits for a validated response, searches on the server, and resets a real empty result", async () => {
     stubApi({
@@ -305,6 +306,27 @@ describe("OP-07 news digest on the platform", () => {
     await user.click(panel.getByRole("button", { name: en.portalNotices.panel.save }));
     await waitFor(() => expect(saved).toEqual({ enabled: true, frequency: "monthly", expectedVersion: 2 }));
     await screen.findByRole("region", { name: en.portalNews.digest.summaryMonthly });
+  });
+  it("B-10: the observer and the director search the feed, filter by event type and reset a real empty result", async () => {
+    for (const role of ["observer", "director"] as const) {
+      const f = stubApi({
+        "GET /api/auth/me": { body: me(role) },
+        "GET /api/v1/news": (u) =>
+          Response.json(u.searchParams.get("q") === "zzz_qa" ? { ...list, total: 0, items: [] } : list),
+      });
+      const { user, router } = renderRoute("/news", { locale: "en" });
+      await screen.findByRole("heading", { name: article.title });
+      expect(screen.getByRole("button", { name: /Event type/i })).toBeTruthy();
+      await user.type(screen.getByPlaceholderText(en.portalNews.search), "zzz_qa");
+      await screen.findByText(en.portalNews.empty);
+      expect(router.state.location.search).toContain("q=zzz_qa");
+      expect(f.mock.calls.some(([u]) => String(u).includes("q=zzz_qa"))).toBe(true);
+      await user.click(document.querySelector('[data-fa="reset-filters"]')!);
+      await screen.findByRole("heading", { name: article.title });
+      expect(router.state.location.search).toBe("");
+      router.dispose();
+      document.body.innerHTML = "";
+    }
   });
   it("is the operator's: the observer and the director see the feed without the digest", async () => {
     for (const role of ["observer", "director"] as const) {
