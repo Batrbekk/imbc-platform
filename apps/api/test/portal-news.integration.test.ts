@@ -130,6 +130,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         first = await req('administrator', 'admin/news', 'POST', payload, key);
       expect(first.status).toBe(201);
       const draft = portalNewsEditorialEntry.parse(await first.json());
+      // B-24: «Source» and «Visibility» facets narrow the register — AND between them, OR inside one; a stray value is 400.
+      const ids = async (query: string) =>
+        ((await (await req('administrator', 'admin/news?' + query)).json()) as { items: { id: string }[] }).items.map((i) => i.id);
+      const other = draft.state === 'published' ? 'hidden' : 'published';
+      expect(await ids('source=manual&state=' + draft.state)).toContain(draft.id);
+      expect(await ids('source=auto')).not.toContain(draft.id);
+      expect(await ids('state=' + other)).not.toContain(draft.id);
+      expect(await ids('state=hidden&state=published&source=manual&source=auto')).toContain(draft.id);
+      expect((await req('administrator', 'admin/news?source=robot')).status).toBe(400);
       const replay = await req('administrator', 'admin/news', 'POST', payload, key);
       expect(((await replay.json()) as { id: string }).id).toBe(draft.id);
       expect((await req('administrator', 'admin/news', 'POST', { ...payload, state: 'published' }, key)).status).toBe(

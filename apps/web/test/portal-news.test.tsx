@@ -194,6 +194,36 @@ describe("OP-07 portal route and editorial UI", () => {
     expect(header).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+  it("B-24: «Source» and «Visibility» facets go to the server with the search, from page 1, and come off one chip at a time", async () => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: me("administrator") },
+      "GET /api/v1/admin/news": { body: { items: [itemAdmin], total: 1, offset: 0, limit: 10 } },
+      "GET /api/v1/admin/news/companies": { body: [] },
+    });
+    const { user } = renderRoute("/admin/content/news", { locale: "en" });
+    await screen.findByRole("button", { name: "Pumps" });
+    const last = () => {
+      const urls = api.mock.calls.map(([u]) => new URL(String(u), window.location.origin)).filter((u) => u.pathname === "/api/v1/admin/news");
+      const u = urls.at(-1)!;
+      return { source: u.searchParams.getAll("source"), state: u.searchParams.getAll("state"), offset: u.searchParams.get("offset") };
+    };
+    const t = en.portalNews;
+    await user.click(screen.getByRole("button", { name: new RegExp("^" + t.source) }));
+    await user.click(await screen.findByRole("checkbox", { name: t.manual }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await user.click(screen.getByRole("button", { name: new RegExp("^" + t.visibility) }));
+    await user.click(await screen.findByRole("checkbox", { name: t.hidden }));
+    await user.click(await screen.findByRole("checkbox", { name: t.published }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() => expect(last()).toEqual({ source: ["manual"], state: ["hidden", "published"], offset: "0" }));
+    // Each active condition is a chip of its own.
+    await user.click(document.querySelector<HTMLButtonElement>('[data-fa="remove-filter"][data-fv=\'["editorialNews","state","hidden"]\']')!);
+    await waitFor(() => expect(last()).toEqual({ source: ["manual"], state: ["published"], offset: "0" }));
+    await user.click(document.querySelector<HTMLButtonElement>('[data-fa="reset-filters"][data-fv="editorialNews"]:not([disabled])')!);
+    // «Reset» clears every condition; the unfiltered first page is the query the register opened with.
+    await waitFor(() => expect(document.querySelector('[data-fa="remove-filter"]')).toBeNull());
+    expect(api.mock.calls.some(([u]) => { const x = new URL(String(u), window.location.origin); return x.pathname === "/api/v1/admin/news" && !x.searchParams.has("source") && !x.searchParams.has("state"); })).toBe(true);
+  });
   it("A-27: a retry after a lost answer repeats the same creation key, so the server replays it instead of a second item", async () => {
     const keys: (string | null)[] = [];
     stubApi({

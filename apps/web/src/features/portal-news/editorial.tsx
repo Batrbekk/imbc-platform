@@ -25,6 +25,8 @@ import { Button } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { ErrorState } from "@/portal/ui/error-state";
 import { SearchInput } from "@/portal/ui/search-input";
+import { Filter } from "@/portal/ui/filter";
+import { FilterChips } from "@/portal/ui/filter-chips";
 import { EmptyFiltered } from "@/portal/ui/empty-state";
 import { Pagination } from "@/portal/ui/pagination";
 import { Choice } from "@/portal/ui/choice";
@@ -55,17 +57,24 @@ function Manager({ user }: { user: Me["user"] }) {
     [q, S] = useState(""),
     [page, P] = useState(1),
     [size, Z] = useState(10),
+    // B-24 (дизайнер, 06.12.2026): «Источник» and «Видимость» facets with the search; AND between, OR inside.
+    [sources, setSources] = useState<string[]>([]),
+    [states, setStates] = useState<string[]>([]),
     [modal, M] = useState<Modal | null>(null);
+  const params = new URLSearchParams({ language: lang, q, offset: String((page - 1) * size), limit: String(size) });
+  for (const v of sources) params.append("source", v);
+  for (const v of states) params.append("state", v);
+  const sourceOptions = (["manual", "auto"] as const).map((value) => ({ value, label: t(value) })),
+    stateOptions = (["published", "hidden"] as const).map((value) => ({ value, label: t(value) }));
+  const reset = () => {
+    S("");
+    setSources([]);
+    setStates([]);
+    P(1);
+  };
   const data = useQuery({
-    queryKey: ["portal-news", "admin", user.id, lang, q, page, size],
-    queryFn: async ({ signal }) =>
-      portalNewsEditorialList.parse(
-        await api(
-          "/v1/admin/news?" +
-            new URLSearchParams({ language: lang, q, offset: String((page - 1) * size), limit: String(size) }),
-          { signal },
-        ),
-      ),
+    queryKey: ["portal-news", "admin", user.id, lang, q, sources, states, page, size],
+    queryFn: async ({ signal }) => portalNewsEditorialList.parse(await api("/v1/admin/news?" + params, { signal })),
     retry: false,
     refetchInterval: 30000,
   });
@@ -137,19 +146,44 @@ function Manager({ user }: { user: Me["user"] }) {
           }}
           placeholder={t("editorSearch")}
         />
-        {q && (
-          <button
-            type="button"
-            className="final-link"
-            onClick={() => {
-              S("");
-              P(1);
-            }}
-          >
+        <Filter
+          id="ed-news-source"
+          label={t("source")}
+          options={sourceOptions}
+          value={sources}
+          onChange={(values) => {
+            setSources(values.map(String));
+            P(1);
+          }}
+        />
+        <Filter
+          id="ed-news-visibility"
+          label={t("visibility")}
+          options={stateOptions}
+          value={states}
+          onChange={(values) => {
+            setStates(values.map(String));
+            P(1);
+          }}
+        />
+        {q && !sources.length && !states.length && (
+          <button type="button" className="final-link" onClick={reset}>
             {t("reset")}
           </button>
         )}
       </div>
+      <FilterChips
+        scope="editorialNews"
+        state={{ filters: { source: sources, state: states } }}
+        facets={{ source: sourceOptions, state: stateOptions }}
+        onRemove={(key, value) => {
+          if (key === "source") setSources((v) => v.filter((x) => x !== value));
+          else setStates((v) => v.filter((x) => x !== value));
+          P(1);
+        }}
+        onClearPeriod={() => undefined}
+        onReset={reset}
+      />
       {data.isError ? (
         <ErrorState title={t("error")} onRetry={() => void data.refetch()} />
       ) : !d ? (
@@ -162,10 +196,7 @@ function Manager({ user }: { user: Me["user"] }) {
                 scope="editorialNews"
                 title={t("editorEmpty")}
                 subtitle={t("emptyHint")}
-                onReset={() => {
-                  S("");
-                  P(1);
-                }}
+                onReset={reset}
               />
             </div>
           ) : phone ? (
