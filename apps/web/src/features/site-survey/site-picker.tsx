@@ -1,5 +1,5 @@
 import { useTranslations } from "use-intl";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Choice } from "@/portal/ui/choice";
 import { Field } from "@/portal/ui/field";
 import type { useInspectionSites } from "./site-choice";
 
@@ -11,9 +11,10 @@ function siteName(site: Sites["list"][number]): string {
 }
 
 /**
- * P2-07 (QA 02.12.2026): площадка обследования выбирается компонентом UI Kit (shadcn `select` на Base UI), а не
- * нативным `<select>`: тот же вид в окне на компьютере и в нижней панели на телефоне, выбор мышью и клавиатурой
- * (стрелки, Enter, Escape закрывает только список). Единственная площадка выбрана сразу (`useInspectionSites`).
+ * P2-07 (QA 02.12.2026): площадка обследования выбирается не нативным `<select>`, а общим `Choice` портала — тем же,
+ * что у SME в «Обследовании» (`survey-field.tsx`): мышью и клавиатурой, Escape закрывает только список.
+ * SYS-01: его поповер учитывает закреплённый подвал окна и не перекрывает «Отмена / Отправить запрос»
+ * (раньше список shadcn `select` ложился на кнопки). Единственная площадка выбрана сразу (`useInspectionSites`).
  */
 export function InspectionSitePicker({ state, locked = false }: { state: Sites; locked?: boolean }) {
   const t = useTranslations("smeField"),
@@ -27,29 +28,18 @@ export function InspectionSitePicker({ state, locked = false }: { state: Sites; 
         {t("site")}: {siteName(state.selected) || t("unknown")}
       </p>
     );
-  const items = state.list.map((site) => ({ value: state.key(site), label: siteName(site) || t("unknown") }));
-  const value = state.selected ? state.key(state.selected) : null;
+  const options = state.list.map((site) => ({ value: state.key(site), label: siteName(site) || t("unknown") }));
   return (
     <Field id="inspection-request-site" label={t("site")}>
-      <Select
-        items={[{ value: null, label: t("choose") }, ...items]}
-        value={value}
-        disabled={locked}
-        onValueChange={(next) => {
-          if (typeof next === "string") state.set(next);
-        }}
-      >
-        <SelectTrigger id="inspection-request-site" className="w-full">
-          <SelectValue>{items.find((item) => item.value === value)?.label ?? t("choose")}</SelectValue>
-        </SelectTrigger>
-        <SelectContent alignItemWithTrigger={false}>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <Choice
+        id="inspection-request-site"
+        ariaLabel={t("site")}
+        placeholder={t("choose")}
+        value={state.selected ? state.key(state.selected) : ""}
+        options={options}
+        onChange={(next) => state.set(next)}
+        fieldPopover
+      />
     </Field>
   );
 }
