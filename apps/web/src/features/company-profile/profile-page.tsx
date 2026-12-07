@@ -162,7 +162,7 @@ function ProfileFrame({
     </section>
   );
   const body = ownWork && session ? <WorkProvider key={catalogDownloadContext(session.user)+company.profileId} identity={catalogDownloadContext(session.user)} profile={company.profileId} name={view.name} bin={view.bin}>{frame}</WorkProvider> : frame;
-  return <ProfileRequestProvider me={internal ? undefined : session}>{body}</ProfileRequestProvider>;
+  return <ProfileRequestProvider me={internal ? undefined : session} confirmed={!!session && !internal}>{body}</ProfileRequestProvider>;
 }
 
 /** Внутренняя карточка без публикации: та же рамка без навигации; состав разделов зависит от роли. */
