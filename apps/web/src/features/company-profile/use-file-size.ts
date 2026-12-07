@@ -1,13 +1,9 @@
-import { useTranslations } from "use-intl";
-
-import { useFormat } from "@/i18n/format";
+import { useFileSizeLabel } from "@/lib/file-size";
 
 import type { FileRef } from "./profile-data";
 
-/** Размер файла строкой «N МБ» (`profileAttachments.size`) или «Размер недоступен». */
+/** Размер файла общим форматом (`useFileSizeLabel`: Б, КБ до 1 МБ, МБ) или «Размер недоступен». */
 export function useFileSize() {
-  const attachments = useTranslations("profileAttachments");
-  const format = useFormat();
-  return (file: FileRef) =>
-    file.byteSize === null ? attachments("sizeUnknown") : attachments("size", { size: format.number(file.byteSize / (1024 * 1024)) });
+  const size = useFileSizeLabel();
+  return (file: FileRef) => size(file.byteSize);
 }

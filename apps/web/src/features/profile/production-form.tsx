@@ -16,11 +16,13 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { FormGrid, NumberInput } from "@/portal/ui/form-grid";
 import { formGridClass, formGridFull } from "@/portal/ui/form-grid-class";
 import { Textarea } from "@/components/ui/textarea";
+import { RequiredMark } from "@/portal/ui/field";
+import { ProfileNotice } from "./profile-card";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { ProductionGallery } from "./production-gallery";
 import { ProfileAttachments } from "./attachments";
-import { useProfileFieldId, moveRow, requiredErrors } from "./form-data";
+import { useProfileFieldId, requiredErrors } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError, ProfileTextField } from "./form-fields";
 import { ProfileReferenceList, ProfileReferencePicker } from "./reference-picker";
 import { useProfileChange } from "./use-profile-change";
@@ -45,6 +47,7 @@ export function ProductionForm({
   const references = useDraftReferences();
   const t = useTranslations("profileProduction");
   const records = useTranslations("profileRecords");
+  const view = useTranslations("profileView");
   const format = useFormat();
   const locale = useLocale();
   // Equipment has no business identity. Keep a UI key across local edits and reorders, outside the write DTO.
@@ -91,6 +94,17 @@ export function ProductionForm({
           errors={errors}
           onChange={(name) => patch({ name })}
         />
+        <ProfileReferencePicker
+          className={formGridFull}
+          kind="equipment_type"
+          path={`${path}.typeId`}
+          label={t("type")}
+          value={row.typeId}
+          selected={source.selectedReferences.equipmentTypes}
+          disabled={disabled}
+          errors={errors}
+          onChange={(typeId) => patch({ typeId })}
+        />
         <Field>
           <FieldLabel htmlFor={fieldId(`${path}.quantity`)}>{t("quantity")}</FieldLabel>
           {disabled ? (
@@ -114,29 +128,6 @@ export function ProductionForm({
           )}
           <ProfileGroupError path={`${path}.quantity`} errors={errors} />
         </Field>
-        <ProfileReferencePicker
-          className={formGridFull}
-          kind="equipment_type"
-          path={`${path}.typeId`}
-          label={t("type")}
-          value={row.typeId}
-          selected={source.selectedReferences.equipmentTypes}
-          disabled={disabled}
-          errors={errors}
-          onChange={(typeId) => patch({ typeId })}
-        />
-        <ProfileAttachments
-          className={formGridFull}
-          target={{ kind: "production", purpose: "production_photo" }}
-          path={`${path}.photoId`}
-          label={t("equipmentPhoto")}
-          ids={row.photoId ? [row.photoId] : []}
-          files={photos}
-          multiple={false}
-          disabled={disabled}
-          errors={errors}
-          onChange={(ids) => patch({ photoId: ids[0] ?? null })}
-        />
         <section
           id={fieldId(`${path}.productIdentityIds`)}
           aria-label={t("products")}
@@ -181,13 +172,27 @@ export function ProductionForm({
           )}
           <ProfileGroupError path={`${path}.productIdentityIds`} errors={errors} />
         </section>
+        <ProfileAttachments
+          className={formGridFull}
+          target={{ kind: "production", purpose: "production_photo" }}
+          path={`${path}.photoId`}
+          label={t("equipmentPhoto")}
+          ids={row.photoId ? [row.photoId] : []}
+          files={photos}
+          multiple={false}
+          disabled={disabled}
+          errors={errors}
+          onChange={(ids) => patch({ photoId: ids[0] ?? null })}
+        />
       </div>
     );
   }
   return (
     <ProfileEntryReferences value={references}>
       <div className="mfr-stack">
-        <div className="mfr-notice"><p>{t("optionalHint")}</p></div>
+        {/* PP:553 `alert(t('productionHint'))`. Решение владельца 06.12.2026: раздел обязателен (MAN-41) — площадь, цеха,
+            загрузка, процессы и хотя бы одна фотография производства; оборудование необязательно. */}
+        <ProfileNotice title={t("productionHint")} />
         <section className="profile-card mfr-card">
           <header className="profile-card-header">
             <h3>{t("base")}</h3>
@@ -198,7 +203,10 @@ export function ProductionForm({
             <FormGrid cols={3} className="form-grid--bottom">
               {(["areaSqm", "workshopCount", "utilisationPercent"] as const).map((path) => (
                 <Field key={path}>
-                  <FieldLabel htmlFor={fieldId(path)}>{t(path)}</FieldLabel>
+                  <FieldLabel htmlFor={fieldId(path)}>
+                    {t(path)}
+                    {!disabled && <RequiredMark />}
+                  </FieldLabel>
                   {disabled ? (
                     <Textarea
                       id={fieldId(path)}
@@ -215,6 +223,8 @@ export function ProductionForm({
                   ) : (
                     <NumberInput
                       id={fieldId(path)}
+                      aria-required
+                      aria-invalid={errors[path] ? true : undefined}
                       suffix={path === "areaSqm" ? t("unitSqm") : path === "utilisationPercent" ? "%" : undefined}
                       type={path === "workshopCount" ? "number" : "text"}
                       inputMode={path === "workshopCount" ? "numeric" : "decimal"}
@@ -243,6 +253,7 @@ export function ProductionForm({
               kind="process"
               path="processEntryIds"
               label={t("processes")}
+              required
               ids={value.processEntryIds}
               selected={source.selectedReferences.processes}
               disabled={disabled}
@@ -265,7 +276,7 @@ export function ProductionForm({
 
         <RecordEditor<Equipment>
           title={t("equipment")}
-          empty={t("emptyEquipment")}
+          empty={view("emptyEquipment")}
           addLabel={t("add")}
           count={value.equipment.length}
           path="equipment"
@@ -273,7 +284,9 @@ export function ProductionForm({
           errors={errors}
           members={value.equipment.map((row, index) => ({ row, index, id: key(row) }))}
           describe={(row, index) => row.name || t("number", { number: format.number(index + 1) })}
-          columns={[t("name"), t("type"), t("quantity")]}
+          // PP:343 `columns.equipmentRows`: наименование, тип, количество, связанные товары (`widths`, PP:345).
+          columns={[t("name"), t("type"), t("quantity"), t("products")]}
+          columnWidths={[25, 25, 13, 25, 12]}
           cells={(row, index) => {
             const type =
               source.selectedReferences.equipmentTypes.find((type) => type.id === row.typeId) ??
@@ -282,6 +295,7 @@ export function ProductionForm({
               row.name || t("number", { number: format.number(index + 1) }),
               type ? entryDisplayName(type.names, locale as "en" | "ru" | "kk", type.code) : "—",
               row.quantity === null ? "—" : format.number(row.quantity),
+              row.productIdentityIds.map((id) => productChoices.find((item) => item.value === id)?.label).filter(Boolean).join(", ") || "—",
             ];
           }}
           create={() => ({ name: null, typeId: null, quantity: null, photoId: null, productIdentityIds: [] })}
@@ -300,12 +314,12 @@ export function ProductionForm({
           remove={(id) =>
             update((current) => ({ ...current, equipment: current.equipment.filter((item) => key(item) !== id) }))
           }
-          move={(from, to) => update((current) => ({ ...current, equipment: moveRow(current.equipment, from, to) }))}
+          editTitle={t("editEquipment")}
           fileIds={(row) => (row.photoId ? [row.photoId] : [])}
           savedFileIds={photos.map((photo) => photo.fileId)}
           validate={(row, index) => {
             const parsed = productionEquipmentWriteSchema.safeParse(row);
-            // A-31, SYS-06: оборудование опознаётся по наименованию; пустая строка не добавляется, хотя раздел необязателен.
+            // A-31, SYS-06: оборудование опознаётся по наименованию; пустая строка не добавляется (оборудование необязательно).
             return {
               ...requiredErrors(`equipment.${index}`, [["name", row.name, "equipment_name_required"]]),
               ...(parsed.success

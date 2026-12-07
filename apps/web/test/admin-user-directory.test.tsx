@@ -167,8 +167,8 @@ describe("Administrator account directory", () => {
     const { user } = renderRoute("/admin/accounts", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.adminAccounts.inviteUser }));
     const dlg = within(await screen.findByRole("dialog"));
-    const email = dlg.getByRole("textbox", { name: new RegExp(en.adminAccounts.email, "i") });
-    await user.type(dlg.getByRole("textbox", { name: new RegExp(en.adminAccounts.name, "i") }), "Synthetic Recipient");
+    const email = dlg.getByRole("textbox", { name: new RegExp(en.portal.auth.loginEmail, "i") });
+    await user.type(dlg.getByRole("textbox", { name: new RegExp(en.portal.auth.fullName, "i") }), "Synthetic Recipient");
     await user.type(email, "first@example.local");
     await user.click(dlg.getByRole("button", { name: en.adminAccounts.role }));
     const options = within(screen.getByRole("listbox"));
@@ -179,15 +179,15 @@ describe("Administrator account directory", () => {
     expect(orgs.queryByRole("option", { name: "Local Operations" })).toBeNull();
     expect(orgs.queryByRole("option", { name: "Private Manufacturer" })).toBeNull();
     await user.click(orgs.getByRole("option", { name: "Observer Unit" }));
-    await user.click(dlg.getByRole("button", { name: en.adminAccounts.invite }));
+    await user.click(dlg.getByRole("button", { name: en.adminAccounts.inviteUser }));
     expect(await dlg.findByText(en.adminAccounts.errors.email_exists)).toBeTruthy();
-    expect(dlg.getByRole("textbox", { name: new RegExp(en.adminAccounts.name, "i") })).toHaveProperty(
+    expect(dlg.getByRole("textbox", { name: new RegExp(en.portal.auth.fullName, "i") })).toHaveProperty(
       "value",
       "Synthetic Recipient",
     );
     await user.clear(email);
     await user.type(email, "recipient@example.local");
-    await user.click(dlg.getByRole("button", { name: en.adminAccounts.invite }));
+    await user.click(dlg.getByRole("button", { name: en.adminAccounts.inviteUser }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(posted).toEqual(
       ["first@example.local", "recipient@example.local"].map((email) => ({
@@ -227,15 +227,15 @@ describe("Administrator account directory", () => {
     const { user } = renderRoute("/admin/accounts", { locale: "kk" });
     await user.click(await screen.findByRole("button", { name: t.inviteUser }));
     const dlg = within(await screen.findByRole("dialog"));
-    const name = dlg.getByRole("textbox", { name: new RegExp(t.name, "i") });
-    const email = dlg.getByRole("textbox", { name: new RegExp(t.email, "i") });
+    const name = dlg.getByRole("textbox", { name: new RegExp(kk.portal.auth.fullName, "i") });
+    const email = dlg.getByRole("textbox", { name: new RegExp(kk.portal.auth.loginEmail, "i") });
     await user.type(name, "Synthetic (Recipient)");
     await user.type(email, "o'brien@example.local");
     await user.click(dlg.getByRole("button", { name: t.role }));
     await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: kk.roles.observer }));
     await user.click(dlg.getByRole("button", { name: t.organization }));
     await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Observer Unit" }));
-    await user.click(dlg.getByRole("button", { name: t.invite }));
+    await user.click(dlg.getByRole("button", { name: t.inviteUser }));
     expect(await dlg.findByText(characters)).toBeTruthy();
     expect(dlg.getByText(t.fieldErrors.emailCharacters)).toBeTruthy();
     expect(name.getAttribute("aria-invalid")).toBe("true");
@@ -245,14 +245,14 @@ describe("Administrator account directory", () => {
     await user.type(name, "Synthetic Recipient");
     await user.clear(email);
     await user.type(email, "recipient@example.local");
-    await user.click(dlg.getByRole("button", { name: t.invite }));
+    await user.click(dlg.getByRole("button", { name: t.inviteUser }));
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(await dlg.findByText(characters)).toBeTruthy();
     expect(dlg.queryByText(t.errors.identity_unavailable)).toBeNull();
 
     await user.clear(name);
     await user.type(name, "Another Synthetic Recipient");
-    await user.click(dlg.getByRole("button", { name: t.invite }));
+    await user.click(dlg.getByRole("button", { name: t.inviteUser }));
     expect(await dlg.findByText(t.errors.identity_validation_failed)).toBeTruthy();
     expect(dlg.queryByText(t.errors.identity_unavailable)).toBeNull();
     expect(name).toHaveProperty("value", "Another Synthetic Recipient");

@@ -1,3 +1,4 @@
+import {ProjectAttachmentLink} from "@/features/lps/project-attachment";
 import {
   can,
   catalogDownloadContext,
@@ -111,6 +112,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
   const locale = useLocale(),
     t = useTranslations("lpsOperator"),
     p = useTranslations("lpsProjects"),
+    f = useTranslations("lpsProjects.form"),
     l = useTranslations("lps"),
     client = useQueryClient();
   const [search, setSearch] = useSearchParams(),
@@ -119,7 +121,8 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
   const [selected, select] = useState<string | null>(null),
     [editor, edit] = useState<LpsEntryRead | null | undefined>(),
     [remove, del] = useState<LpsEntryRead | null>(null);
-  // sme.js `projectMenuItems`: «Изменить» / «Удалить» from the row menu open the staff record first.
+  // sme.js / admin.js `projectMenuItems`: «Редактировать проект» (and «Удалить проект») from the row menu open the staff
+  // record first; the project card itself has only «Закрыть» and «Открыть профиль компании», as in the prototype.
   const [intent, setIntent] = useState<"edit" | "delete" | null>(null);
   const [dirty, setDirty] = useState(false),
     [pending, setPending] = useState(false),
@@ -284,8 +287,9 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
         rowActions={
           editing
             ? (id) => [
-                { id: "project-edit", label: l("edit"), icon: "pencil-simple", onSelect: () => { setNotice(""); setIntent("edit"); select(id); } },
-                { id: "project-delete", label: l("delete"), icon: "trash", danger: true, onSelect: () => { setNotice(""); setIntent("delete"); select(id); } },
+                { id: "project-edit", label: f("edit"), icon: "pencil-simple", onSelect: () => { setNotice(""); setIntent("edit"); select(id); } },
+                // «Удалить проект» есть в меню SME прототипа; у Администратора его нет — право сохранено по решению IMBC 03.12 (ADM-03/LPS-03).
+                { id: "project-delete", label: f("deleteTitle"), icon: "trash", danger: true, onSelect: () => { setNotice(""); setIntent("delete"); select(id); } },
               ]
             : undefined
         }
@@ -317,6 +321,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
           close={close}
           audience={role === "administrator" || role === "expert" ? "director" : role}
           status={details.isError ? err(details.error) : null}
+          attachment={!observer && row?.attachment ? <ProjectAttachmentLink value={row.attachment}/> : undefined}
           internal={
             !observer &&
             (inner.isError ? (
@@ -326,21 +331,6 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
             ) : (
               <p role="status">{l("loading")}</p>
             ))
-          }
-          actions={
-            editing && row ? (
-              <>
-                <Button
-                  label={l("edit")}
-                  icon="pencil-simple"
-                  onClick={() => {
-                    setNotice("");
-                    edit(row);
-                  }}
-                />
-                <Button danger label={l("delete")} icon="trash" onClick={() => del(row)} />
-              </>
-            ) : null
           }
         />
       )}
@@ -352,7 +342,9 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
           onDirtyChange={setDirty}
           onPendingChange={setPending}
           onClose={() => {
+            // P1 (прототип): Escape и «Отмена» возвращают к реестру — карточка проекта под формой не открывается.
             edit(undefined);
+            select(null);
             setDirty(false);
             setPending(false);
           }}
@@ -368,6 +360,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
           onPendingChange={setPending}
           onClose={() => {
             del(null);
+            select(null);
             setPending(false);
           }}
           onDeleted={() => complete(l("deleted"))}

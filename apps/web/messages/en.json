@@ -177,12 +177,12 @@
     "anyValue": "All",
     "tnVedPlaceholder": "For example, 8481",
     "kpvedPlaceholder": "For example, 28.14",
-    "Commodity_group": "Group",
+    "Commodity_group": "Commodity group",
     "KPVED_code": "KPVED code",
     "KPVED_name": "KPVED name",
     "TNVED_code": "TNVED code",
-    "Commodity_name": "Commodity",
-    "Sub_commodity_name": "Subcommodity",
+    "Commodity_name": "Commodity category",
+    "Sub_commodity_name": "Commodity subcategory",
     "Full_Description": "Full description",
     "Unit_of_Measure": "Unit",
     "Total_Estimated_until_2031": "Total through 2031",
@@ -194,7 +194,7 @@
     "changeFilters": "Change the search or filters",
     "groupHeading": "Group",
     "codesHeading": "KPVED / HS code",
-    "declared": "Group",
+    "declared": "Commodity group",
     "classified": "Approved IMBC groups",
     "unknown": "Not specified",
     "details": "Forecast item",
@@ -349,7 +349,7 @@
       "role": "IMBC specialist",
       "ddRequests": "Due Diligence inquiries",
       "unanswered": "Unanswered inquiries",
-      "recent": "Recent inquiries",
+      "recent": "Recent inquiries about checks and new messages",
       "run": "Run check",
       "answer": "Reply",
       "view": "Open",
@@ -1210,6 +1210,9 @@
     "verifiedFrom": "Verified from",
     "verifiedTo": "Verified until",
     "surveyed": "Site Inspection",
+    "eondiris": "e-Ondiris",
+    "surveyDone": "Completed",
+    "surveyMissing": "Not completed",
     "unifiedRegister": "Unified Register",
     "certAnyStatus": "Certificates of any status",
     "work": "Company activity",
@@ -1316,11 +1319,11 @@
     "notAvailable": "No commodity documents are available for this edition.",
     "chooseExcel": "Choose an Excel file",
     "needTitle": "Enter a version name or date",
-    "group": "Group",
+    "group": "Commodity group",
     "code": "Classification code",
     "className": "Classification name",
     "tariff": "HS code",
-    "commodity": "Commodity",
+    "commodity": "Commodity category",
     "subcategory": "Subcategory",
     "description": "Full description",
     "unit": "Unit",
@@ -1788,8 +1791,8 @@
     "next": "Next",
     "page": "Page {page}",
     "itemDescription": "Description",
-    "commodity": "Commodity",
-    "subcommodity": "Subcommodity",
+    "commodity": "Commodity category",
+    "subcommodity": "Commodity subcategory",
     "tnVed": "HS code",
     "kpved": "KPVED",
     "unit": "Unit",
@@ -2284,6 +2287,7 @@
     "noMatches": "No users found"
   },
   "adminOrganizationDetail": {
+    "editUnavailable": "This organization cannot be edited.",
     "edit": "Edit organization",
     "save": "Save",
     "cancel": "Cancel",
@@ -2354,6 +2358,8 @@
     "hasAccounts": "The organization has active accounts"
   },
   "adminAccounts": {
+    "editUser": "Edit",
+    "editLoginEmail": "Edit / Change sign-in email",
     "title": "Organisations and accounts",
     "typeValue": {
       "imbc": "IMBC",
@@ -2888,11 +2894,9 @@
   },
   "manufacturerProfileWorkspace": {
     "rowErrors": "Review fields",
-    "removeRecord": "Remove {name} from this draft?",
     "rowView": "View",
     "rowEdit": "Edit",
     "rowApply": "Save",
-    "removeContactConfirm": "Remove {name} from this draft?",
     "citizenCountSummary": "{percent}% ({count} of {total} employees)",
     "emptyContacts": "No contacts yet",
     "actions": "Actions",
@@ -2929,7 +2933,12 @@
     "saveDraft": "Save draft",
     "send": "Submit for review",
     "resend": "Resubmit",
-    "edit": "Edit profile"
+    "edit": "Edit profile",
+    "smeComment": "IMBC specialist feedback",
+    "sectionReturned": "The section was returned for revision without a comment.",
+    "rowDelete": "Delete",
+    "deleteTitle": "Delete this entry?",
+    "deleteDetail": "“{name}” will be removed from the draft when you save the section"
   },
   "profileView": {
     "description": "About the company",
@@ -3032,7 +3041,7 @@
     "productIds": "Linked products",
     "emptyEquipment": "No equipment has been added",
     "gallery": "Production photos",
-    "galleryCount": "{count} of 10 photos. Photos are optional",
+    "galleryCount": "{count} of {limit} photos",
     "outside": "Exterior",
     "plan": "Workshop plan",
     "inside": "Interior",
@@ -3044,7 +3053,19 @@
     "show": "Show",
     "hide": "Hide",
     "productType": "Product type",
-    "englishName": "English name"
+    "englishName": "English name",
+    "replace": "Replace",
+    "delete": "Delete",
+    "deleteNamed": "Delete {name}",
+    "upload": "Upload file",
+    "unsaved": "Not saved",
+    "absenceHint": "This declares absence and does not confirm certification",
+    "certExpired": "Expired",
+    "certExpiring": "Expiring soon",
+    "notProvided": "Not provided",
+    "photoOutside": "Exterior",
+    "photoPlan": "Workshop plan",
+    "photoInside": "Interior"
   },
   "manufacturerNda": {
     "open": "Open the agreement",
@@ -3235,7 +3256,7 @@
     "moveDown": "Move down",
     "remove": "Remove row",
     "companyPhone": "Company phone",
-    "contactEmail": "Company contact email (optional)",
+    "contactEmail": "Company contact email",
     "contactEmailHint": "This contact address is separate from your sign-in email.",
     "website": "Website (optional)",
     "phoneHint": "A Kazakhstan number follows the +7 mask. For another country, start with + and the country code.",
@@ -3359,8 +3380,20 @@
       "site_location_required": "Enter the city and address of the site",
       "product_name_ru_required": "Enter the product name in Russian",
       "product_name_en_required": "Enter the product name in English",
-      "equipment_name_required": "Enter the equipment name"
-    }
+      "equipment_name_required": "Enter the equipment name",
+      "production_photo_required": "Add at least one production photo.",
+      "field_required": "Complete this field"
+    },
+    "descriptionLabel": "About the company",
+    "focalShort": "Primary",
+    "editContact": "Edit contact",
+    "fullNameExample": "For example: Kasymov Yerlan Serikovich",
+    "emailExample": "name@company.kz",
+    "focalPointHint": "Shown first in the company profile for Operators and IMBC",
+    "editSite": "Edit production site",
+    "siteLinksLoadError": "Product links could not be loaded. Retry before deleting a site.",
+    "siteInUse": "Site is linked to a product",
+    "siteInUseDetail": "Assign another site to the linked product lines first"
   },
   "profileAttachments": {
     "previewLoading": "Opening file…",
@@ -3507,6 +3540,11 @@
     "page": "Page {page} of {pages} · {total} values"
   },
   "profileProducts": {
+    "annualPieces": "pcs/year",
+    "annualTonnes": "t/year",
+    "annualMetres": "m/year",
+    "annualSets": "sets/year",
+    "annualLitres": "L/year",
     "link": "Link",
     "externalRows": "From e-Ondiris",
     "manualRows": "Manual",
@@ -3516,15 +3554,15 @@
     "empty": "No product lines yet",
     "hint": "Save manual products as drafts. Registry facts are supplied by the source; select sites and shared product certificates separately.",
     "number": "Product {number}",
-    "nameEn": "Product name in English",
-    "nameRu": "Product name in Russian",
+    "nameEn": "English product name",
+    "nameRu": "Russian product name",
     "type": "Product type",
     "tnVed": "TN VED code",
     "tnVedShort": "HS code",
     "kpved": "KPVED codes",
     "sourceTnVed": "Unmatched source TN VED code",
     "sourceKpved": "Unmatched source KPVED values",
-    "capacity": "Annual production capacity",
+    "capacity": "Annual capacity",
     "capacityShort": "Capacity",
     "unit": "Unit of measure",
     "registryFacts": "Registry facts",
@@ -3540,8 +3578,8 @@
     "siteShort": "Site",
     "siteNumber": "Site {number}",
     "linkedSite": "Linked saved site",
-    "siteHint": "There is no saved production site yet. Save one in “{section}” first, then select it here.",
-    "certificates": "Shared product certificates",
+    "siteHint": "No sites saved yet. Add a new site below.",
+    "certificates": "Product certificates",
     "certificateNumber": "Linked certificate {number}",
     "addCertificate": "Select a product certificate",
     "note": "Note",
@@ -3550,13 +3588,29 @@
       "manual": "Manual",
       "e_ondiris": "e-Öndiris",
       "migration": "Imported"
-    }
+    },
+    "editProduct": "Edit product",
+    "linkProduct": "Link site and certificates",
+    "group": "Commodity group",
+    "classification": "Name and classification",
+    "parameters": "Production parameters",
+    "chooseType": "Determined by the product type",
+    "inlineAdd": "Add a new site",
+    "newSite": "New production site",
+    "noCertificates": "Upload product certificates in the Certificates section to select them here",
+    "inlineConfirm": "Add",
+    "siteSaveError": "Could not save the site. Try again."
   },
   "profileProduction": {
     "base": "Production facilities",
     "emptyEquipment": "No equipment has been added",
     "gallery": "Production photos",
     "galleryCount": "{count} of {limit} photos",
+    "newPhoto": "Add photo",
+    "photoTitle": "Photo title",
+    "photoCategory": "Photo category",
+    "photoFile": "File",
+    "photoHint": "JPG or PNG up to 25 MB",
     "addPhoto": "Add photo",
     "outside": "Buildings and grounds",
     "plan": "Plans and layouts",
@@ -3581,7 +3635,9 @@
     "equipmentPhoto": "Equipment photograph",
     "products": "Linked products",
     "productNumber": "Linked product {number}",
-    "addProduct": "Select a product"
+    "addProduct": "Select a product",
+    "productionHint": "Enter the site details, production processes and equipment",
+    "editEquipment": "Edit equipment"
   },
   "profileOrgChartSample": {
     "title": "Organisation chart sample",
@@ -3799,7 +3855,7 @@
     "retired": "Retired",
     "legacy": "Legacy",
     "lcLegacy": "LC (legacy)",
-    "tbd": "To be determined",
+    "tbd": "To be confirmed",
     "page": "Page {page} of {pages}",
     "found": "{count, plural, one {{total} entry} other {{total} entries}}",
     "foundCompanies": "{count, plural, one {{total} company} other {{total} companies}}",
@@ -3848,6 +3904,8 @@
       "lastUpdatedOn": "Last business update"
     },
     "errors": {
+      "attachmentFile": "The file could not be verified. Choose an unencrypted PDF or XLSX.",
+      "attachmentChanged": "The attachment changed. Reopen the project before replacing it.",
       "validation": "Check the required company, product / service and status, launch period, numbers, location pairs and contact methods.",
       "forbidden": "You do not have access to the localization project register.",
       "session": "Sign in again to continue.",
@@ -4782,9 +4840,16 @@
   },
   "lpsProjects": {
     "form": {
+      "attachment": "Attachment",
+      "attachmentHint": "PDF or XLSX, up to 25 MB. Only IMBC staff with project access can open it.",
+      "attachmentInvalid": "Choose a non-empty PDF or XLSX up to 25 MB.",
+      "removeSelection": "Remove selection",
       "add": "Add project",
       "edit": "Edit project",
       "company": "Company",
+      "pick": "Choose from the manufacturer list",
+      "outside": "Outside catalogue",
+      "companyName": "Company name",
       "companyHint": "A company of the localization project register. If it is not listed, create a new one.",
       "scope": "Localization scope",
       "region": "Region",
@@ -4850,7 +4915,7 @@
     "launch": {
       "quarter": "Q{quarter} {year}",
       "range": "{from} – {to}",
-      "tbd": "To be determined"
+      "tbd": "To be confirmed"
     },
     "profileLookup": {
       "label": "Registry manufacturer",
@@ -5285,7 +5350,8 @@
         "delete": "Delete",
         "report": "Export details",
         "download": "Download"
-      }
+      },
+      "selectAll": "Select All"
     },
     "viewer": {
       "loading": "Opening file…",
@@ -5354,7 +5420,7 @@
       "share": "Registry share",
       "shareOf": "Out of {total} companies",
       "percent": "{value}%",
-      "regionsTitle": "Manufacturers by region",
+      "regionsTitle": "Manufacturers by Region",
       "regionUnspecified": "Region not specified: {count}",
       "regionsHint": "Select regions to compare",
       "map": "Map of Kazakhstan’s Manufacturers",
@@ -5383,28 +5449,6 @@
       "allTypes": "All types ({total})",
       "findType": "Search by commodity type name",
       "emptyTypes": "No commodity types in the selection",
-      "regions": {
-        "abai": "Abai Region",
-        "akmola": "Akmola Region",
-        "aktobe": "Aktobe Region",
-        "almaty-reg": "Almaty Region",
-        "atyrau": "Atyrau Region",
-        "wko": "West Kazakhstan Region",
-        "zhambyl": "Zhambyl Region",
-        "zhetysu": "Zhetysu Region",
-        "karaganda": "Karaganda Region",
-        "kostanay": "Kostanay Region",
-        "kyzylorda": "Kyzylorda Region",
-        "mangystau": "Mangystau Region",
-        "pavlodar": "Pavlodar Region",
-        "nko": "North Kazakhstan Region",
-        "turkestan": "Turkestan Region",
-        "ulytau": "Ulytau Region",
-        "eko": "East Kazakhstan Region",
-        "astana-city": "Astana",
-        "almaty-city": "Almaty",
-        "shymkent-city": "Shymkent"
-      },
       "groups": {
         "A": "Mechanical equipment",
         "B": "Electrical equipment and instrumentation",
@@ -5478,7 +5522,9 @@
         "allNews": "All news",
         "newsEmpty": "No manufacturer updates yet",
         "loading": "Loading…"
-      }
+      },
+      "findRegion": "Search Regions",
+      "findTypeOption": "Search Commodity Types"
     },
     "catalogue": {
       "profileStatuses": {
@@ -5507,6 +5553,7 @@
       "groupValue": "Group {group}",
       "type": "Commodity type",
       "certificate": "Certificate",
+      "stKzCertificate": "СТ-KZ",
       "certificateAll": "All",
       "survey": "Inspection",
       "surveyAny": "Any",
@@ -5551,6 +5598,10 @@
       "adataAny": "All",
       "adataYes": "Has Adata report",
       "adataNo": "No report",
+      "eondiris": "e-Ondiris",
+      "eondirisYes": "Available",
+      "eondirisNo": "No Data",
+      "regionUnspecified": "Region Unspecified",
       "verifiedOn": "IMBC Verification Date",
       "resetAdvanced": "Reset Advanced Filters",
       "inactive": "Include Inactive",
@@ -5576,7 +5627,6 @@
       "emptyHint": "Change your search or filters",
       "selectionChip": "{label}: {value}",
       "removeChip": "Clear: {label}",
-      "codesLine": "HS Code: {code}",
       "copyBin": "Copy BIN",
       "legalFormHint": "Legal form: {form}",
       "nameUnconfirmed": "Name not confirmed by a source: e-Ondiris and Adata returned no legal name",
@@ -5591,7 +5641,8 @@
         "submitting": "Generating",
         "empty": "There are no products to export in this selection",
         "failed": "Could not generate the file. Try again"
-      }
+      },
+      "sortRecommended": "Recommended"
     },
     "company": {
       "smePanel": {
@@ -5643,6 +5694,8 @@
         "assessmentStaff": "Visible to IMBC staff only",
         "surveyDone": "Completed",
         "surveyUnconfirmed": "No current confirmed inspection",
+        "ownCooperation": "We work with this company",
+        "noOwnCooperation": "No confirmed cooperation",
         "largeOperators": "Works with Major Operators",
         "profileUpdates": "Profile Updates",
         "legalName": "Legal Name",
@@ -5706,6 +5759,7 @@
       "download": "Download",
       "contactUnavailable": "Contact Details Unavailable",
       "write": "Send Message",
+      "copyCode": "Copy {label}",
       "copy": "Copy",
       "focal": "Primary",
       "contactPhonesUnlinked": "Phone numbers in the source data are not linked to a specific person.",
@@ -5714,7 +5768,8 @@
       "productDetails": "Products",
       "productType": "Commodity type",
       "productRegion": "Production Region",
-      "capacity": "Capacity"
+      "capacity": "Capacity",
+      "surveyNever": "IMBC inspection not conducted"
     },
     "auth": {
       "login": "Sign in to the portal",
@@ -5867,6 +5922,17 @@
     "bodyHint": "Describe the information you need",
     "optionalCompany": "Related manufacturer (optional)",
     "section": "Profile section",
+    "cards": {
+      "main_information": "General Information",
+      "category": "Category and Verification",
+      "about": "About the Company",
+      "legal": "Legal Information",
+      "eondiris": "e-Ondiris Details",
+      "products": "Products",
+      "documents": "Documents",
+      "contacts": "Contacts",
+      "production": "Production and Gallery"
+    },
     "selectSection": "Choose a section",
     "privacy": "Hide the sender from the manufacturer",
     "privacyHint": "The manufacturer will not see your name or organization. IMBC can see the sender. Text and attachments are not anonymized automatically.",
@@ -5937,20 +6003,20 @@
   },
   "privateWork": {
     "section": "Company activity",
-    "audience": "Your organisation and IMBC",
+    "audience": "Operators Only",
     "audiencePrivate": "Operators Only, Private",
-    "quickTitle": "Your organisation’s activity",
+    "quickTitle": "Your Organization's Activity",
     "yes": "Working together",
     "no": "Not working together",
     "unset": "Not marked",
     "visits": "Visits",
     "notes": "Notes",
-    "history": "View history",
+    "history": "View History",
     "you": "You",
     "edited": "edited {date}",
     "delete": "Delete entry",
     "edit": "Edit entry",
-    "banner": "Only your organization can see this note",
+    "banner": "Internal information for your organization and IMBC. It is excluded from manufacturer views, public registers and exports",
     "current": "Current status",
     "unavailable": "Could not load your organisation’s records.",
     "retry": "Retry",
@@ -6447,6 +6513,12 @@
     "candidate": "Submission version",
     "verified": "Verified version",
     "missing": "No data submitted"
+  },
+  "fileSize": {
+    "bytes": "{size} B",
+    "kb": "{size} KB",
+    "mb": "{size} MB",
+    "unknown": "Size unavailable"
   },
   "companyWork": {
     "nav": "Company pages for IMBC staff"

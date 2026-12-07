@@ -925,6 +925,41 @@
       "when": 1796011069317,
       "tag": "0131_eondiris_record_product_key",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1796011070317,
+      "tag": "0132_forecast_live_kpved_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1796011071317,
+      "tag": "0133_subscription_eondiris_selection",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1796011072317,
+      "tag": "0134_region_prototype_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1796011130317,
+      "tag": "0135_contact_role_prototype_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1796011131317,
+      "tag": "0136_lps_project_attachment",
+      "breakpoints": true
     }
   ]
 }

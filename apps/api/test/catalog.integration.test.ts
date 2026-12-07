@@ -277,6 +277,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
     },
   );
 
+  // OP-02 (решение владельца 06.12.2026): семь сортировок прототипа на сервере, в обе стороны.
+  const PROTOTYPE_SORTS = ['recommended', 'name', 'region', 'product', 'tier', 'certificates', 'fresh'] as const;
+  const TIER_RANK: Record<string, number> = { tier_1: 1, tier_2: 2, tier_3: 3 };
+  it.each(PROTOTYPE_SORTS.flatMap((sort) => (['asc', 'desc'] as const).map((dir) => [sort, dir] as const)))(
+    'сортировка %s %s: unresponsive ниже, обход страниц даёт каждую компанию один раз (UPD-04, OPR-01)',
+    async (sort, dir) => {
+      const page = await search({ sort, dir });
+      expect(page.total).toBe(7);
+      expect(page.items.map((i) => i.updateStatus).slice(5)).toEqual(['unresponsive', 'unresponsive']);
+      const seen: string[] = [];
+      for (const n of [1, 2, 3, 4]) seen.push(...(await search({ sort, dir, page: n, pageSize: 2 })).items.map((i) => i.profileId));
+      expect([...seen].sort()).toEqual([...profileIds].sort());
+      expect(seen).toEqual(page.items.map((i) => i.profileId));
+    },
+  );
+
+  it('«Актуальность»: active выше outdated, по убыванию — наоборот; «Проверка и Tier» — по уровню (OP-02)', async () => {
+    const fresh = (await search({ sort: 'fresh' })).items.slice(0, 5).map((i) => (i.updateStatus === 'active' ? 0 : 1));
+    expect(fresh).toEqual([...fresh].sort((a, b) => a - b));
+    expect((await search({ sort: 'fresh', dir: 'desc' })).items[0]!.updateStatus).toBe('outdated');
+    const tiers = (await search({ sort: 'tier' })).items.slice(0, 5).map((i) => TIER_RANK[i.tier ?? ''] ?? 9);
+    expect(tiers).toEqual([...tiers].sort((a, b) => a - b));
+    const recommended = (await search({ sort: 'recommended' })).items.slice(0, 5).map((i) => TIER_RANK[i.tier ?? ''] ?? 0);
+    expect(recommended).toEqual([...recommended].sort((a, b) => b - a));
+  });
+
   it('дашборд считает все три статуса и оставляет unresponsive на карте (OPR-32, OPR-33)', async () => {
     const d = await dashboard();
     expect(d.total).toBe(7);
@@ -393,13 +419,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
       expect(catalogInternalCompanySchema.parse(await company(id, role)).published?.focalPoint).toEqual(FOCAL_POINT);
   });
 
-  it('an unspecified company email stays null on current pages without hiding the required corporate phone', async () => {
+  // С решения владельца 06.12.2026 контактный email обязателен при отправке (MAN-09, MAN-41): новый проверенный профиль
+  // всегда его имеет. Пустой email профилей, проверенных раньше, покрывает исторический адаптер ниже.
+  it('the required company email and corporate phone appear on current pages', async () => {
     for (const name of ['Гамма', 'Бета']) {
       const operator = catalogPublicCompanySchema.parse(await company(idOf(name), 'operator'));
       const observer = catalogObserverCompanySchema.parse(await company(idOf(name), 'observer'));
-      expect(operator, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: null });
+      expect(operator, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: 'company@submit.local' });
       expect(operator.focalPoint).not.toBeNull();
-      expect(observer, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: null });
+      expect(observer, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: 'company@submit.local' });
       expect(observer).not.toHaveProperty('focalPoint');
     }
   });

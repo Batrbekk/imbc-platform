@@ -382,6 +382,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const c=catalogObserverCompanySchema.parse(await catalog.company(g.profile,'observer',actors.observer)),raw=JSON.stringify(c);
   expect(raw).not.toContain('Focal person');expect(raw).not.toContain('focalPoint');expect(raw).not.toContain('tier3Products');expect(c.verifiedSections.products.lines).toHaveLength(2);expect(c.companyPhone).toBe('+7 777 111 2233');expect(Object.keys(c.verifiedSections)).toHaveLength(7);
  });
+ it('OPR-03 «e-Ondiris» matches the e-Ondiris registry mark of the visible projection, both values split the same population',async()=>{
+  const total=(await catalog.search(filter(),'visible',actors.operator)).total;
+  const yes=await catalog.search(filter({eondiris:'yes'}),'visible',actors.operator),no=await catalog.search(filter({eondiris:'no'}),'visible',actors.operator);
+  expect(ids(yes)).toEqual(ids(await catalog.search(filter({unifiedRegister:true}),'visible',actors.operator)));
+  expect(ids(no)).toEqual(ids(await catalog.search(filter({unifiedRegister:false}),'visible',actors.operator)));
+  expect(yes.total+no.total).toBe(total);
+ });
+ it('OPR-02 «Регион не указан» selects visible profiles without a site region, the same count the dashboard reports',async()=>{
+  const d=await catalog.dashboard(filter(),actors.director),none=await catalog.search(filter({region:'none'}),'visible',actors.operator);
+  expect(none.total).toBe(d.unknownRegionCount);
+  const coded=d.byRegion[0]?.region;
+  if(coded){const both=await catalog.search(filter({region:`none,${coded}`}),'visible',actors.operator),one=await catalog.search(filter({region:coded}),'visible',actors.operator);
+   expect(both.total).toBe(one.total+none.total);}
+ });
  it('Q02 page beyond last retains exact total and empty items',async()=>{const p=await catalog.search(filter({page:99}),'visible',actors.operator);expect(p.items).toEqual([]);expect(p.total).toBe(1);});
  it('D01 every region drilldown keeps the same distinct population under other filters',async()=>{const f=filter({group:'A'}),d=await catalog.dashboard(f,actors.director);for(const b of d.byRegion){const p=await catalog.search(filter({...f,region:b.region}),'visible',actors.operator);expect(p.total).toBe(b.count);}expect(d.byRegion.reduce((n,b)=>n+b.count,0)).toBe(2);expect(d.total).toBe(1);});
  it('E01 standard35 product cardinality and supplied English blank preserve source capacity',async()=>{
@@ -708,6 +722,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const bytes=readFileSync(new URL('./fixtures/files/sample.pdf',import.meta.url));
   const upload=async(name:string)=>{const accepted=await acceptUpload({buffer:bytes,originalname:name,mimetype:'application/pdf'}as Express.Multer.File);return (await uploads.upload(w.expert,g.profile,accepted,null)).upload;};
   const older=await upload('Older public survey.pdf'),newer=await upload('Newer public survey.pdf');
+  // OPR-10 (решение 06.12.2026): признак «записи обследования есть» совпадает с журналом site_survey_record.
+  const hadRecords=(await pool.query('select count(*)::int n from site_survey_record where profile_id=$1',[g.profile])).rows[0].n>0;
+  expect(catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)).siteSurveyRecorded).toBe(hadRecords);
   const create=async(visit:string,fileId:string)=>surveys.create(w.expert,g.profile,{visitStartedOn:visit,visitEndedOn:null,result:'yes',reportFileId:fileId,expiresOn:null,comment:'PRIVATE SURVEY COMMENTS MUST NOT LEAK'},randomUUID());
   await create('2020-01-01',older.fileId);const latest=await create('2021-01-01',newer.fileId);
   expect(catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)).siteSurvey!.report.fileId).toBe(newer.fileId);
@@ -716,7 +733,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const today=(await pool.query("select (current_timestamp at time zone 'Asia/Almaty')::date::text as day")).rows[0].day;
   await surveys.update(w.expert,g.profile,latest.id,{visitStartedOn:latest.visitStartedOn!,visitEndedOn:latest.visitEndedOn,result:latest.result,reportFileId:latest.reportFileId,expiresOn:today,comment:latest.comment,expectedUpdatedAt:latest.updatedAt});
   await rebuild();await rebuild();
-  const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));expect(company.siteSurveyed).toBe(true);expect(company.siteSurvey!.report.fileId).toBe(older.fileId);expect(JSON.stringify(company)).not.toContain('PRIVATE SURVEY');
+  const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));expect(company.siteSurveyed).toBe(true);expect(company.siteSurvey!.report.fileId).toBe(older.fileId);expect(company.siteSurveyRecorded).toBe(true);expect(JSON.stringify(company)).not.toContain('PRIVATE SURVEY');
   expect((await pool.query('select generation::text as generation from site_survey_publication_state where profile_id=$1',[g.profile])).rows[0].generation).toBe(before);
   expect((await pool.query('select count(*)::int n from site_survey_notice_outbox where profile_id=$1',[g.profile])).rows[0].n).toBe(outbox);
   const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key);
@@ -902,6 +919,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
    const section=(await pool.query<{id:string;revision:string}>("SELECT id,verified_revision_id AS revision FROM profile_section WHERE profile_id=$1 AND kind='production'",[fresh.profile])).rows[0]!;
    const projected=await readCatalogSection(w.db,{organizationId:fresh.org,profileId:fresh.profile,sectionId:section.id,revisionId:section.revision},'production',true);
    expect(projected).toMatchObject({photoDetails:expected});
+ });
+
+ it('OPR-04: ST-KZ matches the historical Other / CT-KZ certificate with a valid date on the same evidence',async()=>{
+   const producer=await seedSubmissionProfile(pool);
+   await pool.query("update certificate set custom_type_name='CT-KZ', expires_on='2035-01-01' where id=$1",[producer.rows.certificate!.id]);
+   await w.verify(producer);await w.green(producer);
+   for(const [scope,actor] of [['visible',actors.operator],['all',actors.expert]] as const){
+     expect(ids(await catalog.search(filter({cert:'ST-KZ',certValidUntil:'2035-01-01'}),scope,actor))).toContain(producer.profile);
+     expect(ids(await catalog.search(filter({cert:'СТ-KZ',certValidUntil:'2035-01-02'}),scope,actor))).not.toContain(producer.profile);
+   }
  });
 
 });

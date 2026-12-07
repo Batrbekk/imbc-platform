@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   forecastBookReferencesCommandSchema,
+  expertForecastBookReferencesCommandSchema,
   forecastIntakeAliasBytes,
   forecastIntakeApprovalSchema,
   forecastIntakeStageSchema,
@@ -23,7 +24,7 @@ import {
 } from '../../database/transaction.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import {
-  collectForecastBookValues,
+  readForecastBookReferences,
   ForecastWorkbookContractError,
   stageForecastWorkbook,
   type ForecastSensitiveMatch,
@@ -33,6 +34,7 @@ import { InvalidForecastWorkbook } from './workbook-xml.js';
 export { forecastPreparationStatement } from '@imbc/contracts';
 const stageIntake = forecastIntakeStageSchema.partial({ preparationApprovalId: true });
 const referencesInput = forecastBookReferencesCommandSchema.omit({ expectedAccountId: true, expectedOrganizationId: true });
+const expertReferencesInput = expertForecastBookReferencesCommandSchema.omit({ expectedAccountId: true, expectedOrganizationId: true });
 type NativeBookReferences = {
   approvedAliases: ForecastIntakeAliases;
   created: { commodities: number; units: number; kpved: number; tnVed: number };
@@ -282,10 +284,10 @@ export class ForecastIntakeService {
    * новых значений. Книга не сохраняется и не становится черновиком.
    */
   async prepareBookReferences(actor: AuthUser, bytes: Buffer, input: unknown, ip: string | null = null) {
-    const { horizonEndYear } = parseOrThrow(referencesInput, input);
+    const command = parseOrThrow(actor.role === 'expert' ? expertReferencesInput : referencesInput, input);
     const { source, sha } = sourceInput(bytes);
     try {
-      const values = await collectForecastBookValues(source, horizonEndYear);
+      const { values, horizonEndYear } = await readForecastBookReferences(source, command.horizonEndYear);
       const prepared = await this.run(actor, ip, 'references', async (tx) =>
         (await tx.execute<{ value: NativeBookReferences }>(sql`
           select public.forecast_book_references(${actor.id}::uuid,${actor.organizationId}::uuid,${JSON.stringify(values)}::jsonb,${ip}::inet) value

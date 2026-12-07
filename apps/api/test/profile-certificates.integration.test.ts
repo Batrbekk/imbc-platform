@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   certificateEditorChoicesSchema,
   COMPANY_ISO_CODES,
-  ownCertificatesSchema,
+  ownCertificatesSchema, ownProductsSchema,
   type ProfileCertificateWrite,
 } from '@imbc/contracts';
 import { sql, and, eq } from 'drizzle-orm';
@@ -14,6 +14,7 @@ import { AuditService } from '../src/common/audit.service.js';
 import type { Database } from '../src/database/database.module.js';
 import { loadReferenceDirectory, REFERENCE_DATA_DIR } from '../src/database/reference-data.js';
 import * as s from '../src/database/schema/index.js';
+import { ProductsHandler } from '../src/modules/profiles/products.handler.js';
 import { certificateToday, CertificatesHandler } from '../src/modules/profiles/certificates.handler.js';
 import { ProfileSectionsController } from '../src/modules/profiles/profile-sections.controller.js';
 import { ProfileSectionsService } from '../src/modules/profiles/profile-sections.service.js';
@@ -75,7 +76,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-33–36 certificates throug
     const [created] = await db.insert(s.manufacturerProfile).values({ organizationId: org!.id }).returning();
     profile = created!;
     const service = new ProfileSectionsService(pool, new AuditService(db), [
-      defineSectionHandler(new CertificatesHandler()),
+      defineSectionHandler(new CertificatesHandler()), defineSectionHandler(new ProductsHandler()),
     ]);
     http = await startHttp({
       controllers: [ProfileSectionsController],
@@ -231,6 +232,40 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-33–36 certificates throug
     const expired = { ...(await held(asmeId)), issuedOn: '2000-01-01', expiresOn: '2001-01-01' };
     const saved = await save([expired, await held(isoIds[0]!)]);
     expect(saved.data.certificates.map((item) => item.status)).toEqual(['expired', 'uploaded']);
+  });
+  it('MAN-23/33: links a new certificate to two own products atomically, rejects stale/foreign choices and unlinks on deletion', async () => {
+    const productsUrl='/api/v1/profiles/own/sections/products';
+    const products=[1,2].map(n => ({kind:'manual',identityId:randomUUID(),productionSiteIdentityId:null,note:null,certificateIdentityIds:[],
+      nameRu:'Изделие '+n,nameEn:'Product '+n,commodityTypeId:null,tnVedEntryId:null,kpvedEntryIds:[],capacityQuantity:null,capacityUnitId:null}));
+    const readProducts=async()=>ownProductsSchema.parse(await (await http.get(productsUrl,'manufacturer')).json());
+    const initial=await readProducts();
+    expect((await http.send('PUT',productsUrl,'manufacturer',{editVersion:initial.editVersion,data:{products,unifiedRegisterExtractId:null}})).status).toBe(200);
+    const cert={...await held(asmeId),group:'product' as const};
+    // The certificate editor shipped at 9abe3772 uses a strict response schema.
+    const previousEditor = certificateEditorChoicesSchema.pick({ requiredTypes:true, productLinks:true });
+    const legacy = async () => previousEditor.parse(await (await http.get(ROOT+'/choices','manufacturer')).json());
+    expect((await legacy()).productLinks ?? []).toEqual([]);
+    const select=async()=>certificateEditorChoicesSchema.parse(await (await http.get(ROOT+'/choices?productChoices=1','manufacturer')).json()).productChoices!;
+    const submit=(revision:Awaited<ReturnType<typeof select>>, rows:ProfileCertificateWrite[], ids:string[], v:number)=>
+      http.send('PUT',ROOT,'manufacturer',{editVersion:v,data:{certificates:rows,productLinkEdits:{revisionId:revision.revisionId,
+        editVersion:revision.editVersion,changes:[{certificateId:cert.identityId,productIds:ids}]}}});
+    const v=await select();
+    expect(v.items.map(p=>p.identityId)).toEqual(products.map(p=>p.identityId));
+    // Another manufacturer's stable identity exists but is never an available choice.
+    const [foreignOrg]=await db.insert(s.organizations).values({type:'manufacturer',name:randomUUID()}).returning();
+    const [foreignProfile]=await db.insert(s.manufacturerProfile).values({organizationId:foreignOrg!.id}).returning();
+    const [foreign]=await db.insert(s.productLineIdentity).values({organizationId:foreignOrg!.id,profileId:foreignProfile!.id}).returning();
+    expect((await submit(v,[cert],[foreign!.id],0)).status).toBe(400);
+    expect((await read()).data.certificates).toHaveLength(0);
+    expect((await submit(v,[cert],products.map(p=>p.identityId),0)).status).toBe(200);
+    expect((await readProducts()).data.editable.products.map(p=>p.certificateIdentityIds)).toEqual([[cert.identityId],[cert.identityId]]);
+    expect((await read()).data.productLinks?.map(l=>l.productIdentityId)).toEqual(products.map(p=>p.identityId));
+    expect((await legacy()).productLinks?.map(l=>l.productIdentityId)).toEqual(products.map(p=>p.identityId));
+    expect((await submit(v,[{...cert,number:'stale'}],[],1)).status).toBe(409);
+    expect((await read()).data.editable.certificates[0]?.number).toBe(cert.number);
+    expect((await submit(await select(),[],[],1)).status).toBe(200);
+    expect((await readProducts()).data.editable.products.map(p=>p.certificateIdentityIds)).toEqual([[],[]]);
+    expect((await read()).data.certificates).toHaveLength(0);
   });
   it('normalized no-op preserves order/editVersion; foreign or wrong-kind identities cannot be adopted', async () => {
     const items = absences();

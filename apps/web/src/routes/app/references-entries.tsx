@@ -88,8 +88,9 @@ export function GroupBadge({ entry }: { entry: DictionaryEntry }) {
 function MandatorySwitch({
   dictionary,
   entry,
-  label,
+  label, accessibleName=entry.code,
 }: {
+  accessibleName?: string;
   dictionary: DictionaryCode;
   entry: DictionaryEntry;
   /** Видимая подпись справа от переключателя (в списке на телефоне); имя переключателя от неё не зависит. */
@@ -108,7 +109,7 @@ function MandatorySwitch({
   return (
     <span className="inline-flex items-center gap-2">
       <Switch
-        aria-label={`${t("mandatory")}: ${entry.code}`}
+        aria-label={`${t("mandatory")}: ${accessibleName}`}
         aria-busy={toggle.isPending || undefined}
         checked={checked}
         disabled={!!entry.retiredAt}
@@ -131,7 +132,7 @@ function MandatorySwitch({
  * названий. Диалоги возвращают фокус на кнопку меню; если строка пропала, фокус уходит на заголовок карточки.
  * Права проверяет сервер (GEN-08): меню лишь не показывается тому, у кого права нет.
  */
-export function EntryActions({ entry, ...row }: { entry: DictionaryEntry } & RowContext) {
+export function EntryActions({ entry, accessibleName = entry.code, ...row }: { entry: DictionaryEntry; accessibleName?: string } & RowContext) {
   const t = useTranslations("references");
   const problem = useReferenceProblemMessage();
   const announce = useAnnounce();
@@ -185,8 +186,8 @@ export function EntryActions({ entry, ...row }: { entry: DictionaryEntry } & Row
             <button
               type="button"
               className="button button--ghost row-menu-trigger"
-              aria-label={t("actions", { code: entry.code })}
-              title={t("actions", { code: entry.code })}
+              aria-label={t("actions", { code: accessibleName })}
+              title={t("actions", { code: accessibleName })}
               aria-busy={pending || undefined}
             />
           }
@@ -271,9 +272,9 @@ export function EntryActions({ entry, ...row }: { entry: DictionaryEntry } & Row
 }
 
 /** «Обязательный»: переключатель у администратора, «Да»/«Нет» у директора (GEN-08). */
-export function MandatoryCell({ entry, ...row }: { entry: DictionaryEntry } & RowContext) {
+export function MandatoryCell({ entry, accessibleName = entry.code, ...row }: { entry: DictionaryEntry; accessibleName?: string } & RowContext) {
   const t = useTranslations("references");
-  if (row.canManage) return <MandatorySwitch dictionary={row.dictionary} entry={entry} />;
+  if (row.canManage) return <MandatorySwitch dictionary={row.dictionary} entry={entry} accessibleName={accessibleName} />;
   return <span>{entry.mandatory ? t("yes") : t("no")}</span>;
 }
 

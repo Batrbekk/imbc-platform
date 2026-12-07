@@ -88,7 +88,9 @@ describe("export subscription workspace", () => {
     await user.click(panel.getByRole("radio",{name:label.periods.monthly}));
     await user.type(panel.getByLabelText(portal.subName+" *"),"Chosen suppliers");
     await user.clear(panel.getByLabelText(portal.q));await user.type(panel.getByLabelText(portal.q),"valves");
-    expect(new URLSearchParams(router.state.location.search).get("q")).toBe("pipes");
+    expect(router.state.location.pathname).toBe(page);
+    expect(router.state.location.search).toBe("");
+    expect(JSON.stringify(router.state.location.state)).not.toContain("pipes");
     await waitFor(()=>expect(previews).toContainEqual({q:"valves",updateStatus:["active","outdated"],sort:"name"}));
     await user.click(panel.getByRole("button",{name:portal.save}));
     await screen.findByRole("heading",{name:portal.title});
@@ -245,6 +247,7 @@ describe("export subscription workspace", () => {
   it("hides an open catalog draft during an offline recheck and discards it when B is confirmed", async () => {
     let switched = false;
     const calls = stubApi({
+      [`GET ${root}/workspace`]: { body: pageOf([listRow(item)]) },
       "GET /api/auth/me": () => Response.json(switched ? other : me),
       "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
     });
@@ -295,7 +298,7 @@ describe("export subscription workspace", () => {
     await user.type(within(second).getByLabelText(portal.subName+" *"), secondName);
     await act(async () => completeFirst(Response.json(item, { status: 201 })));
     await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("success"));
-    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.location.pathname).toBe(page);
     expect(router.state.navigation.state).toBe("idle");
     const current = screen.getByRole("dialog", { name: portal.create });
     expect((within(current).getByLabelText(portal.subName+" *") as HTMLInputElement).value).toBe(secondName);
@@ -332,7 +335,7 @@ describe("export subscription workspace", () => {
     await screen.findByRole("button", { name: portal.saving });
     let navigation!: Promise<void>;
     await act(async () => { navigation = router.navigate("/pending-card"); });
-    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.location.pathname).toBe(page);
     expect(router.state.navigation.location?.pathname).toBe("/pending-card");
     await act(async () => complete(Response.json(item, { status: 201 })));
     await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("success"));
@@ -360,7 +363,7 @@ describe("export subscription workspace", () => {
     await waitFor(() => expect(queryClient.getQueryState(meKey)?.fetchStatus).toBe("paused"));
     await act(async () => complete(Response.json(item, { status: 201 })));
     await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("success"));
-    expect(router.state.location.pathname).toBe("/catalog");
+    expect(router.state.location.pathname).toBe(page);
     expect(router.state.navigation.state).toBe("idle");
     expect(screen.queryByRole("dialog", { name: portal.create })).toBeNull();
     await reconnect();
@@ -438,13 +441,7 @@ describe("export subscription workspace", () => {
           return Response.json({ code: "session_expired" }, { status: 401 });
         return Response.json(stage === "recovery" && outcome === "different owner" ? other : me);
       },
-      "GET /api/v1/catalog/search": () => {
-        if (stage === "contradictory") {
-          refusedReads++;
-          return Response.json({ code: "catalog_context_changed" }, { status: 409 });
-        }
-        return Response.json({ items: [], total: 0, page: 1, pageSize: 25 });
-      },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
       [`POST ${root}`]: (_url, init) => {
         const request = createExportSubscriptionSchema.parse(JSON.parse(String(init?.body)));
         attempts.push(request);
@@ -452,7 +449,13 @@ describe("export subscription workspace", () => {
         if (attempts.length === 1) throw new TypeError("fixture lost the committed response");
         return Response.json(writes.get(request.operationId), { status: 201 });
       },
-      [`GET ${root}/workspace`]: () => Response.json(pageOf([...writes.values()].map(listRow))),
+      [`GET ${root}/workspace`]: () => {
+        if (stage === "contradictory") {
+          refusedReads++;
+          return Response.json({ code: "subscription_context_changed" }, { status: 409 });
+        }
+        return Response.json(pageOf([...writes.values()].map(listRow)));
+      },
     });
     const { user, queryClient, router } = renderRoute(`/catalog${filters}`, { locale: "en" });
     await user.click(await screen.findByRole("button", { name: subscribe }));
@@ -464,7 +467,7 @@ describe("export subscription workspace", () => {
     stage = "contradictory";
     await act(async () => {
       await queryClient.invalidateQueries({
-        predicate: ({ queryKey }) => queryKey[0] === "catalog" && queryKey[3] === `${filters}&updateStatus=active,outdated&pageSize=20`,
+        queryKey: ["portal-export-workspace", expected.expectedAccountId, expected.expectedOrganizationId],
       });
     });
     const retry = await screen.findByRole("button", { name: /^(Retry|Try again)$/ });

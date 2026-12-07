@@ -135,6 +135,12 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('NFR: every forecast read path answers
     await owner.query(`insert into dictionary_entry_translation(dictionary_entry_id,language,name)
       select el.entry_id,'ru','Синтетическая '||e.code from forecast_edition_label el join dictionary_entry e on e.id=el.entry_id
         join dictionary d on d.id=e.dictionary_id where el.version_id=$1 and d.code in ('forecast_commodity','unit') on conflict do nothing`, [version]);
+    // P2 (0132): the KPVED codes of the edition get official Russian and Kazakh names after publication, as on the
+    // stand on 06.12.2026; the readers below show, search and sort the current KPVED names instead of the book's.
+    await owner.query(`insert into dictionary_entry_translation(dictionary_entry_id,language,name)
+      select distinct r.kpved_entry_id,x.language::locale,x.prefix||e.code from forecast_edition_row r join dictionary_entry e on e.id=r.kpved_entry_id
+        cross join (values ('ru','Синтетический КПВЭД '),('kk','Синтетикалық ЭЖЖ ')) x(language,prefix)
+      where r.version_id=$1 on conflict do nothing`, [version]);
     await owner.query('analyze');
 
     const timings: Record<string, number> = {};
@@ -165,6 +171,8 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('NFR: every forecast read path answers
     for (const [fn, actor] of [['forecast_expert_read', expert], ['forecast_director_read', director], ['forecast_administrator_read', admin], ['forecast_manufacturer_read', maker.actor]] as const) {
       await measure(fn + ':first', () => read(fn, actor, 'ru'));
       await measure(fn + ':search', () => read(fn, actor, 'en', { text: 'subcategory 1999' }));
+      // P2 (0132): a text search that reads the current KPVED names of every row (the KPVED map of the request).
+      await measure(fn + ':search:kpved:kk', () => read(fn, actor, 'kk', { text: 'эжж 12.' }));
       await measure(fn + ':commodity', () => read(fn, actor, 'ru', { commodity }));
       await measure(fn + ':tnved', () => read(fn, actor, 'ru', { tn: '8412' }));
       let page = await read(fn, actor, 'ru');
@@ -202,6 +210,18 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('NFR: every forecast read path answers
     for (const actor of [expert, maker.actor])
       for (const [name, query] of queries) await measure(`forecast_workspace_read:${actor.role}:${name}`, () => grid(actor, query));
     await measure('forecast_workspace_read:expert:row:en', () => grid(expert, {}, 'en'));
+    // P2 (0132): the current KPVED names in Kazakh for every row: search (the row words rebuilt with the shown name)
+    // and the KPVED-name sort; the first page joins its own entries.
+    for (const actor of [expert, maker.actor]) {
+      await measure(`forecast_workspace_read:${actor.role}:row:kk`, () => grid(actor, {}, 'kk'));
+      await measure(`forecast_workspace_read:${actor.role}:kpvedName:kk`, () => grid(actor, { sort: 'kpvedName' }, 'kk'));
+      await measure(`forecast_workspace_read:${actor.role}:search:kk`, () => grid(actor, { q: 'item 7654' }, 'kk'));
+      await measure(`forecast_workspace_read:${actor.role}:search:kpved:kk`, () => grid(actor, { q: 'эжж 12.' }, 'kk'));
+    }
+    const kkPage = await grid(expert, { sort: 'kpvedName' }, 'kk');
+    expect(kkPage.items[0].kpvedName).toMatch(/^Синтетикалық ЭЖЖ /);
+    expect((await grid(expert, { q: 'synthetic kpved class' }, 'kk')).total).toBe(0);
+    expect((await grid(expert, { q: 'synthetic kpved class' }, 'en')).total).toBe(ROWS);
     const values = (actor: AuthUser, dimension: string, q?: string, offset = 0) =>
       call('select public.forecast_workspace_values($1,$2,$3,$4,$5::jsonb) v', [actor.role, actor.id, actor.organizationId, 'ru',
         JSON.stringify({ expectedAccountId: actor.id, expectedOrganizationId: actor.organizationId, editionId: edition, dimension, size: 30, offset, ...(q ? { q } : {}) })]);

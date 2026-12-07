@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Me } from "@/lib/session";
 
 import en from "../messages/en.json";
-import { stubApi } from "./support/api";
+import { stubOverviewApi as stubApi } from "./support/region-dictionary";
 import { renderRoute } from "./support/render";
 
 vi.mock("@/lib/leave-app", () => ({ leaveApp: vi.fn(), reloadApp: vi.fn() }));
@@ -156,7 +156,7 @@ describe("operator overview OP-01", () => {
     await user.click(within(roster).getByRole("link", { name: en.portal.overview.agar.status.under_assessment }));
     const chip = await screen.findByRole("button", { name: /AGAR · 2026 · Under assessment/ });
     await waitFor(() => expect(api.mock.calls.some(([url]) =>
-      String(url) === "/api/v1/catalog/search?agarYear=2026&agarStatus=under_assessment&updateStatus=active,outdated&pageSize=20",
+      String(url) === "/api/v1/catalog/search?agarYear=2026&agarStatus=under_assessment&updateStatus=active,outdated&sort=recommended&pageSize=20",
     )).toBe(true));
     expect(router.state.location.search).toBe("?agarYear=2026&agarStatus=under_assessment");
     // P1-07: the AGAR selection is a regular search, so a subscription can save it as well (OPR-15).

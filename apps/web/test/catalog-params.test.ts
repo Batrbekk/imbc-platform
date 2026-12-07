@@ -2,7 +2,7 @@ import { catalogFilterSchema } from "@imbc/contracts";
 import { createLoader } from "nuqs";
 import { describe, expect, it } from "vitest";
 
-import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
+import { catalogParsers, serializeCatalog, serializeCatalogRequest } from "@/lib/catalog-params";
 
 const loadCatalog = createLoader(catalogParsers);
 
@@ -58,6 +58,9 @@ describe("фильтры каталога в адресе", () => {
   });
 
   it("значения по умолчанию в адрес не попадают", () => {
-    expect(serializeCatalog({ sort: "name", page: 1 })).toBe("");
+    // OP-02: «Рекомендуемые» — умолчание адреса; в API сортировка уходит всегда.
+    expect(serializeCatalog({ sort: "recommended", page: 1 })).toBe("");
+    expect(serializeCatalog({ sort: "name", page: 1 })).toBe("?sort=name");
+    expect(serializeCatalogRequest({ sort: "recommended", page: 1 })).toBe("?sort=recommended");
   });
 });

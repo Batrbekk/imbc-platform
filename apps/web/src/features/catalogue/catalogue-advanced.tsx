@@ -126,6 +126,9 @@ function useExtraConditions(filters: CatalogueFilters, canFilterCooperation: boo
     if (filters.verifiedTo)
       items.push({ id: "verifiedTo", label: chip(filterText("verifiedTo"), format.date(filters.verifiedTo)), clear: { verifiedTo: "" } });
   }
+  // `catalogueExtraConditions` прототипа: «e-Ondiris: Есть данные» / «e-Ondiris: Нет данных».
+  if (filters.eondiris)
+    items.push({ id: "eondiris", label: chip(t("eondiris"), t(filters.eondiris === "yes" ? "eondirisYes" : "eondirisNo")), clear: { eondiris: null } });
   if (filters.certAnyStatus) items.push({ id: "certAnyStatus", label: filterText("certAnyStatus"), clear: { certAnyStatus: null } });
   if (legacyUpdateStatus(filters.updateStatus))
     items.push({
@@ -137,8 +140,8 @@ function useExtraConditions(filters: CatalogueFilters, canFilterCooperation: boo
 }
 
 /** `write`/`writeText` — запись фильтров через сеанс шторки (на компьютере — обычная запись в адрес). */
-export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperation = true, write: set, writeText: setText }: {
-  search: CatalogueSearch; open: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; write: Writer; writeText: Writer;
+export function CatalogueAdvanced({ search, open, adminPublicWork, canReadWork, canFilterCooperation = true, write: set, writeText: setText }: {
+  search: CatalogueSearch; open: boolean; adminPublicWork?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; write: Writer; writeText: Writer;
 }) {
   const t = useTranslations("portal.catalogue");
   const small = useSmallScreen();
@@ -209,6 +212,7 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
                 ]}
                 onChange={(value) => set({ worksWith: worksWithFor(value as "any" | "has" | "no") })}
                 label={t("cooperation")}
+                idleText={activity("title.cooperation")}
                 emptyValue="any"
               />
             </AdvancedField>
@@ -247,8 +251,15 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
               </AdvancedField>
             )}
             {/* «Работа с компанией» (`showWorkFilter` прототипа): только у Оператора с собственными заметками и отметками. */}
+            {/* ADM-03: administrators may filter publicly confirmed cooperation, never the presence of private operator notes or visits.
+                Both public cooperation controls use the existing count in the catalogue projection (OPR-19/20). */}
+            {adminPublicWork && <AdvancedField id="catalogue-admin-work-filter" label={activity("section")}>
+              <Filter id="catalogue|publicWork" triggerId="catalogue-admin-work-filter" label={activity("section")} idleText={t("adataAny")}
+                options={[{value:"cooperation",label:activity("title.cooperation")}]} value={cooperation === "has" ? ["cooperation"] : []}
+                onChange={values => set({worksWith:worksWithFor(values.includes("cooperation") ? "has" : "any")})} />
+            </AdvancedField>}
             {canReadWork && <AdvancedField id="catalogue-work-filter" label={activity("section")}>
-                <Filter id="catalogue|work" triggerId="catalogue-work-filter" label={activity("section")} idleText={t("adataAny")} value={filters.work}
+                <Filter id="catalogue|work" triggerId="catalogue-work-filter" label={activity("section")} value={filters.work}
                   options={CATALOG_PRIVATE_WORK.map(value => ({value, label: activity(`title.${value === "notes" ? "note" : value === "visits" ? "visit" : value}`)}))}
                   onChange={values => set({work: CATALOG_PRIVATE_WORK.filter(kind => values.includes(kind))})} />
             </AdvancedField>}

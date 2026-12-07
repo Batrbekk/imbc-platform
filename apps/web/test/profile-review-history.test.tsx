@@ -11,7 +11,12 @@ function setup(
   appliesToCurrentRevision: boolean,
   selectedKind: "documents" | "certificates" = "documents",
   itemOverrides?: ReviewItem[],
+  /** MAN-44: решения SME видны производителю только у профиля, возвращённого на доработку. */
+  status: "verified" | "returned" = "verified",
+  /** Текущая запись «Дополнительные документы» с тем же устойчивым идентификатором, что и отклонённая. */
+  withRejectedRow = false,
 ) {
+  const row = { identityId: uuid(851), documentTypeId: null, customName: "Expired permit", fileId: null };
   const type = {
     id: uuid(750),
     code: "old-required",
@@ -33,20 +38,20 @@ function setup(
   return stubApi({
     "GET /api/auth/me": { body: MANUFACTURER },
     "GET /api/v1/profiles/own/submission": {
-      body: { profileId: uuid(10), profileStatus: "verified", activeAssignmentId: null, hasUnsubmittedChanges: true },
+      body: { profileId: uuid(10), profileStatus: status, activeAssignmentId: null, hasUnsubmittedChanges: true },
     },
     [`GET /api/v1/profiles/own/sections/${selectedKind}`]: {
       body: {
         ...mainSection(),
         kind: selectedKind,
-        profileStatus: "verified",
-        revisionState: "verified",
+        profileStatus: status,
+        revisionState: status === "returned" ? "rejected" : "verified",
         revisionId: uuid(20),
         data:
           selectedKind === "documents"
             ? {
-                editable: { documents: [] },
-                documents: [],
+                editable: { documents: withRejectedRow ? [row] : [] },
+                documents: withRejectedRow ? [{ identityId: row.identityId, documentType: null, status: "missing", file: null }] : [],
                 requiredTypes: [type],
                 requirementSource: "submission_snapshot",
               }
@@ -124,34 +129,46 @@ describe("historical review context and current editing requirements", () => {
       await user.click(within(row).getByRole("button"));
       await user.click(await screen.findByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowView}));
       const panel = await screen.findByRole("dialog");
-      expect((within(panel).getByRole("textbox",{name:en.profileEditor.email}) as HTMLTextAreaElement).value).toBe(contacts.data.contacts[1]!.email);
+      // PP:1078: «Просмотреть» — свойства строки (подпись и значение), замечание SME — у своего поля.
+      expect(within(panel).getByText(contacts.data.contacts[1]!.email!)).toBeTruthy();
       expect(within(panel).getByRole("note").textContent).toContain("Replace the second email");
     } else expect(inline).toBeNull();
     expect(document.querySelector('[data-review-field="contacts.0.email"]')).toBeNull();
     expect(screen.getByText(/Contact 2.*Email/i)).toBeTruthy();
   });
-  it("keeps past decisions separate from current edits without rendering technical identifiers", async () => {
-    setup(false);
-    const { user } = renderRoute("/profile/documents", { locale: "en" });
-    // MFR-02: the review history is an editing aid; the read view follows the prototype and has no such block.
-    await user.click(await screen.findByRole("button", { name: en.manufacturerProfileWorkspace.edit }));
-    await user.click(await screen.findByText(en.profileReviewHistory.title));
-    await screen.findByText(en.profileReviewHistory.previous);
-    expect(screen.getByText("Previously accepted section.")).toBeTruthy();
-    expect(screen.getByText("Replace the expired certificate.")).toBeTruthy();
-    expect(screen.getByText(en.profileReviewHistory.rejected)).toBeTruthy();
+  // MAN-44, REV-06…08: `reviewBanner` прототипа — «Замечания специалиста IMBC» с комментарием SME к отклонённой записи;
+  // строка и карточка этой записи подсвечены жёлтым (`mfr-row-flagged`, `mfr-flagged`). Карточки «Файлы и история проверки» нет.
+  it("a returned section shows the SME banner and the yellow highlight of the rejected document, without technical identifiers", async () => {
+    setup(false, "documents", undefined, "returned", true);
+    renderRoute("/profile/documents", { locale: "en" });
+    const banner = await screen.findByText(en.manufacturerProfileWorkspace.smeComment, { selector: "[data-review-banner] strong" }, { timeout: 5000 });
+    const box = banner.closest<HTMLElement>("[data-review-banner]")!;
+    expect(box.className).toContain("mfr-notice-warning");
+    const items = within(box).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual(["Expired permit: Replace the expired certificate."]);
+    // Принятое решение по разделу — не замечание.
+    expect(screen.queryByText("Previously accepted section.")).toBeNull();
+    const line = screen.getByText("Expired permit", { selector: ".mfr-file b" }).closest<HTMLElement>(".mfr-file")!;
+    expect(line.classList.contains("mfr-row-flagged")).toBe(true);
+    expect(line.closest(".mfr-flagged")).toBeTruthy();
+    expect(within(line).getByText("Replace the expired certificate.")).toBeTruthy();
+    expect(screen.queryByText(en.profileReviewHistory.title)).toBeNull();
+    expect(screen.queryByText(en.profileView.editorTools)).toBeNull();
     expect(screen.queryByText(uuid(19))).toBeNull();
     expect(screen.queryByText(uuid(850))).toBeNull();
-    expect(screen.queryByText(en.profileReviewHistory.current)).toBeNull();
+    expect(screen.queryByText(uuid(851))).toBeNull();
   });
-  it("labels an exact current reviewed revision explicitly", async () => {
-    setup(true);
+  it("a verified profile shows no SME decisions in view or edit mode and never requests them", async () => {
+    const api = setup(true);
     const { user } = renderRoute("/profile/documents", { locale: "en" });
-    // MFR-02: the review history is an editing aid; the read view follows the prototype and has no such block.
-    await user.click(await screen.findByRole("button", { name: en.manufacturerProfileWorkspace.edit }));
-    await user.click(await screen.findByText(en.profileReviewHistory.title));
-    await screen.findByText(en.profileReviewHistory.current);
-    expect(screen.queryByText(en.profileReviewHistory.previous)).toBeNull();
+    await screen.findByText("Historical permit");
+    await user.click(screen.getByRole("button", { name: en.profileEditor.edit }));
+    await screen.findByText("Current safety permit");
+    expect(document.querySelector("[data-review-banner]")).toBeNull();
+    expect(document.querySelector(".mfr-flagged, .mfr-row-flagged")).toBeNull();
+    expect(screen.queryByText("Replace the expired certificate.")).toBeNull();
+    expect(screen.queryByText(en.profileReviewHistory.title)).toBeNull();
+    expect(api.mock.calls.some(([url]) => String(url).endsWith("/profiles/own/review"))).toBe(false);
   });
   it("shows historical requirements while viewing, current required types after explicit Edit and adds the new required document", async () => {
     const api = setup(false);
@@ -162,8 +179,11 @@ describe("historical review context and current editing requirements", () => {
     await user.click(screen.getByRole("button", { name: en.profileEditor.edit }));
     const label = await screen.findByText("Current safety permit");
     expect(screen.queryByText("Historical permit")).toBeNull();
-    await user.click(within(label.closest("section")!).getByRole("button", { name: en.profileDocuments.add }));
-    expect(await screen.findByRole("combobox", {name:en.profileDocuments.type})).toBeTruthy();
+    // MAN-37: обязательный документ — своя карточка; «Загрузить файл» открывает окно только с полем файла, без выбора типа.
+    await user.click(within(label.closest("section")!).getByRole("button", { name: en.profileView.upload }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("group", { name: en.profileDocuments.file })).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: en.profileDocuments.type })).toBeNull();
     expect(screen.queryByText(uuid(751))).toBeNull();
   });
   it.each(["documents", "certificates"] as const)(
@@ -213,6 +233,16 @@ describe("historical review context and current editing requirements", () => {
           decision: decision(880, "Correct the first old evidence."),
         },
         {
+          subject: subject(875),
+          stableIdentityId: uuid(876),
+          fileObjectId: null,
+          // Запись без названия и типа узнаётся по исходной позиции в списке.
+          label: kind === "documents"
+            ? { kind: "document", positionInList: 2, type: null, customName: null }
+            : { kind: "certificate", positionInList: 2, type: null, customTypeName: null, number: null },
+          decision: decision(877, "Correct the unnamed old evidence."),
+        },
+        {
           subject: { kind: "file", fileVersionId: uuid(890) },
           stableIdentityId: null,
           fileObjectId: uuid(891),
@@ -220,31 +250,20 @@ describe("historical review context and current editing requirements", () => {
           decision: decision(892, "Replace this exact old scan."),
         },
       ];
-      setup(false, kind, items);
-      const { user } = renderRoute(`/profile/${kind}`, { locale: "en" });
-      // MFR-02: the review history is an editing aid; the read view follows the prototype and has no such block.
-    await user.click(await screen.findByRole("button", { name: en.manufacturerProfileWorkspace.edit }));
-    await user.click(await screen.findByText(en.profileReviewHistory.title));
-      await screen.findByText("Deleted old evidence");
-      const deleted = screen.getByText("Deleted old evidence").closest("li")!;
-      const first = screen.getByText("First old evidence").closest("li")!;
-      expect(
-        within(deleted).getByText(
-          en.profileReviewHistory.item[kind === "documents" ? "document" : "certificate"].replace("{number}", "8"),
-        ),
-      ).toBeTruthy();
-      expect(within(deleted).getByText("Correct the deleted old evidence.")).toBeTruthy();
-      expect(
-        within(first).getByText(
-          en.profileReviewHistory.item[kind === "documents" ? "document" : "certificate"].replace("{number}", "1"),
-        ),
-      ).toBeTruthy();
-      expect(within(first).getByText("Correct the first old evidence.")).toBeTruthy();
+      setup(false, kind, items, "returned");
+      renderRoute(`/profile/${kind}`, { locale: "en" });
+      // REV-06: удалённые записи показываются в баннере раздела по замороженной подписи — им больше негде стоять.
+      const banner = (await screen.findByText(en.manufacturerProfileWorkspace.smeComment, { selector: "[data-review-banner] strong" }, { timeout: 5000 }))
+        .closest<HTMLElement>("[data-review-banner]")!;
+      const lines = within(banner).getAllByRole("listitem").map((item) => item.textContent);
+      const number = kind === "certificates" ? ", Certificate number: OLD-CERT-2016" : "";
+      expect(lines).toEqual([
+        `Deleted old evidence${number}: Correct the deleted old evidence.`,
+        `First old evidence${number}: Correct the first old evidence.`,
+        `${en.profileReviewHistory.item[kind === "documents" ? "document" : "certificate"].replace("{number}", "3")}: Correct the unnamed old evidence.`,
+        "original-reviewed-scan.pdf: Replace this exact old scan.",
+      ]);
       expect(screen.queryByText("Undecided old evidence")).toBeNull();
-      if (kind === "certificates") expect(within(deleted).getByText("Certificate number: OLD-CERT-2016")).toBeTruthy();
-      const file = screen.getByText("original-reviewed-scan.pdf").closest("li")!;
-      expect(within(file).getByText("Replace this exact old scan.")).toBeTruthy();
-      expect(screen.getByText(en.profileReviewHistory.previous)).toBeTruthy();
       expect(screen.queryByText(uuid(850))).toBeNull();
       expect(screen.queryByText(uuid(890))).toBeNull();
     },

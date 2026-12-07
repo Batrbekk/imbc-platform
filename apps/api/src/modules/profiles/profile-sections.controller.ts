@@ -59,6 +59,6 @@ export class ProfileSectionsController {
   @Get(':kind/choices')
   @Can('profile.edit')
   editorChoices(@Auth() auth: AuthContext, @Param('kind') kind: string, @Req() req: Request) {
-    return this.sections.editorChoices(auth.user, kind, auditIp(req));
+    return this.sections.editorChoices(auth.user, kind, auditIp(req), kind === 'certificates' && req.query.productChoices === '1');
   }
 }

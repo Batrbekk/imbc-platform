@@ -513,7 +513,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ).toBe(true);
       expect((await state()).assignments).toEqual([]);
     });
-    it.each(['cv', 'unified_register_extract', 'production_photo'] as const)(
+    // Фото производства теперь обязательно (решение владельца 06.12.2026) — его случай проверен отдельно ниже.
+    it.each(['cv', 'unified_register_extract'] as const)(
       'blocks pending optional %s without inventing business completeness requirements',
       async (purpose) => {
         const [file] = await db
@@ -528,7 +529,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(await state()).toEqual(before);
       },
     );
-    it('keeps optional unfinished production complete but rejects its rejected shared photo', async () => {
+    it('an unavailable only production photograph leaves the required production section incomplete (MAN-41)', async () => {
       const [photo] = await db
         .select()
         .from(s.fileObject)
@@ -537,9 +538,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         .update(s.fileVersion)
         .set({ storageVerifiedAt: null })
         .where(eq(s.fileVersion.fileObjectId, photo!.id));
+      const before = await state();
       const result = await send();
-      expect(result.body.code).toBe('submission_file_unavailable');
-      expect(result.body.missing[0].kind).toBe('production');
+      expect(result.status).toBe(400);
+      expect(result.body.code).toBe('profile_incomplete');
+      expect(result.body.missing).toContainEqual({ kind: 'production', path: 'photoIds', code: 'production_photo_required' });
+      expect(await state()).toEqual(before);
     });
     it('replays the original immutable result with the same key and canonical vector order, without a second assignment/audit/job', async () => {
       const body = await request();

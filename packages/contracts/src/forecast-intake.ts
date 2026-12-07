@@ -39,6 +39,8 @@ export const forecastIntakeReviewCommandSchema = forecastIntakeSubmissionSchema.
  * соответствия для проверки, подтверждения и загрузки той же книги.
  */
 export const forecastBookReferencesCommandSchema = z.strictObject({ horizonEndYear: horizon, ...reviewer.shape });
+/** SME-06: only the approved workbook can supply the horizon for the specialist's single-file upload. */
+export const expertForecastBookReferencesCommandSchema = forecastBookReferencesCommandSchema.partial({ horizonEndYear: true });
 export const forecastBookReferencesSchema = z.strictObject({
   reviewer,
   sourceSha256: digest,

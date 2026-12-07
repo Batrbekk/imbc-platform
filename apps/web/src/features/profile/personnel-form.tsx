@@ -1,3 +1,4 @@
+import { RequiredMark } from "@/portal/ui/field";
 import { ProfileFieldRemark } from "./review-notes";
 import { personnelCitizenShare, type PersonnelRead, type PersonnelWrite } from "@imbc/contracts";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -31,7 +32,7 @@ export function PersonnelForm({
   const t = useTranslations("profilePersonnel");
   const format = useFormat();
   const w = useTranslations("manufacturerProfileWorkspace"),
-    mobile = useSmallScreen();
+    v = useTranslations("profileView");
   const counts = [value.managersCount, value.engineersCount, value.productionWorkersCount];
   const total = counts.every((count) => count !== null)
     ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0)
@@ -76,21 +77,18 @@ export function PersonnelForm({
       label={t(path)}
       disabled={disabled}
       errors={errors}
+      required
       onChange={(count) => setCategory(path, count)}
     />
   );
-  const readOnlyMetric = (id: string, label: string, text: string, hint?: string) => (
-    <Field>
-      <FieldLabel htmlFor={fieldId(id)}>{label}</FieldLabel>
-      {mobile ? (
-        <output id={fieldId(id)} className="block" aria-live="polite">
-          {text}
-        </output>
-      ) : (
-        <Input id={fieldId(id)} readOnly value={text} aria-live="polite" className="tabular-nums" />
-      )}
-      <FormGridFieldFoot>{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</FormGridFieldFoot>
-    </Field>
+  // PP:479 `staffBody`: итог и доля граждан — плашки `.mfr-staff-metric` (крупное число), не поля ввода.
+  const metric = (id: string, label: string, text: string) => (
+    <div className="mfr-staff-metric">
+      <span>{label}</span>
+      <output id={fieldId(id)} aria-label={label} aria-live="polite">
+        {text}
+      </output>
+    </div>
   );
   return (
     <div className="mfr-main mfr-staff-sections">
@@ -99,35 +97,39 @@ export function PersonnelForm({
           <h3>{w("headcount")}</h3>
         </header>
         <div className="profile-card-body">
-          {/* MFR-01 (wave 2): три категории — в ряд; ниже одним рядом «Общая численность», «Количество не-граждан РК»
-              и «Доля граждан РК» — одинаковые поля shadcn (подпись, рамка, высота), без отдельной плашки итога. */}
-          {/* B-08: `alignRows` — двухстрочная подпись («Административно-управленческий персонал») не сдвигает поле ряда. */}
-          <FormGrid cols={3} alignRows>
+          {/* PP:479 (живая сверка 07.12.2026, п. 5): сетка в две колонки, как у прототипа и нашего просмотра раздела —
+              производственный, ИТР, административно-управленческий персонал и плашка «Всего сотрудников»; ниже
+              блок «Иностранные специалисты (не граждане РК)»: поле не-граждан и плашка «Доля граждан РК». Поля ряда
+              выровнены по нижнему краю (`.mfr-staff-grid { align-items: end }`). */}
+          <FormGrid cols={2} className="form-grid--bottom">
             {(["productionWorkersCount", "engineersCount", "managersCount"] as const).map(countField)}
+            {metric("totalHeadcount", t("totalHeadcount"), total === null ? "—" : format.number(total))}
           </FormGrid>
-          <FormGrid cols={3} alignRows>
-            {readOnlyMetric("totalHeadcount", t("totalHeadcount"), total === null ? "—" : format.number(total), t("totalHint"))}
-            <CountField
-              path="citizenCount"
-              value={nonCitizens}
-              label={t("nonCitizenCount")}
-              disabled={disabled}
-              errors={errors}
-              message={nonCitizensOver ? "noncitizen_exceeds_total" : undefined}
-              onChange={setNonCitizens}
-            />
-            {readOnlyMetric(
-              "citizenSharePct",
-              t("citizenSharePct"),
-              citizenShare === null || nonCitizensOver
-                ? "—"
-                : w("citizenCountSummary", {
-                    percent: format.number(citizenShare),
-                    count: format.number(value.citizenCount!),
-                    total: format.number(total!),
-                  }),
-            )}
-          </FormGrid>
+          <section className="mfr-staff-citizenship">
+            <h4>{v("foreignStaff")}</h4>
+            <FormGrid cols={2} className="form-grid--bottom">
+              <CountField
+                path="citizenCount"
+                value={nonCitizens}
+                label={t("nonCitizenCount")}
+                disabled={disabled}
+                errors={errors}
+                message={nonCitizensOver ? "noncitizen_exceeds_total" : undefined}
+                onChange={setNonCitizens}
+              />
+              {metric(
+                "citizenSharePct",
+                t("citizenSharePct"),
+                citizenShare === null || nonCitizensOver
+                  ? "—"
+                  : w("citizenCountSummary", {
+                      percent: format.number(citizenShare),
+                      count: format.number(value.citizenCount!),
+                      total: format.number(total!),
+                    }),
+              )}
+            </FormGrid>
+          </section>
         </div>
       </section>
       <section className="profile-card mfr-card">
@@ -139,6 +141,8 @@ export function PersonnelForm({
           <ProfileAttachments
             target={{ kind: "personnel", purpose: "organisation_chart" }}
             staff
+            // PP:497: одна оргструктура — «Заменить» в её строке, «Загрузить оргструктуру» только пока её нет.
+            maxFiles={1}
             uploadLabel={t("addChart")}
             path="organisationChartIds"
             label={t("organisationCharts")}
@@ -174,7 +178,10 @@ function CountField({
   errors,
   message,
   onChange,
+  required = false,
 }: {
+  /** SYS-06: три категории численности обязательны (`staffFields`, PP:61). */
+  required?: boolean;
   path: string;
   label: string;
   hint?: string;
@@ -201,7 +208,10 @@ function CountField({
     );
   return (
     <Field data-invalid={Boolean(error)}>
-      <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
+      <FieldLabel htmlFor={fieldId(path)}>
+        {label}
+        {required && !disabled && <RequiredMark />}
+      </FieldLabel>
       {disabled ? (
         // MFR-01: a read-only count keeps the geometry of the editable number fields in the same row.
         <Input id={fieldId(path)} readOnly className="tabular-nums" value={value === null ? "—" : format.number(value)} />
@@ -215,6 +225,7 @@ function CountField({
           inputMode="numeric"
           value={value ?? ""}
           onChange={(event) => onChange(event.target.value === "" ? null : Number(event.target.value))}
+          aria-required={required || undefined}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${fieldId(path)}-error` : undefined}
         />

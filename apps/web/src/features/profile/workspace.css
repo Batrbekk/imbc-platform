@@ -46,13 +46,6 @@
   font-size: 17px;
   font-weight: 650;
 }
-[data-manufacturer-profile] form > :is(section, div):not(.mfr-main) {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  padding: var(--space-5);
-  min-width: 0;
-}
 [data-manufacturer-profile] [data-slot="field"],
 [data-manufacturer-profile] .mfr-card [data-slot="input"] {
   min-width: 0;
@@ -81,7 +74,6 @@
   white-space: normal;
 }
 @media (max-width: 768px) {
-  [data-manufacturer-profile] form > :is(section, div):not(.mfr-main),
   [data-manufacturer-profile] [data-slot="card-header"],
   [data-manufacturer-profile] [data-slot="card-content"] {
     padding: var(--space-4);
@@ -97,34 +89,13 @@
   }
 }
 
-/* Таблицы разделов в режиме правки (контакты и строки RecordEditor: товары, оборудование) — один вид:
-   заголовок 12 px на приглушённом фоне, строки 13 px с разделителем, как таблицы макета. */
-[data-manufacturer-profile] :is(.mfr-contact-table, .mfr-record-table) {
-  color: var(--foreground);
-}
-[data-manufacturer-profile] :is(.mfr-contact-table, .mfr-record-table) th {
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-  font-weight: 550;
-  padding: 0.65rem 0.5rem;
-}
-[data-manufacturer-profile] :is(.mfr-contact-table, .mfr-record-table) td {
-  vertical-align: top;
-  padding: 0.7rem 0.45rem;
-  overflow-wrap: anywhere;
-  /* Размер текста строк таблиц макета (13 px); без него ячейки наследовали 16 px страницы. */
-  font-size: var(--text-sm);
-}
-/* «Ответственное контактное лицо» в узкой колонке роли: бейдж переносится, а не обрезается рамкой ячейки. */
+/* Таблицы разделов (контакты, площадки, товары, оборудование) — `F.table` прототипа: вид задают классы разметки
+   (record-editor.tsx, contacts-form.tsx); здесь только перенос значка «Основной» в узкой колонке роли. */
 [data-manufacturer-profile] .mfr-contact-table td .badge {
   display: inline-flex;
   max-width: 100%;
   margin-top: 4px;
   white-space: normal;
-}
-[data-manufacturer-profile] :is(.mfr-contact-table, .mfr-record-table) tr {
-  border-bottom: 1px solid var(--border);
 }
 [data-manufacturer-profile] .mfr-contact-table [data-slot="field"]:not(.mfr-focal) > [data-slot="field-label"] {
   position: absolute;
@@ -164,24 +135,6 @@
 [data-profile-view] th.row-actions-cell {
   text-align: right;
 }
-/* Карточка «Файлы и история проверки» в режиме правки: свёрнутые списки без собственной рамки.
-   Списки — shadcn Collapsible (`.portal-disclosure`, src/portal/ui/disclosure.tsx) вместо нативного <details>. */
-[data-manufacturer-profile] .mfr-editor-tools > .portal-disclosure {
-  border: 0;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-}
-[data-manufacturer-profile] .mfr-editor-tools > .portal-disclosure:first-child {
-  border-top: 0;
-}
-[data-manufacturer-profile] .mfr-editor-tools > .portal-disclosure > [data-slot="collapsible-trigger"] {
-  padding-inline: 0;
-}
-[data-manufacturer-profile] .mfr-editor-tools > .portal-disclosure > [data-slot="collapsible-content"] {
-  border-top: 0;
-  padding-inline: 0;
-  padding-top: 0;
-}
 
 /* Кнопки под заполненностью в боковой панели (260 px). Подписи «Предпросмотр профиля компании» и «Отправить на
    проверку» в kk/ru шире колонки: элементы сетки получали ширину по содержимому (min-width: auto) и выходили за
@@ -204,4 +157,43 @@
   display: grid;
   gap: var(--space-3);
   min-width: 0;
+}
+
+/* F.choice в поле формы профиля и в окне записи — на всю ширину поля, как `.mfr-form-stack .form-field > .filter-btn`
+   прототипа (manufacturer-profile.css:52). */
+:is([data-manufacturer-profile], [data-panel-kind^="manufacturer-"]) .form-field > .filter-btn {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+}
+/* Строка файла `.mfr-file`: замечание SME и подсказка — отдельной строкой на всю ширину. */
+.mfr-file-extra {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.mfr-file-extra:empty {
+  display: none;
+}
+.mfr-file-list {
+  display: grid;
+  gap: var(--space-2);
+}
+/* MAN-44: поле с замечанием SME — янтарная рамка, как `.mfr-flagged` прототипа (manufacturer-profile.css:67). */
+.form-field:has(> [data-review-field]) :is(input:not([type="checkbox"]), textarea, .filter-btn) {
+  border-color: var(--lps-at-risk);
+}
+/* MAN-44: строка файла, возвращённая SME, — `.mfr-row-flagged` прототипа с внутренним отступом, чтобы имя файла
+   и комментарий не прилегали к янтарной рамке (у строки таблицы прототипа отступ дают ячейки). */
+[data-manufacturer-profile] .mfr-file.mfr-row-flagged {
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+}
+
+/* «Образец оргструктуры» — на всю ширину над парой «Оргструктура | Резюме» (`staffDocuments`, PP:495): без одинокой
+   карточки во втором ряду (apps/web/AGENTS.md «Widths and grids»). */
+[data-manufacturer-profile] .mfr-staff-docs > [data-org-chart-sample] {
+  grid-column: 1 / -1;
 }

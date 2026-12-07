@@ -201,7 +201,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('загрузка справоч
     expect(roles.map((e) => e.code).sort()).toEqual([...CONTACT_ROLES].sort());
     expect(roles.find((e) => e.code === 'technical')!.names).toEqual({
       kk: 'Техникалық',
-      ru: 'Техническое направление',
+      ru: 'Техническая',
       en: 'Technical',
     });
 

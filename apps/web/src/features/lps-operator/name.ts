@@ -6,7 +6,7 @@ const ROMAN = ["I", "II", "III", "IV"] as const;
 /**
  * Planned launch in the words of the interface language (P2-02, glossary): the stored canonical value of
  * `lpsPlannedLaunchSchema` — «TBD», a year, «Q3 2026» or «Q1 2026 / Q4 2027» — becomes «III кв. 2026»,
- * «2026 ж. III тоқсан» or «Q3 2026»; «TBD» becomes «Срок не определён». Empty is «—»; any other text stays as stored.
+ * «2026 ж. III тоқсан» or «Q3 2026»; «TBD» becomes «Срок уточняется» (prototype 06.12.2026). Empty is «—»; any other text stays as stored.
  */
 export function useLaunchText() {
   const t = useTranslations("lpsProjects.launch"), locale = useLocale();

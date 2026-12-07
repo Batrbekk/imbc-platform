@@ -33,13 +33,16 @@ const ACTIONS_WIDTH = 88;
 type CompactColumn = "Codes";
 type GridColumn = Omit<ForecastBookColumnConfig, "key"> & { key: ForecastBookColumn | CompactColumn };
 const COMPACT_COLUMNS: readonly GridColumn[] = [
-  { key: "Commodity_group", sort: "group", width: 84 },
+  { key: "Commodity_group", sort: "group", width: 116 },
   { key: "Sub_commodity_name", sort: "subcommodity", width: 230 },
   { key: "Full_Description", sort: "description", width: 330, long: true },
   { key: "Codes", sort: "kpved", width: 128 },
   { key: "Total_Estimated_until_2031", sort: "quantity", width: 140, numeric: true },
 ];
 /** Compact headings: the group and the codes column keep their short labels (`forecastGrid.groupHeading`, `codesHeading`). */
+const ADMIN_COMPACT_COLUMNS: readonly GridColumn[] = COMPACT_COLUMNS.map(column =>
+  column.key === "Sub_commodity_name" ? { ...column, key: "Commodity_name", sort: "commodity" } : column
+);
 const heading = (key: GridColumn["key"]) =>
   key === "Commodity_group" ? "groupHeading" : key === "Codes" ? "codesHeading" : key;
 /** Phone sort choices: workbook order and the sortable columns of FORECAST_BOOK_COLUMNS, in their order. */
@@ -48,10 +51,12 @@ const phoneSorts: GridSort[] = [
   ...FORECAST_BOOK_COLUMNS.flatMap((c) => (c.sort && forecastWorkspaceSorts.includes(c.sort) ? [c.sort] : [])),
 ];
 export function ForecastOrder({
+  admin = false,
   sort,
   direction,
   onSort,
 }: {
+  admin?: boolean;
   sort: GridSort;
   direction: "asc" | "desc";
   onSort: (sort: GridSort, dir: "asc" | "desc") => void;
@@ -71,7 +76,7 @@ export function ForecastOrder({
         (["asc", "desc"] as const)
           .filter((d) => k !== "row" || d === "asc")
           .map((d) => ({
-            label: t(names[k]) + (k === "row" ? "" : " · " + t(d === "asc" ? "ascending" : "descending")),
+            label: t(names[k]) + (k === "row" ? "" : admin ? (d === "asc" ? " ↑" : " ↓") : " · " + t(d === "asc" ? "ascending" : "descending")),
             value: k + "|" + d,
           })),
       )}
@@ -108,6 +113,7 @@ function useScrollEdges() {
 }
 export function ForecastGrid({
   page,
+  admin = false,
   sort,
   direction,
   onSort,
@@ -117,6 +123,7 @@ export function ForecastGrid({
 }: {
   documentScope?:ForecastScope;
   page: ForecastWorkspacePage;
+  admin?: boolean;
   sort: GridSort;
   direction: "asc" | "desc";
   onSort: (sort: GridSort, dir: "asc" | "desc") => void;
@@ -152,7 +159,7 @@ export function ForecastGrid({
   // карточке позиции и на телефоне. У производителя — столбцы книги, как решено IMBC 04.12.2026.
   const compact = staff;
   const columns: readonly GridColumn[] = compact
-    ? COMPACT_COLUMNS
+    ? (admin ? ADMIN_COMPACT_COLUMNS : COMPACT_COLUMNS)
     : FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || staff);
   const ownColumns = (v: Row) => FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || v.fpalCode !== undefined);
   const text = (v: Row, key: ForecastBookColumn): string =>
@@ -202,13 +209,13 @@ export function ForecastGrid({
     ));
   };
   const cell = (v: Row, key: ForecastBookColumn | CompactColumn, long?: boolean): ReactNode => {
-    if (compact && key === "Sub_commodity_name")
+    if (compact && (key === "Sub_commodity_name" || key === "Commodity_name"))
       return (
         <>
           <button className="forecast-open" type="button" onClick={() => primary(v)}>
-            {v.subcommodity.name}
+            {admin ? v.commodity.name : v.subcommodity.name}
           </button>
-          <small>{v.commodity.name}</small>
+          <small>{admin ? v.subcommodity.name : v.commodity.name}</small>
         </>
       );
     if (key === "Codes")
@@ -255,7 +262,7 @@ export function ForecastGrid({
     <section className="imbc-card forecast-results print:hidden">
       <header className="mfr-dev-table-head">
         <h2 className="section-title">{t("tableTitle")}</h2>
-        {small && <ForecastOrder sort={sort} direction={direction} onSort={onSort} />}
+        {small && <ForecastOrder admin={admin} sort={sort} direction={direction} onSort={onSort} />}
       </header>
       {page.items.length ? (
         small ? (

@@ -6,6 +6,7 @@ import {
   catalogFilterSchema,
   catalogOverviewSchema,
   createExportSubscriptionSchema,
+  exportRegistryConsistent,
   catalogDownloadContext,
   type PortalExportSelection,
   type PortalSubscriptionView,
@@ -17,6 +18,7 @@ import { UNSAFE_DataRouterContext } from "react-router";
 import { ApiError } from "@/lib/api";
 import { useLocale, useTranslations } from "use-intl";
 import { downloadLink, scopeDenied } from "@/features/export-subscriptions/api";
+import { withStKzChoice } from "@/features/catalogue/certificate-filter";
 import { useDictionaryFilter } from "@/features/catalogue/use-dictionary-filter";
 import { catalogSessionProof, readCatalog } from "@/features/catalog-downloads/session-proof";
 import { catalogExportPreviewSchema } from "@/features/catalog-downloads/preview";
@@ -46,7 +48,8 @@ const fieldKeys = [
   "verifiedFrom",
   "verifiedTo",
 ] as const;
-const boolKeys = ["surveyed", "unifiedRegister", "certAnyStatus"] as const;
+const exportDraftSchema = catalogFilterSchema.refine(exportRegistryConsistent);
+const boolKeys = ["unifiedRegister", "certAnyStatus"] as const;
 export function ExportSelectionForm({
   scope,
   me,
@@ -75,6 +78,7 @@ export function ExportSelectionForm({
     cat = useTranslations("portal.catalogue"),
     fresh = useTranslations("catalog.status"),
     fmt = usePortalFormat(),
+    ui = useTranslations("portal.ui"),
     locale = useLocale();
   const client = useQueryClient(),
     live = useRef(false);
@@ -91,9 +95,12 @@ export function ExportSelectionForm({
   const [name, setName] = useState(record?.name ?? (once ? t("defaultReport") : "")),
     [format, setFormat] = useState<"csv" | "xlsx">(record?.format ?? "xlsx"),
     [period, setPeriod] = useState(record?.period ?? "weekly");
-  const [selection, setSelection] = useState<PortalExportSelection>(
-      record?.filters ?? initialFilters ?? { sort: "name" },
-    ),
+  const [selection, setSelection] = useState<PortalExportSelection>(() => {
+    const saved: PortalExportSelection = record?.filters ?? initialFilters ?? { sort: "name" };
+    if (saved.unifiedRegister === undefined || !exportRegistryConsistent(saved)) return saved;
+    const { unifiedRegister, ...rest } = saved;
+    return { ...rest, eondiris: unifiedRegister ? "yes" : "no" };
+  }),
     [reported, setReported] = useState(false);
   const [debounced, setDebounced] = useState(selection);
   useEffect(() => {
@@ -108,7 +115,10 @@ export function ExportSelectionForm({
   const set = (k: string, v: unknown) =>
     setSelection((s) => {
       const next = { ...s };
+      // The primary and advanced registry controls describe the same predicate. A deliberate change replaces both.
+      if (k === "eondiris" || k === "unifiedRegister") { delete next.eondiris; delete next.unifiedRegister; }
       if (v === "" || v === undefined || (Array.isArray(v) && !v.length)) delete (next as Record<string, unknown>)[k];
+      else if (k === "unifiedRegister") next.eondiris = v ? "yes" : "no";
       else Object.assign(next, { [k]: v });
       return next;
     });
@@ -200,12 +210,12 @@ export function ExportSelectionForm({
     },
   });
   const legacy = record?.groupAndType === "independent";
-  const valid = catalogFilterSchema.safeParse(selection);
+  const valid = exportDraftSchema.safeParse(selection);
   const preview = useQuery({
     queryKey: ["export-draft-preview", scope, authority.proof, debounced, record?.id],
     gcTime: 0,
     retry: false,
-    enabled: visible && catalogFilterSchema.safeParse(debounced).success,
+    enabled: visible && exportDraftSchema.safeParse(debounced).success,
     queryFn: async ({ signal }) =>
       catalogExportPreviewSchema.parse(
         await readCatalog(
@@ -284,8 +294,19 @@ export function ExportSelectionForm({
     });
   }
   function options(
-    key: "region" | "type" | "cert" | "oked" | "group" | "tier" | "updateStatus" | "worksWith" | "work",
+    key: "region" | "type" | "cert" | "oked" | "group" | "tier" | "updateStatus" | "worksWith" | "work" | "surveyed" | "eondiris",
   ) {
+    // `subscriptionFacetOptions` прототипа: «Обследование площадки» — «Проведено» / «Не проведено», «e-Ondiris» — «Есть данные» / «Нет данных».
+    if (key === "surveyed")
+      return [
+        { value: "yes", label: t("surveyDone") },
+        { value: "no", label: t("surveyMissing") },
+      ];
+    if (key === "eondiris")
+      return [
+        { value: "yes", label: cat("eondirisYes") },
+        { value: "no", label: cat("eondirisNo") },
+      ];
     if (key === "work")
       return (["cooperation", "visits", "notes"] as const).map((value) => ({
         value,
@@ -314,12 +335,37 @@ export function ExportSelectionForm({
                   : String(v),
       }));
     if (key === "type" || key === "oked") return (key === "type" ? type : oked).options;
-    const o = (choices.data?.[key] ?? []).map((x) => ({ value: x.code, label: x.name }));
+    // SYS-07: регион — названием, не кодом. Пока справочник формы грузится, подпись берётся из справочника каталога, если он
+    // уже прочитан (окно открыто из каталога), иначе — «Загрузка…»; код без записи справочника — «—».
+    const cached = key === "region"
+      ? client.getQueryData<DictionaryChoicesPage>(["catalog", authority.identity, "dictionary", "region", locale])?.items ?? []
+      : [];
+    const items = (choices.data?.[key] ?? cached).map((x) => ({ value: x.code, label: x.name }));
+    const o = key === "cert" ? withStKzChoice(items, cat("stKzCertificate")) : items;
     for (const v of selection[key] ?? []) {
-      if (!o.some((x) => x.value === v)) o.push({ value: v, label: v });
+      if (!o.some((x) => x.value === v))
+        o.push({ value: v, label: key !== "region" ? v : choices.isPending ? ui("loading") : "—" });
     }
     return o;
   }
+  /** Два варианта «да / нет» в фильтре прототипа: выбран один — условие, оба или ни одного — без условия. */
+  const pair = (values: readonly string[]) => (values.length === 1 ? values[0] : undefined);
+  type MainFacet = "region" | "group" | "type" | "cert" | "surveyed" | "tier" | "work" | "updateStatus" | "eondiris";
+  const facetValue = (k: MainFacet): readonly (string | number)[] =>
+    k === "tier"
+      ? tierValue
+      : k === "surveyed"
+        ? selection.surveyed === undefined ? [] : [selection.surveyed ? "yes" : "no"]
+        : k === "eondiris"
+          ? selection.eondiris ? [selection.eondiris] : []
+          : (selection[k] ?? []);
+  const setFacet = (k: MainFacet, v: string[]) => {
+    if (k === "tier") setTier(v);
+    else if (k === "group") setGroups(v);
+    else if (k === "surveyed") set("surveyed", pair(v) === undefined ? undefined : pair(v) === "yes");
+    else if (k === "eondiris") set("eondiris", pair(v));
+    else set(k, v);
+  };
   const facets = ["region", "group", "type", "cert", "tier", "updateStatus", "oked", "worksWith", "work"] as const;
   const chips: { key: string; label: string; clear: () => void }[] = [];
   for (const key of facets) {
@@ -345,12 +391,16 @@ export function ExportSelectionForm({
       label: selection.agarStatus ? t("agarChip", { status: t(selection.agarStatus) }) : t("agarAll"),
       clear: () => setAgar(""),
     });
-  for (const key of ["q", ...fieldKeys, ...boolKeys, "productTier3", "adata"] as const) {
+  for (const key of ["q", ...fieldKeys, "surveyed", ...boolKeys, "productTier3", "adata", "eondiris"] as const) {
     const value = selection[key];
     // Tier 3 продукции входит в чип «Уровень: Tier 3»; отдельно показывается только явное «нет».
     if (value === undefined || value === "" || (key === "productTier3" && value === true)) continue;
     const display =
-      typeof value === "boolean"
+      key === "surveyed"
+        ? t(value ? "surveyDone" : "surveyMissing")
+        : key === "eondiris"
+          ? cat(value === "yes" ? "eondirisYes" : "eondirisNo")
+          : typeof value === "boolean"
         ? t(value ? "yes" : "no")
         : typeof value === "number"
           ? fmt.number(value)
@@ -474,7 +524,9 @@ export function ExportSelectionForm({
               />
             </label>
             <div id={prefix + "-draft-facets"} className="subscription-draft-grid">
-              {(["region", "group", "type", "cert", "tier", "updateStatus"] as const).map((k) => (
+              {/* `subKeys` прототипа: регион, группа, вид, сертификат, обследование, Tier, работа с компанией, актуальность,
+                  e-Ondiris, AGAR. Условия — ключи общего фильтра каталога (`catalogFilterSchema`), те же, что у поиска. */}
+              {(["region", "group", "type", "cert", "surveyed", "tier", "work", "updateStatus", "eondiris"] as const).map((k) => (
                 <div key={k} className="subscription-draft-facet">
                   <span id={prefix+"-label-"+k} className="subscription-draft-label block text-[13px] font-medium text-slate-800 mb-1.5">
                     {t(k)}
@@ -487,8 +539,8 @@ export function ExportSelectionForm({
                     query={k === "type" ? type.query : undefined}
                     status={k === "type" ? type.status : undefined}
                     options={options(k)}
-                    value={k === "tier" ? tierValue : (selection[k] ?? [])}
-                    onChange={(v) => (k === "tier" ? setTier(v as string[]) : k === "group" ? setGroups(v.map(String)) : set(k, v))}
+                    value={[...facetValue(k)]}
+                    onChange={(v) => setFacet(k, v.map(String))}
                   />
                 </div>
               ))}
@@ -514,14 +566,14 @@ export function ExportSelectionForm({
                 </div>
               ) : null}
             </div>
-            <div className="flex items-center gap-2 text-[13px] text-slate-700">
+            {once && <div className="flex items-center gap-2 text-[13px] text-slate-700">
               <Checkbox
                 id={prefix + "-selection-include"}
                 checked={inactiveShown(selection.updateStatus ?? [])}
                 onCheckedChange={(checked) => set("updateStatus", toggleInactive(selection.updateStatus ?? [], checked))}
               />
               <label htmlFor={prefix + "-selection-include"} className="cursor-pointer">{cat("inactive")}</label>
-            </div>
+            </div>}
             {/* Раскрывающийся блок — Collapsible shadcn/ui вместо нативного `<details>`; поля в оформлении формы. */}
             <Collapsible className="rounded-[8px] border border-border">
               <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-[8px] px-3 py-2.5 text-left text-[13px] font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-ring [&[data-panel-open]>i]:rotate-180">
@@ -557,14 +609,14 @@ export function ExportSelectionForm({
                     <FilterChoice
                       id={prefix + "-" + k}
                       label={t(k)}
-                      value={selection[k] === undefined ? "" : String(selection[k])}
+                      value={k === "unifiedRegister" && selection[k] === undefined && selection.eondiris !== undefined ? String(selection.eondiris === "yes") : selection[k] === undefined ? "" : String(selection[k])}
                       options={[{ value: "", label: t("all") }, { value: "true", label: t("yes") }, { value: "false", label: t("no") }]}
                       onChange={(v) => set(k, v === "" ? undefined : v === "true")}
                       idleText={t("all")}
                     />
                   </div>
                 ))}
-                {(["worksWith", "oked", "work"] as const).map((k) => (
+                {(["worksWith", "oked"] as const).map((k) => (
                   <div key={k} className="subscription-draft-facet min-w-0">
                     <span className={labelCss}>{t(k)}</span>
                     <Filter

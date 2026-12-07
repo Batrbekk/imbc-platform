@@ -42,7 +42,8 @@ it("ADM-08/09: filter panel, Name / Group / Status table and the entry card; the
   await person.click(await screen.findByRole("option", { name: r.list.certificate_type }));
   await screen.findByRole("button", { name: "ISO 9001" });
   expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([p.name, r.mandatory, p.status, expect.any(String)]);
-  expect(screen.getByRole("switch", { name: `${r.mandatory}: T1` })).toBeTruthy();
+  expect(screen.getByRole("button", {name:r.actions.replace("{code}", "ISO 9001")})).toBeTruthy();
+  expect(screen.getByRole("switch", { name: `${r.mandatory}: ISO 9001` })).toBeTruthy();
   await waitFor(() => expect(window.location.search).toContain("list=certificate_type"));
   expect(api.mock.calls.some(([url]) => String(url).includes("/v1/dictionaries/commodity_type/entries?status=active&page=1"))).toBe(true);
 });

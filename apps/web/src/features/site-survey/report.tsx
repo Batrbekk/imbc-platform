@@ -1,6 +1,7 @@
 import type { ProfileFile } from "@imbc/contracts";
 import { useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
+import { useFileSizeLabel } from "@/lib/file-size";
 import { buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { canDownloadFile, fileAvailabilityKey } from "@/features/profile/file-capabilities";
@@ -8,7 +9,8 @@ import { canDownloadFile, fileAvailabilityKey } from "@/features/profile/file-ca
 /** A pure exact-evidence presenter: the caller supplies the selected or historical pin. */
 export function SurveyReport({ file, label }: { file: ProfileFile | null; label: string }) {
   const t = useTranslations("profileAttachments"),
-    format = useFormat();
+    format = useFormat(),
+    size = useFileSizeLabel();
   const available = canDownloadFile(file),
     state = fileAvailabilityKey(file);
   // Файл отчёта — строка документа карточки компании прототипа (`profile-document-item`): значок, имя, состояние и размер.
@@ -24,7 +26,7 @@ export function SurveyReport({ file, label }: { file: ProfileFile | null; label:
             <h3>{file.originalName ?? t("unnamed")}</h3>
             <p>
               <span>{t(`state.${state}`)}</span> ·{" "}
-              {file.byteSize !== null ? t("size", { size: format.number(file.byteSize / 1024 / 1024) }) : t("sizeUnknown")} ·{" "}
+              {size(file.byteSize)} ·{" "}
               {format.dateTime(file.uploadedAt)}
             </p>
           </div>

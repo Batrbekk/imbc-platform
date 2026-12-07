@@ -6,7 +6,9 @@ import { sectionReadSchema, sectionSaveInputSchema } from './profile-sections.js
 
 const uuid = z.uuid().transform((value) => value.toLowerCase());
 /** These are annual quantities; the shared unit catalogue may contain other forecast units. */
-export const MANUAL_CAPACITY_UNIT_CODES = CAPACITY_UNITS;
+// The approved forecast workbook supplies dictionary code "L". Product lines reference
+// dictionary IDs; the original Release 1 capacity_unit enum remains unchanged.
+export const MANUAL_CAPACITY_UNIT_CODES = [...CAPACITY_UNITS, 'L'] as const;
 
 /** Exact decimal transport: PostgreSQL numeric values never pass through a JS Number. */
 export const productCapacitySchema = z.string().trim().max(2000).nullable().transform((value, ctx) => {

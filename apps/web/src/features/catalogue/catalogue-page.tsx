@@ -93,7 +93,7 @@ export function CataloguePage() {
   const proof = client.getQueryState(meKey)?.dataUpdateCount ?? 0;
   // «Запросить данные» из меню строки открывает шторку запроса поверх каталога (`profile-request`, OPR-26).
   return (
-    <ProfileRequestProvider me={session}>
+    <ProfileRequestProvider me={session} confirmed={authority}>
       <CatalogueWorkspace key={identity} identity={identity} session={session} refresh={me.refetch}
         authority={authority} sessionError={(me.isError || invalidated) && me.fetchStatus === "idle"} proof={proof} />
     </ProfileRequestProvider>
@@ -117,7 +117,8 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   const labels = useCatalogueLabels(requestAuthority, role, authority);
   const { after } = use(Embedding);
 
-  const rows = result.isError ? undefined : result.data;
+  // SYS-07: пока справочники регионов и сертификатов не ответили, строки не показываются (скелет), а не коды.
+  const rows = result.isError || !labels.ready ? undefined : result.data;
 
   // Порядок действий шапки — как в прототипе: подписка, выгрузка. «Скопировать ссылку» убрана (CAT-01, wave 2 дизайнера
   // 04.12.2026): ссылку даёт адресная строка, фильтры по-прежнему в адресе (OPR-05). «Подписки» отсюда убраны: тот же
@@ -126,9 +127,8 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   const actions = (
     <>
       {subscriptionOwner && (
-        // Keep mutation state and its operation key while Me is unresolved; this action renders nothing then.
         <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))} trigger="portal"
-          scope={subscriptionOwner} currentSearch={selection} refresh={refresh} authorityCurrent={authority} />
+          scope={subscriptionOwner} currentSearch={selection} authorityCurrent={authority} />
       )}
       {/* Выше проверки `authority`: окно выгрузки переживает повторное подтверждение сеанса того же владельца. */}
       {role !== "director" && (
@@ -167,8 +167,8 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
           search={locationSearch}
           labels={labels}
           role={role}
-          sort={filters.sort}
-          onSort={(sort) => set({ sort })}
+          sort={filters}
+          onSort={(sort) => set(sort)}
           page={filters.page}
           pageSize={pageSize}
           onPage={(page) => set({ page })}

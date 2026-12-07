@@ -118,6 +118,21 @@ const more = () => document.getElementById("catalogue-more-button") as HTMLButto
 const collapse = () => document.getElementById("catalogue-advanced-collapse") as HTMLElement;
 
 describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
+  // Сверка с прототипом 07.12.2026: «Регион не указан» — вариант фильтра, когда в каталоге есть такие компании.
+  it.each(["operator", "observer"] as const)("offers «Region Unspecified» for the %s's allowed population and sends the reserved value", async (role) => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: { ...OPERATOR, user: { ...OPERATOR.user, role, organizationType: role } } },
+      "GET /api/v1/catalog/search": () => Response.json({ items: [ITEM], total: 1, page: 1, pageSize: 20 } satisfies CatalogPage),
+      "GET /api/v1/dashboard": { body: role === "observer" ? DASHBOARD : { ...DASHBOARD, unknownRegionCount: 2 } },
+      "GET /api/v1/dashboard/overview": req => Response.json({
+        ...DASHBOARD, unknownRegionCount: req.searchParams.get("register") === "published" ? 2 : 0,
+      }),
+    });
+    const { user } = renderRoute("/catalog");
+    await user.click(await screen.findByRole("button", { name: text.region }, { timeout: 4_000 }));
+    await user.click(await screen.findByRole("checkbox", { name: text.regionUnspecified }));
+    await waitFor(() => expect(new URL(searches(api).at(-1)!, window.location.origin).searchParams.get("region")).toBe("none"));
+  });
   it("keeps private activity and the public confirmed count as independent facets", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?work=notes&worksWith=2");
@@ -230,7 +245,7 @@ describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
     expect(toggle.classList.contains("catalogue-switch")).toBe(true);
     expect(toggle.querySelector(".catalogue-switch-thumb")).toBeTruthy();
     // Без параметра в адресе — только активные и устаревшие (прототип: `m.status !== 'unresponsive'`).
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?updateStatus=active,outdated&pageSize=20"]));
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?updateStatus=active,outdated&sort=recommended&pageSize=20"]));
     expect(router.state.location.search).toBe("");
     // Выключенный переключатель — не фильтр: «Сбросить» неактивна, «Ещё фильтры» без счётчика.
     expect(more().getAttribute("data-extra-count")).toBe("0");
@@ -239,21 +254,21 @@ describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
     await waitFor(() => expect(router.state.location.search).toBe("?updateStatus=active,outdated,unresponsive"));
     expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("true");
     // Включённый — вся разрешённая база: без ограничения по актуальности в запросе.
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?pageSize=20"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?sort=recommended&pageSize=20"));
     expect(more().getAttribute("data-extra-count")).toBe("0");
     expect(collapse().hasAttribute("inert")).toBe(true);
 
     await user.click(screen.getByRole("switch", { name: text.inactive }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
     expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("false");
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&pageSize=20"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&sort=recommended&pageSize=20"));
 
     // Старые ссылки: прежнее «выкл» (`active,outdated`) — выключен; набор без unresponsive — выключен, с ним — включён.
     await router.navigate("/catalog?updateStatus=active,outdated");
     await waitFor(() => expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("false"));
     await router.navigate("/catalog?updateStatus=outdated");
     await waitFor(() => expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("false"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=outdated&pageSize=20"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=outdated&sort=recommended&pageSize=20"));
     await router.navigate("/catalog?updateStatus=unresponsive");
     await waitFor(() => expect(screen.getByRole("switch", { name: text.inactive }).getAttribute("aria-checked")).toBe("true"));
   });
@@ -263,7 +278,7 @@ describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
     renderRoute("/catalog?region=KZ-ATY&updateStatus=active,outdated,unresponsive&page=2");
     const toggle = await screen.findByRole("switch", { name: text.inactive });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY&page=2&pageSize=20"]));
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?region=KZ-ATY&sort=recommended&page=2&pageSize=20"]));
   });
 
   it("P2-09: набор актуальности из старой ссылки — чип «Другие условия выборки»; снятие сохраняет положение переключателя", async () => {
@@ -291,7 +306,7 @@ describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
     await waitFor(() => expect(param(router.state.location.search, "verifiedFrom")).toBe("2026-11-12"));
     expect(param(router.state.location.search, "verifiedTo")).toBe("2026-11-12");
     await waitFor(() =>
-      expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?verifiedFrom=2026-11-12&verifiedTo=2026-11-12&updateStatus=active,outdated&pageSize=20"),
+      expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?verifiedFrom=2026-11-12&verifiedTo=2026-11-12&updateStatus=active,outdated&sort=recommended&pageSize=20"),
     );
     // Границы разные (старая ссылка) — поле даты пусто; CAT-01: полей «с» и «по» нет, границы — чипы «Другие условия выборки».
     await router.navigate("/catalog?verifiedFrom=2026-11-01&verifiedTo=2026-11-12");
@@ -462,7 +477,7 @@ describe("чистые функции панели фильтров", () => {
 
   it("сброс расширенных ключей не трогает остальные; сброс шторки не трогает q, sort, page, pageSize", () => {
     expect(Object.keys(EMPTY_ADVANCED).sort()).toEqual(
-      ["tnved", "kpved", "oked", "work", "worksWith", "headcountMin", "headcountMax", "certValidUntil", "certAnyStatus", "unifiedRegister", "verifiedFrom", "verifiedTo", "updateStatus", "adata"].sort(),
+      ["tnved", "kpved", "oked", "work", "worksWith", "headcountMin", "headcountMax", "certValidUntil", "certAnyStatus", "unifiedRegister", "verifiedFrom", "verifiedTo", "updateStatus", "adata", "eondiris"].sort(),
     );
     expect(Object.keys(EMPTY_FILTERS)).not.toEqual(expect.arrayContaining(["q", "sort", "page", "pageSize"]));
     expect(catalogueFilterCount({ ...base, region: ["KZ-ATY"], q: "x", sort: "region" })).toBe(1);
@@ -509,7 +524,7 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     const api = stubCatalog();
     const rendered = renderRoute("/dashboard");
     await rendered.router.navigate(url);
-    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search${new URL(url, "http://x").search}&updateStatus=active,outdated&pageSize=${size}`));
+    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search${new URL(url, "http://x").search}&updateStatus=active,outdated&sort=recommended&pageSize=${size}`));
     return { api, media, ...rendered };
   }
   const openDrawer = async (user: Rendered["user"]) => {
@@ -556,7 +571,7 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     await cancel(user, media);
 
     await waitFor(() => expect(router.state.location.search).toBe("?group=A"));
-    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search?group=A&updateStatus=active,outdated&pageSize=${size}`));
+    await waitFor(() => expect(searches(api).at(-1)).toBe(`/api/v1/catalog/search?group=A&updateStatus=active,outdated&sort=recommended&pageSize=${size}`));
     expect(searchField().value).toBe("");
     // Отложенная запись текста снята: время идёт, адрес и запросы прежние.
     await sleep(DEBOUNCE);
@@ -592,7 +607,7 @@ describe("шторка фильтров на телефоне (NFR-14)", () => {
     await user.click(within(drawer).getByRole("button", { name: en.portal.ui.apply }));
 
     await waitFor(() => expect(router.state.location.search).toBe("?group=A,B&q=ab"), { timeout: 300 });
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?q=ab&group=A,B&updateStatus=active,outdated&pageSize=10"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?q=ab&group=A,B&updateStatus=active,outdated&sort=recommended&pageSize=10"));
     await sleep(DEBOUNCE);
     expect(searches(api).filter((url) => url.includes("q=ab"))).toHaveLength(1);
     expect(writes.pushes()).toEqual([]);
@@ -823,13 +838,13 @@ describe("фильтры каталога: разное (OPR-02, OPR-05, NFR-14)
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?oked=0111&headcountMin=5");
 
-    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?oked=0111&headcountMin=5&updateStatus=active,outdated&pageSize=10"]));
+    await waitFor(() => expect(searches(api)).toEqual(["/api/v1/catalog/search?oked=0111&headcountMin=5&updateStatus=active,outdated&sort=recommended&pageSize=10"]));
     const trigger = await screen.findByRole("button", { name: en.portal.ui.filtersCount.replace("{count}", "2") });
     await user.click(trigger);
     await user.click((await screen.findByRole("dialog")).querySelector<HTMLElement>(".mobile-filter-reset")!);
 
     await waitFor(() => expect(router.state.location.search).toBe(""));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&pageSize=10"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&sort=recommended&pageSize=10"));
   });
 
   it.each([false, true])("таблица — следующий соседний элемент `.catalogue-list-controls` (телефон: %s)", async (phone) => {
@@ -873,7 +888,7 @@ describe("фильтры каталога: разное (OPR-02, OPR-05, NFR-14)
     expect(screen.queryByRole("button", { name: en.catalog.filters.updateStatus })).toBeNull();
     await user.click(screen.getByRole("switch", { name: text.inactive }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
-    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&pageSize=20"));
+    await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&sort=recommended&pageSize=20"));
   });
 
   it("поля ОКЭД, точного сотрудничества и актуальности: подпись не ссылается на нелейбловый элемент", async () => {

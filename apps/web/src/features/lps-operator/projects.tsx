@@ -32,7 +32,7 @@ const columns = ["company", "scopeDescription", "regions", "status", "potential"
 const tableCell = {
   company:"py-3.5 px-4 whitespace-nowrap", scopeDescription:"py-3.5 px-3.5 text-slate-900 font-medium max-w-[250px]",
   regions:"py-3.5 px-3.5 max-w-[260px]",status:"py-3.5 px-3.5 whitespace-nowrap",potential:"py-3.5 px-3.5 whitespace-nowrap",
-  // P2-02: «Срок не определён» / «Мерзімі анықталмаған» and quarter ranges are shown whole — they wrap, never end in «…».
+  // P2-02: «Срок уточняется» / «Мерзімі нақтыланады» and quarter ranges are shown whole — they wrap, never end in «…».
   plannedLaunch:"py-3.5 px-3.5 text-slate-800 font-medium tabular-nums [text-wrap:balance]",lastUpdatedOn:"py-3.5 px-3.5 text-right text-slate-500 tabular-nums whitespace-nowrap text-[12.5px]",
 };
 const pageButtons = ["table", "cards"] as const;
@@ -140,6 +140,7 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
   cards:boolean; mobile:boolean; hideBusinessDate:boolean;
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), locale=useLocale(), format=useFormat();
+  const overviewText=useTranslations("portal.overview");
   const [draft,setDraft]=useState(query.q??"");
   const [previousQuery,setPreviousQuery]=useState(query.q);
   if(previousQuery!==query.q){setPreviousQuery(query.q);setDraft(query.q??"");}
@@ -194,10 +195,11 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
     <ListToolbar id="op04-filter-toolbar" search={field}
       reset={mobile?undefined:{scope:"op04",filtersActive:hasFilters,sortChanged,onReset:reset}}
       end={<>
-        <Choice id="op04-sort-select" value={currentSort.sort} prefix={t("sort")} options={columns.filter(value=>!hideBusinessDate||value!=="lastUpdatedOn").map(value=>({value,label:t(value)}))} onChange={value=>sort(String(value))}/>
+        <Choice id="op04-sort-select" value={currentSort.sort} prefix={t("sort")} options={columns.filter(value=>!hideBusinessDate||value!=="lastUpdatedOn").map(value=>({value,label:t(value==="lastUpdatedOn"?"updated":value==="status"?"stageHeading":value)}))} onChange={value=>sort(String(value))}/>
         {!mobile&&<div className="view-toggle" role="group" aria-label={t("view")}>{pageButtons.map(view=><button key={view} type="button" className="lps-view-btn" aria-pressed={cards===(view==="cards")} onClick={()=>change({view},false)}><Icon name={view==="table"?"table":"squares-four"}/><span>{t(view)}</span></button>)}</div>}
       </>}>
         {filters.map(filter=><Filter key={filter.id} id={`op04-${filter.id}`} label={filter.label} options={filter.options}
+          searchable={filter.id==="type"} searchPlaceholder={overviewText("findTypeOption")} selectAll={mobile?"with-done":true}
           value={(mobile&&facetDraft?facetDraft:query)[filter.key]} onChange={values=>{
             const next=values.map(String);
             if(mobile&&facetDraft)setFacetDraft({...facetDraft,[filter.key]:next});else change({[filter.key]:next});
@@ -243,8 +245,9 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
       const trigger=document.getElementById("project-open-"+row.id)??document.querySelector<HTMLElement>(`[data-card-key="lps:${row.id}"]`);
       if(trigger){trigger.focus({preventScroll:true});open(row.id,trigger);}
     }},
-    ...(row.manufacturerProfileId?[{id:"lps-open-profile",label:actionLabel("companyProfile"),icon:"buildings",onSelect:()=>void navigate("/companies/"+row.manufacturerProfileId)}]:[]),
-    ...(rowActions?.(row.id)??[])
+    // shared-views.js `project-menu`: the role's items (`projectMenuItems`) sit between the details and the company profile.
+    ...(rowActions?.(row.id)??[]),
+    ...(row.manufacturerProfileId?[{id:"lps-open-profile",label:actionLabel("companyProfile"),icon:"buildings",onSelect:()=>void navigate("/companies/"+row.manufacturerProfileId)}]:[])
   ]}/>;
   const sort=(column:string)=>change({sort:column,direction:query.sort===column&&query.direction==="asc"?"desc":"asc"});
   const field=(row:ProjectDisplay,column:typeof columns[number])=>{
@@ -316,7 +319,7 @@ function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:num
  * P0-01 (owner decision 05.12.2026, instead of 30.11.2026): the operator's card is the open projection — no production
  * site, investment, contacts, comment or source workbook; the «Вложения» block names no file it may not open.
  */
-export function ProjectDetails({ row, close, status, audience="operator", internal, actions }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode }) {
+export function ProjectDetails({ row, close, status, audience="operator", internal, actions, attachment }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode; attachment?:ReactNode }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), launch=useLaunchText(), locale=useLocale(), format=useFormat();
   const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ")||"—";
   return <Panel open onClose={close} title={row?.company.name??legacy("details")} kind="lps-detail" eyebrow={t("projectDetail")} icon="factory"
@@ -336,7 +339,7 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
       <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],...(audience==="operator"?[["site",t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
       {internal}
       {audience!=="observer"&&<section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
-        <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><p className="p-4 text-xs text-slate-500">{t("filesUnavailable")}</p></div>
+        <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><div className="p-4 text-xs text-slate-500">{attachment??t("filesUnavailable")}</div></div>
       </section>}
     </div>:<p role="status">{legacy("loading")}</p>)}
   </Panel>;
