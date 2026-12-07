@@ -932,6 +932,13 @@
       "when": 1796011070317,
       "tag": "0132_forecast_live_kpved_names",
       "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1796011071317,
+      "tag": "0133_subscription_eondiris_selection",
+      "breakpoints": true
     }
   ]
 }

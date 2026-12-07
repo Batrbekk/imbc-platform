@@ -41,6 +41,7 @@ export function useAdvancedSummary(filters: CatalogueFilters): string {
     if (filters.verifiedTo) parts.push(line(t("verifiedTo"), format.date(filters.verifiedTo)));
   }
   if (filters.adata) parts.push(line(portal("adata"), portal(filters.adata === "yes" ? "adataYes" : "adataNo")));
+  if (filters.eondiris) parts.push(line(portal("eondiris"), portal(filters.eondiris === "yes" ? "eondirisYes" : "eondirisNo")));
   // P2-09: положение «Показать неактивные» — не дополнительный фильтр; в сводке только набор старой ссылки.
   if (legacyUpdateStatus(filters.updateStatus))
     parts.push(line(t("updateStatus"), filters.updateStatus.map((value) => status(value)).join(", ")));

@@ -19,6 +19,7 @@ const ADVANCED_KEYS = [
   "verifiedTo",
   "updateStatus",
   "adata",
+  "eondiris",
 ] as const satisfies readonly (keyof CatalogueFilters)[];
 
 /** Ключи не про выбор: поиск, сортировка, страница и её размер. */
@@ -79,6 +80,7 @@ export const EMPTY_FILTERS = {
   verifiedTo: "",
   updateStatus: [],
   adata: null,
+  eondiris: null,
   assessment: [],
 } satisfies Record<Exclude<keyof CatalogueFilters, "q" | "sort" | "dir" | "page" | "pageSize">, unknown>;
 

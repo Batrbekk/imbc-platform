@@ -246,6 +246,9 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     if (k === "tier" && ["tier_1", "tier_2", "tier_3"].includes(v)) return cat("tier." + v);
     if (k === "group") return cat("groupValue", { group: v });
     if (k === "adata" && (v === "yes" || v === "no")) return cat(v === "yes" ? "adataYes" : "adataNo");
+    // Подписи грани формы подписки (`subValueLabel` прототипа), а не «Да / Нет».
+    if (k === "eondiris" && (v === "yes" || v === "no")) return cat(v === "yes" ? "eondirisYes" : "eondirisNo");
+    if (k === "surveyed" && (v === "true" || v === "false")) return t(v === "true" ? "surveyDone" : "surveyMissing");
     if (k === "agarStatus" && ["under_assessment", "recommendations_issued", "in_implementation", "ceased"].includes(v)) return t(v);
     if (k === "agar" && ["under_assessment", "recommendations_issued", "in_implementation", "ceased"].includes(v))
       return t("agarChip", { status: t(v) });

@@ -126,6 +126,9 @@ function useExtraConditions(filters: CatalogueFilters, canFilterCooperation: boo
     if (filters.verifiedTo)
       items.push({ id: "verifiedTo", label: chip(filterText("verifiedTo"), format.date(filters.verifiedTo)), clear: { verifiedTo: "" } });
   }
+  // `catalogueExtraConditions` прототипа: «e-Ondiris: Есть данные» / «e-Ondiris: Нет данных».
+  if (filters.eondiris)
+    items.push({ id: "eondiris", label: chip(t("eondiris"), t(filters.eondiris === "yes" ? "eondirisYes" : "eondirisNo")), clear: { eondiris: null } });
   if (filters.certAnyStatus) items.push({ id: "certAnyStatus", label: filterText("certAnyStatus"), clear: { certAnyStatus: null } });
   if (legacyUpdateStatus(filters.updateStatus))
     items.push({

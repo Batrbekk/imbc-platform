@@ -46,7 +46,7 @@ const fieldKeys = [
   "verifiedFrom",
   "verifiedTo",
 ] as const;
-const boolKeys = ["surveyed", "unifiedRegister", "certAnyStatus"] as const;
+const boolKeys = ["unifiedRegister", "certAnyStatus"] as const;
 export function ExportSelectionForm({
   scope,
   me,
@@ -285,8 +285,19 @@ export function ExportSelectionForm({
     });
   }
   function options(
-    key: "region" | "type" | "cert" | "oked" | "group" | "tier" | "updateStatus" | "worksWith" | "work",
+    key: "region" | "type" | "cert" | "oked" | "group" | "tier" | "updateStatus" | "worksWith" | "work" | "surveyed" | "eondiris",
   ) {
+    // `subscriptionFacetOptions` прототипа: «Обследование площадки» — «Проведено» / «Не проведено», «e-Ondiris» — «Есть данные» / «Нет данных».
+    if (key === "surveyed")
+      return [
+        { value: "yes", label: t("surveyDone") },
+        { value: "no", label: t("surveyMissing") },
+      ];
+    if (key === "eondiris")
+      return [
+        { value: "yes", label: cat("eondirisYes") },
+        { value: "no", label: cat("eondirisNo") },
+      ];
     if (key === "work")
       return (["cooperation", "visits", "notes"] as const).map((value) => ({
         value,
@@ -327,6 +338,24 @@ export function ExportSelectionForm({
     }
     return o;
   }
+  /** Два варианта «да / нет» в фильтре прототипа: выбран один — условие, оба или ни одного — без условия. */
+  const pair = (values: readonly string[]) => (values.length === 1 ? values[0] : undefined);
+  type MainFacet = "region" | "group" | "type" | "cert" | "surveyed" | "tier" | "work" | "updateStatus" | "eondiris";
+  const facetValue = (k: MainFacet): readonly (string | number)[] =>
+    k === "tier"
+      ? tierValue
+      : k === "surveyed"
+        ? selection.surveyed === undefined ? [] : [selection.surveyed ? "yes" : "no"]
+        : k === "eondiris"
+          ? selection.eondiris ? [selection.eondiris] : []
+          : (selection[k] ?? []);
+  const setFacet = (k: MainFacet, v: string[]) => {
+    if (k === "tier") setTier(v);
+    else if (k === "group") setGroups(v);
+    else if (k === "surveyed") set("surveyed", pair(v) === undefined ? undefined : pair(v) === "yes");
+    else if (k === "eondiris") set("eondiris", pair(v));
+    else set(k, v);
+  };
   const facets = ["region", "group", "type", "cert", "tier", "updateStatus", "oked", "worksWith", "work"] as const;
   const chips: { key: string; label: string; clear: () => void }[] = [];
   for (const key of facets) {
@@ -352,12 +381,16 @@ export function ExportSelectionForm({
       label: selection.agarStatus ? t("agarChip", { status: t(selection.agarStatus) }) : t("agarAll"),
       clear: () => setAgar(""),
     });
-  for (const key of ["q", ...fieldKeys, ...boolKeys, "productTier3", "adata"] as const) {
+  for (const key of ["q", ...fieldKeys, "surveyed", ...boolKeys, "productTier3", "adata", "eondiris"] as const) {
     const value = selection[key];
     // Tier 3 продукции входит в чип «Уровень: Tier 3»; отдельно показывается только явное «нет».
     if (value === undefined || value === "" || (key === "productTier3" && value === true)) continue;
     const display =
-      typeof value === "boolean"
+      key === "surveyed"
+        ? t(value ? "surveyDone" : "surveyMissing")
+        : key === "eondiris"
+          ? cat(value === "yes" ? "eondirisYes" : "eondirisNo")
+          : typeof value === "boolean"
         ? t(value ? "yes" : "no")
         : typeof value === "number"
           ? fmt.number(value)
@@ -481,7 +514,9 @@ export function ExportSelectionForm({
               />
             </label>
             <div id={prefix + "-draft-facets"} className="subscription-draft-grid">
-              {(["region", "group", "type", "cert", "tier", "updateStatus"] as const).map((k) => (
+              {/* `subKeys` прототипа: регион, группа, вид, сертификат, обследование, Tier, работа с компанией, актуальность,
+                  e-Ondiris, AGAR. Условия — ключи общего фильтра каталога (`catalogFilterSchema`), те же, что у поиска. */}
+              {(["region", "group", "type", "cert", "surveyed", "tier", "work", "updateStatus", "eondiris"] as const).map((k) => (
                 <div key={k} className="subscription-draft-facet">
                   <span id={prefix+"-label-"+k} className="subscription-draft-label block text-[13px] font-medium text-slate-800 mb-1.5">
                     {t(k)}
@@ -494,8 +529,8 @@ export function ExportSelectionForm({
                     query={k === "type" ? type.query : undefined}
                     status={k === "type" ? type.status : undefined}
                     options={options(k)}
-                    value={k === "tier" ? tierValue : (selection[k] ?? [])}
-                    onChange={(v) => (k === "tier" ? setTier(v as string[]) : k === "group" ? setGroups(v.map(String)) : set(k, v))}
+                    value={[...facetValue(k)]}
+                    onChange={(v) => setFacet(k, v.map(String))}
                   />
                 </div>
               ))}
@@ -571,7 +606,7 @@ export function ExportSelectionForm({
                     />
                   </div>
                 ))}
-                {(["worksWith", "oked", "work"] as const).map((k) => (
+                {(["worksWith", "oked"] as const).map((k) => (
                   <div key={k} className="subscription-draft-facet min-w-0">
                     <span className={labelCss}>{t(k)}</span>
                     <Filter

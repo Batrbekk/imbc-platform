@@ -133,3 +133,42 @@ describe("P1-07 — a subscription keeps the whole catalogue search", () => {
     expect(adata.textContent).toBe(cat.adataAny);
   });
 });
+
+// Сверка с прототипом 07.12.2026 (OPR-03, OPR-15): `subKeys` прототипа — «Обследование площадки», «Работа с компанией» и
+// «e-Ondiris» среди основных граней формы подписки, в том же порядке; условия — ключи общего фильтра каталога.
+describe("subscription form offers the prototype facets survey, company activity and e-Ondiris", () => {
+  it("shows them in the main grid in the prototype order and saves surveyed and eondiris", async () => {
+    const previews: Record<string, unknown>[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/dashboard/overview": { body: overview },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      "POST /api/v1/catalog/exports/preview": (_url, init) => {
+        previews.push(JSON.parse(String(init?.body)));
+        return Response.json({ contractVersion: 2, profileCount: 0, rowCount: 0, snapshotTime: now, selectionBasis: "visible_verified_products" });
+      },
+    });
+    const { user } = renderRoute("/catalog", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: cat.subscribe }, { timeout: 5000 }));
+    const dialog = await screen.findByRole("dialog", { name: portal.create });
+    await waitFor(() => expect(document.getElementById("subscription-agar")).toBeTruthy());
+    const labels = Array.from(document.querySelectorAll("#subscription-draft-facets .subscription-draft-label"), (n) => n.textContent);
+    expect(labels).toEqual([portal.region, portal.group, portal.type, portal.cert, portal.surveyed, portal.tier, portal.work,
+      portal.updateStatus, portal.eondiris, portal.agar]);
+    const facets = within(document.getElementById("subscription-draft-facets")!);
+    await user.click(facets.getByRole("button", { name: portal.surveyed }));
+    await user.click(await screen.findByRole("checkbox", { name: portal.surveyDone }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await user.click(facets.getByRole("button", { name: portal.eondiris }));
+    await user.click(await screen.findByRole("checkbox", { name: cat.eondirisYes }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() => expect(previews.at(-1)).toEqual({ surveyed: true, eondiris: "yes", ...ACTIVE, sort: "name" }));
+    expect(within(dialog).getByRole("button", { name: chip(portal.surveyed, portal.surveyDone) })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: chip(portal.eondiris, cat.eondirisYes) })).toBeTruthy();
+    // Both values of a yes/no facet mean no condition, as in the prototype filter.
+    await user.click(document.querySelector<HTMLElement>('[data-fa="filter"][data-fv="subscription-eondiris"]')!);
+    await user.click(await screen.findByRole("checkbox", { name: cat.eondirisNo }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() => expect(previews.at(-1)).toEqual({ surveyed: true, ...ACTIVE, sort: "name" }));
+  });
+});

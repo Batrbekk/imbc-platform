@@ -276,6 +276,9 @@ export class CatalogService {
       );
     }
     if (f.unifiedRegister !== undefined) where.push(eq(t.unifiedRegister, f.unifiedRegister));
+    // «e-Ondiris» прототипа (OPR-03, OPR-15): отметка реестра e-Ondiris видимого профиля — то же значение, что у плашки
+    // «Данные e-Ondiris» и в выгрузке; во внутреннем реестре — текущая анкета (`catalogInternalCte`).
+    if (f.eondiris) where.push(eq(t.unifiedRegister, f.eondiris === 'yes'));
     // P2-09: «Показать неактивные» выключен — `active,outdated`. Профиль без статуса обновления (ещё не опубликован, виден
     // только ролям IMBC во внутреннем реестре) не неактивен: как в публичной проекции (`currentUpdate`), он считается active.
     if (f.updateStatus?.length) where.push(inArray(sql`${mode==='public'?currentUpdate():mode==='internal'?sql`coalesce(${t.updateStatus},'active')`:t.updateStatus}`, f.updateStatus));

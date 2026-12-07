@@ -462,7 +462,7 @@ describe("чистые функции панели фильтров", () => {
 
   it("сброс расширенных ключей не трогает остальные; сброс шторки не трогает q, sort, page, pageSize", () => {
     expect(Object.keys(EMPTY_ADVANCED).sort()).toEqual(
-      ["tnved", "kpved", "oked", "work", "worksWith", "headcountMin", "headcountMax", "certValidUntil", "certAnyStatus", "unifiedRegister", "verifiedFrom", "verifiedTo", "updateStatus", "adata"].sort(),
+      ["tnved", "kpved", "oked", "work", "worksWith", "headcountMin", "headcountMax", "certValidUntil", "certAnyStatus", "unifiedRegister", "verifiedFrom", "verifiedTo", "updateStatus", "adata", "eondiris"].sort(),
     );
     expect(Object.keys(EMPTY_FILTERS)).not.toEqual(expect.arrayContaining(["q", "sort", "page", "pageSize"]));
     expect(catalogueFilterCount({ ...base, region: ["KZ-ATY"], q: "x", sort: "region" })).toBe(1);

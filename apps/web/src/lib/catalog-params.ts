@@ -47,6 +47,8 @@ export const catalogParsers = {
   updateStatus: parseAsArrayOf(parseAsStringLiteral(UPDATE_STATUSES)).withDefault([]),
   // «Проверка Adata» прототипа (`catalogueAdata`): есть ли опубликованный отчёт DD; решение владельца 30.11.2026 (delta v1.4).
   adata: parseAsStringLiteral(["yes", "no"] as const),
+  // «e-Ondiris» прототипа (`catalogueExtraConditions`): поля в панели нет, условие из подписки видно чипом «Другие условия выборки».
+  eondiris: parseAsStringLiteral(["yes", "no"] as const),
   // «Оценка IMBC» (B12 от 03.12.2026): диапазон оценки из «Обзора»; отбирать по нему могут только роли IMBC (сервер — 403).
   assessment: parseAsArrayOf(parseAsStringLiteral(IMBC_ASSESSMENT_BAND_KEYS)).withDefault([]),
   // OP-02: «Рекомендуемые» по умолчанию, как в прототипе; в адрес умолчание не пишется, в API уходит всегда
