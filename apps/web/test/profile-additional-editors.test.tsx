@@ -185,7 +185,7 @@ describe("additional profile editors", () => {
     const row={identityId:second,group:"product",certificateTypeId:id,customTypeName:null,notHeld:false,number:"QA-1",issuingBody:null,issuedOn:null,expiresOn:null,fileId:uuid(503)};
     const p1=uuid(601),p2=uuid(602),rev=uuid(603);
     const api=sectionApi("certificates",{editable:{certificates:[row]},certificates:[{identityId:second,certificateType:type,status:"uploaded",file:null}],requiredTypes:[],requirementSource:"current"},{
-      "GET /api/v1/profiles/own/sections/certificates/choices":{body:{requiredTypes:[],productLinks:[{certificateIdentityId:second,productIdentityId:p1,nameEn:"Valve one",nameRu:null}],
+      "GET /api/v1/profiles/own/sections/certificates/choices?productChoices=1":{body:{requiredTypes:[],productLinks:[{certificateIdentityId:second,productIdentityId:p1,nameEn:"Valve one",nameRu:null}],
         productChoices:{revisionId:rev,editVersion:9,items:[{identityId:p1,nameEn:"Valve one",nameRu:null},{identityId:p2,nameEn:"Valve two",nameRu:null}]}}},
       "GET /api/v1/dictionaries/certificate_type/choices":{body:{...choices,total:1,items:[{id,code:"ASME",name:"ASME",parentCode:null}]}},
     });
