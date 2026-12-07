@@ -33,7 +33,7 @@ export function useFieldMessage(code: string | undefined) {
     "product_source_locked", "product_in_use", "certificate_invalid", "product_invalid",
     "commodity_type_ungrouped",
     // SYS-06 (A-17, A-18, A-31): пустая запись и обязательные поля окна записи — точная причина под полем.
-    "empty_entry", "contact_name_required", "contact_method_required", "site_region_required", "site_location_required",
+    "empty_entry", "field_required", "contact_name_required", "contact_method_required", "site_region_required", "site_location_required",
     "product_name_ru_required", "product_name_en_required", "equipment_name_required",
     // Решение владельца 06.12.2026: «Производство» обязательно — хотя бы одна фотография (MAN-41).
     "production_photo_required",

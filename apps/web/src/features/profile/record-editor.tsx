@@ -23,7 +23,7 @@ export type RecordListActions<T> = {
   files: Record<string, ProfileFile>;
   hasErrors: (item: Member<T>) => boolean;
 };
-type Mode = "view" | "edit" | "add" | "remove";
+type Mode = "view" | "edit" | "add" | "remove" | "blocked";
 type Active<T> = Member<T> & { mode: Mode; original: T };
 export function RecordEditor<T>({
   title,
@@ -31,6 +31,9 @@ export function RecordEditor<T>({
   empty,
   addLabel,
   editLabel,
+  editTitle,
+  viewable = true,
+  removeBlocked,
   members,
   path,
   columns,
@@ -39,7 +42,6 @@ export function RecordEditor<T>({
   create,
   commit,
   remove,
-  move,
   count,
   disabled,
   errors,
@@ -62,7 +64,17 @@ export function RecordEditor<T>({
   hint?: string;
   empty: string;
   addLabel?: string;
-  editLabel?:string;
+  /** Пункт меню строки «Редактировать» (`t('edit')`), например «Связать площадку и сертификаты» у строки реестра. */
+  editLabel?: string;
+  /** Заголовок окна правки (`editTitle.*` прототипа, PP:745); иначе — название строки. */
+  editTitle?: string | ((row: T) => string);
+  /** В меню строки есть «Просмотреть» (PP:1087: у площадок его нет — только «Редактировать» и «Удалить»). */
+  viewable?: boolean;
+  /**
+   * PP:807 `confirmDelete`: строку удалить нельзя (площадка указана у продукции) — вместо подтверждения окно с
+   * причиной и одной кнопкой «Закрыть».
+   */
+  removeBlocked?: (row: T) => { title: string; detail: string } | null;
   members: Member<T>[];
   path: string;
   columns: string[];
@@ -73,7 +85,6 @@ export function RecordEditor<T>({
   create?: () => T;
   commit: (id: string, row: T, isNew: boolean) => void;
   remove?: (id: string) => void;
-  move?: (from: number, to: number) => void;
   count: number;
   disabled: boolean;
   errors: SectionFieldErrors;
@@ -107,7 +118,6 @@ export function RecordEditor<T>({
   cardId?: string;
 }) {
   const w = useTranslations("manufacturerProfileWorkspace"),
-    t = useTranslations("profileEditor"),
     ui = useTranslations("portal.ui"),
     small = useSmallScreen();
   const fieldId = useProfileFieldId(),
@@ -150,6 +160,10 @@ export function RecordEditor<T>({
     setActive(null);
     setLocal({});
   }
+  const blocked = active?.mode === "blocked" ? removeBlocked?.(active.original) : null;
+  function askRemove(item: Member<T>) {
+    show(removeBlocked?.(item.row) ? "blocked" : "remove", item);
+  }
   function apply() {
     if (!active || !editing || uploadIds.size) return;
     const nextErrors = validate(active.row, active.index);
@@ -182,46 +196,19 @@ export function RecordEditor<T>({
     document.addEventListener("click", click);
     return () => document.removeEventListener("click", click);
   });
+  // PP:1084 `manufacturer-profile-row-menu`: «Просмотреть», «Редактировать», «Удалить» — без перестановки строк.
   const menu = (item: Member<T>) => (
     <RowMenu
       name={describe(item.row, item.index)}
       fa="manufacturer-profile-row-menu"
       fv={item.id}
       items={[
-        { id: "view", icon: "eye", label: w("rowView"), onSelect: () => show("view", item) },
+        ...(viewable ? [{ id: "view", icon: "eye", label: w("rowView"), onSelect: () => show("view", item) }] : []),
         ...(!disabled
           ? [
-              { id: "edit", icon: "pencil-simple", label: editLabel??w("rowEdit"), onSelect: () => show("edit", item) },
-              ...(move && members.indexOf(item) > 0
-                ? [
-                    {
-                      id: "up",
-                      icon: "arrow-up",
-                      label: t("moveUp"),
-                      onSelect: () => move(item.index, members[members.indexOf(item) - 1]!.index),
-                    },
-                  ]
-                : []),
-              ...(move && members.indexOf(item) < members.length - 1
-                ? [
-                    {
-                      id: "down",
-                      icon: "arrow-down",
-                      label: t("moveDown"),
-                      onSelect: () => move(item.index, members[members.indexOf(item) + 1]!.index),
-                    },
-                  ]
-                : []),
+              { id: "edit", icon: "pencil-simple", label: editLabel ?? w("rowEdit"), onSelect: () => show("edit", item) },
               ...(remove
-                ? [
-                    {
-                      id: "remove",
-                      icon: "trash",
-                      label: t("remove"),
-                      danger: true,
-                      onSelect: () => show("remove", item),
-                    },
-                  ]
+                ? [{ id: "remove", icon: "trash", label: w("rowDelete"), danger: true, onSelect: () => askRemove(item) }]
                 : []),
             ]
           : []),
@@ -261,7 +248,7 @@ export function RecordEditor<T>({
           list(members, {
             view: (item) => show("view", item),
             edit: (item) => show(disabled ? "view" : "edit", item),
-            remove: (item) => show("remove", item),
+            remove: askRemove,
             files,
             hasErrors: (item) => issues(item.index),
           })
@@ -326,14 +313,45 @@ export function RecordEditor<T>({
       {active && (
         <Panel
           open
-          title={active.mode === "add" ? (addLabel ?? title) : describe(active.original, active.index)}
-          kind={wide && active.mode !== "remove" ? "manufacturer-product-form" : "manufacturer-profile-row"}
-          icon={active.mode === "remove" ? "trash" : (icon ?? "note-pencil")}
+          title={
+            active.mode === "blocked"
+              ? (blocked?.title ?? "")
+              : active.mode === "remove"
+                ? w("deleteTitle")
+                : active.mode === "add"
+                  ? (addLabel ?? title)
+                  : active.mode === "edit" && editTitle
+                    ? typeof editTitle === "function"
+                      ? editTitle(active.original)
+                      : editTitle
+                    : describe(active.original, active.index)
+          }
+          // PP:807: подтверждение удаления и отказ — окно `F.panel(..., { alert })` без своего вида (640 px).
+          kind={
+            active.mode === "remove" || active.mode === "blocked"
+              ? undefined
+              : wide
+                ? "manufacturer-product-form"
+                : "manufacturer-profile-row"
+          }
+          alert={active.mode === "remove" || active.mode === "blocked"}
+          icon={
+            active.mode === "blocked"
+              ? "warning"
+              : active.mode === "remove"
+                ? "trash"
+                : active.mode === "edit"
+                  ? "pencil-simple"
+                  : (icon ?? "note-pencil")
+          }
           dirty={editing && (uploadIds.size > 0 || JSON.stringify(active.original) !== JSON.stringify(active.row))}
           onClose={close}
           footer={
             <>
-              <Button label={active.mode === "view" ? ui("close") : ui("cancel")} data-fa="panel-close" />
+              <Button
+                label={active.mode === "view" || active.mode === "blocked" ? ui("close") : ui("cancel")}
+                data-fa="panel-close"
+              />
               {editing && (
                 <Button primary type="submit" form={id + "-form"} disabled={uploadIds.size > 0} label={w("rowApply")} />
               )}
@@ -341,7 +359,7 @@ export function RecordEditor<T>({
                 <Button
                   danger
                   icon="trash"
-                  label={t("remove")}
+                  label={w("rowDelete")}
                   onClick={() => {
                     remove(active.id);
                     close();
@@ -351,8 +369,10 @@ export function RecordEditor<T>({
             </>
           }
         >
-          {active.mode === "remove" ? (
-            <p>{w("removeRecord", { name: describe(active.original, active.index) })}</p>
+          {active.mode === "blocked" ? (
+            <p className="text-sm text-slate-600">{blocked?.detail}</p>
+          ) : active.mode === "remove" ? (
+            <p className="text-sm text-slate-600">{w("deleteDetail", { name: describe(active.original, active.index) })}</p>
           ) : (
             <ProfileUploadActivity value={reportUpload}>
               <ProfileEntryFiles value={{ files, added: remember }}>

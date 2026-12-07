@@ -21,7 +21,7 @@ import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { ProfileAttachments } from "./attachments";
 import { commodityTypeErrors, commodityTypeLabel } from "./commodity-label";
-import { useProfileFieldId, moveRow, requiredErrors, siteLocation } from "./form-data";
+import { useProfileFieldId, requiredErrors, siteLocation } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError, ProfileTextField } from "./form-fields";
 import { ProfileReferenceList, ProfileReferencePicker } from "./reference-picker";
 import { useProfileChange } from "./use-profile-change";
@@ -422,7 +422,9 @@ export function ProductsForm({
             // MFR-01 (wave 2): короткие заголовки таблицы из словаря прототипа (`field.siteShort`, `field.tnved`, `field.capacityShort`).
             columns={[t("productName"), view("site"), view("tnved"), view("capacity")]}
             columnWidths={[29, 26, 17, 18, 10]}
-            editLabel={kind==="registry"?t("link"):undefined}
+            // PP:1089, PP:745: у строки e-Ondiris — «Связать площадку и сертификаты» (пункт меню и заголовок окна).
+            editLabel={kind === "registry" ? t("linkProduct") : undefined}
+            editTitle={kind === "registry" ? t("linkProduct") : t("editProduct")}
             describe={title}
             cells={(row, index) => {
               const stored = storedById.get(row.identityId),
@@ -447,11 +449,6 @@ export function ProductsForm({
             remove={
               kind === "manual"
                 ? (id) => update((cur) => ({ ...cur, products: cur.products.filter((it) => it.identityId !== id) }))
-                : undefined
-            }
-            move={
-              kind === "manual"
-                ? (from, to) => update((cur) => ({ ...cur, products: moveRow(cur.products, from, to) }))
                 : undefined
             }
             validate={(row, index) => {

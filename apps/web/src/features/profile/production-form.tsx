@@ -22,7 +22,7 @@ import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { ProductionGallery } from "./production-gallery";
 import { ProfileAttachments } from "./attachments";
-import { useProfileFieldId, moveRow, requiredErrors } from "./form-data";
+import { useProfileFieldId, requiredErrors } from "./form-data";
 import { ProfileChoiceField, ProfileGroupError, ProfileTextField } from "./form-fields";
 import { ProfileReferenceList, ProfileReferencePicker } from "./reference-picker";
 import { useProfileChange } from "./use-profile-change";
@@ -314,7 +314,7 @@ export function ProductionForm({
           remove={(id) =>
             update((current) => ({ ...current, equipment: current.equipment.filter((item) => key(item) !== id) }))
           }
-          move={(from, to) => update((current) => ({ ...current, equipment: moveRow(current.equipment, from, to) }))}
+          editTitle={t("editEquipment")}
           fileIds={(row) => (row.photoId ? [row.photoId] : [])}
           savedFileIds={photos.map((photo) => photo.fileId)}
           validate={(row, index) => {
