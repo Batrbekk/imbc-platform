@@ -190,10 +190,12 @@ describe("рамка экранов входа по утверждённому �
       );
       const panel = screen.getByRole("complementary", { name: messages.authPanel.loginTitle });
       expect(panel.querySelector("h2")?.textContent).toBe(messages.authPanel.loginTitle);
-      expect(Array.from(panel.querySelectorAll(".auth-panel-points li"), (li) => li.textContent)).toEqual([
-        messages.authPanel.loginPoint1,
-        messages.authPanel.loginPoint2,
-        messages.authPanel.loginPoint3,
+      expect(Array.from(panel.querySelectorAll("dl > div"), (item) => [
+        item.querySelector("dt")?.textContent, item.querySelector("dd")?.textContent,
+      ])).toEqual([
+        [messages.authPanel.companies, "900+"],
+        [messages.authPanel.specifications, "20"],
+        [messages.authPanel.projects, "27"],
       ]);
       expect(panel.querySelector(".auth-panel-foot")?.textContent).toBe("© 2026 IMBCimbc.kz");
         expect(panel.querySelector(".auth-panel-foot .auth-panel-site")?.textContent).toBe("imbc.kz");

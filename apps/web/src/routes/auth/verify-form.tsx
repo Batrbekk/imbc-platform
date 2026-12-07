@@ -1,15 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { SessionStatus } from "@/components/auth/session-status";
+import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/components/ui/input-otp";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { signInDestination } from "@/lib/auth-navigation";
 import { authDestination, meKey, useMe, type Me } from "@/lib/session";
 import { useCooldown } from "@/lib/use-cooldown";
-import { AuthField } from "@/portal/auth/auth-field";
 import { AuthSubmit } from "@/portal/auth/auth-parts";
 import { Icon } from "@/portal/ui/icon";
 
@@ -113,8 +114,8 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
       ? t(developmentCode ? "developmentTooSoon" : "tooSoon")
       : t(developmentCode ? "developmentSendError" : "sendError");
 
-  // Разметка — по образцу `reset`/`invite` прототипа (в нём шага с кодом нет): запись с адресом, форма с полем и
-  // кнопкой, вторичное действие. Один 6-значный ввод вместо сегментов `input-otp`: в дизайне сегментов нет.
+  const canVerify = code.length === 6 && !verify.isPending && !awaitingCode
+    && errorCode !== "otp_locked" && errorCode !== "otp_expired";
   return (
     <>
       <div className="auth-record" aria-live="polite">
@@ -155,23 +156,43 @@ export function VerifyForm({ returnTo }: { returnTo: string }) {
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (code.length === 6 && !verify.isPending && !awaitingCode) verify.mutate();
+          if (canVerify) verify.mutate();
         }}
       >
-        <AuthField
-          name="code"
-          label={t("codeLabel")}
-          autoComplete="one-time-code"
-          value={code}
-          onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-          error={verify.isError ? verifyMessage : undefined}
-          hint={t("expiryHint")}
-          inputProps={{ inputMode: "numeric", maxLength: 6, pattern: "[0-9]*", autoFocus: true }}
-        />
+        <div className="form-field auth-field">
+          <div className="auth-field-caption"><label htmlFor="auth-code">{t("codeLabel")}</label></div>
+          <InputOTP
+            id="auth-code"
+            name="code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            required
+            maxLength={6}
+            pattern={REGEXP_ONLY_DIGITS}
+            pasteTransformer={(text) => text.replace(/[\s-]/g, "")}
+            value={code}
+            onChange={setCode}
+            aria-describedby="auth-code-hint auth-code-error"
+            aria-invalid={verify.isError || undefined}
+            containerClassName="auth-code-slots"
+          >
+            <InputOTPGroup aria-hidden="true">
+              {[0, 1, 2].map((index) => <InputOTPSlot key={index} index={index} />)}
+            </InputOTPGroup>
+            <InputOTPSeparator aria-hidden="true" />
+            <InputOTPGroup aria-hidden="true">
+              {[3, 4, 5].map((index) => <InputOTPSlot key={index} index={index} />)}
+            </InputOTPGroup>
+          </InputOTP>
+          <div className="auth-strength" id="auth-code-hint"><span>{t("expiryHint")}</span></div>
+          <p className="auth-error" id="auth-code-error" role="alert">{verify.isError && verifyMessage}</p>
+        </div>
         <AuthSubmit
           label={t("button")}
           pending={verify.isPending}
-          disabled={code.length !== 6 || awaitingCode || errorCode === "otp_locked" || errorCode === "otp_expired"}
+          disabled={!canVerify}
         />
       </form>
       <button

@@ -64,15 +64,8 @@ function brandCaption(logoAlt: string) {
   return logoAlt.replace(/^IMBC\s*[—–-]\s*/, "");
 }
 
-const POINTS = [
-  ["seal-check", "panelPoint1"],
-  ["factory", "panelPoint2"],
-  ["chart-line-up", "panelPoint3"],
-] as const;
-
 /**
- * Левая панель (видна от 1024 px) — AuthPanel приложения в варианте входа: логотип с подписью, назначение
- * платформы в трёх тезисах, «© 2026 IMBC». Заголовок — h2: единственный h1 страницы стоит у формы.
+ * Левая панель (видна от 1024 px) — AuthPanel приложения в варианте входа: логотип с подписью, статичные показатели IMBC, «© 2026 IMBC». Заголовок — h2: единственный h1 страницы стоит у формы.
  */
 export function AuthPanel({ t }: { t: Copy }) {
   const logoAlt = t.logoAlt;
@@ -88,16 +81,22 @@ export function AuthPanel({ t }: { t: Copy }) {
             {brandCaption(logoAlt)}
           </p>
         </div>
-        <div className="auth-panel-body">
+        <div className="auth-panel-body auth-panel-numbers">
           <h2 id="auth-panel-title">{t.panelTitle}</h2>
-          <ul className="auth-panel-points">
-            {POINTS.map(([icon, key]) => (
-              <li key={key}>
-                <Icon name={icon} />
-                <span>{t[key]}</span>
-              </li>
-            ))}
-          </ul>
+          <dl className="auth-panel-stats">
+            <div>
+              <dt>{t.companies}</dt>
+              <dd>900+</dd>
+            </div>
+            <div>
+              <dt>{t.specifications}</dt>
+              <dd>20</dd>
+            </div>
+            <div>
+              <dt>{t.projects}</dt>
+              <dd>27</dd>
+            </div>
+          </dl>
         </div>
         {/* Wave 2 дизайнера 04.12.2026 (Auth): домен IMBC рядом с «© 2026 IMBC» — текстом, без внешней ссылки: на страницах
             входа внешних адресов нет (scripts/identity-theme-styles.test.mjs). */}

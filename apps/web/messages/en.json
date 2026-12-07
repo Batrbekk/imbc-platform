@@ -2121,10 +2121,10 @@
     "footer": "IMBC · Connecting with manufacturers"
   },
   "authPanel": {
-    "loginTitle": "Kazakhstan’s unified platform for oil and gas machine building",
-    "loginPoint1": "Registry of verified Kazakhstani manufacturers",
-    "loginPoint2": "Demand forecasts and programs from major operators (NCOC, TCO, KPO)",
-    "loginPoint3": "Technical site assessments and the AGAR development program",
+    "loginTitle": "IMBC in numbers",
+    "companies": "Companies in the register",
+    "specifications": "Summarized technical specifications",
+    "projects": "Localization cases developed",
     "registerTitle": "Get your manufacturing company on the platform",
     "step1Title": "Apply with a BIN",
     "step1Text": "Provide your BIN, phone number and work email address",

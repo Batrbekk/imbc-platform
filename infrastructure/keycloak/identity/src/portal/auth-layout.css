@@ -306,37 +306,73 @@ body[data-auth] {
   letter-spacing: -0.01em;
   color: var(--auth-panel-text);
 }
-.auth-panel-points,
 .auth-panel-steps {
   display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.auth-panel-points {
-  gap: var(--space-5);
+.auth-panel-numbers {
+  position: relative;
+  isolation: isolate;
+  gap: 24px;
 }
-.auth-panel-points li {
+/* Quiet drafting circles behind the main figure, as in the IMBC reference. */
+.auth-panel-numbers::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  right: -28px;
+  top: -36px;
+  width: 156px;
+  height: 156px;
+  pointer-events: none;
+  background: radial-gradient(circle, transparent 48%, rgb(142 192 218 / 0.13) 49%, transparent 50%,
+    transparent 66%, rgb(142 192 218 / 0.14) 67%, transparent 68%);
+}
+.auth-panel-numbers h2 {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.auth-panel-stats {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 24px;
+  margin: 0;
+}
+.auth-panel-stats > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.auth-panel-stats > div:first-child {
+  grid-column: 1 / -1;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--auth-panel-line);
+}
+.auth-panel-stats dd {
+  order: -1;
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.auth-panel-stats > div:first-child dd {
+  font-size: clamp(72px, 7vw, 96px);
+  letter-spacing: -0.055em;
+}
+.auth-panel-stats dt {
   color: var(--auth-panel-soft);
   font-size: 15px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
-.auth-panel-points li > .ph {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--auth-panel-line);
-  border-radius: var(--radius-control);
+.auth-panel-stats > div:first-child dt {
   color: var(--auth-panel-text);
   font-size: 18px;
-}
-.auth-panel-points li > span {
-  padding-top: var(--space-tight);
 }
 .auth-panel-steps li {
   position: relative;

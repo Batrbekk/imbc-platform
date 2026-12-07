@@ -83,10 +83,10 @@ const ru = {
   infoTitle: "Проверьте почту",
   // Логотип и левая панель экранов входа (common.logoAlt, authPanel.* приложения).
   logoAlt: "IMBC — Международный центр развития нефтегазового машиностроения",
-  panelTitle: "Единая платформа нефтегазового машиностроения Казахстана",
-  panelPoint1: "Реестр верифицированных отечественных производителей",
-  panelPoint2: "Прогнозы спроса и программы крупных операторов (NCOC, TCO, KPO)",
-  panelPoint3: "Техническая оценка площадок и программа развития AGAR",
+  panelTitle: "IMBC в цифрах",
+  companies: "Компаний в реестре",
+  specifications: "Сводных технических спецификаций",
+  projects: "Проработанных проектов по локализации",
 };
 export type Copy = typeof ru;
 
@@ -165,10 +165,10 @@ const kk: Copy = {
   infoTitle: "Поштаңызды тексеріңіз",
   // Логотип и левая панель экранов входа (common.logoAlt, authPanel.* приложения).
   logoAlt: "IMBC — Мұнай-газ машина жасауды дамытудың халықаралық орталығы",
-  panelTitle: "Қазақстанның мұнай-газ машина жасау саласына арналған бірыңғай платформа",
-  panelPoint1: "Тексерілген отандық өндірушілер тізілімі",
-  panelPoint2: "Сұраныс болжамдары және ірі операторлардың бағдарламалары (NCOC, TCO, KPO)",
-  panelPoint3: "Өндіріс алаңдарын техникалық бағалау және AGAR дамыту бағдарламасы",
+  panelTitle: "IMBC сандармен",
+  companies: "Тізілімдегі компания",
+  specifications: "Жиынтық техникалық сипаттама",
+  projects: "Пысықталған жергіліктендіру жобасы",
 };
 
 const en: Copy = {
@@ -246,10 +246,10 @@ const en: Copy = {
   infoTitle: "Check your email",
   // Логотип и левая панель экранов входа (common.logoAlt, authPanel.* приложения).
   logoAlt: "IMBC — International Machine Building Center",
-  panelTitle: "Kazakhstan’s unified platform for oil and gas machine building",
-  panelPoint1: "Registry of verified Kazakhstani manufacturers",
-  panelPoint2: "Demand forecasts and programs from major operators (NCOC, TCO, KPO)",
-  panelPoint3: "Technical site assessments and the AGAR development program",
+  panelTitle: "IMBC in numbers",
+  companies: "Companies in the register",
+  specifications: "Summarized technical specifications",
+  projects: "Localization cases developed",
 };
 
 export const copy: Record<Locale, Copy> = { ru, kk, en };

@@ -182,16 +182,12 @@ describe("рамка экранов входа", () => {
     expect(app).toContain('<aside className="auth-panel" aria-labelledby="auth-panel-title"><div className="auth-panel-inner"><div className="auth-panel-brand">');
     expect(app).toContain('<span className="auth-panel-logo" role="img" aria-label={…}><BrandMark /><BrandWordmark /></span>');
     expect(app).toContain('<p className="auth-panel-caption" aria-hidden="true">{text}</p>');
-    expect(app).toContain('<h2 id="auth-panel-title">{text}</h2><ul className="auth-panel-points">');
+    expect(app).toContain('<h2 id="auth-panel-title">{text}</h2><dl className="auth-panel-stats">');
     // Wave 2 дизайнера 04.12.2026: сайт imbc.kz рядом с «© 2026 IMBC».
     expect(app).toContain(
       '<p className="auth-panel-foot"><span>© 2026 IMBC</span><span className="auth-panel-site">imbc.kz</span></p></div></aside>',
     );
     expect(panelMarkup(themeFrame)).toBe(app);
-    // Значки тезисов и подпись под логотипом — те же.
-    const icons = (source: string) => [...source.matchAll(/\["([\w-]+)", "(?:loginPoint|panelPoint)\d"\]/g)].map((m) => m[1]);
-    expect(icons(themeFrame)).toEqual(icons(appPanel));
-    expect(icons(appPanel)).toEqual(["seal-check", "factory", "chart-line-up"]);
     const caption = (source: string) => /function brandCaption[\s\S]*?\n\}/.exec(source)?.[0].replace(/\s+/g, " ");
     expect(caption(themeFrame)).toBe(caption(appPanel));
     expect(brandCode(themeBrand)).toBe(brandCode(appBrand));
@@ -244,11 +240,11 @@ describe("рамка экранов входа", () => {
       expect(theme.platform, locale).toBe(messages.common.appName);
       // Логотип и панель входа (NFR-15): название — common.logoAlt, тексты — authPanel.* приложения.
       expect(theme.logoAlt, locale).toBe(messages.common.logoAlt);
-      expect([theme.panelTitle, theme.panelPoint1, theme.panelPoint2, theme.panelPoint3], locale).toEqual([
+      expect([theme.panelTitle, theme.companies, theme.specifications, theme.projects], locale).toEqual([
         messages.authPanel.loginTitle,
-        messages.authPanel.loginPoint1,
-        messages.authPanel.loginPoint2,
-        messages.authPanel.loginPoint3,
+        messages.authPanel.companies,
+        messages.authPanel.specifications,
+        messages.authPanel.projects,
       ]);
       expect(Object.fromEntries(SHARED_KEYS.map((key) => [key, theme[key]])), locale).toEqual(
         Object.fromEntries(SHARED_KEYS.map((key) => [key, auth[key]])),

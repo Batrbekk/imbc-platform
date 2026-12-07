@@ -944,3 +944,26 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 @media (max-width: 768px) {
   .adata-overview-grid:not([data-index]) .adata-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Email verification: keep the native OTP input over just its six visible slots, also on phones. */
+.auth-code-slots {
+  width: fit-content;
+  max-width: 100%;
+  gap: 6px;
+}
+.auth-code-slots [data-slot='input-otp-slot'] {
+  width: clamp(32px, 10vw, 44px);
+  height: 48px;
+  background-color: var(--card);
+  color: var(--foreground);
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.auth-code-slots [data-active='true'] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.auth-code-slots:has(input[aria-invalid='true']) [data-slot='input-otp-slot'] {
+  border-color: var(--destructive);
+}

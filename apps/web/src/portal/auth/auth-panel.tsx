@@ -1,7 +1,6 @@
 import { useTranslations } from "use-intl";
 
 import { BrandMark, BrandWordmark } from "@/portal/ui/brand";
-import { Icon } from "@/portal/ui/icon";
 
 import type { AuthView } from "./auth-frame";
 
@@ -14,12 +13,6 @@ function brandCaption(logoAlt: string) {
   return logoAlt.replace(/^IMBC\s*[—–-]\s*/, "");
 }
 
-const POINTS = [
-  ["seal-check", "loginPoint1"],
-  ["factory", "loginPoint2"],
-  ["chart-line-up", "loginPoint3"],
-] as const;
-
 const STEPS = [
   ["01", "step1Title", "step1Text"],
   ["02", "step2Title", "step2Text"],
@@ -28,7 +21,7 @@ const STEPS = [
 
 /**
  * Левая панель экранов входа (видна от 1024 px): логотип с подписью, содержание экрана, «© 2026 IMBC».
- * Вход, код и шаги после входа — назначение платформы в трёх тезисах (раздел 2 спецификации); регистрация —
+ * Вход, код и шаги после входа — показатели из примера IMBC; регистрация —
  * три шага подключения производителя (MAN-01, AUTH-01: ссылка на пароль действует 72 часа; REV — проверка IMBC).
  * Заголовок панели — h2: единственный h1 страницы стоит у формы, и форма идёт в DOM раньше панели.
  */
@@ -66,16 +59,22 @@ export function AuthPanel({ view }: { view: AuthView }) {
             </ol>
           </div>
         ) : (
-          <div className="auth-panel-body">
+          <div className="auth-panel-body auth-panel-numbers">
             <h2 id="auth-panel-title">{t("loginTitle")}</h2>
-            <ul className="auth-panel-points">
-              {POINTS.map(([icon, key]) => (
-                <li key={key}>
-                  <Icon name={icon} />
-                  <span>{t(key)}</span>
-                </li>
-              ))}
-            </ul>
+            <dl className="auth-panel-stats">
+              <div>
+                <dt>{t("companies")}</dt>
+                <dd>900+</dd>
+              </div>
+              <div>
+                <dt>{t("specifications")}</dt>
+                <dd>20</dd>
+              </div>
+              <div>
+                <dt>{t("projects")}</dt>
+                <dd>27</dd>
+              </div>
+            </dl>
           </div>
         )}
         {/* Wave 2 дизайнера 04.12.2026 (Auth): домен IMBC рядом с «© 2026 IMBC» — текстом, без внешней ссылки: на страницах

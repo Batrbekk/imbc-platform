@@ -97,7 +97,7 @@ describe("/auth/verify — код из письма", () => {
       "POST /api/auth/otp/send": { body: { sent: true, retryAfter: 60 } },
     });
 
-  it("карточка: запись с адресом, поле кода, отправка и повторная отправка; без сегментов input-otp и без ссылки назад", async () => {
+  it("карточка: запись с адресом, поле кода, отправка и повторная отправка; шесть ячеек OTP и без ссылки назад", async () => {
     verifyApi();
     renderRoute("/auth/verify?returnTo=%2Fcatalog", { locale: "ru" });
     await screen.findByText(ru.verify.sent);
@@ -110,7 +110,7 @@ describe("/auth/verify — код из письма", () => {
     expect(record.getAttribute("aria-live")).toBe("polite");
 
     const form = card.querySelector("form")!;
-    const input = form.querySelector<HTMLInputElement>("div.form-field.auth-field input.form-input#auth-code")!;
+    const input = form.querySelector<HTMLInputElement>("input#auth-code")!;
     expect([input.inputMode, input.autocomplete, input.maxLength, input.name]).toEqual([
       "numeric",
       "one-time-code",
@@ -118,7 +118,7 @@ describe("/auth/verify — код из письма", () => {
       "code",
     ]);
     expect(form.querySelector("label[for=auth-code]")!.textContent).toBe(ru.verify.codeLabel);
-    expect(card.querySelector("[data-slot=input-otp]")).toBeNull();
+    expect(form.querySelectorAll("[data-slot=input-otp-slot]")).toHaveLength(6);
     const submit = form.querySelector<HTMLButtonElement>("button[type=submit].button.button--primary.auth-submit")!;
     expect(submit.disabled).toBe(true);
 
@@ -126,6 +126,18 @@ describe("/auth/verify — код из письма", () => {
     expect(resend.type).toBe("button");
     expect(resend.textContent).toContain(ru.verify.resendIn.replace("{time}", "1:00"));
     expect(resend.disabled).toBe(true);
+  });
+
+  it("вставка кода из письма с пробелом сохраняет начальные нули и заполняет шесть ячеек", async () => {
+    verifyApi();
+    const { user } = renderRoute("/auth/verify", { locale: "ru" });
+    await screen.findByText(ru.verify.sent);
+    const input = screen.getByLabelText<HTMLInputElement>(ru.verify.codeLabel);
+    await user.click(input);
+    await user.paste("001 234");
+    expect(input.value).toBe("001234");
+    expect(Array.from(document.querySelectorAll("[data-slot=input-otp-slot]"), slot => slot.textContent).join("")).toBe("001234");
+    expect(q<HTMLButtonElement>("button[type=submit]").disabled).toBe(false);
   });
 
   it("ввод только цифр и не более шести; отправка открывается на шестой цифре; ошибка проверки — под полем", async () => {
