@@ -137,7 +137,8 @@ describe("OP-07 portal route and editorial UI", () => {
     await toggle();
     await user.click(document.querySelector(".mobile-filter-apply")!);
     await waitFor(() => expect(router.state.location.search).toContain("trigger=manual"));
-    expect(f.mock.calls.some(([url]) => String(url).includes("trigger=manual"))).toBe(true);
+    expect(f.mock.calls.some(([url, init]) => String(url).includes("trigger=manual") &&
+      new Headers(init?.headers).get("accept")?.includes("application/vnd.imbc.news-facets+json"))).toBe(true);
   });
   it("never turns an invalid 200 reply into an empty success", async () => {
     stubApi({

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+/** Opt-in list representation. Old tabs parse the default JSON with a strict schema. */
+export const PORTAL_NEWS_FACETS_MEDIA = 'application/vnd.imbc.news-facets+json';
 export const PORTAL_NEWS_CATEGORIES = ['audits', 'products', 'company'] as const;
 export const PORTAL_NEWS_TRIGGERS = [
   'manual',
