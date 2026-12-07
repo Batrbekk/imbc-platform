@@ -637,6 +637,7 @@ const SAMPLES: Record<keyof typeof catalogParsers, string> = {
   type: "A-01,A-02",
   cert: "ST-KZ,ISO",
   surveyed: "true",
+  eondiris: "yes",
   tier: "tier_1,tier_2",
   productTier3: "true",
   agarYear: "2026",

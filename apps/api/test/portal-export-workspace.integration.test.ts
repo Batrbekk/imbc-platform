@@ -185,16 +185,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions an
     const me: AuthUser = { id: actor, organizationId: org, organizationType: 'operator', role: 'operator', email: 'a@op06.local', fullName: null, locale: 'en' };
     const ctx = { expectedAccountId: actor, expectedOrganizationId: org };
     // The catalogue's «Tier 3» sends both keys (company Tier 3 or a current Tier 3 product), as the search does.
-    const search = { tier: ['tier_3'], productTier3: true, agarYear: 2026, agarStatus: 'in_implementation', adata: 'yes', sort: 'name' };
+    // OPR-15 (сверка 07.12.2026): «e-Ondiris» прототипа — тот же ключ каталога, PostgreSQL принимает его с 0133.
+    const search = { tier: ['tier_3'], productTier3: true, agarYear: 2026, agarStatus: 'in_implementation', adata: 'yes', eondiris: 'yes', sort: 'name' };
     const created = await manage.create(me, { ...ctx, operationId: randomUUID(), groupAndType: 'same-product', name: 'Full catalogue search', format: 'csv', period: 'weekly', filters: search }, null);
     expect(created.filters).toEqual(search);
     const listed = async () => (await workspace.list(me, { ...ctx, q: 'Full catalogue search' }, null)).items.find((x) => x.id === created.id)!;
     expect((await listed()).filters).toEqual(search);
     const prepare = vi.spyOn(catalog, 'prepareExport');
     expect(await workspace.preview(me, created.id, { ...ctx, filters: search }, null)).toMatchObject({ contractVersion: 2 });
-    expect(prepare.mock.calls.at(-1)?.[2]).toMatchObject({ productTier3: true, tier: ['tier_3'], agarYear: 2026, adata: 'yes' });
+    expect(prepare.mock.calls.at(-1)?.[2]).toMatchObject({ productTier3: true, tier: ['tier_3'], agarYear: 2026, adata: 'yes', eondiris: 'yes' });
     prepare.mockRestore();
-    const changed = { ...search, adata: 'no', agarStatus: 'ceased' };
+    const changed = { ...search, adata: 'no', eondiris: 'no', agarStatus: 'ceased' };
     const edited = await workspace.edit(me, created.id, { ...ctx, operationId: randomUUID(), expectedVersion: 1, name: 'Full catalogue search', format: 'csv', period: 'weekly', filters: changed }, null);
     expect(edited).toMatchObject({ version: 2, filters: changed });
     expect((await listed()).filters).toEqual(changed);

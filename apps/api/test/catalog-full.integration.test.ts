@@ -382,6 +382,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const c=catalogObserverCompanySchema.parse(await catalog.company(g.profile,'observer',actors.observer)),raw=JSON.stringify(c);
   expect(raw).not.toContain('Focal person');expect(raw).not.toContain('focalPoint');expect(raw).not.toContain('tier3Products');expect(c.verifiedSections.products.lines).toHaveLength(2);expect(c.companyPhone).toBe('+7 777 111 2233');expect(Object.keys(c.verifiedSections)).toHaveLength(7);
  });
+ it('OPR-03 «e-Ondiris» matches the e-Ondiris registry mark of the visible projection, both values split the same population',async()=>{
+  const total=(await catalog.search(filter(),'visible',actors.operator)).total;
+  const yes=await catalog.search(filter({eondiris:'yes'}),'visible',actors.operator),no=await catalog.search(filter({eondiris:'no'}),'visible',actors.operator);
+  expect(ids(yes)).toEqual(ids(await catalog.search(filter({unifiedRegister:true}),'visible',actors.operator)));
+  expect(ids(no)).toEqual(ids(await catalog.search(filter({unifiedRegister:false}),'visible',actors.operator)));
+  expect(yes.total+no.total).toBe(total);
+ });
  it('Q02 page beyond last retains exact total and empty items',async()=>{const p=await catalog.search(filter({page:99}),'visible',actors.operator);expect(p.items).toEqual([]);expect(p.total).toBe(1);});
  it('D01 every region drilldown keeps the same distinct population under other filters',async()=>{const f=filter({group:'A'}),d=await catalog.dashboard(f,actors.director);for(const b of d.byRegion){const p=await catalog.search(filter({...f,region:b.region}),'visible',actors.operator);expect(p.total).toBe(b.count);}expect(d.byRegion.reduce((n,b)=>n+b.count,0)).toBe(2);expect(d.total).toBe(1);});
  it('E01 standard35 product cardinality and supplied English blank preserve source capacity',async()=>{

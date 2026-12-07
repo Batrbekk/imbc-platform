@@ -104,6 +104,12 @@ export const catalogFilterFields = {
      */
     adata: z.enum(['yes', 'no']).optional(),
     /**
+     * «e-Ondiris» прототипа (`subKeys` подписки, `catalogueExtraConditions` каталога): «Есть данные» / «Нет данных».
+     * Условие — отметка реестра e-Ondiris в проекции видимых профилей (`catalog_visible.unified_register`), та же, что
+     * плашка «Данные e-Ondiris» на странице компании. Открыто всем читателям каталога, как «Единый реестр» (OPR-03, OPR-15).
+     */
+    eondiris: z.enum(['yes', 'no']).optional(),
+    /**
      * «Оценка IMBC» (просьба IMBC 03.12.2026, B12): диапазон текущей оценки завода. Отбор раскрывает, у кого какая оценка,
      * поэтому его принимают только роли с `imbc_assessment.filter` (GEN-08); Pull API и плановые выгрузки — никогда.
      */
