@@ -8,7 +8,9 @@ const name = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u);
 // P1-07 (аудит 02.12.2026), OPR-15: подписка сохраняет текущий поиск каталога — тот же набор фильтров, что у поиска и
 // разовой выгрузки, включая Tier 3 продукции, AGAR и «Проверку Adata». Не входят только фильтры сотрудников IMBC
 // (register, profileStatus): подписки — у Оператора. Список совпадает с допустимыми ключами PostgreSQL (миграция 0117).
-const { register: _register, profileStatus: _profileStatus, ...scheduledFilterFields } = catalogFilterFields;
+// OP-02: направление сортировки (`dir`) — свойство показа каталога, не выборки: в подписки и выгрузки рабочего места оно не
+// входит (порядок файла от сортировки не зависит, ключи PostgreSQL прежние — NFR-06).
+const { register: _register, profileStatus: _profileStatus, dir: _dir, ...scheduledFilterFields } = catalogFilterFields;
 const { page: _page, pageSize: _pageSize, ...savedFilterFields } = scheduledFilterFields;
 
 const strictCatalogFilters = z.strictObject(scheduledFilterFields).superRefine(validateCatalogRanges);
@@ -98,7 +100,7 @@ export const portalSubscriptionEditSchema = z.strictObject({...settingsFields,ex
   });
 
 // P1-07: разовая выгрузка рабочего места принимает ту же выборку, что каталог, в том числе «Проверку Adata».
-const { page:_opPage,pageSize:_opSize,...facetFields }=catalogFilterFields;
+const { page:_opPage,pageSize:_opSize,dir:_opDir,...facetFields }=catalogFilterFields;
 const fullSelection = z.strictObject(facetFields).superRefine((filter,ctx)=>validateCatalogRanges({...filter,page:1,pageSize:25},ctx));
 export const portalOnDemandExportSchema = z.strictObject({...identityFields,operationId:z.uuid(),name:portalName,format,filters:fullSelection});
 const queryBase={...identityFields,lang:z.enum(['kk','ru','en']).default('kk'),q:z.string().trim().max(200).default(''),order:z.enum(['asc','desc']).default('desc'),

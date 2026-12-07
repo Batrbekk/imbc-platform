@@ -46,6 +46,14 @@ export const AGAR_PROGRAM_STATUSES = [
 
 export const CATALOG_PRIVATE_WORK = ['cooperation', 'visits', 'notes'] as const;
 /**
+ * OP-02 (решение владельца 06.12.2026, сортировка как в прототипе `catalogueSortFields`): «Рекомендуемые» и шесть
+ * столбцов таблицы. `verified_at` — прежнее значение старых ссылок и сохранённых подписок (NFR-06), в интерфейсе его нет.
+ * Порядок считает сервер по проекции видимых профилей; unresponsive всегда ниже (UPD-04).
+ */
+export const CATALOG_SORTS = ['recommended', 'name', 'region', 'product', 'tier', 'certificates', 'fresh', 'verified_at'] as const;
+export type CatalogSort = (typeof CATALOG_SORTS)[number];
+export const CATALOG_SORT_DIRECTIONS = ['asc', 'desc'] as const;
+/**
  * REV-04, таблица прав v1.4 (SME — все профили): «Статус профиля» в каталоге сотрудника IMBC, значения прототипа
  * (`moderation`). Только для ролей, читающих все профили; оператору и наблюдателю сервер отвечает 403 (GEN-08).
  */
@@ -101,7 +109,10 @@ export const catalogFilterFields = {
      */
     assessment: csv(z.enum(IMBC_ASSESSMENT_BAND_KEYS)),
     // Выдача
-    sort: z.enum(['name', 'verified_at', 'region']).default('name'),
+    /** Умолчание API прежнее (`name`, Pull API и подписки — NFR-06); каталог в интерфейсе передаёт `recommended` явно. */
+    sort: z.enum(CATALOG_SORTS).default('name'),
+    /** Направление выбранной сортировки; без него — по возрастанию (`verified_at` — по убыванию, как раньше). */
+    dir: z.enum(CATALOG_SORT_DIRECTIONS).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(25),
 };

@@ -3798,7 +3798,7 @@
     "retired": "Retired",
     "legacy": "Legacy",
     "lcLegacy": "LC (legacy)",
-    "tbd": "To be determined",
+    "tbd": "To be confirmed",
     "page": "Page {page} of {pages}",
     "found": "{count, plural, one {{total} entry} other {{total} entries}}",
     "foundCompanies": "{count, plural, one {{total} company} other {{total} companies}}",
@@ -4849,7 +4849,7 @@
     "launch": {
       "quarter": "Q{quarter} {year}",
       "range": "{from} – {to}",
-      "tbd": "To be determined"
+      "tbd": "To be confirmed"
     },
     "profileLookup": {
       "label": "Registry manufacturer",
@@ -5575,7 +5575,6 @@
       "emptyHint": "Change your search or filters",
       "selectionChip": "{label}: {value}",
       "removeChip": "Clear: {label}",
-      "codesLine": "HS Code: {code}",
       "copyBin": "Copy BIN",
       "legalFormHint": "Legal form: {form}",
       "nameUnconfirmed": "Name not confirmed by a source: e-Ondiris and Adata returned no legal name",
@@ -5590,7 +5589,8 @@
         "submitting": "Generating",
         "empty": "There are no products to export in this selection",
         "failed": "Could not generate the file. Try again"
-      }
+      },
+      "sortRecommended": "Recommended"
     },
     "company": {
       "smePanel": {
@@ -5713,7 +5713,8 @@
       "productDetails": "Products",
       "productType": "Commodity type",
       "productRegion": "Production Region",
-      "capacity": "Capacity"
+      "capacity": "Capacity",
+      "surveyNever": "IMBC inspection not conducted"
     },
     "auth": {
       "login": "Sign in to the portal",
@@ -5936,7 +5937,7 @@
   },
   "privateWork": {
     "section": "Company activity",
-    "audience": "Your organisation and IMBC",
+    "audience": "Operators Only",
     "audiencePrivate": "Operators Only, Private",
     "quickTitle": "Your organisation’s activity",
     "yes": "Working together",
@@ -5949,7 +5950,7 @@
     "edited": "edited {date}",
     "delete": "Delete entry",
     "edit": "Edit entry",
-    "banner": "Only your organization can see this note",
+    "banner": "Internal information for your organization and IMBC. It is excluded from manufacturer views, public registers and exports",
     "current": "Current status",
     "unavailable": "Could not load your organisation’s records.",
     "retry": "Retry",

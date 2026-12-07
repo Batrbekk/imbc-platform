@@ -95,7 +95,7 @@ export function CatalogueGridCard({ row, search, labels, role }: { row: Catalogu
           <PublicationBadge row={row} role={role} />
         </div>
         <div className="flex items-center gap-1.5 text-xs text-slate-500">
-          <Icon name="map-pin" />{codes.length ? codes.map(labels.region).join(", ") : <Missing />}
+          <Icon name="map-pin" />{codes.map(labels.region).filter(Boolean).join(", ") || <Missing />}
         </div>
         <div className="text-[13px] text-slate-800">
           {product.type || <Missing />}
@@ -113,7 +113,7 @@ export function CatalogueGridCard({ row, search, labels, role }: { row: Catalogu
 
 export function RegionText({ row, labels }: { row: CatalogueRow; labels: CatalogueLabels }) {
   const codes = row.regions?.length ? row.regions : row.region ? [row.region] : [];
-  return codes[0] ? labels.region(codes[0]) : <Missing />;
+  return (codes[0] && labels.region(codes[0])) || <Missing />;
 }
 
 /** Содержимое ячейки «Регион»: первый регион и «Ещё регионов: N» (в карточке телефона — всё содержимое ячейки). */
@@ -215,8 +215,6 @@ export function CatalogueRowCells({
   const verified = isVerified(row);
   const tier = row.tier ? t(`tier.${row.tier}`) : "";
   const certificates = row.certificateTypes.map(labels.certificate).join(", ");
-  const groups = row.commodityGroups.length ? t("groupValue", { group: row.commodityGroups.join(", ") }) : "";
-  const summaryLine = [groups, row.mainTnved ? t("codesLine", { code: row.mainTnved }) : ""].filter(Boolean).join(" · ");
   return (
     <tr className="hover:bg-slate-50/90 transition-colors">
       <td className="py-3.5 px-4">
@@ -233,9 +231,7 @@ export function CatalogueRowCells({
             >
               {row.nameRu}
             </Link>
-            {row.nameEn && row.nameEn !== row.nameRu ? (
-              <div className="text-xs text-slate-500 mt-0.5">{row.nameEn}</div>
-            ) : null}
+            {/* OPR-06, правило 06.12.2026: в строке прототипа одно название (`companyLink`), без английского. */}
             <NameUnconfirmed row={row} />
             {role === "administrator" && <div className="mt-1"><PublicationBadge row={row} role={role} /></div>}
             <div className="mt-1">
@@ -250,6 +246,8 @@ export function CatalogueRowCells({
       <td className={`${TD} text-slate-800`}>
         <RegionCellContent row={row} labels={labels} />
       </td>
+      {/* OP-02, решение владельца 06.12.2026: ячейка прототипа — вид товара, первая позиция и «Ещё позиций: N»; группа и
+          ТН ВЭД — в профиле компании и в выгрузке (OPR-06), строки «Группа · ТН ВЭД» в прототипе нет. */}
       <td className={TD}>
         <div className="font-medium text-slate-900">{line.type || <Missing />}</div>
         {line.subtitle ? (
@@ -268,7 +266,6 @@ export function CatalogueRowCells({
             {t("moreProducts", { count: number(line.count - 1) })}
           </Link>
         ) : null}
-        {summaryLine ? <div className="text-xs text-slate-500 mt-0.5">{summaryLine}</div> : null}
       </td>
       <td className={`${TD} catalogue-verification`}>
         <div className="catalogue-verification-badges">

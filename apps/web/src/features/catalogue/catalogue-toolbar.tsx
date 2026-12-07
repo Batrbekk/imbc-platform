@@ -26,6 +26,7 @@ import { useAdvancedSummary } from "./use-advanced-summary";
 import { type CatalogueSearch, loadCatalog } from "./use-catalogue-search";
 import { useDictionaryFilter } from "./use-dictionary-filter";
 import { CatalogueViewSwitch, type CatalogueView } from "./catalogue-view-switch";
+import { CATALOGUE_SORTS, selectSort, sortColumn, sortDirection } from "./catalogue-sort";
 
 /** Коды из адреса, которых нет среди вариантов, остаются в списке (подписаны кодом) и снимаются (OPR-04). */
 const withSelected = (options: readonly FilterOption[], selected: readonly string[]): FilterOption[] => [
@@ -33,12 +34,6 @@ const withSelected = (options: readonly FilterOption[], selected: readonly strin
   ...selected.filter((code) => !options.some((option) => String(option.value) === code)).map((code) => ({ value: code, label: code })),
 ];
 
-/** Сортировка API: направление задаёт сервер (`catalogOrder`), как у столбцов таблицы. */
-const SORTS = [
-  { value: "name", column: "name", dir: "asc" },
-  { value: "region", column: "region", dir: "asc" },
-  { value: "verified_at", column: "fresh", dir: "desc" },
-] as const;
 
 const isGroup = (value: string | number): value is (typeof COMMODITY_GROUPS)[number] =>
   (COMMODITY_GROUPS as readonly (string | number)[]).includes(value);
@@ -133,7 +128,11 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
   // у читателя tier.read_products, продукция Tier 3 — сервер объединяет tier=tier_3 и productTier3=true через OR.
   const tier = filters.productTier3 === true && canReadProductTier ? "tier_3" : filters.tier.length === 1 ? filters.tier[0]! : "";
   const groups = COMMODITY_GROUPS.map((value) => ({ value, label: t("groupValue", { group: value }) }));
-  const sort = SORTS.find((item) => item.value === filters.sort) ?? SORTS[0];
+  // OP-02: «Сортировка: …» прототипа (`catalogueSortSelect`) — «Рекомендуемые» и шесть столбцов, значок — направление.
+  const sortLabel = (value: (typeof CATALOGUE_SORTS)[number]["value"] | "verified_at") => {
+    const column = sortColumn(value);
+    return column ? t(`columns.${column}`) : t("sortRecommended");
+  };
   const hasFilters = search.shown !== "";
 
   const searchField = (
@@ -160,7 +159,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
           scope="catalogue"
           active={hasFilters}
           onReset={() =>
-            session.current ? write({ ...EMPTY_FILTERS, q: "", sort: "name", pageSize: null }) : search.reset()
+            session.current ? write({ ...EMPTY_FILTERS, q: "", sort: "recommended", dir: null, pageSize: null }) : search.reset()
           }
         />
       </div>
@@ -176,10 +175,13 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
         <Choice
           id="catalogue-sort-select"
           value={filters.sort}
-          options={SORTS.map((item) => ({ value: item.value, label: t(`columns.${item.column}`) }))}
-          onChange={(value) => write({ sort: SORTS.find((item) => item.value === value)?.value ?? "name" })}
-          label={t("sortPrefix", { label: t(`columns.${sort.column}`) })}
-          iconSvg={<SortGlyph direction={sort.dir} size={16} />}
+          options={CATALOGUE_SORTS.map((item) => ({ value: item.value, label: sortLabel(item.value) }))}
+          onChange={(value) => {
+            const next = CATALOGUE_SORTS.find((item) => item.value === value)?.value;
+            if (next) write(selectSort(filters, next));
+          }}
+          label={t("sortPrefix", { label: sortLabel(filters.sort) })}
+          iconSvg={<SortGlyph direction={sortDirection(filters)} size={16} />}
           extraClass="sort-control"
         />
         <CatalogueViewSwitch view={view} onChange={onViewChange} />
