@@ -29,6 +29,7 @@ export function SearchCombobox<T>({
   itemDescription,
   itemDisabled,
   placeholder,
+  initiallyOpen = false,
   empty,
   disabled,
   invalid,
@@ -46,6 +47,7 @@ export function SearchCombobox<T>({
   /** Вариант виден, но недоступен для выбора (вторая строка объясняет почему). */
   itemDisabled?: (item: T) => boolean;
   placeholder: string;
+  initiallyOpen?: boolean;
   /** Текст пустой выдачи; по умолчанию общее «Ничего не найдено» (SYS-02). `null` — без текста. */
   empty?: ReactNode;
   disabled?: boolean;
@@ -56,6 +58,7 @@ export function SearchCombobox<T>({
   const emptyText = empty === undefined ? t("noResults") : empty;
   return (
     <Combobox<T>
+      defaultOpen={initiallyOpen}
       items={items}
       filter={null}
       value={value}
@@ -68,6 +71,7 @@ export function SearchCombobox<T>({
     >
       <ComboboxInput
         id={id}
+        autoFocus={initiallyOpen}
         placeholder={placeholder}
         disabled={disabled}
         aria-invalid={invalid || undefined}

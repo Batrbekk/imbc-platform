@@ -254,6 +254,7 @@ describe("профиль компании: рамка по прототипу (O
     const statuses = document.querySelector(".profile-meta .profile-statuses") as HTMLElement;
     const texts = Array.from(statuses.children).map((badge) => badge.textContent);
     expect(texts).toContain(label);
+    expect(document.querySelector(".profile-unconfirmed")?.textContent).toBe(label);
     expect(texts).not.toContain(label === en.portal.company.surveyNever ? en.portal.company.surveyUnconfirmed : en.portal.company.surveyNever);
   });
 
@@ -562,7 +563,7 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
     expect(dialog.getByText(en.portalInquiries.newManufacturer)).toBeTruthy();
     // Получатель — эта компания, раздел предвыбран: «Основные сведения» (`profileRequest(company, 'Общие сведения')`).
     await dialog.findByText(en.portalInquiries.binValue.replace("{bin}", operatorCard().bin));
-    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.operatorRequests.sections.main_information);
+    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.portalInquiries.selectSection);
     expect(router.state.location.pathname).toBe(`/companies/${ID}`);
   });
 
@@ -571,12 +572,12 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
     await screen.findByRole("heading", { level: 1 });
     const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("button.profile-section-clarify"));
     expect(buttons.map((b) => b.getAttribute("data-fv")?.split("|")[1])).toEqual([
-      "main_information", "products", "production", "documents", "contacts",
+      "about", "products", "production", "documents", "contacts",
     ]);
     expect(buttons.every((b) => b.hasAttribute("data-mobile-desktop-only") && b.textContent === company.clarify)).toBe(true);
     await user.click(buttons[3]!);
     await screen.findByRole("dialog");
-    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.operatorRequests.sections.documents);
+    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.portalInquiries.cards.documents);
   });
 
   it("наблюдатель: только PDF", async () => {

@@ -2,7 +2,7 @@
 // `profile-request` прототипа (`js/roles/operator.js:1148`), а не уводят на страницу запросов. Раздел предвыбран
 // (OPR-26…28: `sectionKind` запроса). После отправки шторка закрывается, тост «Запрос отправлен» ведёт в переписку.
 // Права решает сервер (GEN-08): интерфейс только прячет действие у тех, кому `operator_request.send` не дан.
-import { catalogDownloadContext, SECTION_KINDS, type SectionKind } from "@imbc/contracts";
+import { catalogDownloadContext } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
@@ -12,17 +12,18 @@ import type { Me } from "@/lib/session";
 import { toast } from "@/portal/ui/toast-store";
 
 import { InquiryLifetime, transport } from "./client";
+import type { RequestSection } from "./request-sections";
 import { Compose } from "./compose";
 import { canSendProfileRequest, type OpenProfileRequest, ProfileRequestContext } from "./profile-request-context";
 
 export function ProfileRequestProvider({ me, children }: { me: Me | undefined; children: ReactNode }) {
-  const [target, setTarget] = useState<{ profileId: string; section: SectionKind | null; key: number } | null>(null);
+  const [target, setTarget] = useState<{ profileId: string; section: RequestSection | null; key: number } | null>(null);
   const enabled = canSendProfileRequest(me);
   const open = useCallback<OpenProfileRequest>(
     (profileId, section = null) =>
       setTarget((current) => ({
         profileId,
-        section: SECTION_KINDS.find((value) => value === section) ?? null,
+        section: section,
         key: (current?.key ?? 0) + 1,
       })),
     [],
@@ -46,7 +47,7 @@ function ProfileRequestPanel({
 }: {
   me: Me;
   profileId: string;
-  section: SectionKind | null;
+  section: RequestSection | null;
   onClose: () => void;
 }) {
   const t = useTranslations("portalInquiries");

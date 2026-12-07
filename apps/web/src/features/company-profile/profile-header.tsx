@@ -1,4 +1,4 @@
-import type { LegalFormCode, SectionKind } from "@imbc/contracts";
+import type { LegalFormCode } from "@imbc/contracts";
 import type { ReactNode, RefObject } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { CatalogDownloadControl, type CatalogDownload } from "@/features/catalog-downloads/actions";
 import { FreshnessStatusBadge } from "@/features/catalogue/freshness-badge";
 import { LegalFormBadge } from "@/features/catalogue/legal-form";
+import type { RequestSection } from "@/features/portal-inquiries/request-sections";
 import { useProfileRequest } from "@/features/portal-inquiries/profile-request-context";
 import { Badge } from "@/portal/ui/badge";
 import { CopyValue } from "@/portal/ui/copy-value";
@@ -149,7 +150,7 @@ export function ProfileHeaderActions({
           className={compact ? "profile-primary profile-sticky-request" : "profile-primary"}
           data-fa="profile-request"
           data-fv={profileId}
-          onClick={() => request(profileId, "main_information")}
+          onClick={() => request(profileId)}
         >
           <Icon name="paper-plane-tilt" />
           {t("requestData")}
@@ -171,7 +172,7 @@ export function ProfileHeaderActions({
  * `clarifySection`: «Уточнить данные» в шапке карточки раздела — шторка запроса с этим разделом. Только на компьютере
  * (`data-mobile-desktop-only`, как `profile-request` в `desktopActions` прототипа).
  */
-export function ClarifySection({ profileId, section }: { profileId: string; section: SectionKind }) {
+export function ClarifySection({ profileId, section }: { profileId: string; section: RequestSection }) {
   const t = useTranslations("portal.company");
   const request = useProfileRequest();
   if (!request) return null;

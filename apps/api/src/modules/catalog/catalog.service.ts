@@ -1,6 +1,6 @@
 import { catalogCompanyNames, knownLegalForm, legalFormFields } from './catalog-company-name.js';
 import {
-  CATALOG_REGION_UNSPECIFIED, directorSummarySchema, type CatalogFilter, type CatalogProductMatch, type CatalogProfileStatus,
+  CATALOG_REGION_UNSPECIFIED, ST_KZ_CODES, isStKzCertificate, directorSummarySchema, type CatalogFilter, type CatalogProductMatch, type CatalogProfileStatus,
   type CatalogPage,
   type CompanyCardData,
   type CompanyPage,
@@ -235,15 +235,20 @@ export class CatalogService {
       )`);
     }
     if ((f.cert?.length||f.certValidUntil)&&mode!=='legacy') {
-      const type=f.cert?.length?sql`and c.type_code=any(${sql.param(f.cert)}::text[])`:sql``;
+      // OPR-04: an existing verified "Other" can identify ST-KZ by its custom name.
+      // Check the same evidence row as its validity; never match unrelated Other certificates.
+      const matchStKz = f.cert?.some(isStKzCertificate);
+      const type = !f.cert?.length ? sql`` : sql`and (c.type_code=any(${sql.param(f.cert)}::text[])
+        ${matchStKz ? sql`or upper(trim(case when lower(c.type_code)='other' then c.custom_type_name else c.type_code end))=any(${sql.param(ST_KZ_CODES)}::text[])` : sql``})`;
       const expiry=f.certAnyStatus?sql``:sql`and (c.expires_on is null or c.expires_on >= (current_timestamp at time zone 'Asia/Almaty')::date)`;
       const through=f.certValidUntil?sql`and (c.expires_on is null or c.expires_on>=${f.certValidUntil}::date)`:sql``;
       const certificates=mode==='public'?sql`catalog_verified_certificate c`:sql`(select v->>'type' as type_code,(v->>'expiresOn')::date as expires_on,
-        (v->>'notHeld')::boolean as not_held,(v->>'verified')::boolean as verified from jsonb_array_elements(${t.card}->'certificateEvidence') v) c`;
+        v->>'customTypeName' as custom_type_name,(v->>'notHeld')::boolean as not_held,(v->>'verified')::boolean as verified from jsonb_array_elements(${t.card}->'certificateEvidence') v) c`;
       where.push(sql`exists(select 1 from ${certificates} where ${mode==='public'?sql`c.profile_id=${t.profileId} and`:sql``} c.verified and not c.not_held ${type} ${expiry} ${through})`);
     } else if (f.cert?.length) {
-      where.push(f.certAnyStatus?arrayOverlaps(t.certificateTypes,f.cert):sql`exists (select 1 from jsonb_each_text(${t.certificatesValidUntil}) c
-        where c.key in ${f.cert} and (c.value is null or c.value::date >= (current_timestamp at time zone 'Asia/Almaty')::date))`);
+      const codes = f.cert.some(isStKzCertificate) ? [...new Set([...f.cert, ...ST_KZ_CODES])] : f.cert;
+      where.push(f.certAnyStatus?arrayOverlaps(t.certificateTypes,codes):sql`exists (select 1 from jsonb_each_text(${t.certificatesValidUntil}) c
+        where c.key in ${codes} and (c.value is null or c.value::date >= (current_timestamp at time zone 'Asia/Almaty')::date))`);
     }
     if (f.surveyed !== undefined) where.push(eq(sql`${mode==='public'?publicSurvey():t.siteSurveyed}`,f.surveyed));
     // Прототип (`shared-views.js tierMatches`): «Tier 3» — уровень компании Tier 3 или текущая продукция Tier 3.
