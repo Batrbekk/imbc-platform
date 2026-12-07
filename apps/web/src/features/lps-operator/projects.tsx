@@ -140,6 +140,7 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
   cards:boolean; mobile:boolean; hideBusinessDate:boolean;
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), locale=useLocale(), format=useFormat();
+  const overviewText=useTranslations("portal.overview");
   const [draft,setDraft]=useState(query.q??"");
   const [previousQuery,setPreviousQuery]=useState(query.q);
   if(previousQuery!==query.q){setPreviousQuery(query.q);setDraft(query.q??"");}
@@ -198,6 +199,7 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
         {!mobile&&<div className="view-toggle" role="group" aria-label={t("view")}>{pageButtons.map(view=><button key={view} type="button" className="lps-view-btn" aria-pressed={cards===(view==="cards")} onClick={()=>change({view},false)}><Icon name={view==="table"?"table":"squares-four"}/><span>{t(view)}</span></button>)}</div>}
       </>}>
         {filters.map(filter=><Filter key={filter.id} id={`op04-${filter.id}`} label={filter.label} options={filter.options}
+          searchable={filter.id==="type"} searchPlaceholder={overviewText("findTypeOption")} selectAll={mobile?"with-done":true}
           value={(mobile&&facetDraft?facetDraft:query)[filter.key]} onChange={values=>{
             const next=values.map(String);
             if(mobile&&facetDraft)setFacetDraft({...facetDraft,[filter.key]:next});else change({[filter.key]:next});
