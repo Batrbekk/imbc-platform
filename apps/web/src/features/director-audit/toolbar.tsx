@@ -28,6 +28,7 @@ export function AuditToolbar({
   reset: () => void;
 }) {
   const t = useTranslations("directorAudit"),
+    shellRole = useTranslations("portal.roles"),
     labels = useAuditLabels(),
     [term, setTerm] = useState(query.q),
     [previous, setPrevious] = useState(query.q);
@@ -51,7 +52,7 @@ export function AuditToolbar({
     draft && key in draft ? String(draft[key] ?? "") : (query[key] ?? "");
   const action = (k: (typeof facets)[number], v: string) =>
     k === "roles"
-      ? labels.role(v)
+      ? v === "administrator" ? shellRole("administrator") : labels.role(v)
       : k === "actions"
         ? labels.action(v)
         : t((k === "results" ? "result." : "category.") + v);
@@ -96,7 +97,9 @@ export function AuditToolbar({
           {facets.filter((k) => k !== "categories").map((k) => {
             // Pack 1, item 9: codes with one meaning («Обновлён справочник», «Отказ в доступе») are one choice; choosing it
             // selects every code behind the label, so the list has no duplicates and the selection loses no events.
-            const codes = [...new Set([...(choices?.[k] ?? []), ...value(k)])];
+            // An old link to unattributed events stays removable; unknown is not a selectable staff role.
+            const known = (choices?.[k] ?? []).filter(code => k !== "roles" || code !== "unknown");
+            const codes = [...new Set([...known, ...value(k)])];
             const byLabel = new Map<string, string[]>();
             for (const code of codes) byLabel.set(action(k, code), [...(byLabel.get(action(k, code)) ?? []), code]);
             const lead = (code: string) => byLabel.get(action(k, code))![0]!;

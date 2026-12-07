@@ -194,7 +194,7 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
     <ListToolbar id="op04-filter-toolbar" search={field}
       reset={mobile?undefined:{scope:"op04",filtersActive:hasFilters,sortChanged,onReset:reset}}
       end={<>
-        <Choice id="op04-sort-select" value={currentSort.sort} prefix={t("sort")} options={columns.filter(value=>!hideBusinessDate||value!=="lastUpdatedOn").map(value=>({value,label:t(value)}))} onChange={value=>sort(String(value))}/>
+        <Choice id="op04-sort-select" value={currentSort.sort} prefix={t("sort")} options={columns.filter(value=>!hideBusinessDate||value!=="lastUpdatedOn").map(value=>({value,label:t(value==="lastUpdatedOn"?"updated":value==="status"?"stageHeading":value)}))} onChange={value=>sort(String(value))}/>
         {!mobile&&<div className="view-toggle" role="group" aria-label={t("view")}>{pageButtons.map(view=><button key={view} type="button" className="lps-view-btn" aria-pressed={cards===(view==="cards")} onClick={()=>change({view},false)}><Icon name={view==="table"?"table":"squares-four"}/><span>{t(view)}</span></button>)}</div>}
       </>}>
         {filters.map(filter=><Filter key={filter.id} id={`op04-${filter.id}`} label={filter.label} options={filter.options}
