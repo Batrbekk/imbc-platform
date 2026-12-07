@@ -4,7 +4,7 @@ import type { EOndirisCapture } from './capture.js';
 import {
   E_ONDIRIS_CLEARABLE_KEY_FIELDS,
   E_ONDIRIS_ISSUE_CODES,
-  eOndirisClearedKeyMatches,
+  eOndirisKeyIndex,
   eOndirisContentHash,
   eOndirisRecordKey,
   eOndirisScopeHash,
@@ -278,13 +278,8 @@ export class EOndirisSnapshotStore {
       const old = new Map(current.map((r) => [eOndirisRecordKey(facts(r)), r]));
       // Owner rule 07.12.2026: a record that lost its TN VED or name today stands for the current record of its
       // registration that agrees on the other key fields. That record stays as it is; no second line (MAN-25).
-      const currentFacts = capture.records.some((r) => r.clearedKey) ? current.map(facts) : [];
-      const records = capture.records.filter(
-        (r) =>
-          r.clearedKey === undefined ||
-          old.has(eOndirisRecordKey(r.facts)) ||
-          !currentFacts.some((other) => eOndirisClearedKeyMatches(r, other)),
-      );
+      const matchesCurrent = eOndirisKeyIndex(capture.records.some((r) => r.clearedKey) ? current.map(facts) : []);
+      const records = capture.records.filter((r) => !matchesCurrent(r));
       const held = capture.records.length - records.length;
       // Parameter count stays below PostgreSQL's 65,535 limit; neither N+1 reads nor per-row writes.
       let inserted = 0;

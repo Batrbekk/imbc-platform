@@ -32,7 +32,7 @@ export interface EOndirisNormalizedRecord {
   /**
    * Key fields this record lost because their value did not fit (owner rule 07.12.2026: an optional field with a
    * bad value is empty). Such a record never becomes a second line for a product of its registration that agrees
-   * on the other key fields (`eOndirisClearedKeyMatches`, MAN-25).
+   * on the other key fields (`eOndirisKeyIndex`, MAN-25).
    */
   clearedKey?: EOndirisClearedKeyField[];
 }
@@ -40,6 +40,7 @@ export interface EOndirisNormalizedRecord {
 export const E_ONDIRIS_ISSUE_CODES = [
   'object_required',
   'string_required',
+  'text_format',
   /** A required identifier is null, empty or "-" (MAN-25: those are empty). */
   'identifier_missing',
   'identifier_format',
@@ -182,19 +183,35 @@ export function eOndirisRecordKey(f: Pick<EOndirisFacts, 'registrationNumber' | 
  * every key field that was not cleared. Such a record is held back: it would be a second line for that product
  * (MAN-25), and the record it stands for stays as it is.
  */
-export function eOndirisClearedKeyMatches(
-  record: Pick<EOndirisNormalizedRecord, 'facts' | 'clearedKey'>,
-  other: Pick<EOndirisFacts, 'registrationNumber' | 'tnVedCode' | 'productName'>,
-): boolean {
-  const cleared = record.clearedKey ?? [];
-  return (
-    cleared.length > 0 &&
-    other.registrationNumber === record.facts.registrationNumber &&
-    (cleared.includes('tnved_code_10') || other.tnVedCode === record.facts.tnVedCode) &&
-    (cleared.includes('product_name') ||
-      eOndirisProductNameKey(other.productName) === eOndirisProductNameKey(record.facts.productName))
-  );
+export function eOndirisKeyIndex(records: Iterable<EOndirisFacts>) {
+  const byRegistration = new Map<string, { names: Set<string | null>; codes: Set<string | null> }>();
+  for (const facts of records) {
+    const bucket = byRegistration.get(facts.registrationNumber) ?? { names: new Set(), codes: new Set() };
+    bucket.names.add(eOndirisProductNameKey(facts.productName));
+    bucket.codes.add(facts.tnVedCode);
+    byRegistration.set(facts.registrationNumber, bucket);
+  }
+  return ({ facts, clearedKey }: EOndirisNormalizedRecord): boolean => {
+    if (!clearedKey?.length) return false;
+    const bucket = byRegistration.get(facts.registrationNumber);
+    if (!bucket) return false;
+    return (
+      (clearedKey.includes('product_name') || bucket.names.has(eOndirisProductNameKey(facts.productName))) &&
+      (clearedKey.includes('tnved_code_10') || bucket.codes.has(facts.tnVedCode))
+    );
+  };
 }
+
+const calendarDate = (date: string): boolean =>
+  !date.startsWith('0000-') &&
+  /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+  Number.isFinite(Date.parse(date + 'T00:00:00Z')) &&
+  new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) === date;
+const exclusionDate = (value: string): boolean =>
+  calendarDate(value.slice(0, 10)) &&
+  /^\d{4}-\d{2}-\d{2}(?:[T ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?$/.test(
+    value,
+  );
 
 /** Deterministic record order: registration number, then the record key, then the content hash. */
 export function compareEOndirisRecords(
@@ -259,7 +276,10 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
     };
     const optionalText = (field: string): string | null => {
       const value = text(field);
-      return value === undefined ? clear(field, 'string_required') : value;
+      if (value === undefined) return clear(field, 'string_required');
+      // PostgreSQL text cannot represent NUL or an unpaired UTF-16 surrogate. Never fail a whole BIN or store U+FFFD in its place.
+      if (value !== null && /[\u0000\p{Cs}]/u.test(value)) return clear(field, 'text_format');
+      return value;
     };
 
     // BIN: every row must carry the BIN that was asked for; otherwise the whole response is quarantined.
@@ -310,25 +330,24 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
       }
     }
     let includedOn = optionalText('registry_inclusion_date');
-    if (
-      includedOn !== null &&
-      (includedOn.startsWith('0000-') ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(includedOn) ||
-        !Number.isFinite(Date.parse(`${includedOn}T00:00:00.000Z`)) ||
-        new Date(`${includedOn}T00:00:00.000Z`).toISOString().slice(0, 10) !== includedOn)
-    )
-      includedOn = clear('registry_inclusion_date', 'date_format');
+    if (includedOn !== null && !calendarDate(includedOn)) includedOn = clear('registry_inclusion_date', 'date_format');
     let active: boolean | null = null;
     if (typeof raw.is_active === 'boolean') active = raw.is_active;
     else if (raw.is_active !== null && raw.is_active !== undefined) clear('is_active', 'boolean_required');
     // MAN-25: an excluded entry is shown as Not active. registry-front marks an excluded (hidden) entry with
     // `hidden_at`; the reason text is neither kept nor hashed, only the resulting inactive state. A `hidden_at` of
     // another type leaves the state unknown (null), never active.
-    const hiddenAt = raw.hidden_at;
-    if (hiddenAt !== null && hiddenAt !== undefined && typeof hiddenAt !== 'string') {
+    const hiddenAt = text('hidden_at');
+    if (hiddenAt === undefined) {
       clear('hidden_at', 'string_required');
       active = null;
-    } else if (typeof hiddenAt === 'string' && hiddenAt.trim() !== '') active = false;
+    } else if (hiddenAt !== null) {
+      if (exclusionDate(hiddenAt)) active = false;
+      else {
+        clear('hidden_at', 'date_format');
+        active = null;
+      }
+    }
 
     if (bin === null) return;
     if (registrationNumber === null) {
@@ -359,38 +378,38 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
   const conflict = (rows: readonly Row[]) => {
     for (const { row } of rows) skipped.push({ row, field: 'registration_number', code: 'conflicting_registration' });
   };
-  const accepted: Row[][] = [];
+  const accepted: { rows: Row[]; record: EOndirisNormalizedRecord }[] = [];
+  const observedKeys: EOndirisFacts[] = [];
   for (const rows of byKey.values()) {
-    // Owner decision 06.12.2026: registration + TN VED + product name is the record. Exact duplicates collapse;
-    // rows with the same key and other facts are a conflict: every row of that key is skipped, not the BIN.
-    if (new Set(rows.map((r) => r.record.contentHash)).size === 1) accepted.push(rows);
-    else conflict(rows);
+    // An intact key remains evidence of the product's identity even if its non-key facts conflict.
+    const intact = rows.find((r) => !r.record.clearedKey);
+    if (intact) observedKeys.push(intact.record.facts);
+    if (new Set(rows.map((r) => r.record.contentHash)).size !== 1) {
+      conflict(rows);
+      continue;
+    }
+    // A genuine empty field and a malformed field can normalize to identical facts. Prefer the intact row
+    // regardless of transport order; if every copy lost a key, retain the uncertainty of all copies.
+    const record = intact?.record ?? {
+      ...rows[0]!.record,
+      clearedKey: E_ONDIRIS_CLEARABLE_KEY_FIELDS.filter((field) =>
+        rows.some((r) => r.record.clearedKey?.includes(field)),
+      ),
+    };
+    accepted.push({ rows, record });
   }
-  // A record that lost a key field and matches another record of its registration on the remaining key fields
-  // would be a second line for that product (MAN-25): skipped as a conflict of that key.
-  const intact = new Map<string, EOndirisFacts[]>();
-  for (const rows of accepted) {
-    const { facts, clearedKey } = rows[0]!.record;
-    if (clearedKey) continue;
-    const bucket = intact.get(facts.registrationNumber) ?? [];
-    bucket.push(facts);
-    intact.set(facts.registrationNumber, bucket);
-  }
-  const kept = accepted.filter((rows) => {
-    const record = rows[0]!.record;
-    if (!record.clearedKey) return true;
-    const clash = (intact.get(record.facts.registrationNumber) ?? []).some((other) =>
-      eOndirisClearedKeyMatches(record, other),
-    );
-    if (clash) conflict(rows);
-    return !clash;
+  const matches = eOndirisKeyIndex(observedKeys);
+  const kept = accepted.filter(({ rows, record }) => {
+    if (!matches(record)) return true;
+    conflict(rows);
+    return false;
   });
   // A non-empty response without one usable row is not a copy of the registry: quarantine, never an empty scope.
   if (kept.length === 0 && skipped.length > 0) return { kind: 'quarantined', issues: skipped.sort(byRow) };
   return {
     kind: 'valid',
-    records: kept.map((rows) => rows[0]!.record).sort(compareEOndirisRecords),
+    records: kept.map(({ record }) => record).sort(compareEOndirisRecords),
     skipped: skipped.sort(byRow),
-    cleared: kept.flatMap((rows) => rows.flatMap((r) => r.cleared)).sort(byRow),
+    cleared: kept.flatMap(({ rows }) => rows.flatMap((r) => r.cleared)).sort(byRow),
   };
 }
