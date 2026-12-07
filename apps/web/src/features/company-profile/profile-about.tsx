@@ -15,6 +15,7 @@ import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { ContactLink, Kv, KvNote, ProfileCard } from "./profile-card";
 import { ClarifySection } from "./profile-header";
 import { ProfileFile } from "./profile-documents";
+import { usePrivateWork } from "./private-work-context";
 import { useFileSize } from "./use-file-size";
 import { fileUrl, joinParts, refLabel, type ProfileView } from "./profile-data";
 
@@ -34,6 +35,7 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
   const catalogue = useTranslations("portal.catalogue");
   const old = useTranslations("company");
   const profile = useTranslations("profile");
+  const ownWork = usePrivateWork()?.data;
   const brand=useTranslations("manufacturerProfileWorkspace");
   const survey = useTranslations("siteSurvey");
   const personnelText = useTranslations("profilePersonnel");
@@ -102,6 +104,7 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
       <Kv label={t("kv.bin")}>
         <CopyValue value={company.bin} copyLabel={catalogue("copyBin")} />
       </Kv>
+      {!view.unpublished && "profileRegisteredAt" in company ? <Kv label={profile("registeredAt")}>{portal.date(company.profileRegisteredAt)}</Kv> : null}
       {legal ? (
         <>
           <Kv label={t("kv.leader")}>
@@ -201,13 +204,11 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
       </Kv>
       {assessment}
       {cooperation ? <Kv label={t("kv.largeOperators")}>{old("worksWithValue", { count: format.number(company.worksWithCount) })}</Kv> : null}
+      {ownWork && <Kv label={catalogue("cooperation")}>{ownWork.cooperation === null ? null : t(ownWork.cooperation ? "kv.ownCooperation" : "kv.noOwnCooperation")}</Kv>}
       <Kv label={t("kv.profileUpdates")}>
         <FreshnessStatusBadge status={company.updateStatus} />
         <KvNote>{catalogue("updated", { date: portal.date(company.verifiedAt) })}</KvNote>
       </Kv>
-      {"profileRegisteredAt" in company ? (
-        <Kv label={profile("registeredAt")}>{portal.date(company.profileRegisteredAt)}</Kv>
-      ) : null}
     </>
   );
 
