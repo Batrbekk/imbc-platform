@@ -212,6 +212,7 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
                 ]}
                 onChange={(value) => set({ worksWith: worksWithFor(value as "any" | "has" | "no") })}
                 label={t("cooperation")}
+                idleText={activity("title.cooperation")}
                 emptyValue="any"
               />
             </AdvancedField>
@@ -251,7 +252,7 @@ export function CatalogueAdvanced({ search, open, canReadWork, canFilterCooperat
             )}
             {/* «Работа с компанией» (`showWorkFilter` прототипа): только у Оператора с собственными заметками и отметками. */}
             {canReadWork && <AdvancedField id="catalogue-work-filter" label={activity("section")}>
-                <Filter id="catalogue|work" triggerId="catalogue-work-filter" label={activity("section")} idleText={t("adataAny")} value={filters.work}
+                <Filter id="catalogue|work" triggerId="catalogue-work-filter" label={activity("section")} value={filters.work}
                   options={CATALOG_PRIVATE_WORK.map(value => ({value, label: activity(`title.${value === "notes" ? "note" : value === "visits" ? "visit" : value}`)}))}
                   onChange={values => set({work: CATALOG_PRIVATE_WORK.filter(kind => values.includes(kind))})} />
             </AdvancedField>}

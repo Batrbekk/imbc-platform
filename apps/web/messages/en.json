@@ -5631,6 +5631,8 @@
         "assessmentStaff": "Visible to IMBC staff only",
         "surveyDone": "Completed",
         "surveyUnconfirmed": "No current confirmed inspection",
+        "ownCooperation": "We work with this company",
+        "noOwnCooperation": "No confirmed cooperation",
         "largeOperators": "Works with Major Operators",
         "profileUpdates": "Profile Updates",
         "legalName": "Legal Name",
