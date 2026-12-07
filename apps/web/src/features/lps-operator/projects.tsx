@@ -320,7 +320,7 @@ function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:num
  */
 export function ProjectDetails({ row, close, status, audience="operator", internal, actions, attachment }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode; attachment?:ReactNode }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), launch=useLaunchText(), locale=useLocale(), format=useFormat();
-  const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ")||"—";
+  const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ");
   return <Panel open onClose={close} title={row?.company.name??legacy("details")} kind="lps-detail" eyebrow={t("projectDetail")} icon="factory"
     footer={<><Button label={legacy("close")} data-fa="close-panel"/>{actions}{row&&(row.manufacturerProfileId
       ?<Link to={`/companies/${row.manufacturerProfileId}`} className={buttonClass({primary:true})} data-fa="lps-open-profile" data-fv={row.id}>{t("profileLookup.open")}<Icon name="arrow-right"/></Link>
@@ -338,7 +338,7 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
         </div>
       </div>
       {/* OP-04/LPS-09: no absent field is evidence of an empty internal record. */}
-      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],...(audience==="operator"?[["site",t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
+      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)||t("classificationNotSpecified")],...(audience==="operator"?[["site",t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
       {internal}
       {audience!=="observer"&&<section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
         <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><div className="p-4 text-xs text-slate-500">{attachment??t("filesUnavailable")}</div></div>

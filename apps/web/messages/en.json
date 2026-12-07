@@ -4931,6 +4931,7 @@
     },
     "projectDetail": "Localization Project",
     "classification": "Product Classification",
+    "classificationNotSpecified": "Not specified",
     "notSpecified": "Not Specified",
     "stageHeading": "Project Stage",
     "updated": "Updated",

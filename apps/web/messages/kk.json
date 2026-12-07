@@ -4931,6 +4931,7 @@
     },
     "projectDetail": "Жергіліктендіру жобасы",
     "classification": "Тауар жіктелімі",
+    "classificationNotSpecified": "Көрсетілмеген",
     "notSpecified": "Көрсетілмеген",
     "stageHeading": "Жоба кезеңі",
     "updated": "Жаңартылған",
