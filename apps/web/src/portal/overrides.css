@@ -934,3 +934,19 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 
 /* Сверка 06.12.2026, проверка анкеты: ошибка без повтора — строка под действием (`field-review-error` прототипа). */
 .review-failure { margin: 0; font-size: 13px; color: var(--destructive-foreground); overflow-wrap: anywhere; }
+
+/* Отчёт Due Diligence (Adata), решение владельца 06.12.2026 «если чего-то нет в отчёте, скипай»: блок без данных не
+ * выводится. Без индекса благонадёжности «Результаты проверки» занимают всю ширину, а счётчики — один ряд по их
+ * числу (4–6). С индексом — сетка прототипа: 6 счётчиков в 3 колонки, 4 — в 2 (без одиночного во втором ряду). */
+.adata-overview-grid:not([data-index]) { grid-template-columns: minmax(0, 1fr); }
+.adata-overview-grid:not([data-index]) .adata-counts { grid-template-columns: repeat(var(--adata-count, 6), minmax(0, 1fr)); }
+.adata-overview-grid:not([data-index]) .adata-counts[data-count="4"] { --adata-count: 4; }
+.adata-overview-grid:not([data-index]) .adata-counts[data-count="5"] { --adata-count: 5; }
+.adata-overview-grid[data-index] .adata-counts[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Окно без переключателя вкладок (есть только «Обзор»): полоса — только строка результата и даты. */
+.adata-rail:not([data-tabs]) .adata-meta { margin-bottom: 0; }
+/* «Договоры»: Adata вернула только количество или только сумму — одна карточка по ширине содержимого. */
+.adata-contract-totals[data-cells="1"] { grid-template-columns: minmax(200px, max-content); }
+@media (max-width: 768px) {
+  .adata-overview-grid:not([data-index]) .adata-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
