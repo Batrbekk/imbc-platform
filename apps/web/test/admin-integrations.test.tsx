@@ -1,15 +1,17 @@
 // Решение владельца 30.11.2026 (delta v1.4, IMBC-07, EXT-02): синхронизация Adata и e-Ondiris у администратора.
-// Вкладка «Справочники и интеграции» показывает последний и следующий квартальный прогон без массовых кнопок;
+// Вкладка «Справочники и интеграции» показывает последний и следующий квартальный прогон и кнопку запуска Adata;
 // шторка компании запускает синхронизацию одной компании и показывает итог и ошибку. Данные синтетические.
-import type { AdminCompanySync, AdminIntegrations } from "@imbc/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import type { AdminAdataBulkSyncPreview, AdminCompanySync, AdminIntegrations } from "@imbc/contracts";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { CompanySyncPanel } from "@/features/admin-portal/company-sync";
 
 import en from "../messages/en.json";
+import kk from "../messages/kk.json";
 import ru from "../messages/ru.json";
-import { problem, stubApi } from "./support/api";
+import { type ApiReply, problem, stubApi } from "./support/api";
+import { mockSmallScreen } from "./support/media";
 import { renderRoute } from "./support/render";
 
 const id = (n: number) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -58,7 +60,8 @@ describe("вкладка интеграций администратора", () 
     expect(card.querySelector("[data-next-run]")?.textContent).toContain("1/1/27, 12:00 AM");
     expect(card.querySelector("[data-adata-allowance]")?.textContent).toContain("25");
     expect(scope.getByText(t.manualHint)).toBeTruthy();
-    expect(scope.queryAllByRole("button")).toEqual([]);
+    // Owner decision 06.12.2026: one button of the prototype in the Adata line; without a preview it waits.
+    expect(scope.getAllByRole("button").map((b) => b.textContent)).toEqual([t.bulk.run]);
   });
 
   it("выключенный прогон: следующий запуск не обещан", async () => {
@@ -73,6 +76,129 @@ describe("вкладка интеграций администратора", () 
     expect(await screen.findByText(t.nextRunOff)).toBeTruthy();
     expect(screen.getByText(t.noRun)).toBeTruthy();
     expect(screen.getByText(t.disabled)).toBeTruthy();
+  });
+});
+
+// Решение владельца 06.12.2026 (IMBC-07, EXT-02, GEN-08): «Запустить синхронизацию» Adata по всем компаниям — окно
+// подтверждения прототипа (`confirm()`), 409 с новым числом, тост после запуска, недоступная кнопка без числа.
+describe("запуск Adata по всем компаниям", () => {
+  const BULK = "/api/v1/admin/portal/integrations/adata/sync";
+  const preview = (over: Partial<AdminAdataBulkSyncPreview> = {}): AdminAdataBulkSyncPreview => ({
+    eligible: 812, willQueue: 5, remaining: 5, limit: 25, used: 20, ...over,
+  });
+  const base = (extra: Record<string, ApiReply>) => ({
+    "GET /api/auth/me": me,
+    "GET /api/v1/notifications/badge": { body: { unread: 0 } },
+    "GET /api/v1/admin/portal/operators": { body: { items: [] } },
+    "GET /api/v1/org-chart-sample": { body: { current: null } },
+    "GET /api/v1/admin/portal/integrations": { body: integrations() },
+    ...extra,
+  });
+  const button = async (label: string) => {
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-admin-integrations][data-quarterly]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const run = within(card).getByRole("button", { name: label }) as HTMLButtonElement;
+    await waitFor(() => expect(run.disabled).toBe(false));
+    return run;
+  };
+  const posts = (api: ReturnType<typeof stubApi>) => api.mock.calls.filter(([url, init]) => String(url).endsWith(BULK) && init?.method === "POST");
+
+  it("окно: число компаний, остаток квоты после запуска, предупреждение; «Отмена» ничего не запускает", async () => {
+    const api = stubApi(base({ [`GET ${BULK}`]: { body: preview({ eligible: 812, willQueue: 5 }) } }));
+    const { user } = renderRoute("/admin/system?tab=references", { locale: "en" });
+    const t = en.adminIntegrations.bulk;
+    await user.click(await button(t.run));
+    const dialog = within(await screen.findByRole("alertdialog", { name: t.run }));
+    expect(dialog.getByText(t.warning)).toBeTruthy();
+    expect(dialog.getByText(t.companies)).toBeTruthy();
+    expect(document.querySelector("[data-bulk-companies]")?.textContent).toBe("5");
+    expect(document.querySelector("[data-bulk-remaining]")?.textContent).toBe(fill(t.ofLimit, { left: "0", limit: "25" }));
+    expect(dialog.getByText(fill(t.capped, { rest: "807" }))).toBeTruthy();
+    await user.click(dialog.getByRole("button", { name: t.cancel }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(posts(api)).toEqual([]);
+  });
+
+  it("«Запустить»: тело с числом и Idempotency-Key, тост, окно закрыто, числа перечитаны", async () => {
+    let current = preview({ eligible: 3, willQueue: 3, remaining: 5 });
+    const api = stubApi(base({
+      [`GET ${BULK}`]: () => Response.json(current),
+      [`POST ${BULK}`]: () => {
+        current = preview({ eligible: 0, willQueue: 0, remaining: 2 });
+        return Response.json({ queued: 3, remaining: 2, limit: 25, used: 20, replayed: false }, { status: 202 });
+      },
+    }));
+    const { user } = renderRoute("/admin/system?tab=references", { locale: "en" });
+    const t = en.adminIntegrations.bulk;
+    await user.click(await button(t.run));
+    const dialog = within(await screen.findByRole("alertdialog", { name: t.run }));
+    expect(document.querySelector("[data-bulk-remaining]")?.textContent).toBe(fill(t.ofLimit, { left: "2", limit: "25" }));
+    await user.click(dialog.getByRole("button", { name: t.confirm }));
+    expect(await screen.findByText(fill(t.started, { total: "3" }))).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const [[, init]] = posts(api);
+    expect(JSON.parse(String(init?.body))).toEqual({ expectedCount: 3 });
+    expect((init?.headers as Record<string, string>)["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
+    // Nothing left to queue: the button waits with the reason.
+    expect(await screen.findByText(t.hint.noneEligible)).toBeTruthy();
+    const run = screen.getByRole("button", { name: t.run }) as HTMLButtonElement;
+    expect(run.disabled).toBe(true);
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("409: число изменилось — окно остаётся и показывает новое число; повтор — с новым ключом", async () => {
+    let current = preview({ eligible: 4, willQueue: 4 });
+    const api = stubApi(base({
+      [`GET ${BULK}`]: () => Response.json(current),
+      [`POST ${BULK}`]: (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { expectedCount: number };
+        if (body.expectedCount === 4) {
+          current = preview({ eligible: 2, willQueue: 2 });
+          return Response.json({ type: "about:blank", title: "changed", status: 409, code: "adata_bulk_count_changed" }, { status: 409 });
+        }
+        return Response.json({ queued: 2, remaining: 3, limit: 25, used: 20, replayed: false }, { status: 202 });
+      },
+    }));
+    const { user } = renderRoute("/admin/system?tab=references", { locale: "ru" });
+    const t = ru.adminIntegrations.bulk;
+    await user.click(await button(t.run));
+    const dialog = within(await screen.findByRole("alertdialog", { name: t.run }));
+    await waitFor(() => expect(document.querySelector("[data-bulk-companies]")?.textContent).toBe("4"));
+    await user.click(dialog.getByRole("button", { name: t.confirm }));
+    expect(await dialog.findByText(t.changed)).toBeTruthy();
+    await waitFor(() => expect(document.querySelector("[data-bulk-companies]")?.textContent).toBe("2"));
+    const confirm = dialog.getByRole("button", { name: t.confirm }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    await user.click(confirm);
+    expect(await screen.findByText(fill(t.started, { total: "2" }))).toBeTruthy();
+    const [first, second] = posts(api).map(([, init]) => (init?.headers as Record<string, string>)["Idempotency-Key"]);
+    expect(first).not.toBe(second);
+  });
+
+  it.each([
+    ["noneEligible", { eligible: 0, willQueue: 0, remaining: 5 }],
+    ["quota", { eligible: 40, willQueue: 0, remaining: 0, used: 25 }],
+  ] as const)("кнопка недоступна, причина названа (%s), в трёх языках", async (reason, over) => {
+    for (const [locale, messages] of [["en", en], ["ru", ru], ["kk", kk]] as const) {
+      stubApi(base({ [`GET ${BULK}`]: { body: preview(over) } }));
+      renderRoute("/admin/system?tab=references", { locale });
+      const hint = await screen.findByText(messages.adminIntegrations.bulk.hint[reason]);
+      const run = screen.getByRole("button", { name: messages.adminIntegrations.bulk.run }) as HTMLButtonElement;
+      expect(run.disabled).toBe(true);
+      expect(run.getAttribute("aria-describedby")).toBe(hint.id);
+      cleanup();
+    }
+  });
+
+  it("на телефоне кнопки нет (desktopButton прототипа)", async () => {
+    mockSmallScreen(true);
+    stubApi(base({ [`GET ${BULK}`]: { body: preview() } }));
+    renderRoute("/admin/system?tab=references", { locale: "en" });
+    expect(await screen.findByText(en.adminIntegrations.quarterly)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: en.adminIntegrations.bulk.run })).toBeNull();
   });
 });
 
