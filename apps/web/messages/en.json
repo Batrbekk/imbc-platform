@@ -502,6 +502,7 @@
       "export_subscription": "Export subscription",
       "external_check_attempt": "External check",
       "adata_snapshot": "Adata snapshot",
+      "adata_bulk_sync": "Adata sync of all companies",
       "file_object": "File",
       "file_version": "File version",
       "help_article": "Help article",
@@ -716,6 +717,7 @@
       "adata_read_requested": "Adata data requested",
       "adata_read_completed": "Adata data received",
       "adata_snapshot_loaded": "Adata snapshot loaded",
+      "external_sync_bulk_requested": "Adata sync of all companies requested",
       "external_checks_read": "External checks viewed",
       "external_checks_run": "External check run",
       "external_sync_run": "Adata and e-Ondiris sync",
@@ -2807,7 +2809,24 @@
     "nextRunOff": "Automatic run is off on this server",
     "manualHint": "A single company can be synced from the menu of its row in the registry.",
     "allowance": "Adata limit: {used} of {limit} used since {since}",
-    "eOndirisDaily": "Local copy is updated daily"
+    "eOndirisDaily": "Local copy is updated daily",
+    "bulk": {
+      "run": "Run sync",
+      "confirm": "Run",
+      "cancel": "Cancel",
+      "warning": "The run spends the customer's Adata quota: one request for each company. Once confirmed, it cannot be cancelled.",
+      "companies": "Companies to be checked",
+      "remainingAfter": "Quota left after the run",
+      "ofLimit": "{left} of {limit}",
+      "capped": "Not included because of the quota: {rest}. They will be checked when the quota resets.",
+      "changed": "The number of companies has changed. Check the new number and run again.",
+      "failed": "Could not start the sync. Try again.",
+      "started": "Sync started. Companies queued: {total}",
+      "hint": {
+        "noneEligible": "No companies to check: every company is already queued or has no valid BIN.",
+        "quota": "The Adata quota for this period is used up. The run becomes available after the quota resets."
+      }
+    }
   },
   "adminRegistry": {
     "allPublicationStatuses": "All statuses",

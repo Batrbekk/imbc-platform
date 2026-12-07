@@ -53,7 +53,8 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
     adata: 'read_completed read_requested snapshot_loaded',
     external_checks: 'run read',
     // Owner decision 30.11.2026: the administrator's Adata and e-Ondiris sync of one company.
-    external_sync: 'requested run',
+    // Owner decision 06.12.2026: the administrator's Adata run over all companies (one event, numbers only).
+    external_sync: 'bulk_requested requested run',
     e_ondiris: 'scope.accepted',
     // MIG-09/10, owner's decision 01.12.2026: one event per run of test-publish-imported and of import-enrich
     // (including its retype, lps-regions and agar-roster subcommands, designer's audit 02.12.2026, SME comment 03.12.2026).
@@ -105,7 +106,7 @@ const actionsByCategory: Record<DirectorAuditEvent['category'], string[]> = {
 function group(def: Record<string, string>) {
   return Object.entries(def).flatMap(([p, codes]) => codes.split(' ').map((c) => p + '.' + c));
 }
-const objects = [ADATA_ATTEMPT_AUDIT_OBJECT,
+const objects = [ADATA_ATTEMPT_AUDIT_OBJECT, 'adata_bulk_sync',
   ...'subscription_run account account_nda_acceptance activity_snapshot adata_snapshot agar_cdp agar_request api_access catalog dictionary dictionary_entry diligence_report diligence_source_snapshot diligence_task export_file export_subscription file_object file_version forecast_version forecast_preparation_approval help_article help_contact imbc_request initial_migration inquiry inquiry_attachment lps_company lps_entry lps_contact lps_location manufacturer_profile migration_invitation_batch nda_acceptance nda_version news operator_request operator_relation_entry operator_relation_file operator_visit org_chart_sample organization portal_settings profile_section review_assignment review_decision route site_survey tech_spec_file test_publication works_with'.split(
     ' ',
   )];

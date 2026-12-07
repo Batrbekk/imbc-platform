@@ -68,3 +68,37 @@ export const adminIntegrationsSchema = z.strictObject({
   allowance: z.strictObject({ periodStart: z.iso.date(), used: count, limit: count }),
 });
 export type AdminIntegrations = z.infer<typeof adminIntegrationsSchema>;
+
+/**
+ * Решение владельца 06.12.2026: кнопка «Запустить синхронизацию» Adata во вкладке интеграций — проверка всех компаний
+ * разом (IMBC-07, EXT-02). Предпросмотр и запуск считают одно и то же: компании с действительным БИН, не удалённые и
+ * не в архиве, без попытки Adata в очереди или в работе. В проверку идёт не больше свободной квоты периода.
+ */
+export const adminAdataBulkSyncPreviewSchema = z.strictObject({
+  /** Компании, которые можно проверить сейчас, без учёта квоты. */
+  eligible: count,
+  /** Столько попыток поставит запуск: `min(eligible, remaining)`. */
+  willQueue: count,
+  /** Свободная квота периода до запуска: лимит минус списанное и минус уже стоящие в очереди запросы. */
+  remaining: count,
+  limit: count,
+  /** Списано в текущем периоде (`adata_allowance`). */
+  used: count,
+});
+export type AdminAdataBulkSyncPreview = z.infer<typeof adminAdataBulkSyncPreviewSchema>;
+
+/** Тело запуска: число из предпросмотра. Если на сервере оно другое — 409 `adata_bulk_count_changed`. */
+export const adminAdataBulkSyncInputSchema = z.strictObject({ expectedCount: z.int().positive().max(1_000_000) });
+export type AdminAdataBulkSyncInput = z.infer<typeof adminAdataBulkSyncInputSchema>;
+
+export const adminAdataBulkSyncResultSchema = z.strictObject({
+  /** Поставлено попыток в очередь Adata. */
+  queued: count,
+  /** Свободная квота периода после запуска. */
+  remaining: count,
+  limit: count,
+  used: count,
+  /** Повтор с тем же Idempotency-Key: ответ первого запуска, новых задач нет. */
+  replayed: z.boolean(),
+});
+export type AdminAdataBulkSyncResult = z.infer<typeof adminAdataBulkSyncResultSchema>;
