@@ -5959,6 +5959,7 @@
     "openRow": "Open inquiry {id}",
     "openAction": "Open inquiry",
     "profile": "Open profile",
+    "profileNewTab": "Open profile in a new tab",
     "unavailable": "This inquiry is unavailable.",
     "loadError": "Could not load the inquiries.",
     "writeError": "The change could not be confirmed. Check your connection and retry.",

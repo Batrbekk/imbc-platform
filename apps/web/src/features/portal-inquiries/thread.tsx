@@ -134,12 +134,6 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
             />
           ) : null}
           <div className="request-detail-footer-actions">
-            {row?.profile && row.counterparty !== "imbc" && role === "operator" ? (
-              <Link to={"/companies/" + row.profile.id} className={buttonClass()} data-fa="request-company-profile">
-                <span>{t("profile")}</span>
-                <Icon name="arrow-right" />
-              </Link>
-            ) : null}
             {/* sme.js `thread` contextAction: an open DD request is run from the Due Diligence journal panel. */}
             {role === "expert" && !readOnly && diligence && !small && row?.status === "open" ? (
               <Link to={"/imbc/due-diligence?thread=" + encodeURIComponent(id)} className={buttonClass()} data-fa="sme-dd-request">
@@ -245,6 +239,20 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
                     <span className="block mt-0.5 text-xs font-normal text-slate-500">
                       {t("relatedCompany")}: {row.profile.organizationName}
                     </span>
+                  ) : null}
+                  {role === "operator" && row.profile ? (
+                    <div>
+                      <Link
+                        to={"/companies/" + row.profile.id}
+                        className="profile-value-link inline-flex items-center gap-1 text-xs min-h-6 max-md:min-h-11"
+                        data-fa="request-company-profile"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={t("profileNewTab")}
+                      >
+                        {t("profile")} <Icon name="arrow-up-right" />
+                      </Link>
+                    </div>
                   ) : null}
                 </dd>
               </div>
