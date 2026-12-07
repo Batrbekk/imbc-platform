@@ -254,6 +254,25 @@ describe.skipIf(!connectionString)('e-Ondiris immutable local copy: PostgreSQL 1
     expect(result).not.toHaveProperty('held');
     expect(await store.current(bin)).toMatchObject([{ facts: { registrationNumber: '000027', tnVedCode: null } }]);
   });
+  it('does not overwrite an intact current product with a matching empty TN VED when a later row lost its TN VED', async () => {
+    const original = { ...fixture.rows[0], tnved_code_10: null };
+    await store.ingest(capture([original]));
+    const before = await store.current(bin);
+    const later = capture(
+      [
+        { ...original, tnved_code_10: '?', production_capacity: 'unproven change' },
+        { ...fixture.rows[1], production_address: 'bad\u0000value' },
+      ],
+      '2026-11-15T10:30:00.000Z',
+    );
+    expect(await store.ingest(later)).toMatchObject({ kind: 'accepted', held: 1, inserted: 1 });
+    const after = await store.current(bin);
+    expect(after.find((r) => r.facts.registrationNumber === before[0]!.facts.registrationNumber)).toEqual(before[0]);
+    expect(
+      after.find((r) => r.facts.registrationNumber === fixture.rows[1]!.registration_number)?.facts.productionAddress,
+    ).toBeNull();
+    expect(await store.ingest(later)).toMatchObject({ kind: 'replay' });
+  });
   it('rejects forged skipped/cleared metadata or a cleared key that is not empty', async () => {
     type Loose = { skipped?: unknown; cleared?: unknown; records: { clearedKey?: string[] }[] };
     const forged = (mutate: (c: Loose) => void) => {
