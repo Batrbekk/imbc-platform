@@ -4931,6 +4931,7 @@
     },
     "projectDetail": "Проект по локализации",
     "classification": "Товарная классификация",
+    "classificationNotSpecified": "Не указана",
     "notSpecified": "Не указано",
     "stageHeading": "Стадия процесса",
     "updated": "Обновлено",
