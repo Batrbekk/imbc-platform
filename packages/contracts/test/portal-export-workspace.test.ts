@@ -1,5 +1,6 @@
+import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { exportSubscriptionSchema, portalExportHistoryQuerySchema, portalExportJobSchema,
+import { createExportSubscriptionSchema, catalogFilterFields, exportSubscriptionSchema, portalExportHistoryQuerySchema, portalExportJobSchema,
   portalOnDemandExportSchema, portalSubscriptionEditSchema, portalSubscriptionViewSchema } from '../src/index.js';
 
 const uuid = '00000000-0000-4000-8000-000000000001';
@@ -18,6 +19,23 @@ describe('OP-06 ownership, concurrency and immutable export receipts', () => {
     expect(portalSubscriptionEditSchema.safeParse({ ...settings, filters: { adata:'maybe' } }).success).toBe(false);
     for (const staff of [{ register:'unpublished' }, { profileStatus:['draft'] }])
       expect(portalSubscriptionEditSchema.safeParse({ ...settings, filters: staff }).success).toBe(false);
+  });
+  it.each([true,false])('current and strict legacy clients round-trip the same e-Ondiris selection (%s)',flag=>{
+    const {register:_r,profileStatus:_p,dir:_d,page:_page,pageSize:_size,eondiris:_new,...previousSavedFields}=catalogFilterFields;
+    const previousSaved=z.strictObject(previousSavedFields);
+    const alias=flag?'yes':'no', fromNew={eondiris:alias}, fromOld={unifiedRegister:flag};
+    const make=(filters:object)=>{const {expectedVersion:_v,...base}=settings;return createExportSubscriptionSchema.parse({...base,filters});};
+    expect(previousSaved.safeParse(fromNew).success).toBe(false);
+    const old=make(fromOld).filters,newer=make(fromNew).filters;
+    expect([old,newer].map(f=>previousSaved.parse(f))).toEqual([old,old]);
+    expect(newer).toEqual({sort:'name',unifiedRegister:flag});
+    expect(portalSubscriptionEditSchema.parse({...settings,filters:previousSaved.parse(newer)}).filters).toEqual(newer);
+    const once={...scope,operationId:uuid,name:'Once',format:'csv'};
+    expect(portalOnDemandExportSchema.parse({...once,filters:fromNew}).filters).toEqual(newer);
+    const filters={...fromOld,eondiris:flag?'no':'yes'}, {expectedVersion:_v,...base}=settings;
+    expect(createExportSubscriptionSchema.safeParse({...base,filters}).success).toBe(false);
+    expect(portalSubscriptionEditSchema.safeParse({...settings,filters}).success).toBe(false);
+    expect(portalOnDemandExportSchema.safeParse({...once,filters}).success).toBe(false);
   });
   it('preserves strict legacy rows and adds the immutable rule only to the new view', () => {
     const row = { id:uuid, name:'Selection', format:'xlsx',period:'weekly',state:'active',filters:{sort:'name'},pauseReason:null,createdAt:'2026-11-27T12:00:00.000Z',nextRunAt:null };

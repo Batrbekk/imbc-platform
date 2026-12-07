@@ -13,9 +13,23 @@ const name = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u);
 const { register: _register, profileStatus: _profileStatus, dir: _dir, ...scheduledFilterFields } = catalogFilterFields;
 const { page: _page, pageSize: _pageSize, ...savedFilterFields } = scheduledFilterFields;
 
-const strictCatalogFilters = z.strictObject(scheduledFilterFields).superRefine(validateCatalogRanges);
+type RegistryPair = { eondiris?: 'yes' | 'no'; unifiedRegister?: boolean };
+/** Both catalogue predicates match the identical unified_register column. Contradictory conditions cannot be saved as one. */
+export const exportRegistryConsistent = (filter: RegistryPair) => filter.eondiris === undefined || filter.unifiedRegister === undefined ||
+  filter.unifiedRegister === (filter.eondiris === 'yes');
+const registryIssue = { path: ['eondiris'], message: 'Conflicting registry conditions' };
+function storeRegistry<T extends RegistryPair>(filters: T): T {
+  if (filters.eondiris === undefined) return filters;
+  const next = { ...filters, unifiedRegister: filters.eondiris === 'yes' };
+  delete next.eondiris;
+  return next;
+}
+// Keep the persisted selection readable by the previous strict clients and by the previous scheduled-job runner.
+const strictCatalogFilters = z.strictObject(scheduledFilterFields).superRefine(validateCatalogRanges)
+  .refine(exportRegistryConsistent, registryIssue).transform(storeRegistry);
 export const savedExportFilterSchema = z.strictObject(savedFilterFields)
-  .superRefine((filter, context) => validateCatalogRanges({ ...filter, page: 1, pageSize: 25 }, context));
+  .superRefine((filter, context) => validateCatalogRanges({ ...filter, page: 1, pageSize: 25 }, context))
+  .refine(exportRegistryConsistent, registryIssue).transform(storeRegistry);
 
 const identityFields = { expectedAccountId: z.uuid(), expectedOrganizationId: z.uuid() };
 export const exportSubscriptionIdentitySchema = z.strictObject(identityFields);
@@ -101,7 +115,8 @@ export const portalSubscriptionEditSchema = z.strictObject({...settingsFields,ex
 
 // P1-07: разовая выгрузка рабочего места принимает ту же выборку, что каталог, в том числе «Проверку Adata».
 const { page:_opPage,pageSize:_opSize,dir:_opDir,...facetFields }=catalogFilterFields;
-const fullSelection = z.strictObject(facetFields).superRefine((filter,ctx)=>validateCatalogRanges({...filter,page:1,pageSize:25},ctx));
+const fullSelection = z.strictObject(facetFields).superRefine((filter,ctx)=>validateCatalogRanges({...filter,page:1,pageSize:25},ctx))
+  .refine(exportRegistryConsistent, registryIssue).transform(storeRegistry);
 export const portalOnDemandExportSchema = z.strictObject({...identityFields,operationId:z.uuid(),name:portalName,format,filters:fullSelection});
 const queryBase={...identityFields,lang:z.enum(['kk','ru','en']).default('kk'),q:z.string().trim().max(200).default(''),order:z.enum(['asc','desc']).default('desc'),
   offset:z.coerce.number().int().min(0).max(2_000_000).default(0),limit:z.coerce.number().int().min(1).max(100).default(10)};

@@ -195,6 +195,40 @@ describe("P1-03 — recipient picked in the request registry survives validation
     expect(sent[0]).toMatchObject({ profileId: target.profileId, attachmentIds: [id(21)], body: "Second operator's own question." });
   });
 
+  it("unlocks only the aborted batch when the same operator resumes the draft", async () => {
+    let recheck: Promise<Response> | null = null, prove!: (value: Response) => void;
+    let pending = 0;const finish: Array<(value: Response) => void> = [], sent: Record<string, unknown>[] = [];
+    wire(sent, { "GET /api/auth/me": () => recheck ?? Response.json(me),
+      ["POST " + base + "/attachments"]: () => { ++pending; return new Promise<Response>(resolve => finish.push(resolve)); } });
+    const { user, queryClient } = renderRoute("/catalog", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: new RegExp("Actions.*" + target.nameEn, "i") }));
+    await user.click(await screen.findByRole("menuitem", { name: /request data/i }));
+    const first = await screen.findByRole("dialog");
+    await user.type(within(first).getByRole("textbox",{name:/clarification/i}),"Keep this draft.");
+    const file = (name:string) => new File(["png"],name,{type:"image/png"});
+    await user.upload(first.querySelector("input[type=file]")!,file("aborted.png"));
+    await waitFor(()=>expect(pending).toBe(1));
+    recheck = new Promise(r=>{prove=r;});
+    await act(async()=>{void queryClient.refetchQueries({queryKey:meKey,exact:true});});
+    await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async()=>{prove(Response.json(me));await recheck;recheck=null;});
+    const next=await screen.findByRole("dialog"), buttons=within(next);
+    expect((buttons.getByRole("textbox",{name:/clarification/i}) as HTMLTextAreaElement).value).toBe("Keep this draft.");
+    const send=buttons.getByRole("button",{name:"Send inquiry"}) as HTMLButtonElement;
+    await waitFor(()=>expect(send.disabled).toBe(false));
+    await user.upload(next.querySelector("input[type=file]")!,file("current.png"));
+    await waitFor(()=>expect(pending).toBe(2));
+    const result=(n:number,name:string)=>Response.json({id:id(n),name,mimeType:"image/png",sizeBytes:3});
+    await act(async()=>{finish[0]!(result(61,"aborted.png"));});
+    expect(send.disabled).toBe(true);
+    expect(buttons.queryByText("aborted.png")).toBeNull();
+    await act(async()=>{finish[1]!(result(62,"current.png"));});
+    await buttons.findByText("current.png");
+    await user.click(send);
+    await waitFor(()=>expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({body:"Keep this draft.",attachmentIds:[id(62)]});
+  });
+
   it("hides a draft during a session recheck and drops it on a revoked gate", async () => {
     let actor = me;
     let recheck: Promise<Response> | null = null, resolve!: (value: Response) => void;
