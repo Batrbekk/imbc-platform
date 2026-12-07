@@ -10,6 +10,7 @@ import { CommodityTypesPanel } from "./commodity-types-panel";
 import { type CatalogAuthority, currentAuthority, readCatalog, useCatalogSessionInvalidated, useSessionSettled } from "@/features/catalog-downloads/session-proof";
 import { useFormat } from "@/i18n/format";
 import { ALL_UPDATE_STATUSES, catalogueInactiveShown } from "@/features/catalogue/catalogue-filters";
+import { useRegionNames } from "@/features/catalogue/catalogue-labels";
 import { catalogParsers, serializeCatalog } from "@/lib/catalog-params";
 import { isRefreshing, keepPreviousWithin } from "@/lib/keep-previous";
 import { meKey, useMe } from "@/lib/session";
@@ -188,6 +189,8 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const mobile = useSmallScreen();
   const ready = useSessionSettled(client);
   const { identity } = authority;
+  // Названия регионов — из справочника `region`, как в каталоге (одно место, kk/ru/en).
+  const regionNames = useRegionNames(authority, ready);
   const [params, setParams] = useSearchParams();
   // Optimistic selection (owner's remarks 03.12.2026): a click is drawn in the same frame, before the router has written
   // the address and long before any answer. The draft applies only while the address is still the one it was made from.
@@ -280,10 +283,8 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   if (!all && base.isError) return overviewFrame(t("title"), t("subtitle"), <ErrorState title={common("error")} onRetry={retryFailed} />,undefined,mobile,lead,sme("section"));
   if (!all) return overviewFrame(t("title"), t("subtitle"), <OverviewSkeleton />,undefined,mobile,lead,sme("section"));
 
-  const regionName = (code: string) => {
-    const id = Object.keys(REGIONS).find((key) => REGIONS[key]?.includes(code));
-    return id ? t(`regions.${id}`) : code;
-  };
+  // SYS-07: пока справочник не ответил — «Загрузка…», кода без записи справочника — «—»; код данными не показывается.
+  const regionName = (code: string) => regionNames.name(code) ?? (regionNames.ready ? "—" : common("loading"));
   const regionCounts = new Map(regional.data?.byRegion.map(({ region, count }) => [region, count]));
   const observed = new Set([...all.byRegion.map(({region})=>region),...criteria.region]);
   // Keep all mapped regions selectable at zero. Prefer the dictionary's observed alias when supplied.

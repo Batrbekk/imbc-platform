@@ -1,9 +1,9 @@
 // Подписи регионов и типов сертификатов в выдаче каталога из справочников (OPR-06). Код региона данными не показывается
 // (SYS-07): пока справочники грузятся, строк нет (скелет таблицы); региона, которого нет в справочнике, — «—».
 // Тип сертификата без записи справочника подписан своим кодом (`ST-KZ`, `ISO 9001` — читаемые обозначения).
-import { can, type Dashboard, type DictionaryChoicesPage, type Role } from "@imbc/contracts";
+import { CATALOG_REGION_UNSPECIFIED, can, type Dashboard, type DictionaryChoicesPage, type Role } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocale } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { type CatalogAuthority, currentAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
 import { withoutEditorHint } from "@/lib/reference-label";
@@ -40,6 +40,16 @@ function useDictionary(authority: CatalogAuthority, code: "region" | "certificat
 }
 
 /**
+ * Названия регионов — только из справочника `region` (сверка с прототипом 07.12.2026): каталог, «Обзор», подписки и
+ * выгрузки показывают одно и то же название на языке читателя. `undefined` — справочник ещё не ответил или кода в нём нет.
+ */
+export function useRegionNames(authority: CatalogAuthority, enabled = true) {
+  const regions = useDictionary(authority, "region", enabled);
+  const entries = regions.isError ? [] : (regions.data ?? []);
+  return { name: (code: string) => entries.find((entry) => entry.value === code)?.label, ready: !regions.isPending || regions.isError };
+}
+
+/**
  * Справочники `region` и `certificate_type` через `readCatalog` (тот же заголовок и подтверждение сеанса, что у поиска).
  * Варианты региона — коды из дашборда (как раньше, ADM-08) с подписями справочника; у роли без `dashboard.read`
  * (эксперт) — все записи справочника. `enabled` — сеанс подтверждён.
@@ -51,15 +61,17 @@ export function useCatalogueLabels(authority: CatalogAuthority, role: Role, enab
   const dashboard = useQuery({
     queryKey: ["catalog", authority.identity, "regions"],
     queryFn: ({ signal }) => readCatalog<Dashboard>(client, currentAuthority(client, authority.identity), "/v1/dashboard", signal),
-    select: (d) => d.byRegion.map((r) => r.region).sort(),
+    // Прототип: «Регион не указан» — среди вариантов, если такие компании есть в видимом каталоге (OPR-02).
+    select: (d) => [...d.byRegion.map((r) => r.region).sort(), ...(d.unknownRegionCount ? [CATALOG_REGION_UNSPECIFIED] : [])],
     enabled: enabled && Boolean(can(role, "dashboard.read")),
     staleTime: 5 * 60_000,
   });
 
   const regionEntries = regions.isError ? [] : (regions.data ?? []);
   const certificateEntries = certificates.isError ? [] : (certificates.data ?? []);
+  const unspecified = useTranslations("portal.catalogue")("regionUnspecified");
   const nameOf = (entries: FilterOption[], code: string) =>
-    entries.find((entry) => entry.value === code)?.label ?? code;
+    code === CATALOG_REGION_UNSPECIFIED && entries === regionEntries ? unspecified : (entries.find((entry) => entry.value === code)?.label ?? code);
   // В строке выдачи — только подпись: без неё значение пустое, а не код (SYS-07). Варианты фильтра оставляют код, чтобы
   // выбранное значение старой ссылки можно было снять (OPR-04).
   const shownName = (entries: FilterOption[], code: string) => entries.find((entry) => entry.value === code)?.label ?? "";

@@ -8,7 +8,7 @@ import type { Me } from "@/lib/session";
 
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
-import { stubApi } from "./support/api";
+import { stubOverviewApi as stubApi } from "./support/region-dictionary";
 import { renderRoute } from "./support/render";
 
 vi.mock("@/lib/leave-app", () => ({ leaveApp: vi.fn(), reloadApp: vi.fn() }));
