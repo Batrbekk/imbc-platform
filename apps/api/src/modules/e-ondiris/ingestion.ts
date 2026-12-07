@@ -2,11 +2,17 @@ import type pg from 'pg';
 import { checkBin } from '@imbc/contracts';
 import type { EOndirisCapture } from './capture.js';
 import {
+  E_ONDIRIS_CLEARABLE_KEY_FIELDS,
+  E_ONDIRIS_ISSUE_CODES,
+  eOndirisClearedKeyMatches,
   eOndirisContentHash,
   eOndirisRecordKey,
   eOndirisScopeHash,
+  eOndirisValueShape,
   parseEOndirisRows,
+  summarizeEOndirisIssues,
   type EOndirisFacts,
+  type EOndirisNormalizedRecord,
 } from './normalization.js';
 
 export interface EOndirisSnapshot {
@@ -26,6 +32,8 @@ export type EOndirisIngestionResult =
       bin: string;
       changed: { registrationNumber: string; beforeId: string | null; afterId: string }[];
       inserted: number;
+      /** Records that lost a key field and stand for a current record of their registration: kept as is. */
+      held?: number;
     }
   | { kind: 'replay' | 'stale' | 'conflict' | 'provenance_conflict'; bin: string };
 type State = { accepted_observed_at: Date; accepted_scope_hash: string; provenance: string };
@@ -153,12 +161,53 @@ function validateNormalized(capture: EOndirisCapture): boolean {
   );
   return (
     parsed.kind === 'valid' &&
+    parsed.skipped.length === 0 &&
+    parsed.cleared.length === 0 &&
     parsed.records.length === capture.records.length &&
     eOndirisScopeHash(parsed.records) === capture.scopeHash
   );
 }
 
-/** One accepted capture represents ALL observed rows for a BIN, never one page or one registration. */
+/** Skipped/cleared metadata reaches the journal only as known codes, safe field names and shapes, never values. */
+function validIssues(list: unknown): boolean {
+  return (
+    list === undefined ||
+    (Array.isArray(list) &&
+      list.every(
+        (issue: unknown) =>
+          issue !== null &&
+          typeof issue === 'object' &&
+          'row' in issue &&
+          'field' in issue &&
+          'code' in issue &&
+          (issue.row === null ||
+            (typeof issue.row === 'number' && Number.isSafeInteger(issue.row) && issue.row >= 0)) &&
+          typeof issue.field === 'string' &&
+          /^[a-z0-9_.]{1,64}$/.test(issue.field) &&
+          (E_ONDIRIS_ISSUE_CODES as readonly unknown[]).includes(issue.code) &&
+          (!('shape' in issue) ||
+            issue.shape === undefined ||
+            (typeof issue.shape === 'string' && eOndirisValueShape(issue.shape) === issue.shape)),
+      ))
+  );
+}
+
+/** A cleared key field is a known one and is empty in the facts. */
+const validClearedKey = (r: EOndirisNormalizedRecord): boolean =>
+  r.clearedKey === undefined ||
+  (Array.isArray(r.clearedKey) &&
+    r.clearedKey.length > 0 &&
+    r.clearedKey.every(
+      (field) =>
+        E_ONDIRIS_CLEARABLE_KEY_FIELDS.includes(field) &&
+        (field === 'tnved_code_10' ? r.facts.tnVedCode : r.facts.productName) === null,
+    ));
+
+/**
+ * One accepted capture represents ALL observed rows for a BIN, never one page or one registration. Rows skipped by
+ * normalization (owner decision 06.12.2026, MAN-25) are observed but not accepted: their keys are simply not in
+ * `records`, and the absence rule below keeps whatever record of that key is current.
+ */
 export class EOndirisSnapshotStore {
   constructor(
     private readonly pool: pg.Pool,
@@ -197,6 +246,9 @@ export class EOndirisSnapshotStore {
       capture.records.some((r) => r.facts.bin !== capture.bin || r.contentHash !== eOndirisContentHash(r.facts)) ||
       capture.scopeHash !== eOndirisScopeHash(capture.records) ||
       new Set(capture.records.map((r) => eOndirisRecordKey(r.facts))).size !== capture.records.length ||
+      !validIssues(capture.skipped) ||
+      !validIssues(capture.cleared) ||
+      !capture.records.every(validClearedKey) ||
       !validateNormalized(capture)
     )
       throw new Error('Invalid normalized e-Ondiris capture');
@@ -224,9 +276,19 @@ export class EOndirisSnapshotStore {
       ).rows;
       // Record key (owner decision 06.12.2026): registration + TN VED + product name, as in parseEOndirisRows.
       const old = new Map(current.map((r) => [eOndirisRecordKey(facts(r)), r]));
+      // Owner rule 07.12.2026: a record that lost its TN VED or name today stands for the current record of its
+      // registration that agrees on the other key fields. That record stays as it is; no second line (MAN-25).
+      const currentFacts = current.map(facts);
+      const records = capture.records.filter(
+        (r) =>
+          r.clearedKey === undefined ||
+          old.has(eOndirisRecordKey(r.facts)) ||
+          !currentFacts.some((other) => eOndirisClearedKeyMatches(r, other)),
+      );
+      const held = capture.records.length - records.length;
       // Parameter count stays below PostgreSQL's 65,535 limit; neither N+1 reads nor per-row writes.
       let inserted = 0;
-      for (const batch of chunks(capture.records)) {
+      for (const batch of chunks(records)) {
         const params = batch.flatMap((r) => values(r.facts, r.contentHash, capture.observedAt));
         const tuples = batch
           .map((_, i) => `(${columns.map((__, j) => `$${i * columns.length + j + 1}`).join(',')})`)
@@ -239,7 +301,7 @@ export class EOndirisSnapshotStore {
         inserted += result.rowCount ?? 0;
       }
       const chosen = new Map<string, Stored>();
-      for (const batch of chunks(capture.records)) {
+      for (const batch of chunks(records)) {
         const keys = batch.map((r) => ({ registration: r.facts.registrationNumber, hash: r.contentHash }));
         const selected = await client.query<Stored>(
           `SELECT r.*, r.included_on::text AS included_on FROM e_ondiris_record r JOIN
@@ -249,7 +311,7 @@ export class EOndirisSnapshotStore {
         );
         for (const r of selected.rows) chosen.set(JSON.stringify([r.registration_number, r.content_hash]), r);
       }
-      const changed = capture.records.flatMap((r) => {
+      const changed = records.flatMap((r) => {
         const next = chosen.get(JSON.stringify([r.facts.registrationNumber, r.contentHash]));
         if (!next) throw new Error('Missing immutable e-Ondiris version');
         const before = old.get(eOndirisRecordKey(r.facts));
@@ -268,6 +330,7 @@ export class EOndirisSnapshotStore {
         ]);
       }
       // Missing records are retained. No completeness/absence inference, deletion, or invented inactive state.
+      // This also covers a row skipped today (MAN-25): its key keeps the current record until a valid row replaces it.
       await client.query(
         `INSERT INTO e_ondiris_sync_scope(bin, accepted_observed_at, accepted_scope_hash, provenance) VALUES($1,$2,$3,$4)
         ON CONFLICT(bin) DO UPDATE SET accepted_observed_at=EXCLUDED.accepted_observed_at, accepted_scope_hash=EXCLUDED.accepted_scope_hash`,
@@ -290,6 +353,20 @@ export class EOndirisSnapshotStore {
             after: { observedAt: capture.observedAt.toISOString(), scopeHash: capture.scopeHash },
             changed,
             inserted,
+            // Codes and shapes only (MAN-25): which rows were skipped and which fields emptied, never their values.
+            ...(capture.skipped?.length
+              ? {
+                  skippedRows: summarizeEOndirisIssues(capture.skipped).rows,
+                  skippedReasons: summarizeEOndirisIssues(capture.skipped).reasons,
+                }
+              : {}),
+            ...(capture.cleared?.length
+              ? {
+                  clearedFields: capture.cleared.length,
+                  clearedReasons: summarizeEOndirisIssues(capture.cleared).reasons,
+                }
+              : {}),
+            ...(held > 0 ? { held } : {}),
           }),
         ],
       );
@@ -298,6 +375,7 @@ export class EOndirisSnapshotStore {
         bin: capture.bin,
         changed,
         inserted,
+        ...(held > 0 ? { held } : {}),
       };
       if (accepted) await accepted(client, result);
       await client.query('COMMIT');
