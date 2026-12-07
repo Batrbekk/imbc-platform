@@ -239,7 +239,7 @@ describe("additional profile editors", () => {
       selectedReferences: { ...emptyProducts.selectedReferences, units: [unit] } }, productReplies);
     renderRoute("/profile/products", { locale: "ru" });
     const table = await screen.findByRole("table", { name: ru.profileProducts.manualRows });
-    expect(within(table).getByText("120 Штуки")).toBeTruthy();
+    expect(within(table).getByText("120 шт./год")).toBeTruthy();
   });
   it("manual products keep exact capacity and the manufacturer's own local content share", async () => {
     const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: "Клапан", commodityTypeId: null,
@@ -295,6 +295,24 @@ describe("additional profile editors", () => {
     await screen.findByRole("textbox", { name: en.profileProducts.capacity });
     await waitFor(() => expect(within(screen.getByRole("dialog")).getByText("Almaty, North workshop")).toBeTruthy());
     expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it("MAN-23: shows litre and legacy annual units using dictionary identities, without offering arbitrary forecast units", async () => {
+    sectionApi("products",emptyProducts,{...productReplies,
+      "GET /api/v1/dictionaries/unit/choices": {body:{...choices,total:3,items:[
+        {id,code:"L",name:"L",parentCode:null},{id:second,code:"sets",name:"Sets",parentCode:null},
+        {id:uuid(555),code:"hours",name:"Hours",parentCode:null},
+      ]}},
+    });
+    const {user}=renderRoute("/profile/products",{locale:"en"});
+    await user.click(await screen.findByRole("button",{name:en.profileProducts.add}));
+    const d=within(screen.getByRole("dialog"));
+    await user.click(d.getByRole("button",{name:en.profileProducts.unit}));
+    await user.click(await screen.findByRole("option",{name:en.profileProducts.annualLitres}));
+    expect(d.getByRole("button",{name:en.profileProducts.unit}).textContent).toContain(en.profileProducts.annualLitres);
+    await user.click(d.getByRole("button",{name:en.profileProducts.unit}));
+    expect(await screen.findByRole("option",{name:en.profileProducts.annualSets})).toBeTruthy();
+    expect(screen.queryByRole("option",{name:"Hours"})).toBeNull();
   });
 
   it("MAN-23: product types are offered with their group in the interface language and an ungrouped type gets a clear error", async () => {
