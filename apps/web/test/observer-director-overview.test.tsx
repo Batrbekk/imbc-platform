@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Me } from "@/lib/session";
 import en from "../messages/en.json";
-import { stubApi } from "./support/api";
+import { stubOverviewApi as stubApi } from "./support/region-dictionary";
 import { renderRoute } from "./support/render";
 import { mockSmallScreen } from "./support/media";
 

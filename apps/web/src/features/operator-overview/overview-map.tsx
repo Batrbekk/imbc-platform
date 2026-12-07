@@ -38,7 +38,8 @@ export function MapStage({ rows, selected, toggle, mobile, total, preview }: Map
     // Count an alias only once: the production dictionary should have one active code per place.
     const count = row?.count ?? Math.max(0, ...options.map((code) => byCode.get(code)?.count ?? 0));
     const code = options.find((value) => selected.includes(value)) ?? options[0];
-    const name = t(`regions.${id}`);
+    // Название — из справочника `region` (строка `rows`), как в списке регионов и каталоге.
+    const name = options.map((value) => byCode.get(value)?.label).find(Boolean) ?? "";
     const activate = () => { if (code) toggle(code); };
     const keyboard = (event: KeyboardEvent<SVGElement>) => {
       if(event.key==="Escape"){setHint(null);return;}

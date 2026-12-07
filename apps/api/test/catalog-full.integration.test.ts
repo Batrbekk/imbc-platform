@@ -389,6 +389,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   expect(ids(no)).toEqual(ids(await catalog.search(filter({unifiedRegister:false}),'visible',actors.operator)));
   expect(yes.total+no.total).toBe(total);
  });
+ it('OPR-02 «Регион не указан» selects visible profiles without a site region, the same count the dashboard reports',async()=>{
+  const d=await catalog.dashboard(filter(),actors.director),none=await catalog.search(filter({region:'none'}),'visible',actors.operator);
+  expect(none.total).toBe(d.unknownRegionCount);
+  const coded=d.byRegion[0]?.region;
+  if(coded){const both=await catalog.search(filter({region:`none,${coded}`}),'visible',actors.operator),one=await catalog.search(filter({region:coded}),'visible',actors.operator);
+   expect(both.total).toBe(one.total+none.total);}
+ });
  it('Q02 page beyond last retains exact total and empty items',async()=>{const p=await catalog.search(filter({page:99}),'visible',actors.operator);expect(p.items).toEqual([]);expect(p.total).toBe(1);});
  it('D01 every region drilldown keeps the same distinct population under other filters',async()=>{const f=filter({group:'A'}),d=await catalog.dashboard(f,actors.director);for(const b of d.byRegion){const p=await catalog.search(filter({...f,region:b.region}),'visible',actors.operator);expect(p.total).toBe(b.count);}expect(d.byRegion.reduce((n,b)=>n+b.count,0)).toBe(2);expect(d.total).toBe(1);});
  it('E01 standard35 product cardinality and supplied English blank preserve source capacity',async()=>{

@@ -118,6 +118,18 @@ const more = () => document.getElementById("catalogue-more-button") as HTMLButto
 const collapse = () => document.getElementById("catalogue-advanced-collapse") as HTMLElement;
 
 describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
+  // Сверка с прототипом 07.12.2026: «Регион не указан» — вариант фильтра, когда в каталоге есть такие компании.
+  it("offers «Region Unspecified» when the catalogue has profiles without a region and sends the reserved value", async () => {
+    const api = stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/catalog/search": () => Response.json({ items: [ITEM], total: 1, page: 1, pageSize: 20 } satisfies CatalogPage),
+      "GET /api/v1/dashboard": { body: { ...DASHBOARD, unknownRegionCount: 2 } },
+    });
+    const { user } = renderRoute("/catalog");
+    await user.click(await screen.findByRole("button", { name: text.region }, { timeout: 4_000 }));
+    await user.click(await screen.findByRole("checkbox", { name: text.regionUnspecified }));
+    await waitFor(() => expect(new URL(searches(api).at(-1)!, window.location.origin).searchParams.get("region")).toBe("none"));
+  });
   it("keeps private activity and the public confirmed count as independent facets", async () => {
     const api = stubCatalog();
     const { router, user } = renderRoute("/catalog?work=notes&worksWith=2");

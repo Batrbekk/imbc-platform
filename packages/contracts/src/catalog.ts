@@ -46,6 +46,11 @@ export const AGAR_PROGRAM_STATUSES = [
 
 export const CATALOG_PRIVATE_WORK = ['cooperation', 'visits', 'notes'] as const;
 /**
+ * «Регион не указан» в фильтре «Регион» каталога (прототип: значение региона компании без области, `shared-views.js`).
+ * Значение фильтра, а не код справочника: отбирает видимые профили без региона площадки (OPR-02, OPR-04).
+ */
+export const CATALOG_REGION_UNSPECIFIED = 'none';
+/**
  * OP-02 (решение владельца 06.12.2026, сортировка как в прототипе `catalogueSortFields`): «Рекомендуемые» и шесть
  * столбцов таблицы. `verified_at` — прежнее значение старых ссылок и сохранённых подписок (NFR-06), в интерфейсе его нет.
  * Порядок считает сервер по проекции видимых профилей; unresponsive всегда ниже (UPD-04).
@@ -224,13 +229,14 @@ export const dashboardSchema = z.object({
   unifiedRegister: count,
   updateStatus: z.object({ active: count, outdated: count, unresponsive: count }),
   tier: z.object({ tier_1: count, tier_2: count, tier_3: count.optional() }),
+  /** Профили без региона площадки (вариант «Регион не указан» фильтра каталога); у прежнего сервера и кеша ключа нет. */
+  unknownRegionCount: count.optional(),
   generatedAt: z.iso.datetime(),
 });
 export type Dashboard = z.infer<typeof dashboardSchema>;
 
 export const catalogOverviewSchema = dashboardSchema.extend({
   // Absent on older servers; never infer this from memberships of multi-region profiles.
-  unknownRegionCount: count.optional(),
   production: z.object({
     products: count,
     groups: z.array(z.object({ group: z.enum(COMMODITY_GROUPS), count })),
