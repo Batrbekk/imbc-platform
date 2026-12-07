@@ -256,6 +256,56 @@ describe('e-Ondiris canonical field projection', () => {
     const other = parse([row(), { ...lost, registration_number: '000099' }]);
     expect(other.kind === 'valid' && other.records).toHaveLength(2);
   });
+  it('keeps genuine empty keys in either source order, and never invents a partial sibling for a conflicting complete key', () => {
+    const complete = row(),
+      empty = { ...complete, tnved_code_10: null },
+      malformed = { ...complete, tnved_code_10: '?' };
+    const read = (rows: unknown[]) => {
+      const result = parse(rows);
+      if (result.kind !== 'valid') throw Error('Unexpected quarantine');
+      return result;
+    };
+    const first = read([complete, empty, malformed]),
+      reversed = read([malformed, empty, complete]);
+    expect(reversed.records).toEqual(first.records);
+    expect(first.records).toHaveLength(2);
+    expect(first.records.every((record) => !record.clearedKey)).toBe(true);
+    const good = { ...complete, registration_number: 'GOOD' };
+    const conflict = read([good, complete, { ...complete, production_capacity: 'conflicting capacity' }, malformed]);
+    expect(conflict.records.map((record) => record.facts.registrationNumber)).toEqual(['GOOD']);
+    expect(conflict.skipped.map((issue) => issue.row)).toEqual([1, 2, 3]);
+  });
+
+  it('retains valid rows and other fields when a transport string cannot be represented in PostgreSQL text', () => {
+    for (const fieldValue of ['bad\u0000value', 'broken\ud800']) {
+      const result = parse([
+        row(),
+        { ...row(), registration_number: 'NEW', production_address: fieldValue, product_name: 'Synthetic 🧰' },
+      ]);
+      if (result.kind !== 'valid') throw Error('Unexpected quarantine');
+      expect(result.records).toHaveLength(2);
+      expect(result.records.find((record) => record.facts.registrationNumber === 'NEW')?.facts).toMatchObject({
+        productionAddress: null,
+        productName: 'Synthetic 🧰',
+      });
+      expect(result.cleared).toEqual([{ row: 1, field: 'production_address', code: 'text_format' }]);
+    }
+  });
+
+  it('derives exclusion only from a real calendar date; a dash is absent and an invalid timestamp is unknown', () => {
+    for (const [value, active, cleared] of [
+      [' - ', true, false],
+      ['2026-02-30T12:00:00Z', null, true],
+      ['not a date', null, true],
+      ['2026-12-02T24:70:00Z', null, true],
+      ['2026-12-02T17:30:00.123456+05:00', false, false],
+    ] as const) {
+      const result = parse([{ ...row(), is_active: true, hidden_at: value }]);
+      if (result.kind !== 'valid') throw Error('Unexpected quarantine');
+      expect(result.records[0]!.facts.active).toBe(active);
+      expect(result.cleared).toEqual(cleared ? [{ row: 0, field: 'hidden_at', code: 'date_format' }] : []);
+    }
+  });
   it('value shape: letter runs are A, digit runs are 9, control characters ?, at most 20 characters, idempotent', () => {
     expect(eOndirisValueShape('KZ-0001/23')).toBe('A-9/9');
     expect(eOndirisValueShape('ҚР05№7')).toBe('A9№9');
