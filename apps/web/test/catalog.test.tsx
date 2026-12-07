@@ -290,6 +290,22 @@ describe("каталог (OPR-04, OPR-05)", () => {
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A,C&updateStatus=active,outdated&sort=recommended&pageSize=20"));
   });
 
+  it("ADM-03: the administrator's company-work filter selects published cooperation without requesting private notes or visits", async () => {
+    const admin:Me = {...OPERATOR,user:{...OPERATOR.user,role:"administrator",organizationType:"imbc"}};
+    const api=stubApi({"GET /api/auth/me":{body:admin},"GET /api/v1/catalog/search":()=>Response.json({items:[],total:0,page:1,pageSize:20})});
+    const {router,user}=renderRoute("/catalog",{locale:"en"});
+    await screen.findByRole("button",{name:new RegExp(en.portal.catalogue.more)});
+    await user.click(document.getElementById("catalogue-more-button")!);
+    await user.click(document.getElementById("catalogue-admin-work-filter")!);
+    expect(screen.queryByRole("checkbox",{name:en.privateWork.title.note})).toBeNull();
+    expect(screen.queryByRole("checkbox",{name:en.privateWork.title.visit})).toBeNull();
+    await user.click(await screen.findByRole("checkbox",{name:en.privateWork.title.cooperation}));
+    await waitFor(()=>expect(new URLSearchParams(router.state.location.search).get("worksWith")).toBe("1,2,3"));
+    await waitFor(()=>expect(searches(api).at(-1)).toContain("worksWith=1,2,3"));
+    expect(searches(api).every(path=>!new URL(path,"http://localhost").searchParams.has("work"))).toBe(true);
+    await user.click(screen.getByRole("checkbox",{name:en.privateWork.title.cooperation}));
+    await waitFor(()=>expect(new URLSearchParams(router.state.location.search).has("worksWith")).toBe(false));
+  });
   it("REV-04: «Статус профиля» — у эксперта IMBC: выбор пишет адрес и запрос, снимается чипом; у оператора поля нет", async () => {
     const EXPERT: Me = { ...OPERATOR, user: { ...OPERATOR.user, role: "expert", organizationType: "imbc", email: "sme@imbc.local" } };
     const api = stubApi({

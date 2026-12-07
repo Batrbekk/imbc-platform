@@ -639,14 +639,15 @@ describe("every column of the approved book", () => {
   });
 });
 
-it("SYS-07: filters, columns and the PDF list name the forecast fields as the prototype does in kk, ru and en", () => {
-  // Prototype `@forecast-data`: «Группа / Товарное направление / Подкатегория» in the filters and the columns alike.
+it("IMBC Comments!B9: filters, columns and the PDF list use the approved workbook terms in kk, ru and en", () => {
+  // The customer’s Excel names supersede the prototype labels for the same underlying fields.
   for (const m of [en, kk, ru]) {
     expect(m.forecastGrid.declared).toBe(m.forecastGrid.Commodity_group);
     expect(m.manufacturerForecast.commodity).toBe(m.forecastGrid.Commodity_name);
     expect(m.manufacturerForecast.subcommodity).toBe(m.forecastGrid.Sub_commodity_name);
     expect(m.portalForecastEditions.commodity).toBe(m.forecastGrid.Commodity_name);
   }
-  expect([ru.manufacturerForecast.commodity, ru.manufacturerForecast.subcommodity]).toEqual(["Товарное направление", "Подкатегория"]);
-  expect([kk.manufacturerForecast.commodity, kk.manufacturerForecast.subcommodity]).toEqual(["Тауар бағыты", "Ішкі санат"]);
+  expect([ru.forecastGrid.declared, ru.manufacturerForecast.commodity, ru.manufacturerForecast.subcommodity]).toEqual(["Товарная группа", "Товарная категория", "Товарная подкатегория"]);
+  expect([kk.forecastGrid.declared, kk.manufacturerForecast.commodity, kk.manufacturerForecast.subcommodity]).toEqual(["Тауар тобы", "Тауар санаты", "Тауар ішкі санаты"]);
+  expect([en.forecastGrid.declared, en.forecastGrid.groupHeading, en.manufacturerForecast.commodity, en.manufacturerForecast.subcommodity]).toEqual(["Commodity group", "Group", "Commodity category", "Commodity subcategory"]);
 });

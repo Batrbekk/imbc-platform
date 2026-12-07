@@ -13,7 +13,7 @@ let client:QueryClient;
 function Entries(){const current=useQueryClient();useEffect(()=>{client=current;},[current]);return <LpsPage/>;}
 function Companies(){const current=useQueryClient();useEffect(()=>{client=current;},[current]);return <LpsCompaniesPage/>;}
 const routes=[{path:'/lps',Component:Entries},{path:'/lps/companies',Component:Companies}];
-const shapes=[{path:'/lps',url:`/api/v1/lps/entries/${LPS_ENTRY.id}`,label:en.lps.scopeRequired,marker:LPS_ENTRY.scopeDescription},{path:'/lps/companies',url:`/api/v1/lps/companies/${LPS_COMPANY.id}`,label:en.lps.companyNameRequired,marker:LPS_COMPANY.name}];
+const shapes=[{path:'/lps',url:`/api/v1/lps/entries/${LPS_ENTRY.id}`,label:en.lpsProjects.form.scope,marker:LPS_ENTRY.scopeDescription},{path:'/lps/companies',url:`/api/v1/lps/companies/${LPS_COMPANY.id}`,label:en.lps.companyNameRequired,marker:LPS_COMPANY.name}];
 describe('ASTRA LPS authority boundaries',()=>{
  it.each(shapes)('$path hides private editor and blocks Save after confirmed write403',async shape=>{
   stubLps('expert',{[`PUT ${shape.url}`]:problem(403,'forbidden')});

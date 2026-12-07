@@ -315,7 +315,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
               </button>
             </div>
             {small && <AdataChoice value={filters.adata} write={write} />}
-            <CatalogueAdvanced canReadWork={canReadWork} canFilterCooperation={canFilterCooperation} search={search} open={open} write={write} writeText={writeText} />
+            <CatalogueAdvanced adminPublicWork={canFilterPublication} canReadWork={canReadWork} canFilterCooperation={canFilterCooperation} search={search} open={open} write={write} writeText={writeText} />
           </>
         )}
       </MobileFilterDrawer>

@@ -25,7 +25,7 @@ const entryRecord = { ...LPS_ENTRY }; delete (entryRecord as Partial<typeof entr
 /*
 */
 const shapes = [
-  { path: "/lps", api: "entries", id: LPS_ENTRY.id, label: en.lps.scopeRequired, marker: LPS_ENTRY.scopeDescription,
+  { path: "/lps", api: "entries", id: LPS_ENTRY.id, label: en.lpsProjects.form.scope, marker: LPS_ENTRY.scopeDescription,
     body: (marker: string) => lpsList([{ ...LPS_ENTRY, scopeDescription: marker }]), record: entryRecord },
   { path: "/lps/companies", api: "companies", id: LPS_COMPANY.id, label: en.lps.companyNameRequired, marker: LPS_COMPANY.name,
     body: (marker: string) => ({ total: 1, offset: 0, limit: 50, items: [{ ...LPS_COMPANY, name: marker }] }), record: LPS_COMPANY },
@@ -34,13 +34,13 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 const refusal = (status: number) => response({ code: status === 403 ? "forbidden" : status === 401 ? "unauthenticated" : "not_found" }, status);
 
 describe("Astra direct LPS recovery",()=>{
-  it.each([401,403,404])("nested company POST%s hides both private editors and the parent table",async status=>{
-    stubLps("expert",{"POST /api/v1/lps/companies":()=>refusal(status)});
+  it.each([401,403,404])("outside-company project PUT%s hides the private editor and parent table",async status=>{
+    stubLps("expert",{[`PUT /api/v1/lps/entries/${LPS_ENTRY.id}`]:()=>refusal(status)});
     const {user}=renderRoute("/lps",{routes,locale:"en"});
     await user.click(await screen.findByRole("button",{name:en.lps.edit}));
-    await user.click(screen.getByRole("button",{name:en.lps.newCompany}));
-    const dialog=await screen.findByRole("dialog",{name:en.lps.newCompany});
-    await user.type(within(dialog).getByRole("textbox",{name:en.lps.companyNameRequired}),"Astra nested private company");
+    await user.click(screen.getByRole("radio",{name:en.lpsProjects.form.outside}));
+    const dialog=await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox",{name:en.lpsProjects.form.companyName}),"Astra nested private company");
     await user.click(within(dialog).getByRole("button",{name:en.lps.save}));
     await waitFor(()=>expect(screen.queryByRole("textbox")).toBeNull());
     expect(screen.queryByRole("table")).toBeNull();

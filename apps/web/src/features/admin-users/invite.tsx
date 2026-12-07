@@ -54,7 +54,7 @@ export function InviteForm({
   organizationId?: string;
 }) {
   const t = useTranslations("adminAccounts"),
-    roles = useTranslations("roles"),
+    roles = useTranslations("roles"), auth = useTranslations("portal.auth"),
     id = useId(),
     problem = useProblemMessage();
   const [name, setName] = useState(""),
@@ -143,7 +143,7 @@ export function InviteForm({
             className="button button--primary h-9 px-4 text-[13px]"
             disabled={action.isPending}
           >
-            {t("invite")}
+            {t("inviteUser")}
           </button>
         </>
       }
@@ -157,11 +157,12 @@ export function InviteForm({
           submit();
         }}
       >
-        <Field id={id + "-fullName"} label={t("name") + " *"}>
+        <Field id={id + "-fullName"} label={auth("fullName")} required>
           <input
             id={id + "-fullName"}
             name="fullName"
-            aria-label={t("name")}
+            aria-label={auth("fullName")}
+            placeholder={auth("nameExample")}
             className={inputClass}
             required
             maxLength={200}
@@ -179,11 +180,12 @@ export function InviteForm({
             </p>
           )}
         </Field>
-        <Field id={id + "-email"} label={t("email") + " *"}>
+        <Field id={id + "-email"} label={auth("loginEmail")} required>
           <input
             id={id + "-email"}
             name="email"
-            aria-label={t("email")}
+            aria-label={auth("loginEmail")}
+            placeholder="name@company.kz"
             className={inputClass}
             type="email"
             required
@@ -203,7 +205,7 @@ export function InviteForm({
             </p>
           )}
         </Field>
-        <Field id={id + "-role"} label={t("role") + " *"}>
+        <Field id={id + "-role"} label={t("role")} required>
           <Choice
             id={id + "-role"}
             name="role"
@@ -227,7 +229,7 @@ export function InviteForm({
             }}
           />
         </Field>
-        <Field id={id + "-organizationId"} label={t("organization") + " *"}>
+        <Field id={id + "-organizationId"} label={t("organization")} required>
           <Choice
             id={id + "-organizationId"}
             name="organizationId"

@@ -68,40 +68,45 @@ export const lpsContactWriteSchema = z
       });
     }
   });
-export const lpsEntryWriteSchema = z
-  .strictObject({
-    companyId: lpsUuidSchema,
-    /** Creation defaults to the approved programme LPS. On edit, omission retains the current Type. */
-    sourceTypeId: lpsUuidSchema.optional(),
-    scopeDescription: lpsRequiredTextSchema,
-    statusId: lpsUuidSchema,
-    potential: lpsPotentialSchema.nullable().optional(),
-    manufacturerProfileId: lpsUuidSchema.nullable().optional(),
-    plannedLaunch: lpsPlannedLaunchSchema.default(null),
-    comment: lpsOptionalTextSchema.default(null),
-    investmentUsd: lpsInvestmentSchema.default(null),
-    newJobs: lpsJobCountSchema.default(null),
-    lastUpdatedOn: lpsDateSchema.nullable().default(null),
-    commodityTypeIds: uuidList.default([]),
-    locations: z.array(lpsLocationWriteSchema).default([]),
-    contacts: z.array(lpsContactWriteSchema).default([]),
-  })
-  .superRefine((data, ctx) => {
-    const pairs = new Set<string>();
-    data.locations.forEach((location, index) => {
-      const key = JSON.stringify([location.city, location.regionId]);
-      if (pairs.has(key)) ctx.addIssue({ code: 'custom', path: ['locations', index], message: 'duplicate_location' });
-      pairs.add(key);
-    });
-    for (const field of ['locations', 'contacts'] as const) {
-      const seen = new Set<string>();
-      data[field].forEach((item, index) => {
-        if (item.id !== null && seen.has(item.id))
-          ctx.addIssue({ code: 'custom', path: [field, index, 'id'], message: 'duplicate_child' });
-        if (item.id !== null) seen.add(item.id);
-      });
-    }
+const lpsEntryFields = z.strictObject({
+  /** Creation defaults to the approved programme LPS. On edit, omission retains the current Type. */
+  sourceTypeId: lpsUuidSchema.optional(),
+  scopeDescription: lpsRequiredTextSchema,
+  statusId: lpsUuidSchema,
+  potential: lpsPotentialSchema.nullable().optional(),
+  manufacturerProfileId: lpsUuidSchema.nullable().optional(),
+  plannedLaunch: lpsPlannedLaunchSchema.default(null),
+  comment: lpsOptionalTextSchema.default(null),
+  investmentUsd: lpsInvestmentSchema.default(null),
+  newJobs: lpsJobCountSchema.default(null),
+  lastUpdatedOn: lpsDateSchema.nullable().default(null),
+  commodityTypeIds: uuidList.default([]),
+  locations: z.array(lpsLocationWriteSchema).default([]),
+  contacts: z.array(lpsContactWriteSchema).default([]),
+});
+function validateEntryChildren(data: z.infer<typeof lpsEntryFields>, ctx: z.RefinementCtx) {
+  const pairs = new Set<string>();
+  data.locations.forEach((location, index) => {
+    const key = JSON.stringify([location.city, location.regionId]);
+    if (pairs.has(key)) ctx.addIssue({ code: 'custom', path: ['locations', index], message: 'duplicate_location' });
+    pairs.add(key);
   });
+  for (const field of ['locations', 'contacts'] as const) {
+    const seen = new Set<string>();
+    data[field].forEach((item, index) => {
+      if (item.id !== null && seen.has(item.id))
+        ctx.addIssue({ code: 'custom', path: [field, index, 'id'], message: 'duplicate_child' });
+      if (item.id !== null) seen.add(item.id);
+    });
+  }
+}
+export const lpsEntryWriteSchema = lpsEntryFields.extend({ companyId: lpsUuidSchema }).superRefine(validateEntryChildren);
+export const lpsOutsideEntrySchema = lpsEntryFields.extend({
+  outsideCompanyName: lpsCompanyWriteSchema.shape.name,
+  manufacturerProfileId: z.null().optional(),
+}).superRefine(validateEntryChildren);
+export const lpsEntrySubmissionSchema = z.union([lpsEntryWriteSchema, lpsOutsideEntrySchema]);
+export type LpsEntrySubmission = z.infer<typeof lpsEntrySubmissionSchema>;
 export type LpsEntryWrite = z.infer<typeof lpsEntryWriteSchema>;
 export const lpsReferenceBaseSchema = z.strictObject({
   id: z.uuid(),
