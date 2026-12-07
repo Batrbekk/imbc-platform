@@ -13,7 +13,7 @@ export function useCurrentRequirements(kind: RequirementsKind, enabled: boolean)
       const body = await api<unknown>(`/v1/profiles/own/sections/${kind}/choices`);
       return kind === "certificates"
         ? certificateEditorChoicesSchema.parse(body)
-        : { ...documentEditorChoicesSchema.parse(body), productLinks: undefined };
+        : { ...documentEditorChoicesSchema.parse(body), productLinks: undefined, productChoices: undefined };
     },
   });
 }

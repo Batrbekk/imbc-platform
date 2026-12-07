@@ -7,22 +7,23 @@ import {
   type ProductsWrite,
   type ProfileProductWrite,
 } from "@imbc/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ProductInlineSite } from "./product-inline-site";
 import { useOwnProfileScope } from "./scope";
 import { ProfileEntryReferences, useDraftReferences } from "./entry-activity";
 import { RecordEditor } from "./record-editor";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { NumberInput } from "@/portal/ui/form-grid";
-import { formGridClass, formGridFull } from "@/portal/ui/form-grid-class";
+import { FormGrid, NumberInput } from "@/portal/ui/form-grid";
+import { formGridFull } from "@/portal/ui/form-grid-class";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { ProfileAttachments } from "./attachments";
 import { commodityTypeErrors, commodityTypeLabel } from "./commodity-label";
 import { useProfileFieldId, requiredErrors, siteLocation } from "./form-data";
-import { ProfileChoiceField, ProfileGroupError, ProfileTextField } from "./form-fields";
+import { ProfileCheck, ProfileChoiceField, ProfileGroupError, ProfileTextField } from "./form-fields";
 import { ProfileReferenceList, ProfileReferencePicker } from "./reference-picker";
 import { useProfileChange } from "./use-profile-change";
 import type { SectionFieldErrors } from "./section-draft";
@@ -45,7 +46,7 @@ export function ProductsForm({
   const references = useDraftReferences();
   const t = useTranslations("profileProducts"), view = useTranslations("profileView");
   const records = useTranslations("profileRecords");
-  const editor = useTranslations("profileEditor");
+  const cache = useQueryClient();
   const locale = useLocale() as "en" | "ru" | "kk";
   const format = useFormat();
   const scope = useOwnProfileScope("editor-choices", "products");
@@ -126,26 +127,14 @@ export function ProductsForm({
     const stored = storedById.get(row.identityId),
       path = `products.${index}`,
       rawKpved = stored?.kpved.filter((item) => item.entryId === null) ?? [];
+    const selectedType = row.kind === "manual" ? source.selectedReferences.commodityTypes.find(item=>item.id===row.commodityTypeId) : undefined;
+    const groupLabel = selectedType?.group
+      ? entryDisplayName(selectedType.group.names, locale, selectedType.group.code)
+      : row.kind === "manual" && references.items.commodity_type?.[row.commodityTypeId??""]?.groupCode;
     return (
-      // Компоновка форм (QA 02.12): названия, мощность и единица, доля и площадка — парами. Вид, ТН ВЭД и КПВЭД —
-      // справочники с поиском и страницами (поиск и выбор в одном ряду), сведения реестра, сертификаты и
-      // примечание — на всю ширину.
-      <div id={fieldId(path)} className={`mfr-product-section ${formGridClass(2)} ${formGridFull}`}>
-        <div className={formGridFull}>
-          <ProfileGroupError path={path} errors={errors} />
-          <ProfileGroupError path={`${path}.identityId`} errors={errors} />
-        </div>
-        {row.kind === "manual" ? (
-          <>
-              <ProfileTextField
-                path={`${path}.nameEn`}
-                label={t("nameEn")}
-                required
-                value={row.nameEn}
-                disabled={disabled}
-                errors={errors}
-                onChange={(nameEn) => patch({ nameEn })}
-              />
+      <div id={fieldId(path)} className={`mfr-stack ${formGridFull}`}>
+        <ProfileGroupError path={path} errors={errors}/><ProfileGroupError path={`${path}.identityId`} errors={errors}/>
+        {row.kind === "manual" ? <section className="mfr-product-section"><h3>{t("classification")}</h3><FormGrid cols={2}>
               <ProfileTextField
                 path={`${path}.nameRu`}
                 label={t("nameRu")}
@@ -155,8 +144,16 @@ export function ProductsForm({
                 errors={errors}
                 onChange={(nameRu) => patch({ nameRu })}
               />
+              <ProfileTextField
+                path={`${path}.nameEn`}
+                label={t("nameEn")}
+                required
+                value={row.nameEn}
+                disabled={disabled}
+                errors={errors}
+                onChange={(nameEn) => patch({ nameEn })}
+              />
             <ProfileReferencePicker
-              className={formGridFull}
               kind="commodity_type"
               path={`${path}.commodityTypeId`}
               label={t("type")}
@@ -166,8 +163,11 @@ export function ProductsForm({
               errors={commodityTypeErrors(errors, `${path}.commodityTypeId`)}
               onChange={(commodityTypeId) => patch({ commodityTypeId })}
             />
+            <div className="form-field space-y-2">
+              <label htmlFor={fieldId(`${path}.group`)}>{t("group")}</label>
+              <output id={fieldId(`${path}.group`)} className="mfr-derived">{groupLabel || t("chooseType")}</output>
+            </div>
             <ProfileReferencePicker
-              className={formGridFull}
               kind="tn_ved"
               path={`${path}.tnVedEntryId`}
               label={t("tnVed")}
@@ -178,7 +178,6 @@ export function ProductsForm({
               onChange={(tnVedEntryId) => patch({ tnVedEntryId })}
             />
             <ProfileReferenceList
-              className={formGridFull}
               kind="kpved"
               path={`${path}.kpvedEntryIds`}
               label={t("kpved")}
@@ -193,46 +192,11 @@ export function ProductsForm({
             )}
             {rawKpved.length > 0 && (
               <SourceValue
-                className={formGridFull}
-                label={t("sourceKpved")}
+                  label={t("sourceKpved")}
                 value={rawKpved.map((item) => [item.code, item.sourceName].filter(Boolean).join(" — ")).join("\n")}
               />
             )}
-              <Field data-invalid={Boolean(errors[`${path}.capacityQuantity`])}>
-                <FieldLabel htmlFor={fieldId(`${path}.capacityQuantity`)}>{t("capacity")}</FieldLabel>
-                {disabled ? (
-                  <Textarea
-                    readOnly
-                    rows={1}
-                    id={fieldId(`${path}.capacityQuantity`)}
-                    value={format.decimal(row.capacityQuantity)}
-                  />
-                ) : (
-                  <NumberInput
-                    id={fieldId(`${path}.capacityQuantity`)}
-                    type="text"
-                    inputMode="decimal"
-                    value={row.capacityQuantity ?? ""}
-                    onChange={(event) => patch({ capacityQuantity: event.target.value })}
-                    aria-invalid={Boolean(errors[`${path}.capacityQuantity`])}
-                    aria-describedby={errors[`${path}.capacityQuantity`] ? `${fieldId(`${path}.capacityQuantity`)}-error` : undefined}
-                  />
-                )}
-                <ProfileGroupError path={`${path}.capacityQuantity`} errors={errors} />
-              </Field>
-              <ProfileReferencePicker
-                kind="unit"
-                path={`${path}.capacityUnitId`}
-                label={t("unit")}
-                value={row.capacityUnitId}
-                selected={source.selectedReferences.units}
-                allowedCodes={MANUAL_CAPACITY_UNIT_CODES}
-                disabled={disabled}
-                errors={errors}
-                onChange={(capacityUnitId) => patch({ capacityUnitId })}
-              />
-          </>
-        ) : (
+        </FormGrid></section> : (
           <section aria-label={t("registryFacts")} className={`space-y-3 rounded-lg border p-4 ${formGridFull}`}>
             <p className="text-sm text-muted-foreground">{t("registryHint")}</p>
             <SourceValue label={t("nameEn")} value={stored?.nameEn} />
@@ -287,6 +251,41 @@ export function ProductsForm({
             />
           </section>
         )}
+        <section className="mfr-product-section"><h3>{t("parameters")}</h3><FormGrid cols={2}>
+        {row.kind==="manual" && <>
+              <Field data-invalid={Boolean(errors[`${path}.capacityQuantity`])}>
+                <FieldLabel htmlFor={fieldId(`${path}.capacityQuantity`)}>{t("capacity")}</FieldLabel>
+                {disabled ? (
+                  <Textarea
+                    readOnly
+                    rows={1}
+                    id={fieldId(`${path}.capacityQuantity`)}
+                    value={format.decimal(row.capacityQuantity)}
+                  />
+                ) : (
+                  <NumberInput
+                    id={fieldId(`${path}.capacityQuantity`)}
+                    type="text"
+                    inputMode="decimal"
+                    value={row.capacityQuantity ?? ""}
+                    onChange={(event) => patch({ capacityQuantity: event.target.value })}
+                    aria-invalid={Boolean(errors[`${path}.capacityQuantity`])}
+                    aria-describedby={errors[`${path}.capacityQuantity`] ? `${fieldId(`${path}.capacityQuantity`)}-error` : undefined}
+                  />
+                )}
+                <ProfileGroupError path={`${path}.capacityQuantity`} errors={errors} />
+              </Field>
+              <ProfileReferencePicker
+                kind="unit"
+                path={`${path}.capacityUnitId`}
+                label={t("unit")}
+                value={row.capacityUnitId}
+                selected={source.selectedReferences.units}
+                allowedCodes={MANUAL_CAPACITY_UNIT_CODES}
+                disabled={disabled}
+                errors={errors}
+                onChange={(capacityUnitId) => patch({ capacityUnitId })}
+              />
         {row.kind === "manual" && !disabled ? (
           <Field>
             <FieldLabel htmlFor={fieldId(`${path}.inCountryValueShare`)}>{t("dvc")}</FieldLabel>
@@ -310,6 +309,8 @@ export function ProductsForm({
             )}
           />
         )}
+        </>}
+        <div>
         <ProfileChoiceField
           path={`${path}.productionSiteIdentityId`}
           label={t("site")}
@@ -320,70 +321,27 @@ export function ProductsForm({
               ? [...siteChoices, { value: row.productionSiteIdentityId, label: t("linkedSite"), disabled: true }]
               : siteChoices
           }
+          required
           disabled={disabled || candidates.isPending || candidates.isError}
           onChange={(productionSiteIdentityId) => patch({ productionSiteIdentityId })}
         />
-        {/* MAN-23: the hint is only for the case it explains — no saved site to choose yet. */}
-        {!disabled && candidates.isSuccess && siteChoices.length === 0 && (
-          <p className={`text-xs text-muted-foreground ${formGridFull}`}>
-            {t("siteHint", { section: editor("sections.main_information") })}
-          </p>
-        )}
-        <section
-          id={fieldId(`${path}.certificateIdentityIds`)}
-          aria-label={t("certificates")}
-          className={`space-y-3 rounded-lg border p-3 ${formGridFull}`}
-        >
-          <h3 className="text-sm font-medium">{t("certificates")}</h3>
-          <ul className="space-y-2">
-            {row.certificateIdentityIds.map((id, certificateIndex) => (
-              <li key={id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span>
-                  {certificateChoices.find((item) => item.value === id)?.label ??
-                    t("certificateNumber", { number: format.number(certificateIndex + 1) })}
-                </span>
-                {!disabled && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      patch({
-                        certificateIdentityIds: row.certificateIdentityIds.filter((value) => value !== id),
-                      })
-                    }
-                  >
-                    {records("remove")}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-          {!disabled && (
-            <ProfileChoiceField
-              path={`${path}.certificateIdentityIds.add`}
-              label={t("addCertificate")}
-              value={null}
-              choices={certificateChoices.filter((item) => !row.certificateIdentityIds.includes(item.value))}
-              disabled={candidates.isPending || candidates.isError}
-              errors={errors}
-              onChange={(id) => {
-                if (id && !row.certificateIdentityIds.includes(id))
-                  patch({ certificateIdentityIds: [...row.certificateIdentityIds, id] });
-              }}
-            />
-          )}
-          <ProfileGroupError path={`${path}.certificateIdentityIds`} errors={errors} />
+          {!disabled && candidates.isSuccess && siteChoices.length===0 && <p className="text-xs text-muted-foreground">{t("siteHint")}</p>}
+          <ProductInlineSite key={row.identityId} disabled={disabled||!candidates.isSuccess} triggerId={fieldId(`${path}.productionSiteIdentityId`)}
+            onAdded={site=>{
+              cache.setQueryData<typeof related>(scope.queryKey, previous => previous && ({...previous,sites:[...previous.sites.filter(s=>s.identityId!==site.identityId),site]}));
+              patch({productionSiteIdentityId:site.identityId});
+            }}/>
+        </div></FormGrid></section>
+        <section id={fieldId(`${path}.certificateIdentityIds`)} className="mfr-product-section">
+          <h3>{t("certificates")}</h3>
+          <fieldset className="mfr-certificates" aria-label={t("certificates")}>
+            {certificateChoices.map(c=><ProfileCheck key={c.value} id={fieldId(`${path}.cert.${c.value}`)} label={c.label}
+              checked={row.certificateIdentityIds.includes(c.value)} disabled={disabled||!candidates.isSuccess}
+              onChange={on=>patch({certificateIdentityIds:on?[...row.certificateIdentityIds,c.value]:row.certificateIdentityIds.filter(id=>id!==c.value)})}/>)}
+            {(disabled||candidates.isSuccess)&&!certificateChoices.length && <p className="mfr-note">{t("noCertificates")}</p>}
+          </fieldset>
+          <ProfileGroupError path={`${path}.certificateIdentityIds`} errors={errors}/>
         </section>
-        <ProfileTextField
-          className={formGridFull}
-          path={`${path}.note`}
-          label={t("note")}
-          value={row.note}
-          disabled={disabled}
-          errors={errors}
-          onChange={(note) => patch({ note })}
-        />
       </div>
     );
   }

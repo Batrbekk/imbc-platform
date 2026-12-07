@@ -7,6 +7,8 @@ import {
   type ProfileFile,
 } from "@imbc/contracts";
 import { useState } from "react";
+import { PopoverPanel } from "@/portal/ui/popover";
+import { Chevron } from "@/portal/ui/filter-control";
 import { Panel } from "@/portal/ui/panel";
 import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
@@ -26,7 +28,9 @@ import { StaffFilePreview } from "./staff-file-preview";
 import { useProfileChange } from "./use-profile-change";
 import type { SectionFieldErrors } from "./section-draft";
 
-type Certificate = CertificatesWrite["certificates"][number];
+type LinkEdits = NonNullable<CertificatesWrite["productLinkEdits"]>;
+type RowLinks = Pick<LinkEdits, "editVersion" | "revisionId"> & { productIds: string[] };
+type Certificate = CertificatesWrite["certificates"][number] & { rowLinks?: RowLinks };
 type Member = { id: string; row: Certificate; index: number };
 
 /**
@@ -62,6 +66,8 @@ export function CertificatesForm({
   const [today] = useState(() => almatyIsoDate(Date.now()));
   const current = useCurrentRequirements("certificates", !disabled);
   const requiredTypes = disabled ? source.requiredTypes : (current.data?.requiredTypes ?? []);
+  const productChoices = current.data?.productChoices;
+  const fieldText = useTranslations("profileEditor");
   const linkedProducts = disabled ? source.productLinks : current.data?.productLinks;
   const selected = [
     ...requiredTypes,
@@ -81,12 +87,26 @@ export function CertificatesForm({
   });
   const typeLabel = (row: Certificate) =>
     row.customTypeName || types.choices.find((item) => item.value === row.certificateTypeId)?.label || "";
-  const commit = (id: string, row: Certificate, isNew: boolean) =>
-    update((current) => ({
-      certificates: isNew ? [...current.certificates, row] : current.certificates.map((item) => (item.identityId === id ? row : item)),
-    }));
-  const remove = (id: string) =>
-    update((current) => ({ certificates: current.certificates.filter((item) => item.identityId !== id) }));
+  function withLinks(cur: CertificatesWrite, id: string, selection: RowLinks | undefined) {
+    if (!selection) return cur.productLinkEdits;
+    const { revisionId, editVersion, productIds } = selection;
+    const previous = cur.productLinkEdits;
+    return {revisionId:previous?.revisionId ?? revisionId, editVersion:previous?.editVersion ?? editVersion,
+      changes:[...(previous?.changes ?? []).filter(change=>change.certificateId!==id), {certificateId:id, productIds}]};
+  }
+  const commit = (id: string, {rowLinks,...row}: Certificate, isNew: boolean) =>
+    update((cur) => {
+      const edits = withLinks(cur,id,rowLinks);
+      return { ...cur, ...(edits ? {productLinkEdits:edits} : {}),
+        certificates: isNew ? [...cur.certificates, row] : cur.certificates.map((item) => (item.identityId === id ? row : item)) };
+    });
+  const remove = (id: string) => update(cur => {
+    const linked = linkedProducts?.some(link => link.certificateIdentityId === id);
+    const old = cur.productLinkEdits;
+    let edits = old && {...old, changes:old.changes.filter(link => link.certificateId !== id)};
+    if (linked && productChoices) edits = withLinks(cur,id,{ revisionId:productChoices.revisionId, editVersion:productChoices.editVersion, productIds:[] });
+    return {certificates:cur.certificates.filter(item => item.identityId !== id), ...(edits?.changes.length ? {productLinkEdits:edits} : {})};
+  });
   const blank = (certificateTypeId: string | null, group: Certificate["group"], notHeld = false): Certificate => ({
     identityId: crypto.randomUUID(),
     group,
@@ -104,7 +124,7 @@ export function CertificatesForm({
       const rows = current.certificates.filter((row) => row.group === "company" && row.certificateTypeId === typeId);
       const keep = rows[0];
       return {
-        certificates: keep
+        ...current, certificates: keep
           ? current.certificates
               .filter((row) => !rows.includes(row) || row === keep)
               .map((row) =>
@@ -132,6 +152,7 @@ export function CertificatesForm({
     (row: Certificate, index: number, locked: boolean, errs: SectionFieldErrors, patch: (data: Partial<Certificate>) => void) => {
       const custom = types.choices.find((item) => item.value === row.certificateTypeId)?.customNameAllowed;
       const links = linkedProducts?.filter((link) => link.certificateIdentityId === row.identityId) ?? [];
+      const chosen = row.rowLinks?.productIds ?? value.productLinkEdits?.changes.find(c=>c.certificateId===row.identityId)?.productIds ?? links.map(l=>l.productIdentityId);
       return (
         <>
           {!fixedType && (
@@ -211,20 +232,18 @@ export function CertificatesForm({
             errors={errs}
             onChange={(ids) => patch({ fileId: ids[0] ?? null })}
           />
-          {row.group === "product" && links.length > 0 && (
-            <div className={formGridFull}>
-              <p className="block text-[13px] font-medium text-slate-800">{t("linkedProducts")}</p>
-              <Note>
-                {links
-                  .map(
-                    (link, i) =>
-                      (locale === "en" ? link.nameEn || link.nameRu : link.nameRu || link.nameEn) ||
-                      t("linkedProductNumber", { number: format.number(i + 1) }),
-                  )
-                  .join(", ")}
-              </Note>
+          {row.group === "product" && (locked || !productChoices ? (
+            links.length ? <div className={formGridFull}><p>{t("linkedProducts")}</p><Note>{links.map((link,i) =>
+              (locale === "en" ? link.nameEn || link.nameRu : link.nameRu || link.nameEn) || t("linkedProductNumber",{number:format.number(i+1)})).join(", ")}</Note></div> : null
+          ) : (
+            <div className={`form-field ${formGridFull}`}>
+              <label htmlFor={fieldId(`certificates.${index}.products`)}>{t("linkedProducts")}</label>
+              <LinkedProductPicker id={fieldId(`certificates.${index}.products`)} label={t("linkedProducts")} placeholder={fieldText("selectPlaceholder")}
+                value={chosen} empty={view("notProvided")}
+                options={productChoices.items.map((p,i)=>({id:p.identityId,label:(locale==="en" ? p.nameEn||p.nameRu : p.nameRu||p.nameEn) || t("linkedProductNumber",{number:format.number(i+1)})}))}
+                onChange={productIds=>patch({rowLinks:{revisionId:row.rowLinks?.revisionId ?? productChoices.revisionId,editVersion:row.rowLinks?.editVersion ?? productChoices.editVersion, productIds}})} />
             </div>
-          )}
+          ))}
         </>
       );
     };
@@ -343,6 +362,7 @@ export function CertificatesForm({
       )}
       {types.isError && <p role="alert">{records("referenceError")}</p>}
       <ProfileGroupError path="certificates" errors={errors} />
+      <ProfileGroupError path="productLinkEdits" errors={errors} />
       {isoTypes.map((type) => {
         const all = members.filter(({ row }) => row.group === "company" && row.certificateTypeId === type.value);
         const held = all.filter(({ row }) => !row.notHeld);
@@ -429,4 +449,22 @@ export function CertificatesForm({
       {preview && <StaffFilePreview file={preview} onClose={() => setPreview(null)} />}
     </div>
   );
+}
+
+/** Prototype multiField: one trigger with checkboxes; a selection stays in the row until Save. */
+function LinkedProductPicker({id,label,placeholder,empty,options,value,onChange}:{
+  id:string;label:string;placeholder:string;empty:string;options:{id:string;label:string}[];value:string[];onChange:(ids:string[])=>void;
+}) {
+  const [anchor,setAnchor]=useState<HTMLButtonElement|null>(null), [open,setOpen]=useState(false);
+  const labels=options.filter(o=>value.includes(o.id)).map(o=>o.label);
+  return <>
+    <button type="button" id={id} className="filter-btn" ref={setAnchor} aria-label={label} aria-expanded={open} aria-haspopup="dialog"
+      onClick={()=>setOpen(!open)}><span>{labels.length ? labels.join(", ") : placeholder}</span><Chevron/></button>
+    {open && anchor && <PopoverPanel anchor={anchor} onClose={()=>setOpen(false)} closeOnTab width={anchor.getBoundingClientRect().width || 288}
+      panelProps={{role:"dialog","aria-label":label}}><div className="max-h-60 overflow-y-auto thin-scroll" data-pop-scroll="">
+      {options.map(o=><label className="choice-option" key={o.id}><input type="checkbox" checked={value.includes(o.id)}
+        onChange={event=>onChange(event.target.checked ? [...value,o.id] : value.filter(v=>v!==o.id))}/><span>{o.label}</span></label>)}
+      {!options.length && <p className="p-3 text-xs text-slate-500">{empty}</p>}
+    </div></PopoverPanel>}
+  </>;
 }
