@@ -10,7 +10,7 @@ const resolutionsEndpoint = (entryId: string, rowId: string) => `${evidenceEndpo
 const pageQuery = (offset: number, limit: number) => new URLSearchParams({ offset: String(offset), limit: String(limit) });
 
 export const lpsApi = {
-  entry: async (id: string, locale: string, signal?: AbortSignal) => lpsEntryReadSchema.parse(await api(`/v1/lps/entries/${id}?${new URLSearchParams({ locale })}`, { signal })),
+  entry: async (id: string, locale: string, signal?: AbortSignal) => lpsEntryReadSchema.parse(await api(`/v1/lps/entries/${id}?${new URLSearchParams({ locale, includeAttachment:"1" })}`, { signal })),
   evidence: async (entryId: string, offset: number, limit: number, signal: AbortSignal) => {
     const page = lpsEvidencePageSchema.parse(await api(`${evidenceEndpoint(entryId)}?${pageQuery(offset, limit)}`, { signal }));
     if (page.entryId !== entryId || page.offset !== offset || page.limit !== limit) throw new Error("Unexpected source evidence page");
