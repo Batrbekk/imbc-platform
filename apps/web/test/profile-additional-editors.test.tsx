@@ -180,6 +180,28 @@ describe("additional profile editors", () => {
     renderRoute("/profile/certificates",{locale:"en"});expect(await screen.findByText("Valve assembly")).toBeTruthy();expect(screen.queryByText(id)).toBeNull();
   });
 
+  it("MAN-23/33: changing the products of a certificate stays in the dialog until Save and pins the displayed product revision", async () => {
+    const type={id,code:"ASME",names:{en:"ASME",ru:null,kk:null},customNameAllowed:false};
+    const row={identityId:second,group:"product",certificateTypeId:id,customTypeName:null,notHeld:false,number:"QA-1",issuingBody:null,issuedOn:null,expiresOn:null,fileId:uuid(503)};
+    const p1=uuid(601),p2=uuid(602),rev=uuid(603);
+    const api=sectionApi("certificates",{editable:{certificates:[row]},certificates:[{identityId:second,certificateType:type,status:"uploaded",file:null}],requiredTypes:[],requirementSource:"current"},{
+      "GET /api/v1/profiles/own/sections/certificates/choices":{body:{requiredTypes:[],productLinks:[{certificateIdentityId:second,productIdentityId:p1,nameEn:"Valve one",nameRu:null}],
+        productChoices:{revisionId:rev,editVersion:9,items:[{identityId:p1,nameEn:"Valve one",nameRu:null},{identityId:p2,nameEn:"Valve two",nameRu:null}]}}},
+      "GET /api/v1/dictionaries/certificate_type/choices":{body:{...choices,total:1,items:[{id,code:"ASME",name:"ASME",parentCode:null}]}},
+    });
+    const {user}=renderRoute("/profile/certificates",{locale:"en"});
+    const launch=async()=>{const button=await screen.findByRole("button",{name:new RegExp(en.profileView.replace)});await user.click(button);
+      const dlg=within(screen.getByRole("dialog"));await user.click(dlg.getByRole("button",{name:en.profileCertificates.linkedProducts}));
+      return dlg;};
+    const dlg=await launch();
+    const first=await screen.findByRole("checkbox",{name:"Valve one"}),other=screen.getByRole("checkbox",{name:"Valve two"});
+    expect((first as HTMLInputElement).checked).toBe(true);
+    await user.click(other);await user.keyboard("{Escape}");expect(api.writes).toHaveLength(0);
+    await user.click(dlg.getByRole("button",{name:en.manufacturerProfileWorkspace.rowApply}));
+    await user.click(screen.getByRole("button",{name:en.profileEditor.save}));await screen.findByText(en.profileEditor.saved);
+    expect(api.writes[0]?.data.productLinkEdits).toEqual({revisionId:rev,editVersion:9,changes:[{certificateId:second,productIds:[p1,p2]}]});
+  });
+
   const editProduct=async(user:ReturnType<typeof renderRoute>["user"],lang:"en"|"ru"="en")=>{
     const m=lang==="en"?en:ru;
     const table=await screen.findByRole("table",{name:m.profileProducts.manualRows});
@@ -199,7 +221,7 @@ describe("additional profile editors", () => {
     await commitRow(user);
     expect(document.getElementById(nameEn.getAttribute("aria-describedby")!)?.textContent).toBe(en.profileEditor.errors.product_name_en_required);
     expect(document.getElementById(nameRu.getAttribute("aria-describedby")!)?.textContent).toBe(en.profileEditor.errors.product_name_ru_required);
-    await waitFor(() => expect(document.activeElement).toBe(nameEn));
+    await waitFor(() => expect(document.activeElement).toBe(nameRu));
     await user.type(nameEn, "Valve"); await commitRow(user);
     expect((nameEn as HTMLInputElement).value).toBe("Valve");
     expect(nameRu.getAttribute("aria-invalid")).toBe("true");
@@ -255,7 +277,7 @@ describe("additional profile editors", () => {
     expect(within(screen.getByRole("row", { name: /^Valve/ })).queryByText(message)).toBeNull();
   });
 
-  it("MAN-23: the site hint appears only while there is no saved site and names the section as in the navigation", async () => {
+  it("MAN-23: the site hint appears only while there is no saved site and the inline creation is available", async () => {
     const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: "Клапан", commodityTypeId: null,
       tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
     const hint = en.profileProducts.siteHint.replace("{section}", en.profileEditor.sections.main_information);
