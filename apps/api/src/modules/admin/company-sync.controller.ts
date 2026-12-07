@@ -29,7 +29,7 @@ export class AdminCompanySyncController {
     return this.sync.bulkPreview(auth.user);
   }
 
-  /** Запуск Adata по всем компаниям: тело `{ expectedCount }`, заголовок Idempotency-Key (IMBC-07, EXT-02, GEN-08). */
+  /** Запуск Adata по всем компаниям: тело `{ expectedCount, confirmation }`, заголовок Idempotency-Key (IMBC-07, EXT-02, GEN-08). */
   @Post('integrations/adata/sync')
   @HttpCode(202)
   @Can('external_sync.run')

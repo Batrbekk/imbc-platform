@@ -213,7 +213,7 @@ export class AdataPrefillJob {
       // EXT-02: без ADATA_API_TOKEN коннектор выключен; следующий вход поставит попытку снова.
       if (!token) return closed('not_configured');
       const period = allowancePeriodStart(new Date());
-      if (!(await reserveAllowance(tx, period, this.env.ADATA_MONTHLY_LIMIT))) return closed('quota_exhausted');
+      if (!(await reserveAllowance(tx, period, this.env.ADATA_MONTHLY_LIMIT,{attemptId:attempt.id}))) return closed('quota_exhausted');
       const [polling] = await tx
         .update(externalCheckAttempt)
         .set({ state: 'polling', requestSentAt: sql`now()`, allowancePeriod: period })
