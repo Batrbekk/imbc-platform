@@ -110,6 +110,10 @@ describe("P1-03 — recipient picked in the request registry survives validation
     const dialog = await screen.findByRole("dialog"),
       panel = within(dialog);
     const box = panel.getByRole("combobox", { name: /manufacturer/i });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(box);
+      expect(box.getAttribute("aria-expanded")).toBe("true");
+    });
     await user.type(box, "Synthetic");
     await user.click(await screen.findByRole("option", { name: new RegExp(target.nameEn) }));
     await waitFor(() => expect((box as HTMLInputElement).value).toBe(target.nameEn));

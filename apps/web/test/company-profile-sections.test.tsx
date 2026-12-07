@@ -402,7 +402,11 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
   it("обследование без отчёта: «Проведено» / «Не проводилось» по признаку", async () => {
     open("operator", operatorCard({ siteSurvey: null, siteSurveyed: false }));
     await ready();
-    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.kv.surveyUnconfirmed);
+    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.surveyUnconfirmed);
+    cleanup();
+    open("operator", operatorCard({ siteSurvey: null, siteSurveyed: false, siteSurveyRecorded: false }));
+    await ready();
+    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.surveyNever);
     cleanup();
     open("operator", operatorCard({ siteSurvey: null, siteSurveyed: true }));
     await ready();
@@ -490,7 +494,7 @@ describe("«Продукция» (OPR-09, IMBC-22, GEN-08)", () => {
       en.profileProducts.enstru, en.profileProducts.registration, en.profileProducts.registerActive, en.profileProducts.includedOn,
       en.profileProducts.site, en.profileProducts.certificates, en.profileProducts.note])
       expect(within(dialog).getByText(label)).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: `${P.copy}: ${P.kv.tnved}` })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: P.copyCode.replace("{label}", P.kv.tnved) })).toBeTruthy();
     await user.click(within(dialog).getAllByRole("button", { name: en.portal.ui.close })[0]!);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);
