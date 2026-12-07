@@ -1,6 +1,6 @@
 import { can } from "@imbc/contracts";
 import { useCallback, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { useMe } from "@/lib/session";
@@ -20,6 +20,7 @@ export function StaffForecastWorkspace() {
   const me = useMe({revalidateSensitiveView:true});
   const [params, setParams] = useSearchParams();
   const shell = useTranslations("portal.shell"), t = useTranslations("expertPublication");
+  const versions = useTranslations("forecastAdmin");
   const [openingFor, open] = useState<string | null>(null);
   const small = useSmallScreen(), fmt = useFormat(), grid = useTranslations("forecastGrid");
   const [pdfFor, openPdf] = useState<string|null>(null);
@@ -36,7 +37,8 @@ export function StaffForecastWorkspace() {
     <Tabs scope={shell("forecastAndStr")} items={[["forecast",shell("forecast")],["standards",shell("standards")]]} current={tab} onChange={value=>{
       open(null); openPdf(null); setParams(value==="standards"?{tab:"standards"}:{});
     }} />
-    {tab === "standards" ? <Requirements expertWorkspace /> : <StaffForecastPage embedded onEdition={edition} />}
+    {tab === "standards" ? <Requirements expertWorkspace /> : <><StaffForecastPage embedded onEdition={edition} />
+      <Link className="text-sm underline" to="/imbc/forecast/publication">{versions("savedEditions")}</Link></>}
     {tab === "forecast" && !small && pdfFor === identity && <CommodityPdfPanel key={identity} scope={{expectedAccountId:user.id,expectedOrganizationId:user.organizationId}} checking={me.fetchStatus!=="idle"} close={()=>openPdf(null)} saved={()=>{openPdf(null); toast(t("saved"));}} />}
     {tab === "forecast" && !small && openingFor === identity && <ImportForm key={identity} scope={{expectedAccountId:user.id,expectedOrganizationId:user.organizationId}} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"} portalClose={()=>open(null)} />}
   </section>;
