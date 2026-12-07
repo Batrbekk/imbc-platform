@@ -16,6 +16,7 @@ import { Choice } from "@/portal/ui/choice";
 import { Field, inputClass } from "@/portal/ui/field";
 import { CompanyLogo } from "@/portal/ui/logo";
 import { Panel } from "@/portal/ui/panel";
+import { useEditedSince } from "@/portal/ui/panel-dirty";
 import { useLegalFormLabels } from "@/features/catalogue/legal-form-label";
 import { type Transport } from "./client";
 import { useDiscardOnLeave } from "./discard";
@@ -106,6 +107,8 @@ export function Compose({
     onRefused,
   );
   const locked = uploading || save.sending || save.uncertain;
+  // Правка — отличие от значений при открытии: предвыбранный раздел и получатель правкой не считаются (как в прототипе).
+  const edited = useEditedSince({ subject, body, files: files.map((x) => x.id), chosen: chosen?.id ?? null, q, section, anonymous });
   useDiscardOnLeave(client, files, () => delivered.current || save.sending || save.uncertain);
   const clear = (key: keyof typeof errors) => setErrors((e) => (e[key] ? { ...e, [key]: "" } : e));
   /** `submitRequest`: ошибки у полей (`aria-invalid`), фокус — на первое ошибочное поле. */
@@ -203,7 +206,7 @@ export function Compose({
       kind="request"
       title={t(imbc ? "newImbc" : "newManufacturer")}
       icon="chat-circle-text"
-      dirty={!!(subject || body || files.length || chosen || q || section || !anonymous || uploading)}
+      dirty={edited || uploading}
       onClose={() => {
         if (!save.sending && !uploading) onClose();
       }}

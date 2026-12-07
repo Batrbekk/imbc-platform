@@ -154,7 +154,8 @@ export function CompanyRowMenu({ row, search, role, small }: { row: CatalogueRow
       id: "profile-request",
       label: t("requestData"),
       icon: "chat-circle-text",
-      onSelect: () => request(row.profileId, "main_information"),
+      // Прототип (`shared-views.js`, `requestData` строки каталога): раздел не предвыбран — «Выберите раздел».
+      onSelect: () => request(row.profileId),
     });
   if (extras) items.push(...extras(row, small));
   const expert = role === "expert" && !small;

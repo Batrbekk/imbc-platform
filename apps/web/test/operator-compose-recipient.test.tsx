@@ -167,6 +167,26 @@ describe("P1-03 — recipient picked in the request registry survives validation
     await waitFor(() => expect(discards(api)).toEqual([id(19), id(19)]));
   });
 });
+
+// Прототип (`F.markPanelDirty`): «Отменить изменения?» — только после правки. Предвыбранные раздел и получатель
+// правкой не считаются: Esc в нетронутом окне закрывает его сразу (OPR-26, OPR-28).
+describe("request window asks before closing only after an edit", () => {
+  it("closes on Escape with a preset section and recipient, asks after typing", async () => {
+    wire([]);
+    const { user } = renderRoute("/operator/requests/manufacturer?profile=" + target.profileId + "&section=products", { locale: "en" });
+    let dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(target.nameEn)).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    renderRoute("/operator/requests/manufacturer?profile=" + target.profileId + "&section=products", { locale: "en" });
+    dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: /clarification/i }), "x");
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+  });
+});
 const discards = (api: ReturnType<typeof stubApi>) =>
   api.mock.calls
     .filter(([, init]) => init?.method === "DELETE")
