@@ -1,3 +1,4 @@
+import { lpsAttachmentReadRule } from '../lps/lps-project-attachment.js';
 import { operatorVisitFileReadRule } from '../operator-visits/visit-files.js';
 import { type DataClass, type FilePurpose } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
@@ -112,6 +113,7 @@ export const FILE_READ_RULES: Record<FilePurpose, FileReadRule> = {
   operator_visit_file: operatorVisitFileReadRule,
   technical_requirements: denyAll,
   forecast_commodity_pdf: denyAll,
+  lps_project_attachment: lpsAttachmentReadRule,
   agar_cdp_report: agarCdpReportReadRule,
   organisation_chart_sample: orgChartSampleReadRule,
   export: denyAll,

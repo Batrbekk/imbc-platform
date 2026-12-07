@@ -691,6 +691,7 @@ export async function runNative(options = {}) {
           adata_snapshot: "current",
           test_publish: "current",
           overview_read: "current",
+          lps_project_attachment: "current",
           historical33_restore: "restore33",
           legacy31_no_reset: "seed31",
           captured_process: "process",

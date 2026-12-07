@@ -33,6 +33,10 @@ export const lpsApi = {
   companies: async (query: string, signal?: AbortSignal) => lpsCompanyListSchema.parse(await api(`/v1/lps/companies?${query}`, { signal })),
   saveCompany: async (id: string | null, input: LpsCompanyWrite) => lpsCompanyReadSchema.parse(await api(`/v1/lps/companies${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", json: input })),
   saveEntry: async (id: string | null, input: LpsEntrySubmission) => lpsEntryReadSchema.parse(await api(`/v1/lps/entries${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", json: input })),
+  saveEntryWithAttachment: async (id:string|null, entry:LpsEntrySubmission, file:File, proof:{expectedAccountId:string;expectedOrganizationId:string;expectedVersionId:string|null}) => {
+    const data=new FormData();data.set("file",file);data.set("input",JSON.stringify({entry,...proof}));
+    return lpsEntryReadSchema.parse(await api(`/v1/lps/entries${id ? "/"+id : ""}/with-attachment`,{method:id?"PUT":"POST",body:data}));
+  },
   deleteCompany: (id: string) => api<void>(`/v1/lps/companies/${id}`, { method: "DELETE" }),
   deleteEntry: (id: string) => api<void>(`/v1/lps/entries/${id}`, { method: "DELETE" }),
 };
