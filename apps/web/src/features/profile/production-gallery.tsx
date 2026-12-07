@@ -15,6 +15,7 @@ import { Panel } from "@/portal/ui/panel";
 import { FileName, FileThumbnail } from "@/portal/ui/file-viewer";
 import { ViewerError } from "@/portal/ui/page-viewer";
 import { ProfileAttachments } from "./attachments";
+import { ProductionPhotoPicker } from "./production-photo-picker";
 import { canDownloadFile } from "./file-capabilities";
 import { ProfileTextField, ProfileChoiceField } from "./form-fields";
 import type { SectionFieldErrors } from "./section-draft";
@@ -86,6 +87,13 @@ export function ProductionGallery({
               photoDetails: current.photoDetails?.filter((item) => photoIds.includes(item.fileId)),
             }))
           }
+          renderPicker={(picker) => (
+            <ProductionPhotoPicker {...picker} onAdded={(file, detail) => update((current) => ({
+              ...current,
+              photoIds: [...current.photoIds, file.fileId],
+              photoDetails: [...(current.photoDetails ?? []), { fileId: file.fileId, ...detail }],
+            }))} />
+          )}
           renderRows={(rows) =>
             productionPhotoCategories.map((category) => {
               const matching = rows.filter(({ id }) => entry(id).category === category);

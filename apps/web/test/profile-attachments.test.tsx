@@ -832,6 +832,32 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
   });
 });
 
+it("MAN-32: cancel leaves a selected image local; accepting its title and category binds it only when saving the section", async () => {
+  const target = "/api/v1/profiles/own/sections/production/files/production_photo";
+  const api = sectionApi<ProductionRead,ProductionWrite>("production", productionSection(), {
+    ["POST "+target]: {status:201,body:{upload:file(NEW_FILE,{originalName:"Exterior.png",mediaType:"image/png"})}},
+  });
+  const {user}=renderRoute("/profile/production",{locale:"en"});
+  const open=async()=>{await user.click(await screen.findByRole("button",{name:en.profileProduction.addPhoto})); return within(screen.getByRole("dialog"));};
+  let d=await open();
+  const image=new File(["image"],"Exterior.png",{type:"image/png"});
+  await user.upload(d.getByLabelText(en.profileProduction.photoFile,{exact:true}), image);
+  await user.keyboard("{Escape}");
+  const discard=within(screen.getByRole("alertdialog"));
+  await user.click(discard.getByRole("button",{name:en.portal.ui.discardChanges}));
+  expect(requestCount(api.requests,"POST",target)).toBe(0);
+  d=await open();
+  const apply=d.getByRole("button",{name:en.manufacturerProfileWorkspace.rowApply});
+  await user.upload(d.getByLabelText(en.profileProduction.photoFile,{exact:true}),image);
+  expect((apply as HTMLButtonElement).disabled).toBe(true);
+  await user.type(d.getByRole("textbox",{name:new RegExp(en.profileProduction.photoTitle)}),"North entrance");
+  await user.click(d.getByRole("radio",{name:en.profileView.photoOutside})); await user.click(apply);
+  await screen.findByRole("button",{name:"Open photo: North entrance"});
+  expect(requestCount(api.requests,"POST",target)).toBe(1);expect(api.writes).toHaveLength(0);
+  await user.click(screen.getByRole("button",{name:en.profileEditor.save}));await screen.findByText(en.profileEditor.saved);
+  expect(api.writes[0]?.data).toMatchObject({photoIds:[NEW_FILE],photoDetails:[{fileId:NEW_FILE,category:"outside",caption:"North entrance"}]});
+});
+
 it("edits gallery captions and categories in the versioned draft and requests only the opened image", async () => {
   const editable = { ...productionSection().data.editable, photoIds:[OLD_FILE,SECOND_FILE], photoDetails:[
     {fileId:OLD_FILE, category:"inside" as const,caption:"Old workshop"}, {fileId:SECOND_FILE,category:"plan" as const,caption:null}
