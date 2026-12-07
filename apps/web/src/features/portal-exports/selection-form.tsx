@@ -558,14 +558,14 @@ export function ExportSelectionForm({
                 </div>
               ) : null}
             </div>
-            <div className="flex items-center gap-2 text-[13px] text-slate-700">
+            {once && <div className="flex items-center gap-2 text-[13px] text-slate-700">
               <Checkbox
                 id={prefix + "-selection-include"}
                 checked={inactiveShown(selection.updateStatus ?? [])}
                 onCheckedChange={(checked) => set("updateStatus", toggleInactive(selection.updateStatus ?? [], checked))}
               />
               <label htmlFor={prefix + "-selection-include"} className="cursor-pointer">{cat("inactive")}</label>
-            </div>
+            </div>}
             {/* Раскрывающийся блок — Collapsible shadcn/ui вместо нативного `<details>`; поля в оформлении формы. */}
             <Collapsible className="rounded-[8px] border border-border">
               <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-[8px] px-3 py-2.5 text-left text-[13px] font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-ring [&[data-panel-open]>i]:rotate-180">
