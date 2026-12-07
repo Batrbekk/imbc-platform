@@ -5669,6 +5669,8 @@
         "assessmentStaff": "Видят только сотрудники IMBC",
         "surveyDone": "Проведено",
         "surveyUnconfirmed": "Нет действующего подтверждённого обследования",
+        "ownCooperation": "Работаем с компанией",
+        "noOwnCooperation": "Нет подтверждённого сотрудничества",
         "largeOperators": "Работают крупные операторы",
         "profileUpdates": "Актуализация профиля",
         "legalName": "Юридическое наименование",
