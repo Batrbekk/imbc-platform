@@ -279,6 +279,12 @@ function ProductionSites({
   return (
     <>
       <ProfileGroupError path="sites" errors={errors} />
+      {!disabled && products.isError && (
+        <Alert variant="destructive">
+          <AlertDescription>{t("siteLinksLoadError")}</AlertDescription>
+          <Button type="button" variant="outline" size="sm" onClick={() => void products.refetch()}>{t("retry")}</Button>
+        </Alert>
+      )}
       {regions.isError && (
         <Alert variant="destructive">
           <AlertDescription>{t("referenceLoadError")}</AlertDescription>
@@ -316,7 +322,9 @@ function ProductionSites({
                 }),
           })
         }
-        remove={(id) => onChange({ ...value, sites: value.sites.filter((item) => key(item) !== id) })}
+        remove={products.isSuccess && !products.isFetching || value.sites.every(site=>!site.identityId)
+          ? (id) => onChange({ ...value, sites: value.sites.filter((item) => key(item) !== id) })
+          : undefined}
         // PP:1087: у площадки в меню — только «Редактировать» и «Удалить»; окно правки — «Редактировать производственную площадку».
         viewable={false}
         editTitle={t("editSite")}

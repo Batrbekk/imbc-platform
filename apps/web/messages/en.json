@@ -3366,6 +3366,7 @@
     "emailExample": "name@company.kz",
     "focalPointHint": "Shown first in the company profile for Operators and IMBC",
     "editSite": "Edit production site",
+    "siteLinksLoadError": "Product links could not be loaded. Retry before deleting a site.",
     "siteInUse": "Site is linked to a product",
     "siteInUseDetail": "Assign another site to the linked product lines first"
   },

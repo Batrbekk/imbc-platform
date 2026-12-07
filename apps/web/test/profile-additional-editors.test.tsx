@@ -277,6 +277,37 @@ describe("additional profile editors", () => {
     expect(within(screen.getByRole("row", { name: /^Valve/ })).queryByText(message)).toBeNull();
   });
 
+  it("MAN-11/23: adding a site keeps the company website and unsaved product fields, then selects its persisted ID", async () => {
+    const original=mainSection(); original.data.editable.website="https://example.local/company";
+    const endpoint="/api/v1/profiles/own/sections/main_information", region=uuid(590), site=uuid(591);
+    const mainWrites: unknown[]=[];
+    const state=sectionApi("products",emptyProducts,{...productReplies,
+      ["GET "+endpoint]:{body:original},
+      ["PUT "+endpoint]:(_url,init)=>{
+        const b=JSON.parse(String(init?.body));mainWrites.push(b);
+        return Response.json({...original,editVersion:original.editVersion+1,data:{...original.data,editable:{...b.data,sites:[{...b.data.sites[0],identityId:site}]}}});
+      },
+      "GET /api/v1/dictionaries/region/choices":{body:{...choices,total:1,items:[{id:region,code:"region",name:"North region",parentCode:null}]}},
+    });
+    const {user}=renderRoute("/profile/products",{locale:"en"});
+    await user.click(await screen.findByRole("button",{name:en.profileProducts.add}));
+    const dialog=within(screen.getByRole("dialog"));
+    await user.type(dialog.getByRole("textbox",{name:new RegExp(en.profileProducts.nameEn)}),"Valve North");
+    await user.type(dialog.getByRole("textbox",{name:new RegExp(en.profileProducts.nameRu)}),"Клапан");
+    await user.click(dialog.getByRole("button",{name:en.profileProducts.inlineAdd}));
+    await user.click(dialog.getByRole("button",{name:en.profileView.region}));
+    await user.click(await screen.findByRole("option",{name:"North region"}));
+    await user.type(dialog.getByRole("textbox",{name:new RegExp(en.profileView.siteAddress)}),"North workshop");
+    await user.click(dialog.getByRole("button",{name:en.profileProducts.inlineConfirm}));
+    await waitFor(()=>expect(mainWrites).toEqual([{editVersion:original.editVersion,data:{...original.data.editable,
+      sites:[{identityId:null,regionId:region,address:"North workshop",city:null}]}}]));
+    await waitFor(()=>expect(dialog.getByRole("button",{name:en.profileProducts.site}).textContent).toContain("North workshop"));
+    expect((dialog.getByRole("textbox",{name:new RegExp(en.profileProducts.nameEn)}) as HTMLInputElement).value).toBe("Valve North");
+    await commitRow(user);await user.click(screen.getByRole("button",{name:en.profileEditor.save}));
+    await screen.findByText(en.profileEditor.saved);
+    expect(state.writes[0]?.data.products).toMatchObject([{nameEn:"Valve North",productionSiteIdentityId:site}]);
+  });
+
   it("MAN-23: the site hint appears only while there is no saved site and the inline creation is available", async () => {
     const row: ProfileProductWrite = { kind: "manual", identityId: id, nameEn: "Valve", nameRu: "Клапан", commodityTypeId: null,
       tnVedEntryId: null, kpvedEntryIds: [], capacityQuantity: null, capacityUnitId: null, productionSiteIdentityId: null, note: null, certificateIdentityIds: [] };
