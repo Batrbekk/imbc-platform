@@ -10,7 +10,7 @@ export function useCurrentRequirements(kind: RequirementsKind, enabled: boolean)
     queryKey: scope.queryKey,
     enabled: enabled && scope.allowed,
     queryFn: async () => {
-      const body = await api<unknown>(`/v1/profiles/own/sections/${kind}/choices`);
+      const body = await api<unknown>(`/v1/profiles/own/sections/${kind}/choices${kind === "certificates" ? "?productChoices=1" : ""}`);
       return kind === "certificates"
         ? certificateEditorChoicesSchema.parse(body)
         : { ...documentEditorChoicesSchema.parse(body), productLinks: undefined, productChoices: undefined };

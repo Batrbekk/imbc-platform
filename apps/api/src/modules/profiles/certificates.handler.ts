@@ -133,6 +133,8 @@ export class CertificatesHandler implements TypedSectionHandler<CertificatesWrit
     const ids = await currentRequirementIds(tx, 'certificates');
     const types = await this.types(tx, ids);
     const links=await this.productLinks(tx,context);
+    const choices={ ...(links.length?{productLinks:links}:{}), requiredTypes: ids.flatMap(id=>types.get(id) ?? []) };
+    if (!context.includeProductChoices) return choices;
     const {rows: revisions} = await tx.execute<{id:string; editVersion:number}>(sql`
       select r.id, r.edit_version as "editVersion" from profile_section p join section_revision r
       on r.id=${profileCandidateRevisionSql('p')} and r.organization_id=p.organization_id and r.profile_section_id=p.id
@@ -143,8 +145,7 @@ export class CertificatesHandler implements TypedSectionHandler<CertificatesWrit
       from product_line line join product_line_identity pi on pi.id=line.identity_id and pi.organization_id=line.organization_id
       where line.section_revision_id=${revision.id} and line.organization_id=${context.organizationId} and pi.profile_id=${context.profileId}
       order by line.position_in_list,line.id`) : {rows:[]};
-    return { ...(revision ? {productChoices:{revisionId:revision.id,editVersion:revision.editVersion,items}} : {}),
-      ...(links.length?{productLinks:links}:{}), requiredTypes: ids.flatMap((id) => (types.get(id) ? [types.get(id)!] : [])) };
+    return { ...choices, ...(revision ? {productChoices:{revisionId:revision.id,editVersion:revision.editVersion,items}} : {}) };
   }
   async read(tx: Database, context: SectionContext): Promise<CertificatesRead> {
     const rows = await this.rows(tx, context);

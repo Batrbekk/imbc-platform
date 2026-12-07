@@ -241,7 +241,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-33–36 certificates throug
     const initial=await readProducts();
     expect((await http.send('PUT',productsUrl,'manufacturer',{editVersion:initial.editVersion,data:{products,unifiedRegisterExtractId:null}})).status).toBe(200);
     const cert={...await held(asmeId),group:'product' as const};
-    const select=async()=>certificateEditorChoicesSchema.parse(await (await http.get(ROOT+'/choices','manufacturer')).json()).productChoices!;
+    // The certificate editor shipped at 9abe3772 uses a strict response schema.
+    const previousEditor = certificateEditorChoicesSchema.pick({ requiredTypes:true, productLinks:true });
+    const legacy = async () => previousEditor.parse(await (await http.get(ROOT+'/choices','manufacturer')).json());
+    expect((await legacy()).productLinks ?? []).toEqual([]);
+    const select=async()=>certificateEditorChoicesSchema.parse(await (await http.get(ROOT+'/choices?productChoices=1','manufacturer')).json()).productChoices!;
     const submit=(revision:Awaited<ReturnType<typeof select>>, rows:ProfileCertificateWrite[], ids:string[], v:number)=>
       http.send('PUT',ROOT,'manufacturer',{editVersion:v,data:{certificates:rows,productLinkEdits:{revisionId:revision.revisionId,
         editVersion:revision.editVersion,changes:[{certificateId:cert.identityId,productIds:ids}]}}});
@@ -256,6 +260,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-33–36 certificates throug
     expect((await submit(v,[cert],products.map(p=>p.identityId),0)).status).toBe(200);
     expect((await readProducts()).data.editable.products.map(p=>p.certificateIdentityIds)).toEqual([[cert.identityId],[cert.identityId]]);
     expect((await read()).data.productLinks?.map(l=>l.productIdentityId)).toEqual(products.map(p=>p.identityId));
+    expect((await legacy()).productLinks?.map(l=>l.productIdentityId)).toEqual(products.map(p=>p.identityId));
     expect((await submit(v,[{...cert,number:'stale'}],[],1)).status).toBe(409);
     expect((await read()).data.editable.certificates[0]?.number).toBe(cert.number);
     expect((await submit(await select(),[],[],1)).status).toBe(200);
