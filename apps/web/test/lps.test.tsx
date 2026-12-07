@@ -7,13 +7,34 @@ import en from "../messages/en.json";
 import ru from "../messages/ru.json";
 import kk from "../messages/kk.json";
 import { problem } from "./support/api";
-import { LPS_COMPANY, LPS_ENTRY, lpsId, lpsList, stubLps } from "./support/lps";
+import { LPS_COMPANY, LPS_ENTRY, lpsId, lpsList, lpsEntryDetailsForTest, stubLps } from "./support/lps";
 import { renderRoute } from "./support/render";
 
 const routes = [{ path: "/lps", Component: LpsPage }, { path: "/lps/companies", Component: LpsCompaniesPage }, { path: "/away", element: <p>Away</p> }];
 const responses = (calls: ReturnType<typeof stubLps>, method: string, path: string) => calls.mock.calls.filter(([url, init]) => String(url).startsWith(`/api/v1/lps/${path}`) && (init?.method ?? "GET") === method);
 
 describe("LPS producer-independent register", () => {
+  it.each(["expert","administrator"] as const)("LPS-03: %s keeps the old file accessible; the replacement is sent only with the confirmed project", async role=>{
+    const first={fileObjectId:lpsId(191),fileVersionId:lpsId(192),versionNumber:1,name:"saved.pdf",byteSize:80,mediaType:"application/pdf" as const};
+    const entry=lpsEntryDetailsForTest(), route="/api/v1/lps/entries/"+entry.id;
+    const captured: {name:string;input:Record<string,unknown>}[]=[];
+    stubLps(role,{["GET "+route]:{body:{...entry,attachment:first}},["PUT "+route+"/with-attachment"]:(_url,init)=>{
+      const body=init!.body as FormData;
+      captured.push({name:(body.get("file") as File).name,input:JSON.parse(String(body.get("input"))) as Record<string,unknown>});
+      return Response.json({...entry,attachment:{...first,fileVersionId:lpsId(193),name:"updated.pdf",versionNumber:2}});
+    }});
+    const {user}=renderRoute("/lps",{routes,locale:"en"});
+    await user.click(await screen.findByRole("button",{name:en.lps.edit}));
+    const dialog=within(await screen.findByRole("dialog"));
+    expect((await dialog.findByRole("link",{name:"saved.pdf"})).getAttribute("href")).toBe("/api/v1/files/"+first.fileObjectId+"/content?version=1");
+    const newFile=new File(["%PDF-1.7"],"updated.pdf",{type:"application/pdf"}), input=dialog.getByLabelText(en.lpsProjects.form.attachment);
+    await user.upload(input,newFile);expect(captured).toEqual([]);
+    await user.click(dialog.getByRole("button",{name:en.lpsProjects.form.removeSelection}));
+    expect(dialog.getByRole("link",{name:"saved.pdf"})).toBeTruthy();expect(captured).toEqual([]);
+    await user.upload(input,newFile);await user.click(dialog.getByRole("button",{name:en.lps.save}));
+    await waitFor(()=>expect(captured).toHaveLength(1));
+    expect(captured[0]).toMatchObject({name:"updated.pdf",input:{expectedVersionId:first.fileVersionId,expectedAccountId:lpsId(1),entry:{companyId:entry.company.id,scopeDescription:entry.scopeDescription}}});
+  });
   it.each(ROLES)("%s receives only its permitted controls and denied roles issue no G request", async (role) => {
     const calls = stubLps(role);
     renderRoute("/lps", { routes, locale: "en" });

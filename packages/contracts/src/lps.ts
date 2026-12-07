@@ -143,7 +143,18 @@ export const lpsContactReadSchema = z.strictObject({
   emails: z.array(z.string()),
   phones: z.array(z.string()),
 });
+export const lpsAttachmentMediaTypes = ['application/pdf','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'] as const;
+export const lpsProjectAttachmentSchema = z.strictObject({
+  fileObjectId:lpsUuidSchema, fileVersionId:lpsUuidSchema, versionNumber:z.int().positive(),
+  name:z.string().min(1), byteSize:z.int().positive(), mediaType:z.enum(lpsAttachmentMediaTypes),
+});
+export type LpsProjectAttachment = z.infer<typeof lpsProjectAttachmentSchema>;
+export const lpsAttachmentCommandSchema = z.strictObject({
+  entry:lpsEntrySubmissionSchema, expectedAccountId:lpsUuidSchema, expectedOrganizationId:lpsUuidSchema,
+  expectedVersionId:lpsUuidSchema.nullable(),
+});
 export const lpsEntryReadSchema = z.strictObject({
+  attachment:lpsProjectAttachmentSchema.nullable().optional(),
   id: z.uuid(),
   company: lpsCompanyReadSchema,
   sourceType: lpsReferenceSchema,
