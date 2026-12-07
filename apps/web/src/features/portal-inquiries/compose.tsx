@@ -30,6 +30,7 @@ const recipientSchema = catalogPublicCompanySchema
   .strip();
 export function Compose({
   kind,
+  visible = true,
   initialProfile,
   initialSection,
   client,
@@ -39,6 +40,7 @@ export function Compose({
   onRefused,
 }: {
   kind: "manufacturer" | "imbc";
+  visible?: boolean;
   initialProfile: string | null;
   initialSection: string | null;
   client: Transport;
@@ -73,7 +75,7 @@ export function Compose({
   const head = { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity };
   const fixed = useQuery({
     queryKey: ["inquiry-company", identity, initialProfile],
-    enabled: !!initialProfile,
+    enabled: visible && !!initialProfile,
     retry: false,
     queryFn: async ({ signal }) => {
       const p = recipientSchema.parse(
@@ -86,7 +88,7 @@ export function Compose({
   const search = useQuery({
     queryKey: ["inquiry-company-search", identity, term],
     // `updateCombo`: без ввода список показывает первые компании каталога.
-    enabled: !initialProfile && !chosen,
+    enabled: visible && !initialProfile && !chosen,
     retry: false,
     queryFn: async ({ signal }) =>
       catalogPublicPageSchema.parse(
@@ -108,6 +110,8 @@ export function Compose({
     },
     onRefused,
   );
+  // The hidden panel unmounts its upload picker and aborts that batch; rechecking the same owner can resume editing.
+  useEffect(() => { if (!visible) setUploading(false); }, [visible]);
   const locked = uploading || save.sending || save.uncertain;
   // Правка — отличие от значений при открытии: предвыбранный раздел и получатель правкой не считаются (как в прототипе).
   const edited = useEditedSince({ subject, body, files: files.map((x) => x.id), chosen: chosen?.id ?? null, q, section, anonymous });
@@ -205,7 +209,7 @@ export function Compose({
   );
   return (
     <Panel
-      open
+      open={visible}
       profile
       kind="request"
       title={t(imbc ? "newImbc" : "newManufacturer")}

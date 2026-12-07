@@ -92,25 +92,25 @@ export function transport(client: QueryClient, identity: string, lifetime: Abort
     if (!active() || lifetime.aborted || !allowed(me) || !me || catalogDownloadContext(me.user) !== identity)
       throw contextError();
   };
-  const current = () => {
+  const current = (write = false) => {
     const state = client.getQueryState<Me>(meKey);
-    if (state?.status !== "success" || state.isInvalidated) throw contextError();
+    if (state?.status !== "success" || state.isInvalidated || (write && state.fetchStatus !== "idle")) throw contextError();
     check(state.data);
   };
   const request = async <T>(path: string, init: RequestInit & { json?: unknown; passive?: boolean } = {}) => {
-    current();
+    const write = !!init.method && init.method !== "GET";
+    current(write);
     const signal = init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime;
-    const write = init.method && init.method !== "GET";
     if (write) {
       check(await api<Me>("/auth/me", { signal, passive: true }));
-      current();
+      current(true);
     }
     const result = await api<T>(path, {
       ...init,
       signal,
       headers: { ...init.headers, "x-imbc-inquiry-context": identity },
     });
-    current();
+    current(write);
     return result;
   };
   return {
