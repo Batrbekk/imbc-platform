@@ -5417,7 +5417,6 @@
       "types": "Commodity types",
       "groupCount": "{total} commodity groups",
       "audited": "Inspected by IMBC",
-      "auditedScope": "With a current signed survey report",
       "showAudited": "View in registry",
       "tier3": "Tier 3: {total}",
       "share": "Registry share",

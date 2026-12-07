@@ -5417,7 +5417,6 @@
       "types": "Тауар түрлері",
       "groupCount": "{total} тауар тобы",
       "audited": "IMBC тексерген",
-      "auditedScope": "Қолданыстағы қол қойылған тексеру есебі бар",
       "showAudited": "Тізілімде ашу",
       "tier3": "Tier 3: {total}",
       "share": "Тізілімдегі үлесі",

@@ -5417,7 +5417,6 @@
       "types": "Типы товаров",
       "groupCount": "{total} товарных групп",
       "audited": "Обследованы IMBC",
-      "auditedScope": "С действующим подписанным отчётом обследования",
       "showAudited": "В реестр",
       "tier3": "Tier 3: {total}",
       "share": "Доля реестра",

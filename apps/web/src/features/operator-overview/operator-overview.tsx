@@ -432,7 +432,6 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
     // A-25 (OP-05, OBS-S06b): the same predicate as the catalogue filter «Обследование: Пройдено» — a current signed report;
     // the «Оценка IMBC» widget names its own, wider source.
     { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{fmt.number(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap items-center gap-1">
-      <span>{t("auditedScope")}</span>
       {/* P2-03: the link is the 44 px touch area on a phone, the pill inside keeps the design's size. */}
       {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="kpi-tier3-link inline-flex items-center"
         to={addFilter("productTier3", "true", { tier: "tier_3" })}><span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums">{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</span></Link>}
