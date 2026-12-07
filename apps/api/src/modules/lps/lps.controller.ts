@@ -10,6 +10,7 @@ import { lpsSourceAppendApi, lpsSourceReadApi } from './lps-evidence.openapi.js'
 import { LpsService } from './lps.service.js';
 
 const localeQuery = z.strictObject({ locale: z.enum(LOCALES).default('kk') });
+const entryQuery = localeQuery.extend({includeAttachment:z.literal('1').optional()});
 const dashboardQuery = lpsFiltersSchema.safeExtend({ locale: z.enum(LOCALES).default('kk') });
 @ApiTags('LPS')
 @Controller('v1/lps')
@@ -60,7 +61,8 @@ export class LpsController {
   @Get('entries/:id')
   @Can('lps.read')
   entry(@Auth() auth: AuthContext, @Req() req: Request, @Param('id') id: string, @Query() query: unknown) {
-    return this.lps.readEntry({ actor: auth.user, ip: auditIp(req) }, id, localeQuery.parse(query).locale);
+    const {locale,includeAttachment}=entryQuery.parse(query);
+    return this.lps.readEntry({ actor: auth.user, ip: auditIp(req) }, id, locale, includeAttachment === '1');
   }
   @Get('entries/:id/source-evidence')
   @lpsSourceReadApi()

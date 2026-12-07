@@ -24,6 +24,32 @@ import { seedFileActors } from './support/file-actors.js';
 import { startHttp, type HttpStand } from './support/http.js';
 import { MemoryObjectStorage } from './support/memory-storage.js';
 
+// Exact allowed keys of 9abe3772's strict GET /entries/:id DTO. New fields must not pass this reader.
+const oldEntry = lpsEntryReadSchema
+  .pick({
+    id: true,
+    company: true,
+    sourceType: true,
+    scopeDescription: true,
+    status: true,
+    potential: true,
+    manufacturerProfileId: true,
+    plannedLaunch: true,
+    comment: true,
+    investmentUsd: true,
+    newJobs: true,
+    lastUpdatedOn: true,
+    commodityTypes: true,
+    commodityGroups: true,
+    locations: true,
+    contacts: true,
+    createdAt: true,
+    createdBy: true,
+    updatedAt: true,
+    updatedBy: true,
+  })
+  .strict();
+
 it.skipIf(!process.env.TEST_DATABASE_URL)(
   'LPS-03/P0-01: file and project commit atomically; only authorised IMBC staff read the current version',
   async () => {
@@ -123,7 +149,13 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
       const original = lpsEntryReadSchema.parse(await created.json()),
         first = original.attachment!;
       const url = (n: number) => '/api/v1/files/' + first.fileObjectId + '/content?version=' + n;
-      const check = await http.get(endpoint + '/' + original.id, 'administrator');
+      const path = endpoint + '/' + original.id;
+      const old = await http.get(path + '?locale=en', 'administrator');
+      expect(old.status).toBe(200);
+      const oldBody = await old.json();
+      expect(oldEntry.parse(oldBody).id).toBe(original.id);
+      expect(oldBody).not.toHaveProperty('attachment');
+      const check = await http.get(path + '?locale=en&includeAttachment=1', 'administrator');
       expect(lpsEntryReadSchema.parse(await check.json()).attachment).toEqual(first);
       for (const role of ['director', 'administrator', 'expert'] as const) {
         const bytes = await http.get(url(1), role);
@@ -132,7 +164,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
       }
       for (const role of ['operator', 'observer', 'manufacturer'] as const) {
         expect((await http.get(url(1), role)).status).toBe(403);
-        const denied = await http.get(endpoint + '/' + original.id, role);
+        const denied = await http.get(path + '?includeAttachment=1', role);
         expect(denied.status).toBe(403);
         expect(await denied.text()).not.toContain(first.name);
       }
@@ -144,6 +176,20 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
         expect(json).not.toContain(first.fileObjectId);
         expect(json).not.toContain(first.fileVersionId);
       }
+      const empty = await http.send('POST', endpoint, 'expert', {
+        companyId: original.company.id,
+        scopeDescription: 'No uploaded file',
+        statusId,
+      });
+      expect(empty.status).toBe(201);
+      const emptyPath = endpoint + '/' + lpsEntryReadSchema.parse(await empty.json()).id;
+      const oldEmpty = await (await http.get(emptyPath, 'administrator')).json();
+      expect(oldEntry.parse(oldEmpty).id).toBeTruthy();
+      expect(oldEmpty).not.toHaveProperty('attachment');
+      expect(await (await http.get(emptyPath + '?includeAttachment=1', 'administrator')).json()).toHaveProperty(
+        'attachment',
+        null,
+      );
       const replacement = { companyId: original.company.id, scopeDescription: 'updated', statusId },
         file = { name: 'project.xlsx', bytes: xlsx };
       const writes = await Promise.all([

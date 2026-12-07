@@ -18,7 +18,7 @@ describe("LPS producer-independent register", () => {
     const first={fileObjectId:lpsId(191),fileVersionId:lpsId(192),versionNumber:1,name:"saved.pdf",byteSize:80,mediaType:"application/pdf" as const};
     const entry=lpsEntryDetailsForTest(), route="/api/v1/lps/entries/"+entry.id;
     const captured: {name:string;input:Record<string,unknown>}[]=[];
-    stubLps(role,{["GET "+route]:{body:{...entry,attachment:first}},["PUT "+route+"/with-attachment"]:(_url,init)=>{
+    const calls=stubLps(role,{["GET "+route]:{body:{...entry,attachment:first}},["PUT "+route+"/with-attachment"]:(_url,init)=>{
       const body=init!.body as FormData;
       captured.push({name:(body.get("file") as File).name,input:JSON.parse(String(body.get("input"))) as Record<string,unknown>});
       return Response.json({...entry,attachment:{...first,fileVersionId:lpsId(193),name:"updated.pdf",versionNumber:2}});
@@ -27,6 +27,7 @@ describe("LPS producer-independent register", () => {
     await user.click(await screen.findByRole("button",{name:en.lps.edit}));
     const dialog=within(await screen.findByRole("dialog"));
     expect((await dialog.findByRole("link",{name:"saved.pdf"})).getAttribute("href")).toBe("/api/v1/files/"+first.fileObjectId+"/content?version=1");
+    expect(calls.mock.calls.some(([u])=>{const s=new URL(String(u),"http://localhost");return s.pathname===route&&s.searchParams.get("includeAttachment")==="1";})).toBe(true);
     const newFile=new File(["%PDF-1.7"],"updated.pdf",{type:"application/pdf"}), input=dialog.getByLabelText(en.lpsProjects.form.attachment);
     await user.upload(input,newFile);expect(captured).toEqual([]);
     await user.click(dialog.getByRole("button",{name:en.lpsProjects.form.removeSelection}));
