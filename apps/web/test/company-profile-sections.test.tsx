@@ -316,7 +316,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     const grid = about.querySelector(".profile-info-grid") as HTMLElement;
     expect(grid).toBeTruthy();
     expect(Array.from(grid.querySelectorAll("h2")).map((h) => h.textContent)).toEqual([
-      P.card.company, P.card.category, en.portalDiligence.review.title, en.privateWork.quickTitle, P.card.legal, P.card.eondiris,
+      P.card.company, P.card.category, en.portalDiligence.review.title, P.card.eondiris, en.privateWork.quickTitle, P.card.legal,
     ]);
     const k = P.kv;
     expect(kvValue(about, k.legalName).querySelector("[translate=no]")?.textContent).toBe("Synthetic Works LLP");

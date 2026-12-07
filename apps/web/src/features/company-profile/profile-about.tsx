@@ -273,9 +273,11 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
       <div className="profile-column">
         <ProfileCard title={t("card.category")}>{categoryBody}</ProfileCard>
         <DiligenceCard profileId={company.profileId} companyName={view.name} bin={company.bin} />
+        <ProfileCard title={t("card.eondiris")}>{registryBody}</ProfileCard>
       </div>
-      <div className="profile-column">{work}{legalBody ? <ProfileCard title={t("card.legal")}>{legalBody}</ProfileCard> : null}</div>
-      <ProfileCard title={t("card.eondiris")}>{registryBody}</ProfileCard>
+      {work || legalBody ? (
+        <div className="profile-column">{work}{legalBody ? <ProfileCard title={t("card.legal")}>{legalBody}</ProfileCard> : null}</div>
+      ) : null}
     </div>
   );
 }
