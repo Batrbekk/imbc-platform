@@ -278,7 +278,7 @@ export class EOndirisSnapshotStore {
       const old = new Map(current.map((r) => [eOndirisRecordKey(facts(r)), r]));
       // Owner rule 07.12.2026: a record that lost its TN VED or name today stands for the current record of its
       // registration that agrees on the other key fields. That record stays as it is; no second line (MAN-25).
-      const currentFacts = current.map(facts);
+      const currentFacts = capture.records.some((r) => r.clearedKey) ? current.map(facts) : [];
       const records = capture.records.filter(
         (r) =>
           r.clearedKey === undefined ||

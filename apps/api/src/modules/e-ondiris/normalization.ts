@@ -351,7 +351,9 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
       ...(clearedKey.length > 0 ? { clearedKey } : {}),
     };
     const key = eOndirisRecordKey(facts);
-    byKey.set(key, [...(byKey.get(key) ?? []), { row, record, cleared }]);
+    const group = byKey.get(key) ?? [];
+    group.push({ row, record, cleared });
+    byKey.set(key, group);
   });
   if (scopeIssues.length > 0) return { kind: 'quarantined', issues: scopeIssues };
   const conflict = (rows: readonly Row[]) => {
@@ -366,11 +368,19 @@ export function parseEOndirisRows(input: unknown, scopeBin: string, maxRows = 25
   }
   // A record that lost a key field and matches another record of its registration on the remaining key fields
   // would be a second line for that product (MAN-25): skipped as a conflict of that key.
+  const intact = new Map<string, EOndirisFacts[]>();
+  for (const rows of accepted) {
+    const { facts, clearedKey } = rows[0]!.record;
+    if (clearedKey) continue;
+    const bucket = intact.get(facts.registrationNumber) ?? [];
+    bucket.push(facts);
+    intact.set(facts.registrationNumber, bucket);
+  }
   const kept = accepted.filter((rows) => {
     const record = rows[0]!.record;
-    const clash = accepted.some(
-      (other) =>
-        other !== rows && !other[0]!.record.clearedKey && eOndirisClearedKeyMatches(record, other[0]!.record.facts),
+    if (!record.clearedKey) return true;
+    const clash = (intact.get(record.facts.registrationNumber) ?? []).some((other) =>
+      eOndirisClearedKeyMatches(record, other),
     );
     if (clash) conflict(rows);
     return !clash;
