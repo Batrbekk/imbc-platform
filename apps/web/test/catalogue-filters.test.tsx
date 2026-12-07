@@ -119,11 +119,14 @@ const collapse = () => document.getElementById("catalogue-advanced-collapse") as
 
 describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
   // Сверка с прототипом 07.12.2026: «Регион не указан» — вариант фильтра, когда в каталоге есть такие компании.
-  it("offers «Region Unspecified» when the catalogue has profiles without a region and sends the reserved value", async () => {
+  it.each(["operator", "observer"] as const)("offers «Region Unspecified» for the %s's allowed population and sends the reserved value", async (role) => {
     const api = stubApi({
-      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/auth/me": { body: { ...OPERATOR, user: { ...OPERATOR.user, role, organizationType: role } } },
       "GET /api/v1/catalog/search": () => Response.json({ items: [ITEM], total: 1, page: 1, pageSize: 20 } satisfies CatalogPage),
-      "GET /api/v1/dashboard": { body: { ...DASHBOARD, unknownRegionCount: 2 } },
+      "GET /api/v1/dashboard": { body: role === "observer" ? DASHBOARD : { ...DASHBOARD, unknownRegionCount: 2 } },
+      "GET /api/v1/dashboard/overview": req => Response.json({
+        ...DASHBOARD, unknownRegionCount: req.searchParams.get("register") === "published" ? 2 : 0,
+      }),
     });
     const { user } = renderRoute("/catalog");
     await user.click(await screen.findByRole("button", { name: text.region }, { timeout: 4_000 }));
