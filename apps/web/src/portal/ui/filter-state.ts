@@ -14,7 +14,16 @@ export function sortedOptions<T extends { label: string }>(options: readonly T[]
 }
 
 export type FilterValue = string | number;
-export type FilterOption = { value: FilterValue; label: string };
+export type FilterOption = {
+  value: FilterValue;
+  label: string;
+  /** Число справа от варианта (`renderOp01RegionOptions`: `r.count`) — сколько видимых профилей или позиций он отбирает. */
+  count?: number;
+  /** Вторая строка под подписью (`renderOp01GroupOptions`: `g.caption`). */
+  hint?: string;
+  /** Цветная точка перед подписью (`g.color`). */
+  color?: string;
+};
 
 /** Состояние фильтров области (`F.state[scope]`): то, что читают `hasFilters`, `periodActive` и чипы. */
 export type FilterState = {
