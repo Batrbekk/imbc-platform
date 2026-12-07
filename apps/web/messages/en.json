@@ -5694,6 +5694,7 @@
       "download": "Download",
       "contactUnavailable": "Contact Details Unavailable",
       "write": "Send Message",
+      "copyCode": "Copy {label}",
       "copy": "Copy",
       "focal": "Primary",
       "contactPhonesUnlinked": "Phone numbers in the source data are not linked to a specific person.",
