@@ -94,6 +94,17 @@ export function ProductionForm({
           errors={errors}
           onChange={(name) => patch({ name })}
         />
+        <ProfileReferencePicker
+          className={formGridFull}
+          kind="equipment_type"
+          path={`${path}.typeId`}
+          label={t("type")}
+          value={row.typeId}
+          selected={source.selectedReferences.equipmentTypes}
+          disabled={disabled}
+          errors={errors}
+          onChange={(typeId) => patch({ typeId })}
+        />
         <Field>
           <FieldLabel htmlFor={fieldId(`${path}.quantity`)}>{t("quantity")}</FieldLabel>
           {disabled ? (
@@ -117,29 +128,6 @@ export function ProductionForm({
           )}
           <ProfileGroupError path={`${path}.quantity`} errors={errors} />
         </Field>
-        <ProfileReferencePicker
-          className={formGridFull}
-          kind="equipment_type"
-          path={`${path}.typeId`}
-          label={t("type")}
-          value={row.typeId}
-          selected={source.selectedReferences.equipmentTypes}
-          disabled={disabled}
-          errors={errors}
-          onChange={(typeId) => patch({ typeId })}
-        />
-        <ProfileAttachments
-          className={formGridFull}
-          target={{ kind: "production", purpose: "production_photo" }}
-          path={`${path}.photoId`}
-          label={t("equipmentPhoto")}
-          ids={row.photoId ? [row.photoId] : []}
-          files={photos}
-          multiple={false}
-          disabled={disabled}
-          errors={errors}
-          onChange={(ids) => patch({ photoId: ids[0] ?? null })}
-        />
         <section
           id={fieldId(`${path}.productIdentityIds`)}
           aria-label={t("products")}
@@ -184,6 +172,18 @@ export function ProductionForm({
           )}
           <ProfileGroupError path={`${path}.productIdentityIds`} errors={errors} />
         </section>
+        <ProfileAttachments
+          className={formGridFull}
+          target={{ kind: "production", purpose: "production_photo" }}
+          path={`${path}.photoId`}
+          label={t("equipmentPhoto")}
+          ids={row.photoId ? [row.photoId] : []}
+          files={photos}
+          multiple={false}
+          disabled={disabled}
+          errors={errors}
+          onChange={(ids) => patch({ photoId: ids[0] ?? null })}
+        />
       </div>
     );
   }

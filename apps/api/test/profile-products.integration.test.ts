@@ -381,6 +381,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-23–25 products actual HTT
       expect(await response.json()).toMatchObject({ errors: [{ code: 'reference_invalid' }] });
     }
   });
+  it('MAN-23: saves the existing IMBC dictionary litre as an annual manual capacity', async () => {
+    const litre = await reference('unit', 'L');
+    const response = await save({ ...empty(), products: [{ ...manual(), capacityQuantity:'3.5', capacityUnitId:litre.id }] });
+    expect(response.status).toBe(200);
+    expect((await read()).data.editable.products[0]).toMatchObject({ capacityQuantity:'3.5', capacityUnitId:litre.id });
+  });
   it('rejects forecast-only units as manual annual capacity units', async () => {
     const unit = await reference('unit', 'litres');
     const response = await save({ ...empty(), products: [{ ...manual(), capacityUnitId: unit.id }] });

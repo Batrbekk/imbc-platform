@@ -3514,6 +3514,11 @@
     "page": "{pages} беттің {page} беті · мәндер: {total}"
   },
   "profileProducts": {
+    "annualPieces": "дана/жыл",
+    "annualTonnes": "т/жыл",
+    "annualMetres": "м/жыл",
+    "annualSets": "жиынтық/жыл",
+    "annualLitres": "л/жыл",
     "link": "Байланыстыру",
     "externalRows": "e-Ondiris жүйесінен",
     "manualRows": "Қолмен",
