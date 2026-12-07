@@ -278,14 +278,35 @@ describe('e-Ondiris registry-front connector (EXT-02, MAN-25)', () => {
     if (result.kind !== 'received') throw new Error('expected capture');
     expect(result.capture.records).toHaveLength(91);
     expect(new Set(result.capture.records.map((r) => r.facts.registrationNumber)).size).toBe(18);
-    // Same registration + TN VED + name (whitespace collapsed, case kept) with other facts is a conflict.
+    // Same registration + TN VED + name (whitespace collapsed, case kept) with other facts is a conflict: both rows
+    // of that key are skipped, the rest of the BIN is accepted (owner decision 06.12.2026).
     const conflict = paged([
       row(0),
       row(1, { registration_number: '1000', product_name: ' Synthetic   product 0 ', dvc_percent: '1' }),
+      row(2),
     ]);
-    expect(await connector(conflict.fetch).pull(BIN)).toMatchObject({
+    const conflicted = await connector(conflict.fetch).pull(BIN);
+    expect(conflicted).toMatchObject({
+      kind: 'received',
+      capture: {
+        records: [{ facts: { registrationNumber: '1002' } }],
+        skipped: [
+          { row: 0, field: 'registration_number', code: 'conflicting_registration' },
+          { row: 1, field: 'registration_number', code: 'conflicting_registration' },
+        ],
+      },
+    });
+    // Only the conflicting key in the response: nothing usable, the BIN is quarantined.
+    const onlyConflict = paged([
+      row(0),
+      row(1, { registration_number: '1000', product_name: 'Synthetic product 0', dvc_percent: '1' }),
+    ]);
+    expect(await connector(onlyConflict.fetch).pull(BIN)).toMatchObject({
       kind: 'quarantined',
-      issues: [{ row: 1, field: 'registration_number', code: 'conflicting_registration' }],
+      issues: [
+        { row: 0, code: 'conflicting_registration' },
+        { row: 1, code: 'conflicting_registration' },
+      ],
     });
     const otherCase = paged([row(0), row(1, { registration_number: '1000', product_name: 'SYNTHETIC PRODUCT 0' })]);
     expect((await connector(otherCase.fetch).pull(BIN)).kind).toBe('received');
@@ -350,6 +371,9 @@ describe('e-Ondiris daily walk (EXT-02)', () => {
       quarantined: 1,
       unavailable: 1,
       failed: 1,
+      skippedRows: 0,
+      clearedFields: 0,
+      held: 0,
       quarantineReasons: { 'bin_iin/scope_mismatch': 1 },
     });
     expect(pull.mock.calls.map((call) => call[0])).toEqual(bins);
@@ -375,6 +399,63 @@ describe('e-Ondiris daily walk (EXT-02)', () => {
       inserted: 1,
     });
     expect(client.query).toHaveBeenCalledOnce();
+  });
+
+  it('counts skipped rows, emptied fields and value shapes per run; one log line without BIN or values (MAN-25)', async () => {
+    const mixed = [
+      row(0),
+      row(1, { registration_number: '№ 0001/23 (KZ secretvalue)' }),
+      row(2, { registration_number: '-' }),
+      row(3, { tnved_code_10: '0101-00' }),
+      row(4, { registration_number: '1000', product_name: 'Synthetic product 0', dvc_percent: '1' }),
+      row(5, { registration_number: 'ҚР 05/№7' }),
+    ];
+    const everyRowBad = [row(0, { registration_number: null }), row(1, { registration_number: 'X@Y' })];
+    const pages = stubFetch((url) => {
+      const bin = url.searchParams.get('bin_iin');
+      const rows = bin === BIN ? mixed : everyRowBad.map((r) => ({ ...r, bin_iin: OTHER_BIN }));
+      return { status: 200, body: envelope(rows, 1, 100) };
+    });
+    const feed = new EOndirisRegistryFeed(connector(pages.fetch), async () => [BIN, OTHER_BIN]);
+    const s = store(['accepted']);
+    const worker = new EOndirisWorker({} as never, feed, s as never, {} as never);
+    const log = vi.spyOn((worker as unknown as { logger: { log: (m: string) => void } }).logger, 'log');
+    log.mockImplementation(() => undefined);
+    const result = await worker.daily();
+    expect(result).toEqual({
+      state: 'processed',
+      bins: 2,
+      accepted: 1,
+      changed: 0,
+      rejected: 0,
+      quarantined: 1,
+      unavailable: 0,
+      failed: 0,
+      // Rows 0 and 4 share a key with other facts; row 1 has a bad number, row 2 none. Rows 3 and 5 are kept.
+      skippedRows: 4,
+      skippedReasons: {
+        'registration_number/conflicting_registration': 2,
+        'registration_number/identifier_format:№ 9/9 (A A)': 1,
+        'registration_number/identifier_missing': 1,
+      },
+      clearedFields: 1,
+      clearedReasons: { 'tnved_code_10/identifier_format:9-9': 1 },
+      held: 0,
+      quarantineReasons: {
+        'registration_number/identifier_missing': 1,
+        'registration_number/identifier_format:A@A': 1,
+      },
+    });
+    const ingested = (s.ingest.mock.calls[0] as unknown[])[0] as {
+      records: { facts: { registrationNumber: string } }[];
+    };
+    expect(ingested.records.map((r) => r.facts.registrationNumber)).toEqual(['1003', 'ҚР 05/№7']);
+    expect(log).toHaveBeenCalledOnce();
+    const line = String(log.mock.calls[0]![0]);
+    expect(line).toContain('skippedRows=4 clearedFields=1');
+    expect(line).toContain('skippedReasons={"registration_number/conflicting_registration":2');
+    for (const leaked of [BIN, OTHER_BIN, 'secretvalue', 'KZ', 'Synthetic', '0101-00'])
+      expect(JSON.stringify(result) + line).not.toContain(leaked);
   });
 
   it('all BINs unavailable is an unavailable day, not a finding; an unreadable BIN list too', async () => {
