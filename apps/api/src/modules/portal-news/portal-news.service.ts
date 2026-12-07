@@ -109,7 +109,7 @@ export class PortalNewsService {
       },
     );
   }
-  async list(a: AuthUser, input: unknown, ip: string | null) {
+  async list(a: AuthUser, input: unknown, ip: string | null, includeTriggerFacet = false) {
     const q = parseOrThrow(portalNewsQuery, input);
     const seek = q.cursor?.split('~');
     return this.run(a, false, '/v1/news', ip, async (tx) => {
@@ -119,8 +119,8 @@ export class PortalNewsService {
    filtered as materialized(select * from all_items where ${predicates(q)}), windowed as materialized(select * from filtered ${seek ? sql`where(published_at,id)<(${seek[0]}::timestamptz,${seek[1]}::uuid)` : sql``} order by published_at desc,id desc limit ${q.limit + 1} offset ${q.offset}), page as(select * from windowed order by published_at desc,id desc limit ${q.limit})
    select jsonb_build_object('items',(select coalesce(jsonb_agg(item order by published_at desc,id desc),'[]')from page),'total',(select count(*)from filtered),
    'offset',${q.offset}::int,'limit',${q.limit}::int,'nextCursor',case when (select count(*) from windowed)>${q.limit} then (select to_char(published_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')||'~'||id::text from page order by published_at,id limit 1) end,'companies',(select coalesce(jsonb_agg(v order by v->>'name',v->>'id'),'[]')from(select distinct item->'company' v from all_items where item->'company'<>'null')v),
-   'categories',(select coalesce(jsonb_agg(v order by v),'[]')from(select distinct item->>'category' v from all_items)v),
-   'triggers',(select coalesce(jsonb_agg(v order by v),'[]')from(select distinct item->>'trigger' v from all_items)v))v`);
+   'categories',(select coalesce(jsonb_agg(v order by v),'[]')from(select distinct item->>'category' v from all_items)v)
+   ${includeTriggerFacet ? sql`, 'triggers',(select coalesce(jsonb_agg(v order by v),'[]')from(select distinct item->>'trigger' v from all_items)v)` : sql``})v`);
       return parseResponse(portalNewsList, rows[0]?.v, 'news');
     });
   }

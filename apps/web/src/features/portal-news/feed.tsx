@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "use-intl";
 import { useNavigate, useSearchParams } from "react-router";
 import {
+  PORTAL_NEWS_FACETS_MEDIA,
   portalNewsEntry,
   portalNewsList,
   type PortalNewsEntry,
@@ -148,7 +149,7 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
   search.set("language", lang);
   const data = useQuery({
     queryKey: ["portal-news", "feed", actor, role, lang, encoded],
-    queryFn: async ({ signal }) => portalNewsList.parse(await api("/v1/news?" + search.toString(), { signal })),
+    queryFn: async ({ signal }) => portalNewsList.parse(await api("/v1/news?" + search.toString(), { signal, headers: { accept: PORTAL_NEWS_FACETS_MEDIA + ", application/json;q=0.9" } })),
     refetchInterval: 30000,
     retry: false,
   });

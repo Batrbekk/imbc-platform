@@ -250,7 +250,7 @@ function Workspace({ scope, me, confirmed, sessionError, retrySession }: { scope
     const tokens = Object.entries(f)
       // P1-07: Tier 3 продукции входит в «Tier 3», как в каталоге и форме; отдельно — только явное «нет».
       .filter(([k, v]) => k !== "sort" && !(k === "productTier3" && v === true) && v !== null && v !== "" && !(Array.isArray(v) && !v.length))
-      .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => [k, String(x)]));
+      .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => k === "unifiedRegister" && typeof x === "boolean" ? ["eondiris", x ? "yes" : "no"] : [k, String(x)]));
     if (f.productTier3 === true && !(Array.isArray(f.tier) && f.tier.includes("tier_3"))) tokens.unshift(["tier", "tier_3"]);
     // P1-07: год и статус AGAR — одна грань «Программа AGAR», как в форме подписки.
     if (f.agarYear !== undefined && f.agarYear !== null)

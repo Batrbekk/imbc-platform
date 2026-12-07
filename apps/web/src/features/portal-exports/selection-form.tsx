@@ -6,6 +6,7 @@ import {
   catalogFilterSchema,
   catalogOverviewSchema,
   createExportSubscriptionSchema,
+  exportRegistryConsistent,
   catalogDownloadContext,
   type PortalExportSelection,
   type PortalSubscriptionView,
@@ -47,6 +48,7 @@ const fieldKeys = [
   "verifiedFrom",
   "verifiedTo",
 ] as const;
+const exportDraftSchema = catalogFilterSchema.refine(exportRegistryConsistent);
 const boolKeys = ["unifiedRegister", "certAnyStatus"] as const;
 export function ExportSelectionForm({
   scope,
@@ -93,9 +95,12 @@ export function ExportSelectionForm({
   const [name, setName] = useState(record?.name ?? (once ? t("defaultReport") : "")),
     [format, setFormat] = useState<"csv" | "xlsx">(record?.format ?? "xlsx"),
     [period, setPeriod] = useState(record?.period ?? "weekly");
-  const [selection, setSelection] = useState<PortalExportSelection>(
-      record?.filters ?? initialFilters ?? { sort: "name" },
-    ),
+  const [selection, setSelection] = useState<PortalExportSelection>(() => {
+    const saved: PortalExportSelection = record?.filters ?? initialFilters ?? { sort: "name" };
+    if (saved.unifiedRegister === undefined || !exportRegistryConsistent(saved)) return saved;
+    const { unifiedRegister, ...rest } = saved;
+    return { ...rest, eondiris: unifiedRegister ? "yes" : "no" };
+  }),
     [reported, setReported] = useState(false);
   const [debounced, setDebounced] = useState(selection);
   useEffect(() => {
@@ -110,7 +115,10 @@ export function ExportSelectionForm({
   const set = (k: string, v: unknown) =>
     setSelection((s) => {
       const next = { ...s };
+      // The primary and advanced registry controls describe the same predicate. A deliberate change replaces both.
+      if (k === "eondiris" || k === "unifiedRegister") { delete next.eondiris; delete next.unifiedRegister; }
       if (v === "" || v === undefined || (Array.isArray(v) && !v.length)) delete (next as Record<string, unknown>)[k];
+      else if (k === "unifiedRegister") next.eondiris = v ? "yes" : "no";
       else Object.assign(next, { [k]: v });
       return next;
     });
@@ -202,12 +210,12 @@ export function ExportSelectionForm({
     },
   });
   const legacy = record?.groupAndType === "independent";
-  const valid = catalogFilterSchema.safeParse(selection);
+  const valid = exportDraftSchema.safeParse(selection);
   const preview = useQuery({
     queryKey: ["export-draft-preview", scope, authority.proof, debounced, record?.id],
     gcTime: 0,
     retry: false,
-    enabled: visible && catalogFilterSchema.safeParse(debounced).success,
+    enabled: visible && exportDraftSchema.safeParse(debounced).success,
     queryFn: async ({ signal }) =>
       catalogExportPreviewSchema.parse(
         await readCatalog(
@@ -601,7 +609,7 @@ export function ExportSelectionForm({
                     <FilterChoice
                       id={prefix + "-" + k}
                       label={t(k)}
-                      value={selection[k] === undefined ? "" : String(selection[k])}
+                      value={k === "unifiedRegister" && selection[k] === undefined && selection.eondiris !== undefined ? String(selection.eondiris === "yes") : selection[k] === undefined ? "" : String(selection[k])}
                       options={[{ value: "", label: t("all") }, { value: "true", label: t("yes") }, { value: "false", label: t("no") }]}
                       onChange={(v) => set(k, v === "" ? undefined : v === "true")}
                       idleText={t("all")}

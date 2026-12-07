@@ -185,20 +185,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions an
     const me: AuthUser = { id: actor, organizationId: org, organizationType: 'operator', role: 'operator', email: 'a@op06.local', fullName: null, locale: 'en' };
     const ctx = { expectedAccountId: actor, expectedOrganizationId: org };
     // The catalogue's «Tier 3» sends both keys (company Tier 3 or a current Tier 3 product), as the search does.
-    // OPR-15 (сверка 07.12.2026): «e-Ondiris» прототипа — тот же ключ каталога, PostgreSQL принимает его с 0133.
+    // OP-06: keep the exact same predicate in its established wire and scheduled-job format.
     const search = { tier: ['tier_3'], productTier3: true, agarYear: 2026, agarStatus: 'in_implementation', adata: 'yes', eondiris: 'yes', sort: 'name' };
     const created = await manage.create(me, { ...ctx, operationId: randomUUID(), groupAndType: 'same-product', name: 'Full catalogue search', format: 'csv', period: 'weekly', filters: search }, null);
-    expect(created.filters).toEqual(search);
+    const {eondiris: _yes, ...baseSelection} = search;
+    expect(created.filters).toEqual({...baseSelection, unifiedRegister:true});
     const listed = async () => (await workspace.list(me, { ...ctx, q: 'Full catalogue search' }, null)).items.find((x) => x.id === created.id)!;
-    expect((await listed()).filters).toEqual(search);
+    expect((await listed()).filters).toEqual({...baseSelection, unifiedRegister:true});
     const prepare = vi.spyOn(catalog, 'prepareExport');
     expect(await workspace.preview(me, created.id, { ...ctx, filters: search }, null)).toMatchObject({ contractVersion: 2 });
-    expect(prepare.mock.calls.at(-1)?.[2]).toMatchObject({ productTier3: true, tier: ['tier_3'], agarYear: 2026, adata: 'yes', eondiris: 'yes' });
+    expect(prepare.mock.calls.at(-1)?.[2]).toMatchObject({ productTier3: true, tier: ['tier_3'], agarYear: 2026, adata: 'yes', unifiedRegister: true });
     prepare.mockRestore();
     const changed = { ...search, adata: 'no', eondiris: 'no', agarStatus: 'ceased' };
     const edited = await workspace.edit(me, created.id, { ...ctx, operationId: randomUUID(), expectedVersion: 1, name: 'Full catalogue search', format: 'csv', period: 'weekly', filters: changed }, null);
-    expect(edited).toMatchObject({ version: 2, filters: changed });
-    expect((await listed()).filters).toEqual(changed);
+    const {eondiris: _no,...editedSelection}=changed;
+    expect(edited).toMatchObject({version:2,filters:{...editedSelection,unifiedRegister:false}});
+    expect((await listed()).filters).toEqual({...editedSelection,unifiedRegister:false});
+    // An old and a new client share one list; the previous strict subscription reader understands BOTH rows.
+    const operationId=randomUUID(), common={...ctx,groupAndType:'same-product',format:'csv',period:'weekly'};
+    const oldFilter={unifiedRegister:true,sort:'name'},newFilter={eondiris:'no',sort:'name'};
+    const original=await manage.create(me,{...common,operationId:randomUUID(),name:'Compatibility pair old',filters:oldFilter},null);
+    const newer=await manage.create(me,{...common,operationId,name:'Compatibility pair new',filters:newFilter},null);
+    const replay=await manage.create(me,{...common,operationId,name:'Compatibility pair new',filters:{unifiedRegister:false,sort:'name'}},null);
+    expect(replay.id).toBe(newer.id);
+    const pair=await workspace.list(me,{...ctx,q:'Compatibility pair'},null);
+    expect(pair.total).toBe(2);
+    expect(pair.items.find(r=>r.id===original.id)?.filters).toEqual(oldFilter);
+    expect(pair.items.find(r=>r.id===newer.id)?.filters).toEqual({unifiedRegister:false,sort:'name'});
+    const stored=(await pool.query('select filters from export_subscriptions where id=$1',[newer.id])).rows[0].filters;
+    expect(stored).toEqual({sort:'name',unifiedRegister:false});
     // PostgreSQL keeps its own allowlist: staff-only filters and unknown keys are still refused below the contract.
     for (const extra of [{ register: 'unpublished' }, { profileStatus: ['draft'] }, { tier3: true }])
       await expect(pool.query("select export_subscription_create($1,$2,$3,'Refused',$4::jsonb,'csv','weekly',$1,$2)",
@@ -211,8 +226,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions an
     await expect(check('observer', { adata: 'yes' })).resolves.toBeUndefined();
     await expect(check('operator', search)).resolves.toBeUndefined();
     // A one-off export from the workspace accepts the same selection, Adata included.
-    const once = await workspace.generate(me, { ...ctx, operationId: randomUUID(), name: 'Once with Adata', format: 'csv', filters: { adata: 'no' } }, null);
-    expect(once).toMatchObject({ source: 'once', filters: { adata: 'no' } });
+    const onceInput={...ctx,operationId:randomUUID(),name:'Once with Adata',format:'csv'};
+    const once=await workspace.generate(me,{...onceInput,filters:{adata:'no',eondiris:'no'}},null);
+    expect(once.filters).toEqual({adata:'no',unifiedRegister:false,sort:'name'});
+    expect((await workspace.generate(me,{...onceInput,filters:{adata:'no',unifiedRegister:false}},null)).id).toBe(once.id);
+    expect((await workspace.history(me,{...ctx,q:'Once with Adata'},null)).items.find(r=>r.id===once.id)?.filters).toEqual(once.filters);
   });
   it('keeps active one-off receipts personal and never publishes a file for a failed job', async () => {
     const key = randomUUID();

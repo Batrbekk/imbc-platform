@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { afterAll, beforeAll, describe, it, expect } from 'vitest';
-import { ROLES, portalNewsList, portalNewsEditorialEntry } from '@imbc/contracts';
+import { ROLES, PORTAL_NEWS_FACETS_MEDIA, portalNewsList, portalNewsEditorialEntry } from '@imbc/contracts';
 import { openTestPool, resetDatabase, migrateThrough } from './support/database.js';
 import { HttpStand, startHttp } from './support/http.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
@@ -230,7 +230,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(rows).toHaveLength(1);
       expect(rows[0]!.company).toBeNull();
       // Сверка с прототипом 07.12.2026: «Тип события» — типы ленты; фильтр по типу отбирает только этот тип.
-      const byTrigger = portalNewsList.parse(await (await req('director', 'news?trigger=project&language=en')).json());
+      // The 9abe3772 tab parses a strict seven-property object. Exercise its HTTP request and its exact validator.
+      const oldList = portalNewsList.pick({ items:true, total:true, offset:true, limit:true, nextCursor:true, companies:true, categories:true }).strict();
+      for (const accept of ['*/*', 'application/json']) {
+        const legacy = await req('director', 'news?category=company&language=en', 'GET', undefined, undefined, { accept });
+        expect(legacy.status).toBe(200);
+        expect(legacy.headers.get('vary')?.toLowerCase()).toContain('accept');
+        expect(oldList.parse(await legacy.json()).items.some(n => n.id === rows[0]!.id)).toBe(true);
+      }
+      const modern = await req('director', 'news?trigger=project&language=en','GET',undefined,undefined,{ accept: PORTAL_NEWS_FACETS_MEDIA + ', application/json;q=0.9' });
+      expect(modern.status).toBe(200);
+      expect(modern.headers.get('content-type')).toContain(PORTAL_NEWS_FACETS_MEDIA);
+      const byTrigger = portalNewsList.parse(await modern.json());
       expect(byTrigger.triggers).toContain('project');
       expect(byTrigger.items.map((n) => n.trigger)).toEqual(byTrigger.items.map(() => 'project'));
       expect(byTrigger.items.some((n) => n.id === rows[0]!.id)).toBe(true);

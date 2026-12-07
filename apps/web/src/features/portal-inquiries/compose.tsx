@@ -58,7 +58,7 @@ export function Compose({
     [section, setSection] = useState<RequestSection | "">(requestSection(initialSection) ?? ""),
     [anonymous, setAnonymous] = useState(true),
     [files, setFiles] = useState<PortalInquiryAttachment[]>([]),
-    [uploading, setUploading] = useState(false),
+    [uploadBatch, setUploadBatch] = useState<AbortSignal | null>(null),
     [errors, setErrors] = useState({ company: "", subject: "", message: "" });
   const labelSection = (s: string) => isRequestCard(s) ? t("cards." + s) : sections(s);
   const [q, setQ] = useState(""),
@@ -110,8 +110,15 @@ export function Compose({
     },
     onRefused,
   );
-  // The hidden panel unmounts its upload picker and aborts that batch; rechecking the same owner can resume editing.
-  useEffect(() => { if (!visible) setUploading(false); }, [visible]);
+  const uploading = uploadBatch !== null;
+  // The picker aborts its own batch on unmount. A late abort or completion must not unlock a newer batch.
+  function uploadChanged(busy: boolean, batch: AbortSignal) {
+    const finish = () => setUploadBatch(current => current === batch ? null : current);
+    if (busy) {
+      setUploadBatch(batch);
+      batch.addEventListener("abort", finish, { once: true });
+    } else finish();
+  }
   const locked = uploading || save.sending || save.uncertain;
   // Правка — отличие от значений при открытии: предвыбранный раздел и получатель правкой не считаются (как в прототипе).
   const edited = useEditedSince({ subject, body, files: files.map((x) => x.id), chosen: chosen?.id ?? null, q, section, anonymous });
@@ -321,7 +328,7 @@ export function Compose({
           files={files}
           change={setFiles}
           busy={uploading}
-          onBusy={setUploading}
+          onBusy={uploadChanged}
           id="request-files"
           variant="chips"
           locked={save.sending || save.uncertain}
