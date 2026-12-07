@@ -1,5 +1,7 @@
+import { FilePicker, PickedFile } from "@/portal/ui/file-picker";
+import { ProjectAttachmentLink } from "./project-attachment";
 import { ManufacturerProfilePicker } from "./manufacturer-profile-picker";
-import { LPS_POTENTIALS, entryDisplayName, type DictionaryChoicesPage, type DictionaryCode } from "@imbc/contracts";
+import { MAX_FILE_BYTES, LPS_POTENTIALS, entryDisplayName, type DictionaryChoicesPage, type DictionaryCode } from "@imbc/contracts";
 import { lpsOutsideEntrySchema, lpsEntryWriteSchema, type LpsCompanyRead, type LpsEntryRead } from "@imbc/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -205,6 +207,14 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
   const [draft, setDraft] = useState(() => lpsEntryDraft(initial)), [company, setCompany] = useState<LpsCompanyRead | null>(initial?.company ?? null);
   // LPS-03, прототип `mode`: компания из реестра LPS или «Вне каталога» — новая компания реестра по названию (создаётся при сохранении).
   const [mode, setMode] = useState<"list" | "outside">("list"), [outsideName, setOutsideName] = useState("");
+  // The legacy staff table opens the summary row; fetch the current private pin before a replacement.
+  const attachmentProof=useQuery({queryKey:[...authority.key,"editable-attachment",initial?.id,locale],retry:false,gcTime:0,
+    enabled:!!initial && initial.attachment===undefined && authority.visible,
+    queryFn:({signal})=>authority.read(signal,()=>lpsApi.entry(initial!.id,locale,signal))});
+  const currentAttachment=initial?.attachment===undefined ? attachmentProof.data?.attachment : initial.attachment;
+  const needsProof=!!initial && initial.attachment===undefined;
+  const [attachment,setAttachment]=useState<File|null>(null);
+  const [attachmentError, setAttachmentError]=useState(false);
   const [issues, setIssues] = useState<Set<string>>(new Set());
   const [formRef, focusInvalid] = useFocusFirstInvalid();
   const [known, setKnown] = useState<LpsChoice[]>(() => [
@@ -212,13 +222,14 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
     ...(initial?.locations.flatMap((value) => (value.region ? [value.region] : [])) ?? []),
   ]);
   const remember = (choice?: LpsChoice) => { if (choice) setKnown((previous) => [...previous.filter((item) => item.id !== choice.id), choice]); };
-  const dirty = JSON.stringify(draft) !== JSON.stringify(lpsEntryDraft(initial)) || mode !== "list" || outsideName !== "";
+  const dirty = JSON.stringify(draft) !== JSON.stringify(lpsEntryDraft(initial)) || mode !== "list" || outsideName !== "" || !!attachment;
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
   const stages = useChoices("lps_status", "");
   // Прототип: новый проект начинается со стадии «Планирование» и потенциала «Средний» (значения по умолчанию, не правка формы).
   const planning = stages.data?.items.find((item) => item.code === "planning")?.id ?? "";
   const statusId = draft.statusId || (initial ? "" : planning), potential = draft.potential ?? (initial ? null : "medium");
   const save = useMutation({ mutationFn: async () => {
+    if(attachmentError || (attachment && needsProof && !attachmentProof.isSuccess)) return null;
     const { companyId, ...input } = lpsDraftInput({ ...draft, statusId, potential }, initial);
     if (!mayLinkProfile(authority)) delete input.manufacturerProfileId;
     const parsed = mode === 'outside'
@@ -226,6 +237,11 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
       : lpsEntryWriteSchema.safeParse({ ...input, companyId });
     if (!parsed.success) { setIssues(new Set(parsed.error.issues.map(issue => issue.path.join(".")))); focusInvalid(); return null; }
     setIssues(new Set());
+    if(attachment && authority.me) {
+      const actor=authority.me.user;
+      return authority.write(()=>lpsApi.saveEntryWithAttachment(initial?.id??null,parsed.data,attachment,{expectedVersionId:currentAttachment?.fileVersionId??null,
+        expectedAccountId:actor.id,expectedOrganizationId:actor.organizationId}));
+    }
     return authority.write(() => lpsApi.saveEntry(initial?.id ?? null, parsed.data));
   }, onSuccess: (entry) => { if (!entry) return; void client.invalidateQueries({ queryKey: ["lps"] }); onSaved(entry); } });
   const error = (path: string) => issues.has(path) ? t("errors.validation") : undefined;
@@ -278,6 +294,16 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
         <Radios name={uid + "-potential"} label={f("potential")} items={LPS_POTENTIALS.map((value) => [value, p(`levels.${value}`)] as const)} value={potential} disabled={disabled} onChange={(potential) => patch({ potential })} />
       </Field>
       <Text id={uid + "-launch"} label={t("columns.plannedLaunch")} error={error("plannedLaunch")} value={draft.plannedLaunch} hint={t("launchHint")} disabled={disabled} onChange={(value) => patch({ plannedLaunch: value })} />
+      <Field id={uid+"-attachment"} label={f("attachment")} hint={f("attachmentHint")} error={attachmentError ? f("attachmentInvalid") : undefined}>
+        <FilePicker id={uid+"-attachment"} accept=".pdf,.xlsx" disabled={disabled || (needsProof && !attachmentProof.isSuccess)} invalid={attachmentError} onFiles={files=>{
+          const selected=files[0];if(!selected)return;
+          const invalid= !/\.(pdf|xlsx)$/i.test(selected.name)||!selected.size||selected.size>MAX_FILE_BYTES;
+          setAttachmentError(invalid);setAttachment(invalid?null:selected);
+        }}/>
+        {attachment&&<PickedFile name={attachment.name} action={<button type="button" className="text-xs underline" disabled={disabled} onClick={()=>setAttachment(null)}>{f("removeSelection")}</button>}/>}
+        {!attachment&&currentAttachment&&<ProjectAttachmentLink value={currentAttachment}/>}
+        {needsProof&&attachmentProof.isError&&<LpsError error={attachmentProof.error} retry={()=>void attachmentProof.refetch()}/>}
+      </Field>
       <details className="space-y-4" open={[...issues].some((path) => !["companyId", "outsideCompanyName", "scopeDescription", "statusId", "plannedLaunch"].includes(path)) || undefined}>
         <summary className="cursor-pointer text-[13px] font-medium text-slate-800">{f("more")}</summary>
         <p className="text-xs text-slate-500">{f("moreHint")}</p>

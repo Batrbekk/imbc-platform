@@ -1,3 +1,4 @@
+import {ProjectAttachmentLink} from "@/features/lps/project-attachment";
 import {
   can,
   catalogDownloadContext,
@@ -320,6 +321,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
           close={close}
           audience={role === "administrator" || role === "expert" ? "director" : role}
           status={details.isError ? err(details.error) : null}
+          attachment={!observer && row?.attachment ? <ProjectAttachmentLink value={row.attachment}/> : undefined}
           internal={
             !observer &&
             (inner.isError ? (
