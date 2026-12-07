@@ -1,11 +1,12 @@
-import { can, type SectionKind } from "@imbc/contracts";
+import type { RequestSection } from "./request-sections";
+import { can } from "@imbc/contracts";
 import { createContext, useContext } from "react";
 
 import type { Me } from "@/lib/session";
 
 import { allowed } from "./client";
 
-export type OpenProfileRequest = (profileId: string, section?: SectionKind | null) => void;
+export type OpenProfileRequest = (profileId: string, section?: RequestSection | null) => void;
 
 export const ProfileRequestContext = createContext<OpenProfileRequest | null>(null);
 

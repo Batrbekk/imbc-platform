@@ -266,7 +266,7 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
 
   return (
     <div className="profile-info-grid">
-      <ProfileCard title={t("card.company")} action={<ClarifySection profileId={company.profileId} section="main_information" />}>
+      <ProfileCard title={t("card.company")} action={<ClarifySection profileId={company.profileId} section="about" />}>
         {companyBody}
       </ProfileCard>
       <div className="profile-column">

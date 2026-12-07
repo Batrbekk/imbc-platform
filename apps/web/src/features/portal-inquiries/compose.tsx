@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "use-intl";
 import { useQuery } from "@tanstack/react-query";
 import {
   CATALOG_DOWNLOAD_CONTEXT_HEADER,
-  SECTION_KINDS,
+  type SectionKind,
   catalogPublicPageSchema,
   catalogPublicCompanySchema,
   type LegalFormCode,
@@ -21,6 +21,7 @@ import { useLegalFormLabels } from "@/features/catalogue/legal-form-label";
 import { type Transport } from "./client";
 import { useDiscardOnLeave } from "./discard";
 import { Uploads } from "./files";
+import { REQUEST_CARDS, isRequestCard, requestSection, type RequestSection } from "./request-sections";
 import { useSubmit } from "./submit";
 
 // Only the selected published recipient is retained here; the form never stores the profile's contacts.
@@ -52,11 +53,12 @@ export function Compose({
     imbc = kind === "imbc";
   const [subject, setSubject] = useState(""),
     [body, setBody] = useState(""),
-    [section, setSection] = useState(SECTION_KINDS.find((x) => x === initialSection) ?? ""),
+    [section, setSection] = useState<RequestSection | "">(requestSection(initialSection) ?? ""),
     [anonymous, setAnonymous] = useState(true),
     [files, setFiles] = useState<PortalInquiryAttachment[]>([]),
     [uploading, setUploading] = useState(false),
     [errors, setErrors] = useState({ company: "", subject: "", message: "" });
+  const labelSection = (s: string) => isRequestCard(s) ? t("cards." + s) : sections(s);
   const [q, setQ] = useState(""),
     [term, setTerm] = useState(""),
     [chosen, setChosen] = useState<{ id: string; name: string; bin: string; legalForm?: LegalFormCode | null } | null>(null);
@@ -131,12 +133,12 @@ export function Compose({
     const summary = imbc
       ? subject.trim()
       : section
-        ? t("sectionInquiry", { section: sections(section) })
+        ? t("sectionInquiry", { section: labelSection(section) })
         : t("newManufacturer");
     void save.submit({
       counterparty: kind,
       ...(company ? { profileId: company.id } : {}),
-      ...(section && !imbc ? { sectionKind: section } : {}),
+      ...(section && !imbc ? { sectionKind: (isRequestCard(section) ? REQUEST_CARDS[section] : section) satisfies SectionKind } : {}),
       subject: summary,
       body: body.trim(),
       anonymous: !imbc && anonymous,
@@ -173,6 +175,7 @@ export function Compose({
       {/* Общий выпадающий список с поиском (shadcn combobox): по ширине поля, не обрезается рамкой шторки. */}
       <SearchCombobox<{ profileId: string; name: string; bin: string; legalForm?: LegalFormCode | null }>
         id="final-request-company"
+        initiallyOpen={!imbc}
         items={(search.data?.items ?? []).map((p) => ({ profileId: p.profileId, name: nameOf(p), bin: p.bin, legalForm: p.legalForm ?? null }))}
         value={chosen ? { profileId: chosen.id, name: chosen.name, bin: chosen.bin, legalForm: chosen.legalForm ?? null } : null}
         inputValue={q}
@@ -230,6 +233,7 @@ export function Compose({
         {imbc ? (
           <Field label={t("subject")} required id="final-request-subject">
             <input
+              autoFocus
               id="final-request-subject"
               name="subject"
               className={inputClass}
@@ -256,16 +260,18 @@ export function Compose({
               value={section}
               options={[
                 { value: "", label: t("selectSection") },
-                ...SECTION_KINDS.map((x) => ({ value: x, label: sections(x) })),
+                ...Object.keys(REQUEST_CARDS).map((x) => ({ value: x, label: labelSection(x) })),
+                ...(section && !isRequestCard(section) ? [{ value: section, label: labelSection(section) }] : []),
               ]}
               onChange={(v) => {
-                if (!locked) setSection(v);
+                if (!locked) setSection(requestSection(v) ?? "");
               }}
             />
           </Field>
         )}
         <Field label={t(imbc ? "body" : "question")} required id="final-request-message">
           <textarea
+            autoFocus={!imbc && !!initialProfile}
             id="final-request-message"
             name="message"
             className="profile-textarea"
