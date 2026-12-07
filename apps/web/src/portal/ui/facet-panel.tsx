@@ -44,7 +44,7 @@ export function FacetPanel({
   /** `false` — без поля поиска (короткий список, как «Товарная группа» обзора). */
   searchable?: boolean;
   /** Подвал «Выбрать все / Сбросить» панелей обзора (`op01-*-select-all`) вместо «Сбросить / Готово». */
-  selectAll?: boolean;
+  selectAll?: boolean | "with-done";
 }) {
   const t = useTranslations("portal.ui");
   const locale = useLocale();
@@ -129,6 +129,7 @@ export function FacetPanel({
             onClick={() => onChange([...new Set([...value, ...options.map((option) => option.value)])])}>{t("selectAll")}</button>
           <button type="button" data-fa="clear-facet" data-fv={id} className="font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
             onClick={() => onChange([])}>{t("reset")}</button>
+          {selectAll === "with-done" && <Button label={t("done")} small primary data-fa="close-menu" onClick={onDone ?? onClose} />}
         </div>
       ) : (
         <div className="px-2.5 py-2 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between">

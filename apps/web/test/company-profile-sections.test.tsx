@@ -399,6 +399,18 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(within(about).queryByText(ABSENT.cooperation)).toBeNull();
   });
 
+  it.each([true, false, null])("собственная отметка %s в категории оператора отделена от числа крупных операторов", async cooperation => {
+    stubApi({ "GET /api/auth/me": {body: me("operator")}, [`GET ${API}`]: {body: operatorCard()},
+      [`GET /api/v1/operator/companies/${ID}/work`]: {body:{cooperation, legacyPending:false, review:null,
+        counts:{cooperation:0,visit:0,note:0},items:[]}} });
+    renderRoute(`/companies/${ID}`, { locale:"en" }); await ready();
+    const card=cardOf(P.card.category);
+    await within(card).findByText(en.portal.catalogue.cooperation);
+    expect(kvValue(card,en.portal.catalogue.cooperation).textContent).toBe(cooperation===true?P.kv.ownCooperation:cooperation===false?P.kv.noOwnCooperation:"—");
+    expect(kvValue(card,P.kv.largeOperators).textContent).toBe("2 of 3");
+    expect(kvValue(cardOf(P.card.company),en.profile.registeredAt).textContent).toBe("01.11.2026");
+  });
+
   it("обследование без отчёта: «Проведено» / «Не проводилось» по признаку", async () => {
     open("operator", operatorCard({ siteSurvey: null, siteSurveyed: false }));
     await ready();

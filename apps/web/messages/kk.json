@@ -5669,6 +5669,8 @@
         "assessmentStaff": "Тек IMBC қызметкерлеріне көрінеді",
         "surveyDone": "Өткізілген",
         "surveyUnconfirmed": "Қолданыстағы расталған тексеру жоқ",
+        "ownCooperation": "Компаниямен жұмыс істейміз",
+        "noOwnCooperation": "Расталған ынтымақтастық жоқ",
         "largeOperators": "Ірі операторлар жұмыс істейді",
         "profileUpdates": "Профильді жаңарту",
         "legalName": "Заңды атауы",
