@@ -17,7 +17,11 @@ const service = {
   request: vi.fn(async () => structuredClone(STATUS)),
   read: vi.fn(async () => structuredClone(STATUS)),
   integrations: vi.fn(async () => ({})),
+  bulkPreview: vi.fn(async () => ({ eligible: 4, willQueue: 3, remaining: 3, limit: 25, used: 22 })),
+  bulkRequest: vi.fn(async () => ({ queued: 3, remaining: 0, limit: 25, used: 22, replayed: false })),
 };
+const BULK = '/api/v1/admin/portal/integrations/adata/sync';
+const KEY = '00000000-0000-4000-8000-0000000000b1';
 
 describe('синхронизация компании у администратора: маршруты и права (IMBC-07, EXT-02, GEN-08)', () => {
   let http: HttpStand;
@@ -64,7 +68,39 @@ describe('синхронизация компании у администрат�
     expect(service.integrations).toHaveBeenCalledTimes(role === 'administrator' ? 1 : 0);
   });
 
+  // Решение владельца 06.12.2026: «Запустить синхронизацию» Adata по всем компаниям — то же право external_sync.run.
+  it.each(ROLES)('GET предпросмотра и POST запуска Adata по всем компаниям — только администратор (%s)', async (role) => {
+    const preview = await http.get(BULK, role);
+    const run = await fetch(`${http.base}${BULK}`, {
+      method: 'POST',
+      headers: { origin: 'https://imbc.example.kz', 'content-type': 'application/json', 'idempotency-key': KEY, cookie: `imbc-session=${role}` },
+      body: JSON.stringify({ expectedCount: 3 }),
+    });
+    if (role === 'administrator') {
+      expect(preview.status).toBe(200);
+      expect(preview.headers.get('cache-control')).toContain('no-store');
+      expect(await preview.json()).toEqual({ eligible: 4, willQueue: 3, remaining: 3, limit: 25, used: 22 });
+      expect(run.status).toBe(202);
+      expect(run.headers.get('cache-control')).toContain('no-store');
+      expect(await run.json()).toMatchObject({ queued: 3, replayed: false });
+      expect(service.bulkRequest).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ role }), { expectedCount: 3 }, KEY, expect.any(String));
+      expect(http.audit.record).not.toHaveBeenCalled();
+    } else {
+      expect(preview.status).toBe(403);
+      expect(run.status).toBe(403);
+      expect(await run.json()).toMatchObject({ code: 'forbidden' });
+      expect(service.bulkPreview).not.toHaveBeenCalled();
+      expect(service.bulkRequest).not.toHaveBeenCalled();
+      expect(http.audit.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'denied', action: 'external_sync.run' }));
+    }
+  });
+
   it('без сеанса — 401, сервис не вызван', async () => {
+    expect((await http.send('POST', BULK, undefined, { expectedCount: 1 })).status).toBe(401);
+    expect((await http.get(BULK)).status).toBe(401);
+    expect(service.bulkRequest).not.toHaveBeenCalled();
+    expect(service.bulkPreview).not.toHaveBeenCalled();
     expect((await http.send('POST', `/api/v1/admin/portal/manufacturers/${PROFILE_ID}/sync`)).status).toBe(401);
     expect(service.request).not.toHaveBeenCalled();
   });

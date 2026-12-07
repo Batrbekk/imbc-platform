@@ -14,6 +14,8 @@ import { PLATFORM_TZ, QUEUES, type AdataPrefillJob } from '../../jobs/queues.js'
 import { allowancePeriodStart } from './allowance.js';
 
 export const ADATA_DISPATCH_BATCH = 10;
+/** Advisory lock of the Adata queue room: the dispatcher tick and the administrator's bulk run never share one free slot. */
+export const ADATA_DISPATCH_LOCK = 2146711149;
 type Trigger = 'import' | 'quarterly';
 type Candidate = {
   profileId: string;
@@ -31,7 +33,7 @@ const pendingAnswered = (profileId: SQL | string, organizationId: SQL | string, 
     and o.state='pending' and s.attempt_id=${attemptId} and s.normalized_state='received')`;
 
 // Match contracts/src/bin.ts. Filter before LIMIT and keep the shared TS check after row locks.
-const checksumValid = sql`case when o.bin ~ '^[0-9]{12}$' then (
+export const checksumValid = sql`case when o.bin ~ '^[0-9]{12}$' then (
   select (case when r1<>10 then r1 else r2 end)=right(o.bin,1)::int from (
     select mod(sum(substr(o.bin,n,1)::int*n),11) r1,
            mod(sum(substr(o.bin,n,1)::int*((n+1)%11+1)),11) r2
@@ -186,7 +188,7 @@ export class AdataDispatcher {
     return withQueueTransaction(this.pool, async (tx, queueDb) => {
       await boundLockWaits(tx);
       const lock = (await tx.execute<{ acquired: boolean }>(sql`
-        select pg_try_advisory_xact_lock(2146711149,0) acquired`)).rows[0];
+        select pg_try_advisory_xact_lock(${sql.raw(String(ADATA_DISPATCH_LOCK))},0) acquired`)).rows[0];
       if (!lock?.acquired) return 0;
 
       // Allowance is reserved only by the provider worker, which still enforces the hard limit.
