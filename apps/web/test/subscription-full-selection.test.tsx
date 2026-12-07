@@ -137,6 +137,25 @@ describe("P1-07 — a subscription keeps the whole catalogue search", () => {
 // Сверка с прототипом 07.12.2026 (OPR-03, OPR-15): `subKeys` прототипа — «Обследование площадки», «Работа с компанией» и
 // «e-Ondiris» среди основных граней формы подписки, в том же порядке; условия — ключи общего фильтра каталога.
 describe("subscription form offers the prototype facets survey, company activity and e-Ondiris", () => {
+  it("opens the existing false registry flag as the negative e-Ondiris option, without widening it", async () => {
+    let preview: Record<string, unknown> = {};
+    stubApi({
+      "GET /api/auth/me": { body:me }, "GET /api/v1/dashboard/overview": {body:overview},
+      "GET /api/v1/catalog/search": {body:{items:[],total:0,page:1,pageSize:25}},
+      "POST /api/v1/catalog/exports/preview": (_url,init) => {
+        preview=JSON.parse(String(init?.body));
+        return Response.json({contractVersion:2,profileCount:0,rowCount:0,snapshotTime:now,selectionBasis:"visible_verified_products"});
+      }
+    });
+    const {user}=renderRoute("/catalog?unifiedRegister=false",{locale:"en"});
+    await user.click(await screen.findByRole("button",{name:cat.subscribe}));
+    const dialog=await screen.findByRole("dialog",{name:portal.create});
+    await waitFor(()=>expect(preview.eondiris).toBe("no"));
+    expect(within(dialog).getByRole("button",{name:chip(portal.eondiris,cat.eondirisNo)})).toBeTruthy();
+    await user.click(document.querySelector<HTMLElement>('[data-fa="filter"][data-fv="subscription-eondiris"]')!);
+    const choice=await screen.findByRole("checkbox",{name:cat.eondirisNo}) as HTMLInputElement;
+    expect(choice.checked).toBe(true);
+  });
   it("shows them in the main grid in the prototype order and saves surveyed and eondiris", async () => {
     const previews: Record<string, unknown>[] = [];
     stubApi({
