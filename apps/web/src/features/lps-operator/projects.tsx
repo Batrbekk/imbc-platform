@@ -5,6 +5,7 @@ import { Fragment, type ReactNode, type MouseEvent, type CSSProperties, useEffec
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { Panel } from "@/portal/ui/panel";
+import { Badge } from "@/portal/ui/badge";
 import { Button, buttonClass } from "@/portal/ui/button";
 import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
 import { useFormat } from "@/i18n/format";
@@ -325,7 +326,10 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
       ?<Link to={`/companies/${row.manufacturerProfileId}`} className={buttonClass({primary:true})} data-fa="lps-open-profile" data-fv={row.id}>{t("profileLookup.open")}<Icon name="arrow-right"/></Link>
       :<span className="text-xs text-slate-500">{t("noProfile")}</span>)}</>}>
     {status??(row?<div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2"><StageBadge status={row.status} detail/><PotentialBadge value={row.potential}/></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <StageBadge status={row.status} detail/>
+        {row.potential ? <PotentialBadge value={row.potential}/> : <Badge label={t("unrated")}/>}
+      </div>
       <div className="rounded-[10px] border border-border bg-slate-50/70 p-4 space-y-3">
         <div><div className="text-xs text-slate-500">{t("scopeDescription")}</div><div className="text-sm font-semibold text-slate-900 mt-0.5">{row.scopeDescription}</div></div>
         <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/70">
