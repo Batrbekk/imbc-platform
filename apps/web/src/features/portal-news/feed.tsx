@@ -5,7 +5,6 @@ import { useNavigate, useSearchParams } from "react-router";
 import {
   portalNewsEntry,
   portalNewsList,
-  PORTAL_NEWS_CATEGORIES,
   type PortalNewsEntry,
   type Role,
 } from "@imbc/contracts";
@@ -120,6 +119,7 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
   const limit = Number(params.get("limit")) || 20,
     offset = Number(params.get("offset")) || 0,
     category = filterParams.getAll("category"),
+    trigger = filterParams.getAll("trigger"),
     company = filterParams.getAll("company");
   function update(changes: Record<string, string | string[]>) {
     const p = new URLSearchParams(fresh.current);
@@ -143,7 +143,7 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
     }
     setSheet(next);
   }
-  const filterCount = category.length + company.length + Number(!!(filterParams.get("from") || filterParams.get("to")));
+  const filterCount = category.length + trigger.length + company.length + Number(!!(filterParams.get("from") || filterParams.get("to")));
   const search = new URLSearchParams(params);
   search.set("language", lang);
   const data = useQuery({
@@ -198,7 +198,7 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
         onOpen={() => setSheet(new URLSearchParams(params))}
         onCancel={() => setSheet(null)}
         onApply={() => {
-          if (sheet) update(Object.fromEntries(["category", "company", "from", "to"].map((k) => [k, sheet.getAll(k)])));
+          if (sheet) update(Object.fromEntries(["category", "trigger", "company", "from", "to"].map((k) => [k, sheet.getAll(k)])));
           setSheet(null);
         }}
         onReset={() => setSheet(new URLSearchParams())}
@@ -206,15 +206,16 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
         {(searchBox) => (
           <div className="news-filter-toolbar">
             {searchBox}
+            {/* Прототип: варианты «Тип события» — те же типы, что на карточках ленты (подпись `triggers`). */}
             <Filter
               id="news-category"
               label={t("category")}
-              options={(value?.categories ?? PORTAL_NEWS_CATEGORIES).map((v) => ({
+              options={(value?.triggers ?? []).map((v) => ({
                 value: v,
-                label: t("categories." + v),
+                label: t("triggers." + v),
               }))}
-              value={category}
-              onChange={(v) => filterPatch({ category: v.map(String) })}
+              value={trigger}
+              onChange={(v) => filterPatch({ trigger: v.map(String), category: [] })}
             />
             <Filter
               id="news-company"

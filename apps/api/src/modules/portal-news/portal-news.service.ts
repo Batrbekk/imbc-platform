@@ -70,6 +70,7 @@ const predicates = (q: PortalNewsQuery) => {
       sql`(position(lower(${q.q}) in lower(concat_ws(' ',item->>'title',item->>'body',item#>>'{company,name}',${JSON.stringify(categoryCopy[q.language])}::jsonb->>(item->>'category'))))>0)`,
     );
   if (q.category.length) a.push(sql`item->>'category'=ANY(${sql.param(q.category)}::text[])`);
+  if (q.trigger.length) a.push(sql`item->>'trigger'=ANY(${sql.param(q.trigger)}::text[])`);
   if (q.company.length) a.push(sql`(item#>>'{company,id}')::uuid=ANY(${sql.param(q.company)}::uuid[])`);
   if (q.from) a.push(sql`(published_at at time zone 'Asia/Almaty')::date>=${q.from}::date`);
   if (q.to) a.push(sql`(published_at at time zone 'Asia/Almaty')::date<=${q.to}::date`);
@@ -118,7 +119,8 @@ export class PortalNewsService {
    filtered as materialized(select * from all_items where ${predicates(q)}), windowed as materialized(select * from filtered ${seek ? sql`where(published_at,id)<(${seek[0]}::timestamptz,${seek[1]}::uuid)` : sql``} order by published_at desc,id desc limit ${q.limit + 1} offset ${q.offset}), page as(select * from windowed order by published_at desc,id desc limit ${q.limit})
    select jsonb_build_object('items',(select coalesce(jsonb_agg(item order by published_at desc,id desc),'[]')from page),'total',(select count(*)from filtered),
    'offset',${q.offset}::int,'limit',${q.limit}::int,'nextCursor',case when (select count(*) from windowed)>${q.limit} then (select to_char(published_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')||'~'||id::text from page order by published_at,id limit 1) end,'companies',(select coalesce(jsonb_agg(v order by v->>'name',v->>'id'),'[]')from(select distinct item->'company' v from all_items where item->'company'<>'null')v),
-   'categories',(select coalesce(jsonb_agg(v order by v),'[]')from(select distinct item->>'category' v from all_items)v))v`);
+   'categories',(select coalesce(jsonb_agg(v order by v),'[]')from(select distinct item->>'category' v from all_items)v),
+   'triggers',(select coalesce(jsonb_agg(v order by v),'[]')from(select distinct item->>'trigger' v from all_items)v))v`);
       return parseResponse(portalNewsList, rows[0]?.v, 'news');
     });
   }

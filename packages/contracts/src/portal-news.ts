@@ -39,6 +39,8 @@ export const portalNewsQuery = z
     q: z.string().trim().max(256).default(''),
     language: z.enum(['kk', 'ru', 'en']).default('kk'),
     category: values(category),
+    /** «Тип событий» ленты (сверка с прототипом 07.12.2026): варианты фильтра — типы, которые показывает лента. */
+    trigger: values(trigger),
     company: values(uuid),
     cursor: cursor.optional(),
     from: z.iso.date().optional(),
@@ -80,6 +82,8 @@ export const portalNewsList = z.strictObject({
   nextCursor: cursor.nullable(),
   companies: z.array(company),
   categories: z.array(category),
+  /** Типы событий доступной ленты — варианты фильтра «Тип события»; у прежнего сервера ключа нет. */
+  triggers: z.array(trigger).optional(),
 });
 export const portalNewsWrite = z
   .strictObject({
