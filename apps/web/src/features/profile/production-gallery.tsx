@@ -33,6 +33,7 @@ export function ProductionGallery({
   update: (apply: (current: ProductionWrite) => ProductionWrite) => void;
 }) {
   const t = useTranslations("profileProduction"),
+    view = useTranslations("profileView"),
     ui = useTranslations("portal.ui");
   const format = useFormat();
   const [selected, setPreview] = useState<{ file: ProfileFile; saved: boolean } | null>(null);
@@ -57,22 +58,20 @@ export function ProductionGallery({
       };
     });
   }
+  // PP:442 `gallery()`: карточка «Фотографии производства» — «Фото: N из 10» под заголовком, «Добавить фото» в шапке,
+  // ниже три категории. Решение владельца 06.12.2026: хотя бы одна фотография обязательна (MAN-41, SYS-06) — `*`.
   return (
-    <section className="profile-card mfr-card">
-      <header className="profile-card-header">
-        <h3>{t("gallery")}</h3>
-        <small>
-          {t("galleryCount", {
+    <>
+        <ProfileAttachments
+          card
+          required
+          description={view("galleryCount", {
             count: format.number(value.photoIds.length),
             limit: format.number(PRODUCTION_GALLERY_LIMIT),
           })}
-        </small>
-      </header>
-      <div className="profile-card-body">
-        <ProfileAttachments
           target={{ kind: "production", purpose: "production_photo" }}
           path="photoIds"
-          label={t("photos")}
+          label={t("gallery")}
           uploadLabel={t("addPhoto")}
           ids={value.photoIds}
           files={files}
@@ -92,11 +91,11 @@ export function ProductionGallery({
               const matching = rows.filter(({ id }) => entry(id).category === category);
               return (
                 <section key={category} className="mfr-gallery-category">
-                  <h4>{t(category)}</h4>
+                  <h4>{view(categoryLabel[category])}</h4>
                   {matching.length ? (
                     <ul className="profile-gallery-grid">{matching.map(({ item }) => item)}</ul>
                   ) : (
-                    <p className="text-sm text-muted-foreground">{t("emptyCategory")}</p>
+                    <p className="section-subtitle">{view("emptyGallery")}</p>
                   )}
                 </section>
               );
@@ -154,7 +153,7 @@ export function ProductionGallery({
                       value={row.category}
                       disabled={false}
                       errors={errors}
-                      choices={productionPhotoCategories.map((category) => ({ value: category, label: t(category) }))}
+                      choices={productionPhotoCategories.map((category) => ({ value: category, label: view(categoryLabel[category]) }))}
                       onChange={(category) => {
                         if (productionPhotoCategories.some((key) => key === category))
                           patch(id, { category: category as ProductionPhotoDetail["category"] });
@@ -166,7 +165,6 @@ export function ProductionGallery({
             );
           }}
         />
-      </div>
       {preview && canDownloadFile(preview) && isImage(preview) && (
         <Panel
           open
@@ -186,9 +184,12 @@ export function ProductionGallery({
           />
         </Panel>
       )}
-    </section>
+    </>
   );
 }
+
+/** Подписи категорий прототипа (`option.outside|plan|inside`, PP:450). */
+const categoryLabel = { outside: "photoOutside", plan: "photoPlan", inside: "photoInside" } as const;
 
 /** Снимок в окне просмотра (SYS-04): загрузка, ошибка с «Повторить» — тот же адрес версии заново. */
 function GalleryImage({ src, alt }: { src: string; alt: string }) {

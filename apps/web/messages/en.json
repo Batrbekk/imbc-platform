@@ -2910,7 +2910,9 @@
     "saveDraft": "Save draft",
     "send": "Submit for review",
     "resend": "Resubmit",
-    "edit": "Edit profile"
+    "edit": "Edit profile",
+    "smeComment": "IMBC specialist feedback",
+    "sectionReturned": "The section was returned for revision without a comment."
   },
   "profileView": {
     "description": "About the company",
@@ -3013,7 +3015,7 @@
     "productIds": "Linked products",
     "emptyEquipment": "No equipment has been added",
     "gallery": "Production photos",
-    "galleryCount": "{count} of 10 photos. Photos are optional",
+    "galleryCount": "{count} of {limit} photos",
     "outside": "Exterior",
     "plan": "Workshop plan",
     "inside": "Interior",
@@ -3025,7 +3027,19 @@
     "show": "Show",
     "hide": "Hide",
     "productType": "Product type",
-    "englishName": "English name"
+    "englishName": "English name",
+    "replace": "Replace",
+    "delete": "Delete",
+    "deleteNamed": "Delete {name}",
+    "upload": "Upload file",
+    "unsaved": "Not saved",
+    "absenceHint": "This declares absence and does not confirm certification",
+    "certExpired": "Expired",
+    "certExpiring": "Expiring soon",
+    "notProvided": "Not provided",
+    "photoOutside": "Exterior",
+    "photoPlan": "Workshop plan",
+    "photoInside": "Interior"
   },
   "manufacturerNda": {
     "open": "Open the agreement",
@@ -3216,7 +3230,7 @@
     "moveDown": "Move down",
     "remove": "Remove row",
     "companyPhone": "Company phone",
-    "contactEmail": "Company contact email (optional)",
+    "contactEmail": "Company contact email",
     "contactEmailHint": "This contact address is separate from your sign-in email.",
     "website": "Website (optional)",
     "phoneHint": "A Kazakhstan number follows the +7 mask. For another country, start with + and the country code.",
@@ -3340,8 +3354,11 @@
       "site_location_required": "Enter the city and address of the site",
       "product_name_ru_required": "Enter the product name in Russian",
       "product_name_en_required": "Enter the product name in English",
-      "equipment_name_required": "Enter the equipment name"
-    }
+      "equipment_name_required": "Enter the equipment name",
+      "production_photo_required": "Add at least one production photo."
+    },
+    "descriptionLabel": "About the company",
+    "focalShort": "Primary"
   },
   "profileAttachments": {
     "previewLoading": "Opening file…",
@@ -3562,7 +3579,8 @@
     "equipmentPhoto": "Equipment photograph",
     "products": "Linked products",
     "productNumber": "Linked product {number}",
-    "addProduct": "Select a product"
+    "addProduct": "Select a product",
+    "productionHint": "Enter the site details, production processes and equipment"
   },
   "profileOrgChartSample": {
     "title": "Organisation chart sample",
@@ -6428,6 +6446,12 @@
     "candidate": "Submission version",
     "verified": "Verified version",
     "missing": "No data submitted"
+  },
+  "fileSize": {
+    "bytes": "{size} B",
+    "kb": "{size} KB",
+    "mb": "{size} MB",
+    "unknown": "Size unavailable"
   },
   "companyWork": {
     "nav": "Company pages for IMBC staff"

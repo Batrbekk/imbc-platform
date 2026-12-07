@@ -2,7 +2,7 @@ import { compareLabels } from "@/i18n/format";
 
 // Чистые функции и типы состояния фильтров: `F.state[scope]`, `F.hasFilters`, `F.periodActive`, `F.sortedOptions`.
 
-export type ChoiceOption = { value: string | number; label: string };
+export type ChoiceOption = { value: string | number; label: string; disabled?: boolean };
 
 /** `F.sortedOptions`: подпись содержит запрос (без учёта регистра), порядок — по подписи с числами как числами. */
 export function sortedOptions<T extends { label: string }>(options: readonly T[], locale: string, query = ""): T[] {

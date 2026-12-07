@@ -24,7 +24,7 @@ import {
   sectionRevision,
 } from '../../database/schema/index.js';
 import { productionPhotoDetailsSql } from './production-photo-projection.js';
-import { profileFiles, validateProfileFileBindings } from './profile-files.js';
+import { profileFileComplete, profileFiles, validateProfileFileBindings } from './profile-files.js';
 import { sectionFieldError } from './section-errors.js';
 import type { SectionContext, TypedSectionHandler } from './section-handler.js';
 import { profileCandidateRevisionSql } from './profile-candidate.js';
@@ -381,8 +381,26 @@ export class ProductionHandler implements TypedSectionHandler<ProductionWrite, P
       for (const batch of chunks(links)) await tx.insert(equipmentProductLine).values(batch);
     }
   }
-  /** MAN-26/41: optional production details never change the six-section profile average. */
-  async mandatoryInputs(_tx: Database, _context: SectionContext): Promise<CompletenessInput[]> {
-    return [];
+  /**
+   * Решение владельца 06.12.2026 (меняет примечание спецификации «раздел необязательный», MAN-26, MAN-41): «Производство»
+   * обязательно. Как `sectionProgress('production')` прототипа — площадь и число цехов больше нуля, загрузка 0–100 %,
+   * хотя бы один процесс; сверх прототипа — хотя бы одна доступная фотография производства. Оборудование не обязательно.
+   * Проверка живая (обзор и отправка), поэтому уже проверенный профиль не меняется до следующей отправки.
+   */
+  async mandatoryInputs(tx: Database, context: SectionContext): Promise<CompletenessInput[]> {
+    const data = await this.read(tx, context);
+    const { areaSqm, workshopCount, utilisationPercent, processEntryIds } = data.editable;
+    const utilisation = utilisationPercent === null ? null : Number(utilisationPercent);
+    return [
+      { path: 'areaSqm', code: 'required', satisfied: areaSqm !== null && Number(areaSqm) > 0 },
+      { path: 'workshopCount', code: 'required', satisfied: workshopCount !== null && workshopCount > 0 },
+      {
+        path: 'utilisationPercent',
+        code: 'required',
+        satisfied: utilisation !== null && Number.isFinite(utilisation) && utilisation >= 0 && utilisation <= 100,
+      },
+      { path: 'processEntryIds', code: 'required', satisfied: processEntryIds.length > 0 },
+      { path: 'photoIds', code: 'production_photo_required', satisfied: data.photos.some(profileFileComplete) },
+    ];
   }
 }

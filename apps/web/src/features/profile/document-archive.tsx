@@ -1,9 +1,7 @@
 import type { ProfileFile } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { DownloadIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { Button } from "@/components/ui/button";
 import { Button as PortalButton } from "@/portal/ui/button";
 import { useFormat } from "@/i18n/format";
 import { archiveParts, makeArchive, type Available } from "./document-archive-data";
@@ -65,13 +63,9 @@ function ArchiveDownload({parts,label}:{parts:Available[][];label?:string}) {
             ? t("archivePart", { part: format.number(index + 1), total: format.number(parts.length) })
             : (label ?? t("archive"));
         const disabled = !part.length || !scope.allowed || busy;
-        return label ? (
+        // Кнопка прототипа `F.btn(label, …, { icon: 'download-simple' })` (PP:530) — и в просмотре, и в правке.
+        return (
           <PortalButton key={index} icon="download-simple" label={caption} disabled={disabled} onClick={() => void download(part, index)} />
-        ) : (
-          <Button key={index} type="button" variant="outline" disabled={disabled} onClick={() => void download(part, index)}>
-            <DownloadIcon />
-            {caption}
-          </Button>
         );
       })}
       {error && (

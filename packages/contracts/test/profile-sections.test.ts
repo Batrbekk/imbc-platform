@@ -10,11 +10,12 @@ import {
 } from '../src/profile-sections.js';
 
 describe('MAN-41 applicable completeness', () => {
-  it('uses exactly seven section kinds and six equal profile weights', () => {
+  // Решение владельца 06.12.2026: «Производство» обязательно и входит в среднее (семь равных весов).
+  it('uses exactly seven section kinds and seven equal profile weights', () => {
     expect(SECTION_KINDS).toHaveLength(7);
     expect(SECTION_KINDS).not.toContain('shareholders');
-    expect(COMPLETENESS_SECTIONS).toHaveLength(6);
-    expect(COMPLETENESS_SECTIONS).not.toContain('production');
+    expect(COMPLETENESS_SECTIONS).toHaveLength(7);
+    expect(COMPLETENESS_SECTIONS).toContain('production');
   });
 
   it('a section without applicable mandatory inputs is complete', () => {
@@ -38,17 +39,18 @@ describe('MAN-41 applicable completeness', () => {
       available: kind === 'main_information' || kind === 'contacts',
       completeness: sectionCompleteness([]),
     }));
-    expect(profileCompleteness(sections)).toBeCloseTo(100 / 3, 12);
-    expect(displayCompleteness(profileCompleteness(sections))).toBe(33);
+    expect(profileCompleteness(sections)).toBeCloseTo(200 / 7, 12);
+    expect(displayCompleteness(profileCompleteness(sections))).toBe(28);
   });
 
-  it('production cannot lower or raise the six-section profile average', () => {
+  it('an incomplete production section lowers the seven-section profile average', () => {
     const sections = SECTION_KINDS.map((kind) => ({
       kind,
       available: true,
       completeness: { percent: kind === 'production' ? 0 : 100, missing: [] },
     }));
-    expect(profileCompleteness(sections)).toBe(100);
+    expect(profileCompleteness(sections)).toBeCloseTo(600 / 7, 12);
+    expect(displayCompleteness(profileCompleteness(sections))).toBe(85);
     sections.find((section) => section.kind === 'production')!.completeness.percent = 100;
     expect(profileCompleteness(sections)).toBe(100);
   });

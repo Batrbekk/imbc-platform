@@ -2910,7 +2910,9 @@
     "saveDraft": "Нобайды сақтау",
     "send": "Тексеруге жіберу",
     "resend": "Қайта жіберу",
-    "edit": "Профильді өңдеу"
+    "edit": "Профильді өңдеу",
+    "smeComment": "IMBC маманының ескертулері",
+    "sectionReturned": "Бөлім түсініктемесіз түзетуге қайтарылды."
   },
   "profileView": {
     "description": "Компания туралы",
@@ -3013,7 +3015,7 @@
     "productIds": "Байланыстырылған өнім",
     "emptyEquipment": "Жабдық әлі қосылмаған",
     "gallery": "Өндіріс фотосуреттері",
-    "galleryCount": "Фото: {count}/10. Қосу міндетті емес",
+    "galleryCount": "Фото: {count}/{limit}",
     "outside": "Сырты",
     "plan": "Цех жоспары",
     "inside": "Іші",
@@ -3025,7 +3027,19 @@
     "show": "Көрсету",
     "hide": "Жасыру",
     "productType": "Өнім түрі",
-    "englishName": "Ағылшын тіліндегі атауы"
+    "englishName": "Ағылшын тіліндегі атауы",
+    "replace": "Ауыстыру",
+    "delete": "Жою",
+    "deleteNamed": "Жою: {name}",
+    "upload": "Файл жүктеу",
+    "unsaved": "Сақталмаған",
+    "absenceHint": "Бұл сертификаттың жоқтығы туралы мәлімдеме. Ол сертификаттауды растамайды",
+    "certExpired": "Мерзімі өткен",
+    "certExpiring": "Мерзімі аяқталады",
+    "notProvided": "Көрсетілмеген",
+    "photoOutside": "Сырты",
+    "photoPlan": "Цех жоспары",
+    "photoInside": "Іші"
   },
   "manufacturerNda": {
     "open": "Келісімді ашу",
@@ -3216,7 +3230,7 @@
     "moveDown": "Төмен жылжыту",
     "remove": "Жолды жою",
     "companyPhone": "Компания телефоны",
-    "contactEmail": "Компанияның байланыс поштасы (міндетті емес)",
+    "contactEmail": "Компанияның байланыс поштасы",
     "contactEmailHint": "Бұл байланыс мекенжайы кіру поштасынан бөлек.",
     "website": "Сайт (міндетті емес)",
     "phoneHint": "Қазақстан нөмірі +7 үлгісімен енгізіледі. Басқа ел үшін + белгісі мен ел кодынан бастаңыз.",
@@ -3340,8 +3354,11 @@
       "site_location_required": "Алаңның қаласы мен мекенжайын көрсетіңіз",
       "product_name_ru_required": "Өнімнің орысша атауын көрсетіңіз",
       "product_name_en_required": "Өнімнің ағылшынша атауын көрсетіңіз",
-      "equipment_name_required": "Жабдық атауын көрсетіңіз"
-    }
+      "equipment_name_required": "Жабдық атауын көрсетіңіз",
+      "production_photo_required": "Өндірістің кемінде бір фотосуретін қосыңыз."
+    },
+    "descriptionLabel": "Компания туралы",
+    "focalShort": "Негізгі"
   },
   "profileAttachments": {
     "previewLoading": "Файл ашылуда…",
@@ -3562,7 +3579,8 @@
     "equipmentPhoto": "Жабдық фотосуреті",
     "products": "Байланыстырылған өнімдер",
     "productNumber": "Байланыстырылған өнім {number}",
-    "addProduct": "Өнімді таңдау"
+    "addProduct": "Өнімді таңдау",
+    "productionHint": "Алаңның параметрлерін, өндірістік процестер мен жабдықты көрсетіңіз"
   },
   "profileOrgChartSample": {
     "title": "Ұйымдық құрылым үлгісі",
@@ -6428,6 +6446,12 @@
     "candidate": "Тексерілетін нұсқа",
     "verified": "Тексерілген нұсқа",
     "missing": "Мәлімет берілмеген"
+  },
+  "fileSize": {
+    "bytes": "{size} Б",
+    "kb": "{size} КБ",
+    "mb": "{size} МБ",
+    "unknown": "Көлемі қолжетімсіз"
   },
   "companyWork": {
     "nav": "IMBC қызметкерлеріне арналған компания беттері"

@@ -5,8 +5,8 @@ import { Icon } from "@/portal/ui/icon";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useTranslations } from "use-intl";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/portal/ui/button";
+import { ProfileNotice } from "./profile-card";
 import { Disclosure } from "@/portal/ui/disclosure";
 import { useFormat } from "@/i18n/format";
 import { fieldId } from "./form-data";
@@ -49,16 +49,13 @@ export function EditorState({
       </div>
     ) : null;
   }
+  // `alert(title)` прототипа (PP:348): плашка `mfr-notice` вместо shadcn Alert (решение владельца 06.12.2026).
   return readOnly || locked ? (
-    <Alert>
-      <AlertDescription>{t("locked")}</AlertDescription>
-    </Alert>
+    <ProfileNotice role="status" title={t("locked")} />
   ) : profileStatus === "verified" && !returned && !(editing && !hasWorkingChanges) ? (
     // MAN-45: the "press Edit" hint is for the read view only; in edit mode it would point at a
     // button that is no longer there.
-    <Alert>
-      <AlertDescription>{hasWorkingChanges ? t("workingChanges") : t("verifiedHint")}</AlertDescription>
-    </Alert>
+    <ProfileNotice role="status" title={hasWorkingChanges ? t("workingChanges") : t("verifiedHint")} />
   ) : null;
 }
 export function EditorResult({
@@ -85,14 +82,13 @@ export function EditorResult({
     "storage_unavailable",
   ];
   return failure ? (
-    <Alert variant="destructive" role="alert">
-      <AlertDescription>{t(`errors.${known.includes(failure) ? failure : "internal"}`)}</AlertDescription>
+    <ProfileNotice role="alert" warning title={t(`errors.${known.includes(failure) ? failure : "internal"}`)}>
       {failure === "section_changed" && (
-        <Button type="button" variant="outline" size="sm" onClick={reload}>
-          {t("reloadReplace")}
-        </Button>
+        <div className="mt-2">
+          <Button small label={t("reloadReplace")} onClick={reload} />
+        </div>
       )}
-    </Alert>
+    </ProfileNotice>
   ) : saved ? (
     <p role="status" className="text-sm text-primary">
       {t("saved")}
@@ -128,29 +124,11 @@ export function EditorSaveBar({
     <footer className="mfr-form-footer">
       {editing ? (
         <>
-          <Button
-            type="button"
-            variant="outline"
-            className="button button--secondary"
-            disabled={saving || uploading}
-            onClick={cancel}
-          >
-            {t("cancel")}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="button button--secondary"
-            disabled={saving || uploading || !dirty}
-            onClick={save}
-          >
-            {t(saving ? "saving" : "save")}
-          </Button>
+          <Button label={t("cancel")} disabled={saving || uploading} onClick={cancel} />
+          <Button label={t(saving ? "saving" : "save")} disabled={saving || uploading || !dirty} onClick={save} />
         </>
       ) : (
-        <Button type="button" className="button button--primary" onClick={edit}>
-          {t("edit")}
-        </Button>
+        <Button primary label={t("edit")} onClick={edit} />
       )}
     </footer>
   );

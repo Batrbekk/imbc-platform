@@ -175,7 +175,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     await screen.findByRole("textbox", { name: t.companyPhone });
     await user.click(screen.getByRole("button", { name: t.addSite }));
     const dialog = siteDialog();
-    const region = dialog.getByRole("combobox", { name: t.region });
+    const region = dialog.getByRole("button", { name: t.region });
     const location = dialog.getByRole("textbox", { name: t.siteLocation });
     await waitFor(() => expect(disabled(region)).toBe(false));
     for (const label of [t.region, t.siteLocation])
@@ -205,7 +205,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(screen.queryByRole("textbox", { name: t.siteLocation })).toBeNull();
     await user.click(screen.getByRole("button", { name: t.addSite }));
     const dialog = siteDialog();
-    const region = dialog.getByRole("combobox", { name: t.region });
+    const region = dialog.getByRole("button", { name: t.region });
     const location = dialog.getByRole("textbox", { name: t.siteLocation });
     // The region comes first, then the single city-and-address field.
     expect(region.compareDocumentPosition(location) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -268,7 +268,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     await user.click(await screen.findByRole("menuitem", { name: ru.manufacturerProfileWorkspace.rowEdit }));
     const dialog = siteDialog();
     expect(valueOf(dialog.getByRole("textbox", { name: ru.profileEditor.siteLocation }))).toBe("");
-    const region = dialog.getByRole("combobox", { name: ru.profileEditor.region });
+    const region = dialog.getByRole("button", { name: ru.profileEditor.region });
     await waitFor(() => expect(disabled(region)).toBe(false));
     await user.click(region);
     // A-02 (пакет №2): регионов 20 — список с поиском, без пустого пункта-заглушки.
@@ -537,7 +537,7 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
       const api=sectionApi("contacts",contactsSection());const {user}=renderRoute("/profile/contacts",{locale});
       await user.click(await screen.findByRole("button",{name:m.addContact}));
       const dialog=within(screen.getByRole("dialog")),name=dialog.getByRole("textbox",{name:m.fullName});
-      expect(name.closest("[data-slot=field]")?.querySelector("label")?.textContent).toBe(m.fullName+" *");
+      expect(name.closest(".form-field")?.querySelector("label")?.textContent).toBe(m.fullName+" *");
       expect(name.getAttribute("aria-required")).toBe("true");
       await user.click(dialog.getByRole("button",{name:{en,ru,kk}[locale].manufacturerProfileWorkspace.rowApply}));
       expect(screen.getByRole("dialog")).toBeTruthy();

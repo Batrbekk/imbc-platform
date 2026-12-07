@@ -4,15 +4,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useManufacturerPortal } from "@/features/manufacturer-portal/data";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useRefreshOrigin } from "@/lib/live-refresh";
 import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
+import { ErrorState } from "@/portal/ui/error-state";
+import { SkeletonCards } from "@/portal/ui/skeleton";
+import { sectionRemarks, useOwnReview } from "./review-notes";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { sectionPath, useOwnSections, useSubmissionState } from "./profile-data";
@@ -49,7 +49,6 @@ export function ProfileWorkspace({
   const t = useTranslations("manufacturerProfileWorkspace"),
     e = useTranslations("profileEditor"),
     p = useTranslations("profile"),
-    common = useTranslations("common"),
     format = useFormat();
   const mobile = useSmallScreen(),
     scope = useOwnProfileAuthority("own"),
@@ -140,14 +139,21 @@ export function ProfileWorkspace({
     if (box.left < area.left) rail.current.scrollLeft += box.left - area.left;
     else if (box.right > area.right) rail.current.scrollLeft += box.right - area.right;
   }, [kind, mobile, summary]);
+  // MAN-44, REV-06…08: `navLink` прототипа (PP:560) — число замечаний SME у раздела (комментарий раздела, замечания к
+  // полям, отклонённые документы и сертификаты); без подробностей проверки — по разделам, возвращённым в портале.
+  const review = useOwnReview(privateReturn);
   const links = WORKSPACE_SECTIONS.map((k) => {
     const s = summary?.sections.find((x) => x.kind === k);
-    const notes = privateReturn ? (view?.remarks.filter((x) => x.kind === k).length ?? 0) : 0;
+    const notes = !privateReturn
+      ? 0
+      : review
+        ? sectionRemarks(review.sections.find((x) => x.kind === k)).count
+        : (view?.remarks.filter((x) => x.kind === k).length ?? 0);
     const attention = notes > 0 || s?.revisionState === "submitted";
     const state = attention ? "attention" : s?.available && s.completeness.percent >= 100 ? "complete" : "incomplete";
     const label = e(`sections.${k}`),
       stateLabel = notes
-        ? t("remarks", { count: notes })
+        ? t("remarks", { count: format.number(notes) })
         : t(s && !s.available ? "unavailable" : state === "complete" ? "complete" : "incomplete");
     const body = (
       <>
@@ -199,34 +205,6 @@ export function ProfileWorkspace({
       <span>{label}</span>
     </div>
   );
-  // REV-06, REV-08: the expert's comment is on the section; the returned notice carries every
-  // returned section with its comment and a link, so the manufacturer does not hunt for it below.
-  const remarks = privateReturn ? (view?.remarks ?? []) : [];
-  const returnedNotice = (
-    <div className="mfr-notice mfr-notice-warning" role="region" aria-label={t("returnedTitle")}>
-      <Icon name="warning-circle" />
-      <div className="min-w-0">
-        <span>{t(remarks.length ? "returnedWithRemarks" : "returned")}</span>
-        {remarks.length > 0 && (
-          <ul>
-            {remarks.map((r) => (
-              <li key={r.kind} className="break-words">
-                <Link
-                  to={sectionPath(r.kind)}
-                  className="font-medium underline"
-                  aria-current={r.kind === kind ? "location" : undefined}
-                >
-                  {e(`sections.${r.kind}`)}
-                </Link>
-                {": "}
-                <span className="whitespace-pre-wrap">{r.comment?.trim() ? r.comment : t("remarkNoComment")}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
   return (
     <ProfileChangesContext.Provider value={setPending}>
      <ProfileEditModeContext.Provider value={editMode}>
@@ -235,14 +213,9 @@ export function ProfileWorkspace({
         <PortalPageTitle title={t("title")} actions={mobile && preview} />
         {home && (error || !summary) ? (
           error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{p("loadError")}</AlertDescription>
-              <Button variant="outline" size="sm" onClick={() => void reload().catch(() => {})}>
-                {common("retry")}
-              </Button>
-            </Alert>
+            <ErrorState title={p("loadError")} onRetry={() => void reload().catch(() => {})} />
           ) : (
-            <Skeleton className="h-96" />
+            <SkeletonCards cards={2} />
           )
         ) : (
           <div className={mobile ? "space-y-3" : "flex items-start gap-4"}>
@@ -309,15 +282,17 @@ export function ProfileWorkspace({
               className="mfr-stack min-w-0 flex-1"
             >
               {mobile && notice(t("mobile"))}
+              {/* REV-06, REV-08: замечания SME — в самом разделе (`reviewBanner`, PP:590), а не общим списком сверху. */}
               {privateReturn
-                ? returnedNotice
+                ? null
                 : pendingReview
                   ? notice(t("pending"), true)
                   : reviewInProgress
                     ? notice(t("waiting"))
                     : null}
               {active?.available === false ? (
-                notice(e(kind === "production" ? "optionalSoon" : "requiredSoon"))
+                // Решение владельца 06.12.2026: «Производство» обязательно, как и остальные разделы (MAN-41).
+                notice(e("requiredSoon"))
               ) : (
                 <ProfileReturnedContext.Provider value={privateReturn}>
                   <ProfileReviewLockContext.Provider value={locked}>

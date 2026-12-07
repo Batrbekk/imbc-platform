@@ -13,7 +13,8 @@ import {
   type ProductionWrite,
   type SectionRead,
 } from "@imbc/contracts";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { ProfileFileHistory } from "@/features/profile/file-history";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../messages/en.json";
 import kk from "../messages/kk.json";
@@ -197,16 +198,29 @@ function sectionApi<
   };
 }
 const chartRegion = () => screen.getByRole("region", { name: en.profilePersonnel.organisationCharts });
-const documentCard = (index: number) => {
-  const card = document.getElementById(`profile-documents-${index}`);
-  if (!card) throw new Error(`Document ${index} not rendered`);
-  return card;
-};
 const equipmentCard = (index: number) => {
   const card = document.getElementById(`profile-equipment-${index}`);
   if (!card) throw new Error(`Equipment ${index} not rendered`);
   return card;
 };
+/** Строка файла прототипа: «Просмотреть» открывает окно файла, ссылка на точную версию — в нём (PP:469 `fileActions`). */
+const viewerLink = async (user: ReturnType<typeof renderRoute>["user"], region: HTMLElement, version: number) => {
+  await user.click(within(region).getByRole("button", { name: en.profileView.view }));
+  const viewer = await screen.findByRole("dialog");
+  const href = within(viewer).getByRole("link", { name: downloadLabel(version) }).getAttribute("href");
+  await user.click(within(viewer).getByRole("button", { name: en.portal.ui.close }));
+  return href;
+};
+const waitForNoDialog = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+/** Строка документа (`.mfr-file`) по её названию — до открытия окна записи. */
+const documentLine = async (title: string) => (await screen.findByText(title, { selector: ".mfr-file b" })).closest<HTMLElement>(".mfr-file")!;
+/** «Заменить» строки документа открывает окно записи (`showRowForm`) с полем файла. */
+const openDocument = async (user: ReturnType<typeof renderRoute>["user"], title: string) => {
+  await user.click(within(await documentLine(title)).getByRole("button", { name: en.profileView.replace }));
+  return within(await screen.findByRole("dialog"));
+};
+const applyDocument = async (user: ReturnType<typeof renderRoute>["user"]) =>
+  user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.manufacturerProfileWorkspace.rowApply }));
 const requestCount = (requests: ReturnType<typeof stubApi>, method: string, path: string) =>
   requests.mock.calls.filter(([url, init]) => (init?.method ?? "GET") === method && String(url).startsWith(path))
     .length;
@@ -258,22 +272,17 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       await act(async () => {
         await queryClient.invalidateQueries({ queryKey: ["profile", "sections", "personnel"] });
       });
-      expect(
-        await within(chartRegion()).findByText(
-          en.profileAttachments.state[contentAvailable ? "available" : "unavailable"],
-          {},
-          { timeout: 3000 },
-        ),
-      ).toBeTruthy();
+      // Доступный файл — без плашки «недоступен», с «Просмотреть»; недоступный — плашка и без просмотра и ссылок.
+      if (contentAvailable)
+        await within(chartRegion()).findByRole("button", { name: en.profileView.view }, { timeout: 3000 });
+      else expect(await within(chartRegion()).findByText(en.profileAttachments.state.unavailable, {}, { timeout: 3000 })).toBeTruthy();
+      expect(within(chartRegion()).queryByText(en.profileAttachments.state.unavailable) === null).toBe(contentAvailable);
       expect((managers as HTMLInputElement).value).toBe("7");
       if (contentAvailable)
-        expect(
-          within(chartRegion())
-            .getByRole("link", { name: downloadLabel(1) })
-            .getAttribute("href"),
-        ).toBe(`/api/v1/files/${OLD_FILE}/content?version=1`);
+        expect(await viewerLink(user, chartRegion(), 1)).toBe(`/api/v1/files/${OLD_FILE}/content?version=1`);
       else {
         expect(within(chartRegion()).queryAllByRole("link")).toHaveLength(0);
+        expect(within(chartRegion()).queryByRole("button", { name: en.profileView.view })).toBeNull();
       }
       expect(
         requestCount(api.requests, "GET", "/api/v1/profiles/own/sections/personnel/files/organisation_chart/"),
@@ -447,8 +456,11 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     await user.keyboard("{Enter}");
     expect(api.writes).toEqual([]);
     await act(async () => upload.resolve(Response.json({ upload: uploaded }, { status: 201 })));
-    expect(await within(chartRegion()).findByText(en.profileAttachments.state.available)).toBeTruthy();
+    // Загруженный, но ещё не привязанный файл: «не сохранён», содержимое есть (без плашки «недоступен»), скачать нельзя.
+    expect(await within(chartRegion()).findByText(en.profileAttachments.unsaved)).toBeTruthy();
+    expect(within(chartRegion()).queryByText(en.profileAttachments.state.unavailable)).toBeNull();
     expect(within(chartRegion()).queryAllByRole("link")).toHaveLength(0);
+    expect(within(chartRegion()).queryByRole("button", { name: en.profileView.view })).toBeNull();
     expect(api.writes).toEqual([]);
     const postCall = api.requests.mock.calls.find(([url, init]) => String(url) === post && init?.method === "POST")!;
     expect(postCall[1]!.body).toBeInstanceOf(FormData);
@@ -457,11 +469,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     expect(api.writes).toEqual([
       { editVersion: 3, data: withoutResidency({ ...personnelEmpty, managersCount: 7, organisationChartIds: [NEW_FILE] }) },
     ]);
-    expect(
-      within(chartRegion())
-        .getByRole("link", { name: downloadLabel(1) })
-        .getAttribute("href"),
-    ).toBe(`/api/v1/files/${NEW_FILE}/content?version=1`);
+    expect(await viewerLink(user, chartRegion(), 1)).toBe(`/api/v1/files/${NEW_FILE}/content?version=1`);
     expect(requestCount(api.requests, "GET", `${post}/${NEW_FILE}`)).toBe(0);
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("/versions"))).toBe(false);
   });
@@ -564,28 +572,24 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       }),
     );
     const { user } = renderRoute("/profile/documents", { locale: "en" });
-    await screen.findByRole("textbox", { name: en.profileDocuments.name });
-    expect(
-      within(documentCard(0))
-        .getByRole("link", { name: downloadLabel(4) })
-        .getAttribute("href"),
-    ).toBe(`/api/v1/files/${OLD_FILE}/content?version=4`);
+    // MAN-37: строка документа — название, файл, «Просмотреть / Заменить / Удалить»; точная версия — в окне файла.
+    expect(await viewerLink(user, await documentLine("Working instructions"), 4)).toBe(`/api/v1/files/${OLD_FILE}/content?version=4`);
+    const dialog = await openDocument(user, "Working instructions");
     await user.upload(
-      within(documentCard(0)).getByLabelText(chooseLabel(en.profileDocuments.file)),
+      dialog.getByLabelText(chooseLabel(`${en.profileDocuments.file}: Organisation chart.pdf`)),
       pdf("Replacement.pdf"),
     );
-    await within(documentCard(0)).findByText("Replacement.pdf");
-    expect(within(documentCard(0)).queryByRole("link")).toBeNull();
-    expect(within(documentCard(0)).queryByRole("link", { name: downloadLabel(4) })).toBeNull();
+    await dialog.findByText("Replacement.pdf");
+    expect(dialog.queryByRole("link")).toBeNull();
+    expect(dialog.queryByText("Organisation chart.pdf")).toBeNull();
     expect(api.writes).toEqual([]);
     expect(requestCount(api.requests, "POST", target)).toBe(1);
+    await applyDocument(user);
+    expect(within(await documentLine("Working instructions")).getByText(en.profileRecords.status.unsaved)).toBeTruthy();
+    expect(api.writes).toEqual([]);
     await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
     await screen.findByText(en.profileEditor.saved);
-    expect(
-      within(documentCard(0))
-        .getByRole("link", { name: downloadLabel(1) })
-        .getAttribute("href"),
-    ).toBe(`/api/v1/files/${NEW_FILE}/content?version=1`);
+    expect(await viewerLink(user, await documentLine("Working instructions"), 1)).toBe(`/api/v1/files/${NEW_FILE}/content?version=1`);
     expect(api.writes).toEqual([{ editVersion: 3, data: { documents: [{ ...row, fileId: NEW_FILE }] } }]);
     expect(api.requests.mock.calls.some(([url]) => String(url).includes(`/files/${OLD_FILE}/versions`))).toBe(false);
   });
@@ -599,15 +603,18 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       [`POST ${target}`]: () => upload.promise,
     });
     const { user } = renderRoute("/profile/documents", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: en.profileDocuments.name });
-    await user.upload(
-      within(documentCard(0)).getByLabelText(chooseLabel(en.profileDocuments.file)),
-      pdf("Removed-row.pdf"),
-    );
-    await user.click(within(documentCard(0)).getByRole("button", { name: en.profileEditor.remove }));
-    expect(
-      (within(documentCard(0)).getByRole("textbox", { name: en.profileDocuments.name }) as HTMLInputElement).value,
-    ).toBe("Second document");
+    // Загрузка начата в окне первой записи; окно закрыто без применения, запись удалена до ответа сервера.
+    const dialog = await openDocument(user, "First document");
+    await user.upload(dialog.getByLabelText(chooseLabel(en.profileDocuments.file)), pdf("Removed-row.pdf"));
+    await user.click(dialog.getByRole("button", { name: en.portal.ui.cancel }));
+    // Окно с идущей загрузкой «грязное»: закрытие требует подтверждения отказа от изменений.
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: en.portal.ui.discardChanges }));
+    await waitForNoDialog();
+    await user.click(within(await documentLine("First document")).getByRole("button", { name: en.profileView.deleteNamed.replace("{name}", "First document") }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: en.profileEditor.remove }));
+    await waitForNoDialog();
+    expect(screen.queryByText("First document")).toBeNull();
+    expect(await documentLine("Second document")).toBeTruthy();
     await act(async () => {
       upload.resolve(Response.json({ upload: completedFile(NEW_FILE, "Removed-row.pdf") }, { status: 201 }));
     });
@@ -618,7 +625,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     expect(api.writes).toEqual([{ editVersion: 3, data: { documents: [second] } }]);
   });
 
-  it("reordering a document during its upload follows its stable identity and preserves its current name", async () => {
+  it("an upload in a document's record window follows its stable identity, keeps its edited name and offers no reordering", async () => {
     const upload = deferred<Response>();
     const first = documentRow(uuid(300), "First document");
     const second = documentRow(uuid(301), "Second document");
@@ -628,22 +635,25 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       [`GET ${target}/${NEW_FILE}`]: { body: { upload: file(NEW_FILE, { originalName: "Reordered.pdf" }) } },
     });
     const { user } = renderRoute("/profile/documents", { locale: "en" });
-    await screen.findAllByRole("textbox", { name: en.profileDocuments.name });
-    await user.upload(
-      within(documentCard(0)).getByLabelText(chooseLabel(en.profileDocuments.file)),
-      pdf("Reordered.pdf"),
-    );
-    await user.click(within(documentCard(0)).getByRole("button", { name: en.profileEditor.moveDown }));
-    await user.type(within(documentCard(1)).getByRole("textbox", { name: en.profileDocuments.name }), " updated");
+    await documentLine("First document");
+    // Замечание владельца 06.12.2026: у документов нет стрелок порядка.
+    expect(screen.queryByRole("button", { name: en.profileEditor.moveDown })).toBeNull();
+    expect(screen.queryByRole("button", { name: en.profileEditor.moveUp })).toBeNull();
+    const dialog = await openDocument(user, "First document");
+    await user.upload(dialog.getByLabelText(chooseLabel(en.profileDocuments.file)), pdf("Reordered.pdf"));
+    await user.type(dialog.getByRole("textbox", { name: en.profileDocuments.name }), " updated");
+    expect((dialog.getByRole("button", { name: en.manufacturerProfileWorkspace.rowApply }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => {
       upload.resolve(Response.json({ upload: completedFile(NEW_FILE, "Reordered.pdf") }, { status: 201 }));
     });
-    expect(await within(documentCard(1)).findByText("Reordered.pdf")).toBeTruthy();
-    expect(within(documentCard(0)).queryByText("Reordered.pdf")).toBeNull();
+    expect(await dialog.findByText("Reordered.pdf")).toBeTruthy();
+    await applyDocument(user);
+    expect(within(await documentLine("First document updated")).getByText("Reordered.pdf")).toBeTruthy();
+    expect(within(await documentLine("Second document")).queryByText("Reordered.pdf")).toBeNull();
     await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
     await screen.findByText(en.profileEditor.saved);
     expect(api.writes[0].data).toEqual({
-      documents: [second, { ...first, customName: "First document updated", fileId: NEW_FILE }],
+      documents: [{ ...first, customName: "First document updated", fileId: NEW_FILE }, second],
     });
   });
 
@@ -658,7 +668,8 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       await screen.findByLabelText(chooseLabel(en.profilePersonnel.organisationCharts)),
       pdf("New chart.pdf"),
     );
-    await within(chartRegion()).findByText(en.profileAttachments.state.available);
+    await within(chartRegion()).findByText(en.profileAttachments.unsaved);
+    expect(within(chartRegion()).queryByText(en.profileAttachments.state.unavailable)).toBeNull();
     await vi.advanceTimersByTimeAsync(15_000);
     expect(requestCount(api.requests, "GET", `${target}/${NEW_FILE}`)).toBe(0);
     expect(within(chartRegion()).queryByRole("link")).toBeNull();
@@ -672,24 +683,23 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
       [`POST ${target}`]: problem(422, "file_encrypted"),
     });
     const { user } = renderRoute("/profile/documents", { locale: "en" });
-    const name = await screen.findByRole("textbox", { name: en.profileDocuments.name });
-    await user.type(name, " updated");
+    const dialog = await openDocument(user, "Old document");
+    await user.type(dialog.getByRole("textbox", { name: en.profileDocuments.name }), " updated");
     await user.upload(
-      within(documentCard(0)).getByLabelText(chooseLabel(en.profileDocuments.file)),
+      dialog.getByLabelText(chooseLabel(`${en.profileDocuments.file}: Organisation chart.pdf`)),
       pdf("Protected.pdf"),
     );
-    expect(await within(documentCard(0)).findByText(en.profileAttachments.error.file_encrypted)).toBeTruthy();
-    expect(
-      within(documentCard(0))
-        .getByRole("link", { name: downloadLabel(1) })
-        .getAttribute("href"),
-    ).toBe(`/api/v1/files/${OLD_FILE}/content?version=1`);
+    expect(await dialog.findByText(en.profileAttachments.error.file_encrypted)).toBeTruthy();
+    // Прежний файл остаётся привязан к записи.
+    expect(dialog.getByText("Organisation chart.pdf")).toBeTruthy();
+    await applyDocument(user);
+    expect(await viewerLink(user, await documentLine("Old document updated"), 1)).toBe(`/api/v1/files/${OLD_FILE}/content?version=1`);
     await user.click(screen.getByRole("button", { name: en.profileEditor.save }));
     await screen.findByText(en.profileEditor.saved);
     expect(api.writes[0].data).toEqual({ documents: [{ ...row, customName: "Old document updated" }] });
   });
 
-  it("history loads on expansion, keeps recorded old-version downloads and paginates independently of the current file", async () => {
+  it("history loads on expansion, keeps recorded old-version downloads and paginates independently of the current file (SME history component; not in the manufacturer section)", async () => {
     const current = file(OLD_FILE, { versionNumber: 3, versionId: uuid(503), originalName: "Current v3.pdf" });
     const historyPath = "/api/v1/profiles/own/sections/personnel/files/history";
     const api = sectionApi<PersonnelRead, PersonnelWrite>(
@@ -746,10 +756,17 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
         },
       },
     );
-    const { user } = renderRoute("/profile/personnel", { locale: "en" });
+    // Замечание владельца 06.12.2026 (MAN-44): у производителя истории версий файлов в разделе нет; текущий файл —
+    // строкой с «Просмотреть» и точной версией в окне файла.
+    const route = renderRoute("/profile/personnel", { locale: "en" });
     await screen.findByText("Current v3.pdf");
+    expect(screen.queryByText(en.profileAttachments.history)).toBeNull();
+    expect(await viewerLink(route.user, chartRegion(), 3)).toBe(`/api/v1/files/${OLD_FILE}/content?version=3`);
     expect(requestCount(api.requests, "GET", historyPath)).toBe(0);
-    await user.click(screen.getByText(en.profileAttachments.history));
+    cleanup();
+    // Сам компонент истории (сохранён для других ролей) — отдельно.
+    const { user } = renderRoute("/", { locale: "en", routes: [{ path: "/", element: <ProfileFileHistory kind="personnel" /> }] });
+    await user.click(await screen.findByText(en.profileAttachments.history));
     await screen.findByText("Old v1.pdf");
     const history = screen.getByText(en.profileAttachments.history).closest<HTMLElement>(".portal-disclosure")!;
     expect(
@@ -759,11 +776,6 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     ).toBe(`/api/v1/files/${OLD_FILE}/content?version=1`);
     expect(within(history).queryByRole("link", { name: downloadLabel(2) })).toBeNull();
     expect(within(history).getByText(en.profileAttachments.state.unavailable)).toBeTruthy();
-    expect(
-      within(chartRegion())
-        .getByRole("link", { name: downloadLabel(3) })
-        .getAttribute("href"),
-    ).toBe(`/api/v1/files/${OLD_FILE}/content?version=3`);
     await user.click(within(history).getByRole("button", { name: en.profileRecords.next }));
     await within(history).findByText("Another old file.pdf");
     expect(
@@ -772,10 +784,9 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
         .getAttribute("href"),
     ).toBe(`/api/v1/files/${SECOND_FILE}/content?version=1`);
     expect(requestCount(api.requests, "GET", `${historyPath}?offset=50&limit=50`)).toBe(1);
-    expect(within(chartRegion()).getByText("Current v3.pdf")).toBeTruthy();
   });
 
-  it("a temporary history failure offers Retry without replacing the current attachment", async () => {
+  it("a temporary history failure offers Retry (SME history component; not in the manufacturer section)", async () => {
     let failed = true;
     const current = file(OLD_FILE, { versionNumber: 3, versionId: uuid(503), originalName: "Current v3.pdf" });
     const historyPath = "/api/v1/profiles/own/sections/personnel/files/history";
@@ -808,12 +819,10 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
               }),
       },
     );
-    const { user } = renderRoute("/profile/personnel", { locale: "en" });
-    await screen.findByText("Current v3.pdf");
-    await user.click(screen.getByText(en.profileAttachments.history));
+    const { user } = renderRoute("/", { locale: "en", routes: [{ path: "/", element: <ProfileFileHistory kind="personnel" /> }] });
+    await user.click(await screen.findByText(en.profileAttachments.history));
     const history = screen.getByText(en.profileAttachments.history).closest<HTMLElement>(".portal-disclosure")!;
     await within(history).findByText(en.profileAttachments.historyError);
-    expect(within(chartRegion()).getByRole("link", { name: downloadLabel(3) })).toBeTruthy();
     failed = false;
     await user.click(within(history).getByRole("button", { name: en.profileAttachments.retry }));
     expect(await within(history).findByRole("link", { name: downloadLabel(1) })).toBeTruthy();
@@ -840,8 +849,9 @@ it("edits gallery captions and categories in the versioned draft and requests on
   const row = within(opener.closest("li")!);
   const caption=row.getByRole("textbox",{name:en.profileProduction.caption});
   await user.clear(caption); await user.type(caption,"North entrance");
-  await user.click(row.getByRole("combobox",{name:en.profileProduction.category}));
-  await user.click(await screen.findByRole("option",{name:en.profileProduction.outside}));
+  await user.click(row.getByRole("button",{name:en.profileProduction.category}));
+  // Подписи категорий прототипа (`option.outside`, PP:450): «Exterior».
+  await user.click(await screen.findByRole("option",{name:en.profileView.photoOutside}));
   expect(api.writes).toHaveLength(0);
   await user.click(screen.getByRole("button",{name:en.profileEditor.save})); await screen.findByText(en.profileEditor.saved);
   expect(api.writes[0]?.data.photoDetails).toEqual([{fileId:OLD_FILE,category:"outside",caption:"North entrance"},editable.photoDetails[1]]);
@@ -854,8 +864,9 @@ it("replaces one personnel chart in place, preserving other existing charts unti
       [`POST ${target}`]:{body:{upload:completedFile(NEW_FILE,"Replacement.pdf")},status:201}});
   const {user}=renderRoute("/profile/personnel",{locale:"en"});
   const item=(await screen.findByText("Second.pdf")).closest("li")!;
-  await user.click(within(item).getByRole("button",{name:en.profileAttachments.replace}));
-  await user.upload(screen.getByLabelText(chooseLabel(en.profilePersonnel.organisationCharts)),pdf("Replacement.pdf"));
+  // «Заменить» у строки файла сотрудников (PP:503) — выбор файла на месте этой строки.
+  expect(within(item).getByRole("button",{name:en.profileView.replace})).toBeTruthy();
+  await user.upload(within(item).getByLabelText(chooseLabel(`${en.profilePersonnel.organisationCharts}: Second.pdf`)),pdf("Replacement.pdf"));
   await screen.findByText("Replacement.pdf");
   expect(api.writes).toHaveLength(0); expect(screen.getByText("First.pdf")).toBeTruthy();
   await user.click(screen.getByRole("button",{name:en.profileEditor.save})); await screen.findByText(en.profileEditor.saved);

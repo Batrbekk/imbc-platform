@@ -237,7 +237,8 @@ export function SubmissionWorkflow({
               </Button>
             ) : (
               <Button className="button button--primary" disabled={busy || pendingEdits || !sendAllowed || !allAvailable} onClick={openSend}>
-                {/* P:576: «Отправить на проверку», у возвращённого профиля — «Отправить повторно». */}
+                {/* P:576: «Отправить на проверку», у возвращённого профиля — «Отправить повторно»; значок paper-plane-tilt (PP:572). */}
+                <Icon name="paper-plane-tilt" />
                 {t(state?.profileStatus === "returned" ? "resubmit" : "send")}
               </Button>
             )}

@@ -393,13 +393,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('каталог и дашбор�
       expect(catalogInternalCompanySchema.parse(await company(id, role)).published?.focalPoint).toEqual(FOCAL_POINT);
   });
 
-  it('an unspecified company email stays null on current pages without hiding the required corporate phone', async () => {
+  // С решения владельца 06.12.2026 контактный email обязателен при отправке (MAN-09, MAN-41): новый проверенный профиль
+  // всегда его имеет. Пустой email профилей, проверенных раньше, покрывает исторический адаптер ниже.
+  it('the required company email and corporate phone appear on current pages', async () => {
     for (const name of ['Гамма', 'Бета']) {
       const operator = catalogPublicCompanySchema.parse(await company(idOf(name), 'operator'));
       const observer = catalogObserverCompanySchema.parse(await company(idOf(name), 'observer'));
-      expect(operator, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: null });
+      expect(operator, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: 'company@submit.local' });
       expect(operator.focalPoint).not.toBeNull();
-      expect(observer, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: null });
+      expect(observer, name).toMatchObject({ companyPhone: '+7 777 111 2233', companyEmail: 'company@submit.local' });
       expect(observer).not.toHaveProperty('focalPoint');
     }
   });
