@@ -40,7 +40,7 @@ const deferred = <T,>() => {
 function sectionApi<Data extends MainInformationRead | ContactsRead>(
   kind: "main_information" | "contacts",
   initial: SectionRead<Data>,
-  options: { get?: ApiReply; put?: ApiReply; choices?: ApiReply; regions?: ApiReply } = {},
+  options: { get?: ApiReply; put?: ApiReply; choices?: ApiReply; regions?: ApiReply; products?: ApiReply } = {},
 ) {
   let current = initial;
   const path = `/api/v1/profiles/own/sections/${kind}`;
@@ -56,6 +56,7 @@ function sectionApi<Data extends MainInformationRead | ContactsRead>(
       hasUnsubmittedChanges: current.hasWorkingChanges,
     }),
     [`GET ${path}`]: options.get ?? (() => Response.json(current)),
+    "GET /api/v1/profiles/own/sections/products": options.products ?? {body:{...draftSectionMeta("products"),data:{editable:{products:[]}}}},
     "GET /api/v1/dictionaries/region/choices": options.regions ?? { body: regionChoices },
     "GET /api/v1/dictionaries/contact_role/choices": options.choices ?? { body: roleChoices },
     [`PUT ${path}`]: (url, init) => {
@@ -434,6 +435,19 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(screen.queryByRole("table", { name: en.profileView.sites })).toBeNull();
     expect((api.writes[0].data as MainInformationRead["editable"]).sites).toEqual([]);
     expect(disabled(screen.getByRole("button", { name: t.save }))).toBe(false);
+  });
+
+  it("MAN-11: a failed product lookup never offers to delete a saved site", async () => {
+    const initial=mainSection();
+    initial.data.editable.sites=[{identityId:SITE_ID,address:"Used site",city:null,regionId:REGION_ID}];
+    const api=sectionApi("main_information",initial,{products:{status:503,body:{code:"unavailable"}}});
+    const {user}=renderRoute("/profile/main-information",{locale:"en"});
+    await screen.findByText(t.siteLinksLoadError);
+    const row=screen.getByRole("row",{name:/Used site/});
+    await user.click(within(row).getByRole("button"));
+    expect(await screen.findByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowEdit})).toBeTruthy();
+    expect(screen.queryByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowDelete})).toBeNull();
+    expect(api.writes).toHaveLength(0);
   });
 
   // PP:1087, PP:807 (live parity 07.12.2026, item 3): a site row offers «Edit» and «Delete» only; a site named by a
