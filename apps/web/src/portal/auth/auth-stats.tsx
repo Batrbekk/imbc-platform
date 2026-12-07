@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Fixed public figures, excluding QA records; sources and snapshot date are in docs/handoff/2026-12-08-auth-figures.md.
 // The identity theme has its own build context. Its copy of this component is checked by auth-frame-parity.test.ts.
@@ -7,9 +7,12 @@ type Labels = Record<(typeof metrics)[number][0], string>;
 
 export function AuthStats({ labels }: { labels: Labels }) {
   const list = useRef<HTMLDListElement>(null);
-  const [progress, setProgress] = useState(1);
+  const [progress, setProgress] = useState(() =>
+    typeof window !== "undefined" && window.IntersectionObserver && window.matchMedia &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1,
+  );
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const element = list.current;
     if (!element || !window.matchMedia || !window.IntersectionObserver) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -35,7 +38,6 @@ export function AuthStats({ labels }: { labels: Labels }) {
       frame = requestAnimationFrame(tick);
     });
     const onMotionChange = () => { if (motion.matches) finish(); };
-    setProgress(0);
     observer.observe(element);
     motion.addEventListener("change", onMotionChange);
     return () => {
