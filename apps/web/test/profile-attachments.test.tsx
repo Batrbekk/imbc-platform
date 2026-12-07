@@ -611,7 +611,7 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: en.portal.ui.discardChanges }));
     await waitForNoDialog();
     await user.click(within(await documentLine("First document")).getByRole("button", { name: en.profileView.deleteNamed.replace("{name}", "First document") }));
-    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: en.profileEditor.remove }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: en.manufacturerProfileWorkspace.rowDelete }));
     await waitForNoDialog();
     expect(screen.queryByText("First document")).toBeNull();
     expect(await documentLine("Second document")).toBeTruthy();

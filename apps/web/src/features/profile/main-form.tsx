@@ -1,9 +1,18 @@
 import { RequiredMark } from "@/portal/ui/field";
 import { ProfileFieldRemark } from "./review-notes";
 import { LegalDetailsCard } from "./section-views";
-import { useProfileFieldId, moveRow, useProfileChoices, siteLocation, requiredErrors } from "./form-data";
-import { productionSiteWriteSchema, type MainInformationRead, type MainInformationWrite } from "@imbc/contracts";
+import { useProfileFieldId, useProfileChoices, siteLocation, requiredErrors } from "./form-data";
+import {
+  productionSiteWriteSchema,
+  type MainInformationRead,
+  type MainInformationWrite,
+  type ProductsRead,
+  type SectionRead,
+} from "@imbc/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { api } from "@/lib/api";
+import { useOwnProfileScope } from "./scope";
 import { RecordEditor } from "./record-editor";
 import { FormGrid } from "@/portal/ui/form-grid";
 import { formGridFull } from "@/portal/ui/form-grid-class";
@@ -256,6 +265,17 @@ function ProductionSites({
   };
   const describe = (row: Site, index: number) =>
     siteLocation(row) || regionName(row.regionId) || t("siteNumber", { number: format.number(index + 1) });
+  // PP:807: площадки, которые указаны у товарных линий в текущей редакции «Продукции» (её черновик или отправленная).
+  const productsScope = useOwnProfileScope("sections", "products", "site-usage");
+  const products = useQuery({
+    queryKey: productsScope.queryKey,
+    enabled: productsScope.allowed && !disabled,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => api<SectionRead<ProductsRead>>("/v1/profiles/own/sections/products", { signal }),
+  });
+  const usedSites = new Set(
+    products.data?.data.editable.products.flatMap((row) => (row.productionSiteIdentityId ? [row.productionSiteIdentityId] : [])),
+  );
   return (
     <>
       <ProfileGroupError path="sites" errors={errors} />
@@ -297,7 +317,14 @@ function ProductionSites({
           })
         }
         remove={(id) => onChange({ ...value, sites: value.sites.filter((item) => key(item) !== id) })}
-        move={(from, to) => onChange({ ...value, sites: moveRow(value.sites, from, to) })}
+        // PP:1087: у площадки в меню — только «Редактировать» и «Удалить»; окно правки — «Редактировать производственную площадку».
+        viewable={false}
+        editTitle={t("editSite")}
+        // PP:807: площадку, указанную у продукции, удалить нельзя — сначала выбрать другую площадку у товарных линий
+        // (MAN-11; сервер отклоняет такое удаление кодом `site_in_use`).
+        removeBlocked={(row) =>
+          row.identityId && usedSites.has(row.identityId) ? { title: t("siteInUse"), detail: t("siteInUseDetail") } : null
+        }
         validate={(row, index) => {
           const parsed = productionSiteWriteSchema.safeParse(row);
           // A-18, SYS-06: регион и «Город и адрес площадки» обязательны; пустая строка не добавляется.

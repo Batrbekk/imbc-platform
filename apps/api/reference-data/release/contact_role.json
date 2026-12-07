@@ -3,15 +3,15 @@
   "status": "specification",
   "source": "MAN-13",
   "entries": [
-    { "code": "management", "names": { "kk": "Басшылық", "ru": "Руководство", "en": "Management" }, "sortOrder": 0 },
+    { "code": "management", "names": { "kk": "Басқарушылық", "ru": "Управленческая", "en": "Management" }, "sortOrder": 0 },
     {
       "code": "technical",
-      "names": { "kk": "Техникалық", "ru": "Техническое направление", "en": "Technical" },
+      "names": { "kk": "Техникалық", "ru": "Техническая", "en": "Technical" },
       "sortOrder": 1
     },
     {
       "code": "commercial",
-      "names": { "kk": "Коммерциялық", "ru": "Коммерческое направление", "en": "Commercial" },
+      "names": { "kk": "Коммерциялық", "ru": "Коммерческая", "en": "Commercial" },
       "sortOrder": 2
     }
   ]

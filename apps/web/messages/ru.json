@@ -2872,11 +2872,9 @@
   },
   "manufacturerProfileWorkspace": {
     "rowErrors": "Проверить поля",
-    "removeRecord": "Удалить «{name}» из черновика?",
-    "rowView": "Просмотр",
-    "rowEdit": "Изменить",
+    "rowView": "Просмотреть",
+    "rowEdit": "Редактировать",
     "rowApply": "Сохранить",
-    "removeContactConfirm": "Удалить контакт «{name}» из черновика?",
     "citizenCountSummary": "{percent}% ({count} из {total} чел.)",
     "emptyContacts": "Контакты ещё не добавлены",
     "actions": "Действия",
@@ -2915,7 +2913,10 @@
     "resend": "Отправить повторно",
     "edit": "Редактировать профиль",
     "smeComment": "Замечания специалиста IMBC",
-    "sectionReturned": "Раздел возвращён на доработку без комментария."
+    "sectionReturned": "Раздел возвращён на доработку без комментария.",
+    "rowDelete": "Удалить",
+    "deleteTitle": "Удалить запись?",
+    "deleteDetail": "Запись «{name}» будет удалена из черновика после сохранения секции"
   },
   "profileView": {
     "description": "О компании",
@@ -3358,10 +3359,18 @@
       "product_name_ru_required": "Укажите наименование товара на русском",
       "product_name_en_required": "Укажите наименование товара на английском",
       "equipment_name_required": "Укажите наименование оборудования",
-      "production_photo_required": "Добавьте хотя бы одну фотографию производства."
+      "production_photo_required": "Добавьте хотя бы одну фотографию производства.",
+      "field_required": "Заполните это поле"
     },
     "descriptionLabel": "О компании",
-    "focalShort": "Основной"
+    "focalShort": "Основной",
+    "editContact": "Редактировать контакт",
+    "fullNameExample": "Например: Касымов Ерлан Серикович",
+    "emailExample": "name@company.kz",
+    "focalPointHint": "Отображается первым в карточке компании для Операторов и IMBC",
+    "editSite": "Редактировать производственную площадку",
+    "siteInUse": "Площадка используется в продукции",
+    "siteInUseDetail": "Сначала выберите другую площадку у связанных товарных линий"
   },
   "profileAttachments": {
     "previewLoading": "Открываем файл…",
@@ -3551,7 +3560,9 @@
       "manual": "Вручную",
       "e_ondiris": "e-Öndiris",
       "migration": "Импортировано"
-    }
+    },
+    "editProduct": "Редактировать продукцию",
+    "linkProduct": "Связать площадку и сертификаты"
   },
   "profileProduction": {
     "base": "Производственная база",
@@ -3583,7 +3594,8 @@
     "products": "Связанные товары",
     "productNumber": "Связанный товар {number}",
     "addProduct": "Выбрать товар",
-    "productionHint": "Укажите параметры площадки, производственные процессы и оборудование"
+    "productionHint": "Укажите параметры площадки, производственные процессы и оборудование",
+    "editEquipment": "Редактировать оборудование"
   },
   "profileOrgChartSample": {
     "title": "Образец организационной структуры",

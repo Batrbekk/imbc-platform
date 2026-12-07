@@ -2872,11 +2872,9 @@
   },
   "manufacturerProfileWorkspace": {
     "rowErrors": "Өрістерді тексеру",
-    "removeRecord": "«{name}» жазбасын жоба нұсқасынан жою керек пе?",
     "rowView": "Қарау",
-    "rowEdit": "Өзгерту",
+    "rowEdit": "Өңдеу",
     "rowApply": "Сақтау",
-    "removeContactConfirm": "{name} байланыс тұлғасын осы жоба нұсқасынан жою керек пе?",
     "citizenCountSummary": "{percent}% ({count} / {total} адам)",
     "emptyContacts": "Байланыстар әлі қосылмаған",
     "actions": "Әрекеттер",
@@ -2915,7 +2913,10 @@
     "resend": "Қайта жіберу",
     "edit": "Профильді өңдеу",
     "smeComment": "IMBC маманының ескертулері",
-    "sectionReturned": "Бөлім түсініктемесіз түзетуге қайтарылды."
+    "sectionReturned": "Бөлім түсініктемесіз түзетуге қайтарылды.",
+    "rowDelete": "Жою",
+    "deleteTitle": "Жазбаны жою керек пе?",
+    "deleteDetail": "Бөлім сақталғаннан кейін «{name}» жазбасы нобайдан жойылады"
   },
   "profileView": {
     "description": "Компания туралы",
@@ -3358,10 +3359,18 @@
       "product_name_ru_required": "Өнімнің орысша атауын көрсетіңіз",
       "product_name_en_required": "Өнімнің ағылшынша атауын көрсетіңіз",
       "equipment_name_required": "Жабдық атауын көрсетіңіз",
-      "production_photo_required": "Өндірістің кемінде бір фотосуретін қосыңыз."
+      "production_photo_required": "Өндірістің кемінде бір фотосуретін қосыңыз.",
+      "field_required": "Осы жолды толтырыңыз"
     },
     "descriptionLabel": "Компания туралы",
-    "focalShort": "Негізгі"
+    "focalShort": "Негізгі",
+    "editContact": "Байланыс тұлғасын өңдеу",
+    "fullNameExample": "Мысалы: Қасымов Ерлан Серікұлы",
+    "emailExample": "name@company.kz",
+    "focalPointHint": "Операторлар мен IMBC үшін компания карточкасында бірінші көрсетіледі",
+    "editSite": "Өндірістік алаңды өңдеу",
+    "siteInUse": "Алаң өнімге байланыстырылған",
+    "siteInUseDetail": "Алдымен байланыстырылған өнім желілеріне басқа алаңды таңдаңыз"
   },
   "profileAttachments": {
     "previewLoading": "Файл ашылуда…",
@@ -3551,7 +3560,9 @@
       "manual": "Қолмен",
       "e_ondiris": "e-Öndiris",
       "migration": "Импортталған"
-    }
+    },
+    "editProduct": "Өнімді өңдеу",
+    "linkProduct": "Алаң мен сертификаттарды байланыстыру"
   },
   "profileProduction": {
     "base": "Өндірістік база",
@@ -3583,7 +3594,8 @@
     "products": "Байланыстырылған өнімдер",
     "productNumber": "Байланыстырылған өнім {number}",
     "addProduct": "Өнімді таңдау",
-    "productionHint": "Алаңның параметрлерін, өндірістік процестер мен жабдықты көрсетіңіз"
+    "productionHint": "Алаңның параметрлерін, өндірістік процестер мен жабдықты көрсетіңіз",
+    "editEquipment": "Жабдықты өңдеу"
   },
   "profileOrgChartSample": {
     "title": "Ұйымдық құрылым үлгісі",
