@@ -21,8 +21,16 @@ export interface EOndirisCapture {
   observedAt: Date;
   provenance: EOndirisProvenance;
   coverage: 'all_observed_bin_rows';
+  /** Hash of the accepted records only; a skipped row is neither hashed nor treated as absent. */
   scopeHash: string;
   records: readonly EOndirisNormalizedRecord[];
+  /**
+   * Rows observed but skipped (owner decision 06.12.2026, MAN-25): row index, field and code only, never values.
+   * Ingestion infers no absence, so the current record of a skipped key stays as it is.
+   */
+  skipped?: readonly EOndirisIssue[];
+  /** Optional fields of accepted rows emptied because their value did not fit (owner rule 07.12.2026). */
+  cleared?: readonly EOndirisIssue[];
 }
 export type EOndirisCaptureResult =
   | { kind: 'received'; capture: EOndirisCapture }
@@ -63,6 +71,8 @@ export function validateEOndirisCapture(rawRows: unknown, metadata: EOndirisCapt
       coverage: metadata.coverage,
       scopeHash: eOndirisScopeHash(parsed.records),
       records: parsed.records,
+      skipped: parsed.skipped,
+      cleared: parsed.cleared,
     },
   };
 }

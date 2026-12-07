@@ -9,6 +9,7 @@ import {
   type EOndirisConnector,
 } from './capture.js';
 import { EOndirisSnapshotStore, type EOndirisIngestionResult } from './ingestion.js';
+import { eOndirisIssueReason, summarizeEOndirisIssues } from './normalization.js';
 import { requestEOndirisProfileRefresh } from './profile-outbox.js';
 import { EOndirisProfileRefreshService } from './profile-refresh.service.js';
 
@@ -40,7 +41,21 @@ export interface EOndirisDailyResult {
   failed?: number;
   /** Per-BIN walk: how many BINs were quarantined per `field/code` (codes only, never values; MAN-25). */
   quarantineReasons?: Record<string, number>;
+  /** Per-BIN walk: rows skipped in BINs that were read (owner decision 06.12.2026), and rows per `field/code`. */
+  skippedRows?: number;
+  skippedReasons?: Record<string, number>;
+  /** Per-BIN walk: optional fields emptied in kept rows (owner rule 07.12.2026), and fields per `field/code`. */
+  clearedFields?: number;
+  clearedReasons?: Record<string, number>;
+  /** Per-BIN walk: records that lost a key field and stand for a current record, which stays as it is. */
+  held?: number;
 }
+
+const addReasons = (into: Record<string, number>, from: Record<string, number>) => {
+  for (const [reason, n] of Object.entries(from)) into[reason] = (into[reason] ?? 0) + n;
+};
+const nonEmpty = <K extends string>(key: K, reasons: Record<string, number>) =>
+  (Object.keys(reasons).length > 0 ? { [key]: reasons } : {}) as Partial<Record<K, Record<string, number>>>;
 
 /**
  * Manufacturer BINs of the platform, as the module reads them elsewhere (organization BIN joined to its profile).
@@ -145,29 +160,49 @@ export class EOndirisWorker {
     walk: (signal?: AbortSignal) => AsyncIterable<EOndirisCaptureResult>,
     signal?: AbortSignal,
   ): Promise<EOndirisDailyResult> {
-    const counts = { bins: 0, accepted: 0, changed: 0, rejected: 0, quarantined: 0, unavailable: 0, failed: 0 };
+    const counts = {
+      bins: 0,
+      accepted: 0,
+      changed: 0,
+      rejected: 0,
+      quarantined: 0,
+      unavailable: 0,
+      failed: 0,
+      skippedRows: 0,
+      clearedFields: 0,
+      held: 0,
+    };
     const quarantineReasons: Record<string, number> = {};
+    const skippedReasons: Record<string, number> = {};
+    const clearedReasons: Record<string, number> = {};
     try {
       for await (const result of walk(signal)) {
         counts.bins++;
         if (result.kind === 'quarantined') {
           counts.quarantined++;
-          for (const reason of new Set(result.issues.map((issue) => `${issue.field}/${issue.code}`)))
+          for (const reason of new Set(result.issues.map(eOndirisIssueReason)))
             quarantineReasons[reason] = (quarantineReasons[reason] ?? 0) + 1;
-        }
-        else if (result.kind === 'unavailable') counts.unavailable++;
-        else
+        } else if (result.kind === 'unavailable') counts.unavailable++;
+        else {
+          // Rows were skipped/fields emptied in what was read, whatever ingestion then decides (MAN-25).
+          const skipped = summarizeEOndirisIssues(result.capture.skipped ?? []);
+          counts.skippedRows += skipped.rows;
+          addReasons(skippedReasons, skipped.reasons);
+          counts.clearedFields += result.capture.cleared?.length ?? 0;
+          addReasons(clearedReasons, summarizeEOndirisIssues(result.capture.cleared ?? []).reasons);
           try {
             const ingested = await this.store.ingest(result.capture, undefined, requestRefreshWhenChanged);
             if (ingested.kind !== 'accepted') counts.rejected++;
             else {
               counts.accepted++;
               if (ingested.changed.length > 0) counts.changed++;
+              counts.held += ingested.held ?? 0;
             }
           } catch {
             // EOndirisStorageError carries only SQLSTATE; nothing of the row is logged or returned.
             counts.failed++;
           }
+        }
       }
     } catch {
       // The BIN list itself could not be read: nothing was observed, nothing is a finding (MAN-25).
@@ -175,12 +210,24 @@ export class EOndirisWorker {
       return { state: 'unavailable', ...counts };
     }
     const state = counts.bins > 0 && counts.unavailable === counts.bins ? 'unavailable' : 'processed';
+    const json = (key: string, reasons: Record<string, number>) =>
+      Object.keys(reasons).length > 0 ? ` ${key}=${JSON.stringify(reasons)}` : '';
+    // One line per run: counters, reason codes and value shapes only; never a BIN, a value or a name.
     this.logger.log(
       `e-Ondiris daily copy: ${state}, bins=${counts.bins} accepted=${counts.accepted} changed=${counts.changed} ` +
-        `rejected=${counts.rejected} quarantined=${counts.quarantined} unavailable=${counts.unavailable} failed=${counts.failed}` +
-        (counts.quarantined > 0 ? ` reasons=${JSON.stringify(quarantineReasons)}` : ''),
+        `rejected=${counts.rejected} quarantined=${counts.quarantined} unavailable=${counts.unavailable} failed=${counts.failed} ` +
+        `skippedRows=${counts.skippedRows} clearedFields=${counts.clearedFields} held=${counts.held}` +
+        json('reasons', quarantineReasons) +
+        json('skippedReasons', skippedReasons) +
+        json('clearedReasons', clearedReasons),
     );
-    return { state, ...counts, ...(counts.quarantined > 0 ? { quarantineReasons } : {}) };
+    return {
+      state,
+      ...counts,
+      ...nonEmpty('quarantineReasons', quarantineReasons),
+      ...nonEmpty('skippedReasons', skippedReasons),
+      ...nonEmpty('clearedReasons', clearedReasons),
+    };
   }
 
   /**

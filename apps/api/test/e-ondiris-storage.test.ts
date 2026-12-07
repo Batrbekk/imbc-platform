@@ -215,4 +215,59 @@ describe.skipIf(!connectionString)('e-Ondiris immutable local copy: PostgreSQL 1
     expect(result).not.toHaveProperty('capture');
     expect(await store.current(bin)).toHaveLength(0);
   });
+  it('owner decision 06.12.2026: skipped rows keep current records; a lost TN VED is held, never a second record', async () => {
+    await store.ingest(capture());
+    const before = await store.current(bin);
+    const [a, b] = fixture.rows;
+    const rows = [
+      { ...a, tnved_code_10: 'XYZ', production_capacity: 'Today without TN VED' },
+      { ...b, registration_number: null, production_capacity: 'Today without a number' },
+      { ...b, registration_number: 'ҚР-05/№7', production_capacity: 'Letters in the number' },
+    ];
+    const day2 = capture(rows, '2026-11-15T10:30:00.000Z');
+    expect(day2.skipped).toEqual([{ row: 1, field: 'registration_number', code: 'identifier_missing' }]);
+    const result = await store.ingest(day2);
+    expect(result).toMatchObject({
+      kind: 'accepted',
+      inserted: 1,
+      held: 1,
+      changed: [{ registrationNumber: 'ҚР-05/№7' }],
+    });
+    const current = await store.current(bin);
+    expect(current).toHaveLength(3);
+    for (const old of before) expect(current.find((r) => r.id === old.id)).toEqual(old);
+    // The watermark and scope hash cover the accepted records only; replaying the same read is still a replay.
+    expect(await store.ingest(capture(rows, '2026-11-15T10:30:00.000Z'))).toEqual({ kind: 'replay', bin });
+    const audit = (await pool.query('SELECT diff FROM audit_entries ORDER BY id DESC LIMIT 1')).rows[0].diff;
+    expect(audit).toMatchObject({
+      skippedRows: 1,
+      skippedReasons: { 'registration_number/identifier_missing': 1 },
+      clearedFields: 1,
+      clearedReasons: { 'tnved_code_10/identifier_format:A': 1 },
+      held: 1,
+    });
+    expect(JSON.stringify(audit)).not.toMatch(/Today without|XYZ/);
+  });
+  it('a first read with a lost TN VED stores the record with an empty TN VED', async () => {
+    const result = await store.ingest(capture([{ ...fixture.rows[0], tnved_code_10: '12' }]));
+    expect(result).toMatchObject({ kind: 'accepted', inserted: 1 });
+    expect(result).not.toHaveProperty('held');
+    expect(await store.current(bin)).toMatchObject([{ facts: { registrationNumber: '000027', tnVedCode: null } }]);
+  });
+  it('rejects forged skipped/cleared metadata or a cleared key that is not empty', async () => {
+    type Loose = { skipped?: unknown; cleared?: unknown; records: { clearedKey?: string[] }[] };
+    const forged = (mutate: (c: Loose) => void) => {
+      const c = capture([{ ...fixture.rows[0], tnved_code_10: '12' }]) as unknown as Loose;
+      mutate(c);
+      return store.ingest(c as unknown as EOndirisCapture);
+    };
+    await expect(
+      forged((c) => (c.skipped = [{ row: 0, field: 'registration_number', code: 'secret value' }])),
+    ).rejects.toThrow('Invalid normalized');
+    await expect(
+      forged((c) => (c.cleared = [{ row: 0, field: 'tnved_code_10', code: 'identifier_format', shape: '12' }])),
+    ).rejects.toThrow('Invalid normalized');
+    await expect(forged((c) => (c.records[0]!.clearedKey = ['product_name']))).rejects.toThrow('Invalid normalized');
+    expect(await store.current(bin)).toHaveLength(0);
+  });
 });
