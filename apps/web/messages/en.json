@@ -2123,8 +2123,8 @@
   "authPanel": {
     "loginTitle": "IMBC in numbers",
     "companies": "Companies in the register",
-    "specifications": "Summarized technical specifications",
-    "projects": "Localization cases developed",
+    "operators": "Operators: NCOC, TCO and KPO",
+    "projects": "Localization projects",
     "registerTitle": "Get your manufacturing company on the platform",
     "step1Title": "Apply with a BIN",
     "step1Text": "Provide your BIN, phone number and work email address",

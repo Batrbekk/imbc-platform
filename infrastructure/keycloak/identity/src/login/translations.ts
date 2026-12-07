@@ -85,8 +85,8 @@ const ru = {
   logoAlt: "IMBC — Международный центр развития нефтегазового машиностроения",
   panelTitle: "IMBC в цифрах",
   companies: "Компаний в реестре",
-  specifications: "Сводных технических спецификаций",
-  projects: "Проработанных проектов по локализации",
+  operators: "Оператора: NCOC, ТШО и КПО",
+  projects: "Проектов по локализации",
 };
 export type Copy = typeof ru;
 
@@ -167,8 +167,8 @@ const kk: Copy = {
   logoAlt: "IMBC — Мұнай-газ машина жасауды дамытудың халықаралық орталығы",
   panelTitle: "IMBC сандармен",
   companies: "Тізілімдегі компания",
-  specifications: "Жиынтық техникалық сипаттама",
-  projects: "Пысықталған жергіліктендіру жобасы",
+  operators: "Оператор: NCOC, ТШО және КПО",
+  projects: "Жергіліктендіру жобасы",
 };
 
 const en: Copy = {
@@ -248,8 +248,8 @@ const en: Copy = {
   logoAlt: "IMBC — International Machine Building Center",
   panelTitle: "IMBC in numbers",
   companies: "Companies in the register",
-  specifications: "Summarized technical specifications",
-  projects: "Localization cases developed",
+  operators: "Operators: NCOC, TCO and KPO",
+  projects: "Localization projects",
 };
 
 export const copy: Record<Locale, Copy> = { ru, kk, en };

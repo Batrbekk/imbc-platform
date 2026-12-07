@@ -182,12 +182,15 @@ describe("рамка экранов входа", () => {
     expect(app).toContain('<aside className="auth-panel" aria-labelledby="auth-panel-title"><div className="auth-panel-inner"><div className="auth-panel-brand">');
     expect(app).toContain('<span className="auth-panel-logo" role="img" aria-label={…}><BrandMark /><BrandWordmark /></span>');
     expect(app).toContain('<p className="auth-panel-caption" aria-hidden="true">{text}</p>');
-    expect(app).toContain('<h2 id="auth-panel-title">{text}</h2><dl className="auth-panel-stats">');
+    expect(app).toContain('<h2 id="auth-panel-title">{text}</h2><AuthStats />');
     // Wave 2 дизайнера 04.12.2026: сайт imbc.kz рядом с «© 2026 IMBC».
     expect(app).toContain(
       '<p className="auth-panel-foot"><span>© 2026 IMBC</span><span className="auth-panel-site">imbc.kz</span></p></div></aside>',
     );
     expect(panelMarkup(themeFrame)).toBe(app);
+    expect(repository("apps/web/src/portal/auth/auth-stats.tsx")).toBe(
+      repository("infrastructure/keycloak/identity/src/login/auth-stats.tsx"),
+    );
     const caption = (source: string) => /function brandCaption[\s\S]*?\n\}/.exec(source)?.[0].replace(/\s+/g, " ");
     expect(caption(themeFrame)).toBe(caption(appPanel));
     expect(brandCode(themeBrand)).toBe(brandCode(appBrand));
@@ -240,10 +243,10 @@ describe("рамка экранов входа", () => {
       expect(theme.platform, locale).toBe(messages.common.appName);
       // Логотип и панель входа (NFR-15): название — common.logoAlt, тексты — authPanel.* приложения.
       expect(theme.logoAlt, locale).toBe(messages.common.logoAlt);
-      expect([theme.panelTitle, theme.companies, theme.specifications, theme.projects], locale).toEqual([
+      expect([theme.panelTitle, theme.companies, theme.operators, theme.projects], locale).toEqual([
         messages.authPanel.loginTitle,
         messages.authPanel.companies,
-        messages.authPanel.specifications,
+        messages.authPanel.operators,
         messages.authPanel.projects,
       ]);
       expect(Object.fromEntries(SHARED_KEYS.map((key) => [key, theme[key]])), locale).toEqual(

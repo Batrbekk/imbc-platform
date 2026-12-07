@@ -1,3 +1,4 @@
+import { AuthStats } from "./auth-stats";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BrandMark, BrandWordmark } from "./brand";
 import type { KcContext } from "./KcContext";
@@ -83,20 +84,7 @@ export function AuthPanel({ t }: { t: Copy }) {
         </div>
         <div className="auth-panel-body auth-panel-numbers">
           <h2 id="auth-panel-title">{t.panelTitle}</h2>
-          <dl className="auth-panel-stats">
-            <div>
-              <dt>{t.companies}</dt>
-              <dd>900+</dd>
-            </div>
-            <div>
-              <dt>{t.specifications}</dt>
-              <dd>20</dd>
-            </div>
-            <div>
-              <dt>{t.projects}</dt>
-              <dd>27</dd>
-            </div>
-          </dl>
+          <AuthStats labels={{ companies: t.companies, operators: t.operators, projects: t.projects }} />
         </div>
         {/* Wave 2 дизайнера 04.12.2026 (Auth): домен IMBC рядом с «© 2026 IMBC» — текстом, без внешней ссылки: на страницах
             входа внешних адресов нет (scripts/identity-theme-styles.test.mjs). */}

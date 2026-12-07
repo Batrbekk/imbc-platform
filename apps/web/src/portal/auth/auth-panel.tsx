@@ -1,3 +1,4 @@
+import { AuthStats } from "./auth-stats";
 import { useTranslations } from "use-intl";
 
 import { BrandMark, BrandWordmark } from "@/portal/ui/brand";
@@ -61,20 +62,7 @@ export function AuthPanel({ view }: { view: AuthView }) {
         ) : (
           <div className="auth-panel-body auth-panel-numbers">
             <h2 id="auth-panel-title">{t("loginTitle")}</h2>
-            <dl className="auth-panel-stats">
-              <div>
-                <dt>{t("companies")}</dt>
-                <dd>900+</dd>
-              </div>
-              <div>
-                <dt>{t("specifications")}</dt>
-                <dd>20</dd>
-              </div>
-              <div>
-                <dt>{t("projects")}</dt>
-                <dd>27</dd>
-              </div>
-            </dl>
+            <AuthStats labels={{ companies: t("companies"), operators: t("operators"), projects: t("projects") }} />
           </div>
         )}
         {/* Wave 2 дизайнера 04.12.2026 (Auth): домен IMBC рядом с «© 2026 IMBC» — текстом, без внешней ссылки: на страницах
