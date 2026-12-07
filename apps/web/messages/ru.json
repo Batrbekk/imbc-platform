@@ -5490,6 +5490,7 @@
       "groupValue": "Группа {group}",
       "type": "Тип товара",
       "certificate": "Сертификат",
+      "stKzCertificate": "СТ-KZ",
       "certificateAll": "Все",
       "survey": "Обследование",
       "surveyAny": "Любое",

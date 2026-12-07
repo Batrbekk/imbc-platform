@@ -921,4 +921,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
    expect(projected).toMatchObject({photoDetails:expected});
  });
 
+ it('OPR-04: ST-KZ matches the historical Other / CT-KZ certificate with a valid date on the same evidence',async()=>{
+   const producer=await seedSubmissionProfile(pool);
+   await pool.query("update certificate set custom_type_name='CT-KZ', expires_on='2035-01-01' where id=$1",[producer.rows.certificate!.id]);
+   await w.verify(producer);await w.green(producer);
+   for(const [scope,actor] of [['visible',actors.operator],['all',actors.expert]] as const){
+     expect(ids(await catalog.search(filter({cert:'ST-KZ',certValidUntil:'2035-01-01'}),scope,actor))).toContain(producer.profile);
+     expect(ids(await catalog.search(filter({cert:'СТ-KZ',certValidUntil:'2035-01-02'}),scope,actor))).not.toContain(producer.profile);
+   }
+ });
+
 });

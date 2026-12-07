@@ -158,6 +158,22 @@ describe("размер страницы (OPR-06)", () => {
   });
 });
 
+it("offers one ST-KZ certificate filter alongside dictionary entries, even for a legacy spelling", async () => {
+  const api = stub(OPERATOR, publicPage(), {
+    "GET /api/v1/dictionaries/certificate_type/choices": { body: {
+      items: ["Other", "CT-KZ", "API"].map((code, i) => ({ id: "00000000-0000-4000-8000-00000000000" + i, code, name: code, parentCode: null })),
+      total: 3, page: 1, pageSize: 100,
+    } },
+  } as never);
+  const {user} = renderRoute("/catalog", {locale:"ru"});
+  await rowOf(ITEM.nameRu);
+  await user.click(document.querySelector<HTMLButtonElement>("#catalogue-cert-select")!);
+  expect(screen.queryByRole("option", {name:"CT-KZ"})).toBeNull();
+  expect(screen.getByRole("option", {name:"Other"})).toBeTruthy();
+  await user.click(screen.getByRole("option", {name:"СТ-KZ"}));
+  await waitFor(() => expect(searches(api).at(-1)).toContain("cert=ST-KZ"));
+});
+
 describe("ячейки по прототипу (OPR-06)", () => {
   it("desktop cards reuse the result page, keep the view in the address and open the profile without reading files", async () => {
     const api = stub(OPERATOR);

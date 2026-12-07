@@ -5490,6 +5490,7 @@
       "groupValue": "Group {group}",
       "type": "Commodity type",
       "certificate": "Certificate",
+      "stKzCertificate": "ST-KZ",
       "certificateAll": "All",
       "survey": "Inspection",
       "surveyAny": "Any",

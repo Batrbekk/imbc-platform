@@ -50,6 +50,10 @@ export const CATALOG_PRIVATE_WORK = ['cooperation', 'visits', 'notes'] as const;
  * Значение фильтра, а не код справочника: отбирает видимые профили без региона площадки (OPR-02, OPR-04).
  */
 export const CATALOG_REGION_UNSPECIFIED = 'none';
+/** OPR-04: one catalogue filter; older entries used Latin CT or Cyrillic СТ under Other. */
+export const ST_KZ_CERTIFICATE = 'ST-KZ';
+export const ST_KZ_CODES: readonly string[] = [ST_KZ_CERTIFICATE, 'CT-KZ', 'СТ-KZ', 'СТ-КЗ'];
+export const isStKzCertificate = (code: string) => ST_KZ_CODES.includes(code.trim().toUpperCase());
 /**
  * OP-02 (решение владельца 06.12.2026, сортировка как в прототипе `catalogueSortFields`): «Рекомендуемые» и шесть
  * столбцов таблицы. `verified_at` — прежнее значение старых ссылок и сохранённых подписок (NFR-06), в интерфейсе его нет.
