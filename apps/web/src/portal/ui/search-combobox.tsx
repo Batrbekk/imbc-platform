@@ -29,6 +29,7 @@ export function SearchCombobox<T>({
   itemDescription,
   itemDisabled,
   placeholder,
+  label,
   initiallyOpen = false,
   empty,
   disabled,
@@ -47,6 +48,8 @@ export function SearchCombobox<T>({
   /** Вариант виден, но недоступен для выбора (вторая строка объясняет почему). */
   itemDisabled?: (item: T) => boolean;
   placeholder: string;
+  /** An initially open Base UI popup may hide the external label while the input still has focus. */
+  label?: string;
   initiallyOpen?: boolean;
   /** Текст пустой выдачи; по умолчанию общее «Ничего не найдено» (SYS-02). `null` — без текста. */
   empty?: ReactNode;
@@ -72,6 +75,7 @@ export function SearchCombobox<T>({
       <ComboboxInput
         id={id}
         autoFocus={initiallyOpen}
+        aria-label={label}
         placeholder={placeholder}
         disabled={disabled}
         aria-invalid={invalid || undefined}
