@@ -170,10 +170,10 @@ export function PortalReferences() {
                   ),
                 },
                 ...(grouped ? [{ id: "group", header: t("group"), cell: (e: DictionaryEntry) => <GroupBadge entry={e} /> }] : []),
-                ...(mandatory ? [{ id: "mandatory", header: t("mandatory"), cell: (e: DictionaryEntry) => <MandatoryCell entry={e} {...row} /> }] : []),
+                ...(mandatory ? [{ id: "mandatory", header: t("mandatory"), cell: (e: DictionaryEntry) => <MandatoryCell entry={e} accessibleName={entryName(e)} {...row} /> }] : []),
                 { id: "status", header: p("status"), cell: state },
               ]}
-              rowActions={canManage ? (e) => <EntryActions entry={e} {...row} /> : undefined}
+              rowActions={canManage ? (e) => <EntryActions entry={e} accessibleName={entryName(e)} {...row} /> : undefined}
               footer={
                 data.total > data.pageSize ? (
                   <Pagination scope="adminDir" page={data.page} pageSize={data.pageSize} total={data.total} onPage={(page) => void setParams({ page: page === 1 ? null : page })} />

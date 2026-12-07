@@ -100,8 +100,8 @@ export function AccountActions({
   // «Сменить роль» (AUTH-06) в прототипе нет — пункт оставлен после почты.
   const items: RowMenuItem[] = [
     ...(offered.resend ? [{ id: "admin-user-resend", label: t("resendInvitation"), icon: "envelope-simple", onSelect: () => immediate(resend) }] : []),
-    ...(offered.changeEmail ? [{ id: "admin-user-email", label: t("changeEmail"), icon: "pencil-simple", onSelect: () => setDialog("email") }] : []),
-    ...(offered.changeRole ? [{ id: "admin-user-role", label: t("changeRole"), icon: "user-switch", onSelect: () => setDialog("role") }] : []),
+    ...(offered.changeEmail ? [{ id: "admin-user-email", label: t("editLoginEmail"), icon: "pencil-simple", onSelect: () => setDialog("email") }] : []),
+    ...(offered.changeRole ? [{ id: "admin-user-role", label: t("editUser"), icon: "pencil-simple", onSelect: () => setDialog("role") }] : []),
     ...(offered.passwordReset
       ? [{ id: "admin-user-reset", label: t("sendPasswordReset"), icon: "key", onSelect: () => immediate(passwordReset) }]
       : []),

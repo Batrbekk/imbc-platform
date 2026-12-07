@@ -129,8 +129,20 @@ function OrganizationRecord({
     retry: false,
     queryFn: async ({ signal }) => organizationDetailSchema.parse(await api<unknown>(uri, { signal })),
   });
-  if (editing && detail.isSuccess && detail.data.canEdit)
-    return <OrganizationEditor current={detail.data} close={close} invite={invite} reload={() => void detail.refetch()} />;
+  if (editing) {
+    if (detail.isSuccess && detail.data.canEdit)
+      return <OrganizationEditor current={detail.data} close={close} invite={invite} reload={() => void detail.refetch()} />;
+    // Row → Edit opens the editor immediately, including while its record and field permissions are loading.
+    // No inputs or Save until the complete version used by PUT's optimistic concurrency check is available.
+    return (
+      <Panel open kind="admin-organization-edit" icon="buildings" title={o("editTitle")} onClose={close}
+        footer={<Button label={o("cancel")} onClick={close} />}>
+        {detail.isPending ? <p role="status">{t("loading")}</p> :
+          detail.isError ? <div role="alert">{t("unavailable")} <Button label={t("retry")} onClick={() => void detail.refetch()} /></div> :
+          <p role="status">{t("editUnavailable")}</p>}
+      </Panel>
+    );
+  }
   const d = detail.data;
   return (
     <Panel open kind="admin-organization" icon="buildings" title={d?.name ?? org.name} onClose={close} footer={<Button label={t("close")} onClick={close} />}>
@@ -239,7 +251,7 @@ function OrganizationEditor({
   return (
     <Panel
       open
-      kind="admin-organization-form"
+      kind={creating ? "admin-organization-form" : "admin-organization-edit"}
       icon="buildings"
       title={o(creating ? "add" : "editTitle")}
       dirty={dirty}
