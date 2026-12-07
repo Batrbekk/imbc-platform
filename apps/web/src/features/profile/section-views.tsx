@@ -1,3 +1,4 @@
+import { useAnnualCapacityLabel } from "./annual-capacity";
 /**
  * MFR-02, режим просмотра разделов профиля (PP:267 `scalarForm`, ветка `!editable()`; PP:391 `rowList`;
  * PP:458 `general`, PP:508 `staffBody`, PP:515 `certs`, PP:528 `docs`, PP:538 `productBody`, PP:545 `production`).
@@ -695,10 +696,13 @@ export function ProductsView({ data }: { data: ProductsRead }) {
     const site = (data.relatedChoices?.sites ?? []).find((item) => item.identityId === line.productionSiteIdentityId);
     return site ? [site.city, site.address].filter(Boolean).join(", ") || null : null;
   };
+  const annual = useAnnualCapacityLabel();
   const capacity = (line: Line) => {
     const unit = data.selectedReferences.units.find((item) => item.id === line.capacityUnitId);
-    if (line.capacityQuantity && unit)
-      return `${format.decimal(line.capacityQuantity)} ${entryDisplayName(unit.names, locale, unit.code)}`;
+    if (line.capacityQuantity && unit) {
+      const text = entryDisplayName(unit.names, locale, unit.code);
+      return `${format.decimal(line.capacityQuantity)} ${line.source === "manual" ? annual(unit.code, text) : text}`;
+    }
     return line.capacityText || (line.capacityQuantity ? format.decimal(line.capacityQuantity) : null);
   };
   // Коды с названием из справочника, как в форме: «0000000001 — Задвижки» (MAN-23).

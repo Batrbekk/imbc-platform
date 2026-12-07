@@ -3520,6 +3520,11 @@
     "page": "Page {page} of {pages} · {total} values"
   },
   "profileProducts": {
+    "annualPieces": "pcs/year",
+    "annualTonnes": "t/year",
+    "annualMetres": "m/year",
+    "annualSets": "sets/year",
+    "annualLitres": "L/year",
     "link": "Link",
     "externalRows": "From e-Ondiris",
     "manualRows": "Manual",
