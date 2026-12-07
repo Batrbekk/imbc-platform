@@ -5856,6 +5856,17 @@
     "bodyHint": "Describe the information you need",
     "optionalCompany": "Related manufacturer (optional)",
     "section": "Profile section",
+    "cards": {
+      "main_information": "General Information",
+      "category": "Category and Verification",
+      "about": "About the Company",
+      "legal": "Legal Information",
+      "eondiris": "e-Ondiris Details",
+      "products": "Products",
+      "documents": "Documents",
+      "contacts": "Contacts",
+      "production": "Production and Gallery"
+    },
     "selectSection": "Choose a section",
     "privacy": "Hide the sender from the manufacturer",
     "privacyHint": "The manufacturer will not see your name or organization. IMBC can see the sender. Text and attachments are not anonymized automatically.",
