@@ -2,7 +2,8 @@
 CREATE TABLE e_ondiris_record (
   id uuid PRIMARY KEY DEFAULT uuidv7(),
   bin text NOT NULL CONSTRAINT e_ondiris_record_bin_ck CHECK (bin ~ '^[0-9]{12}$'),
-  registration_number text NOT NULL CONSTRAINT e_ondiris_record_registration_ck CHECK (registration_number ~ '^[0-9]+$'),
+  -- 0132: registry entry numbers carry letters and `-./№` (owner rule 07.12.2026).
+  registration_number text NOT NULL CONSTRAINT e_ondiris_record_registration_ck CHECK (registration_number ~ '^[-A-Za-z0-9Ѐ-ӿ./№ ]+$'),
   legal_name text, place_name text, production_address text, website text, phone text, email text,
   product_name text, production_capacity text,
   tn_ved_code text CONSTRAINT e_ondiris_record_tn_ved_ck CHECK (tn_ved_code IS NULL OR tn_ved_code ~ '^[0-9]{10}$'),

@@ -38,7 +38,7 @@ export const eOndirisRecord = pgTable(
       .where(sql`${t.isCurrent}`),
     index('e_ondiris_record_bin_idx').on(t.bin),
     check('e_ondiris_record_bin_ck', sql`${t.bin} ~ '^[0-9]{12}$'`),
-    check('e_ondiris_record_registration_ck', sql`${t.registrationNumber} ~ '^[0-9]+$'`),
+    check('e_ondiris_record_registration_ck', sql`${t.registrationNumber} ~ '^[-A-Za-z0-9\\u0400-\\u04FF./№ ]+$'`),
     check('e_ondiris_record_tn_ved_ck', sql`${t.tnVedCode} IS NULL OR ${t.tnVedCode} ~ '^[0-9]{10}$'`),
     check(
       'e_ondiris_record_dvc_ck',

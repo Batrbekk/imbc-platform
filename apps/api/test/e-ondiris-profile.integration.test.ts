@@ -57,7 +57,11 @@ describe.skipIf(!url)('Stage 4a actual profile graph, handlers and source COW', 
   };
   beforeAll(async () => {
     const target = new URL(url!);
-    if (target.hostname !== '127.0.0.1' || target.port !== String(nativeContext().port) || target.pathname !== '/imbc_eondiris_test')
+    if (
+      target.hostname !== '127.0.0.1' ||
+      target.port !== String(nativeContext().port) ||
+      target.pathname !== '/imbc_eondiris_test'
+    )
       throw new Error('Isolated source test database required');
     pool = new pg.Pool({ connectionString: url, max: 8 });
     await resetDatabase(pool);
@@ -251,6 +255,87 @@ describe.skipIf(!url)('Stage 4a actual profile graph, handlers and source COW', 
     expect(after).toHaveLength(91);
     expect(new Set(after.map((line) => line.identityId))).toEqual(new Set(lines.map((line) => line.identityId)));
     expect(after.filter((line) => line.capacityText === 'Changed capacity')).toHaveLength(1);
+  });
+  it('owner decision 06.12.2026: a row skipped, conflicting or missing its TN VED today keeps its current registry line', async () => {
+    const product = (registration: string, name: string, over: Record<string, unknown> = {}) => ({
+      ...fixture.rows[0]!,
+      bin_iin: bin,
+      registration_number: registration,
+      product_name: name,
+      production_address: 'Synthetic skip site',
+      ...over,
+    });
+    // 0132: a registration number with letters and `-./№` is stored and bound to a site (owner rule 07.12.2026).
+    const day1 = [
+      product('5000', 'Synthetic kept A'),
+      product('ҚР-05/№7', 'Synthetic kept B'),
+      product('5002', 'Synthetic kept C'),
+    ];
+    const first = validateEOndirisCapture(day1, { ...fixture.metadata, bin });
+    if (first.kind !== 'received') throw new Error('Invalid fixture');
+    expect(await source.ingest(first.capture, undefined, requestEOndirisProfileRefresh)).toMatchObject({
+      kind: 'accepted',
+      inserted: 3,
+    });
+    expect(await refresh.applyBin(bin)).toMatchObject({ kind: 'applied' });
+    const lines = (await readProducts()).lines.filter((line) => line.source === 'e_ondiris');
+    expect(lines.map((line) => line.unifiedRegisterRegistrationNumber).sort()).toEqual(['5000', '5002', 'ҚР-05/№7']);
+    const before = await source.current(bin);
+
+    const day2 = [
+      product('5000', 'Synthetic kept A', { tnved_code_10: '0101-00', production_capacity: 'Lost TN VED capacity' }),
+      product('', 'Synthetic kept B', { production_capacity: 'No registration number' }),
+      product('5002', 'Synthetic kept C', { production_capacity: 'Conflict one' }),
+      product('5002', 'Synthetic kept C', { production_capacity: 'Conflict two' }),
+      product('5003', 'Synthetic new D'),
+    ];
+    const second = validateEOndirisCapture(day2, {
+      ...fixture.metadata,
+      bin,
+      observedAt: '2026-11-15T10:30:00.000Z',
+    });
+    if (second.kind !== 'received') throw new Error('Invalid fixture');
+    expect(second.capture.skipped).toHaveLength(3);
+    expect(second.capture.cleared).toEqual([
+      { row: 0, field: 'tnved_code_10', code: 'identifier_format', shape: '9-9' },
+    ]);
+    const accepted = await source.ingest(second.capture, undefined, requestEOndirisProfileRefresh);
+    expect(accepted).toMatchObject({
+      kind: 'accepted',
+      inserted: 1,
+      held: 1,
+      changed: [{ registrationNumber: '5003' }],
+    });
+    const current = await source.current(bin);
+    expect(current).toHaveLength(4);
+    // The three records seen badly today are the same immutable versions as yesterday.
+    for (const old of before) expect(current.find((r) => r.id === old.id)).toEqual(old);
+    expect(await refresh.applyBin(bin)).toMatchObject({ kind: 'applied' });
+    const after = (await readProducts()).lines.filter((line) => line.source === 'e_ondiris');
+    expect(after).toHaveLength(4);
+    for (const line of lines)
+      expect(after.find((next) => next.identityId === line.identityId)).toMatchObject({
+        unifiedRegisterRegistrationNumber: line.unifiedRegisterRegistrationNumber,
+        tnVedCode: line.tnVedCode,
+        capacityText: line.capacityText,
+      });
+    const audit = (
+      await pool.query<{ diff: Record<string, unknown> }>(
+        "SELECT diff FROM audit_entries WHERE action='e_ondiris.scope.accepted' AND object_id=$1 ORDER BY id DESC LIMIT 1",
+        [bin],
+      )
+    ).rows[0]!.diff;
+    expect(audit).toMatchObject({
+      skippedRows: 3,
+      skippedReasons: {
+        'registration_number/identifier_missing': 1,
+        'registration_number/conflicting_registration': 2,
+      },
+      clearedFields: 1,
+      clearedReasons: { 'tnved_code_10/identifier_format:9-9': 1 },
+      held: 1,
+    });
+    expect(JSON.stringify(audit)).not.toMatch(/0101-00|Conflict one|No registration number/);
   });
   it('a replay/no fact change creates no further COW revisions or source field audit', async () => {
     await ingest();
@@ -634,7 +719,10 @@ describe.skipIf(!url)('Stage 4a actual profile graph, handlers and source COW', 
     expect(
       (await db.select().from(eOndirisProfileRefresh).where(eq(eOndirisProfileRefresh.bin, bin)))[0]!.attemptCount,
     ).toBe(2);
-    await db.update(s.fileVersion).set({ storageVerifiedAt: sql`now()` }).where(eq(s.fileVersion.id, pendingFile!.id));
+    await db
+      .update(s.fileVersion)
+      .set({ storageVerifiedAt: sql`now()` })
+      .where(eq(s.fileVersion.id, pendingFile!.id));
     await pool.query("UPDATE e_ondiris_profile_refresh SET last_attempt_at=now()-interval '1 minute' WHERE bin=$1", [
       bin,
     ]);
