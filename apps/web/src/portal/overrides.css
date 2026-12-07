@@ -561,9 +561,9 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 .pub-publish-actions > label { display: inline-flex; align-items: center; gap: 8px; max-width: 420px; font-size: 13px; color: var(--foreground); }
 .pub-settings { margin-top: 4px; }
 
-/* P2-15 (QA 02.12.2026): короткие формы администратора «Добавить организацию» и «Выдать ключ» — 520 px из 480–560
+/* P2-15 (QA 02.12.2026): короткая форма администратора «Добавить организацию» — 520 px из 480–560
    (правило коротких форм прототипа), а не общие 640 px окна просмотра. */
-.final-dialog:is([data-panel-kind="admin-organization-form"], [data-panel-kind="admin-key-issue"]) { max-width: 520px; }
+.final-dialog[data-panel-kind="admin-organization-form"] { max-width: 520px; }
 /* B-32 (SYS-06): простое окно (`Panel simple`: одно-два поля или подтверждение) — та же ширина 520 px из 480–560,
    одна колонка и единый подвал «Отмена» слева, первичное действие справа. */
 .final-dialog.final-dialog-simple { max-width: 520px; }

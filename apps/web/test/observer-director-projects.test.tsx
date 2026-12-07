@@ -229,7 +229,7 @@ describe("Phase B localization projects", () => {
     await user.click(within(table).getByText(name));
     const drawer = await screen.findByRole("dialog", { name: publicCompany });
     expect(await within(drawer).findByText("Private fixture note")).toBeTruthy();
-    expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
+    expect(within(drawer).queryByRole("button", { name: en.lpsProjects.form.edit })).toBeNull();
   });
   // ADM-03, LPS-03: the prototype's Catalogue has its own «Localization» tab; the former address opens it.
   it("the former “Catalogue → Localization” address opens the catalogue's Localization tab with the register", async () => {
@@ -257,7 +257,7 @@ describe("Phase B localization projects", () => {
     const dialog = screen.getByRole("dialog", { name: en.lpsProjects.form.add });
     const status = await within(dialog).findByRole("radio", { name: /Planning/ });
     await user.click(status);
-    const scope = within(dialog).getByRole("textbox", { name: en.lps.scopeRequired });
+    const scope = within(dialog).getByRole("textbox", { name: en.lpsProjects.form.scope });
     await user.type(scope, "Unsaved scope");
     pause = true;
     let refetch: Promise<void> | undefined;
@@ -337,26 +337,35 @@ describe("Phase B localization projects", () => {
     await user.click(await screen.findByRole("button", { name: en.lpsProjects.addProject }));
     let form = screen.getByRole("dialog");
     await waitFor(() =>
-      expect(within(form).getByRole("combobox", { name: en.lps.companyRequired }).hasAttribute("disabled")).toBe(false),
+      expect(within(form).getByRole("combobox", { name: en.lpsProjects.form.company }).hasAttribute("disabled")).toBe(false),
     );
-    await user.click(within(form).getByRole("combobox", { name: en.lps.companyRequired }));
+    await user.click(within(form).getByRole("combobox", { name: en.lpsProjects.form.company }));
     await user.click(await screen.findByRole("option", { name: new RegExp(LPS_COMPANY.name) }));
     await user.click(await within(form).findByRole("radio", { name: /Planning/ }));
-    await user.type(within(form).getByRole("textbox", { name: en.lps.scopeRequired }), description);
+    await user.type(within(form).getByRole("textbox", { name: en.lpsProjects.form.scope }), description);
     await user.click(within(form).getByRole("button", { name: en.lps.save }));
-    await user.click(
-      await screen.findByRole("button", { name: en.lpsOperator.openDetails.replace("{company}", LPS_COMPANY.name) }),
-    );
-    let drawer = await screen.findByRole("dialog", { name: LPS_COMPANY.name });
-    await user.click(await within(drawer).findByRole("button", { name: en.lps.edit }));
-    form = screen.getByRole("dialog");
-    const scope = within(form).getByRole("textbox", { name: en.lps.scopeRequired });
+    const menuLabel=en.portal.ui.rowActions.forRow.replace("{name}",LPS_COMPANY.name);
+    await user.click(await screen.findByRole("button",{name:menuLabel}));
+    await user.click(await screen.findByRole("menuitem",{name:en.lpsProjects.form.edit}));
+    form=await screen.findByRole("dialog",{name:en.lpsProjects.form.edit});
+    await user.keyboard("{Escape}");
+    await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(await screen.findByRole("button",{name:menuLabel}));
+    await user.click(await screen.findByRole("menuitem",{name:en.lpsProjects.form.edit}));
+    form=await screen.findByRole("dialog",{name:en.lpsProjects.form.edit});
+    const scope = within(form).getByRole("textbox", { name: en.lpsProjects.form.scope });
     await user.clear(scope);
     await user.type(scope, desired);
     await user.click(within(form).getByRole("button", { name: en.lps.save }));
-    await user.click(await screen.findByText(desired));
-    drawer = await screen.findByRole("dialog", { name: LPS_COMPANY.name });
-    await user.click(await within(drawer).findByRole("button", { name: en.lps.delete }));
+    await screen.findByText(desired);
+    await user.click(await screen.findByRole("button",{name:menuLabel}));
+    await user.click(await screen.findByRole("menuitem",{name:en.lpsProjects.form.deleteTitle}));
+    await screen.findByRole("alertdialog",{name:en.lpsProjects.form.deleteTitle});
+    await user.keyboard("{Escape}");
+    await waitFor(()=>expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(await screen.findByRole("button",{name:menuLabel}));
+    await user.click(await screen.findByRole("menuitem",{name:en.lpsProjects.form.deleteTitle}));
     await user.click(
       within(await screen.findByRole("alertdialog", { name: en.lpsProjects.form.deleteTitle })).getByRole("button", {
         name: en.lps.delete,

@@ -6,7 +6,8 @@ import {
   lpsCompanyQuerySchema,
   lpsCompanyWriteSchema,
   lpsDashboardSchema,
-  lpsEntryWriteSchema,
+  lpsEntrySubmissionSchema,
+  type LpsEntrySubmission,
   lpsEvidenceQuerySchema,
   lpsFiltersSchema,
   lpsListSchema,
@@ -412,9 +413,20 @@ export class LpsService {
       );
     });
   }
+  // LPS-03: an outside company and its project are one save. A rejected project rolls back the company and both audit events.
+  private async resolveEntryCompany(tx: Database, context: Context, submission: LpsEntrySubmission): Promise<LpsEntryWrite> {
+    if ('companyId' in submission) return submission;
+    const { outsideCompanyName, ...entry } = submission;
+    const inserted = await tx.execute<{id:string}>(sql`insert into lps_company(name,created_by,updated_by)
+      values(${outsideCompanyName},${context.actor.id},${context.actor.id}) returning id`);
+    const companyId=inserted.rows[0]!.id;
+    await this.record(tx, context, 'lps_company', companyId, null, await this.company(tx, companyId), 'create');
+    return {...entry, companyId};
+  }
   createEntry(context: Context, raw: unknown) {
-    const input = lpsEntryWriteSchema.parse(raw);
+    const submission = lpsEntrySubmissionSchema.parse(raw);
     return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entries, async (tx, policy) => {
+      const input = await this.resolveEntryCompany(tx, context, submission);
       await tx.execute(sql`select id from lps_company where id=${input.companyId} for update`);
       await this.company(tx, input.companyId);
       let sourceTypeId = input.sourceTypeId;
@@ -440,8 +452,9 @@ export class LpsService {
   }
   updateEntry(context: Context, rawId: unknown, raw: unknown) {
     const id = lpsUuidSchema.parse(rawId),
-      input = lpsEntryWriteSchema.parse(raw);
+      submission = lpsEntrySubmissionSchema.parse(raw);
     return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entry, async (tx, policy) => {
+      const input = await this.resolveEntryCompany(tx, context, submission);
       // Advisory serialization makes the initial company-ID lookup stable; parent locks precede entry locks.
       const old = await tx.execute<{ companyId: string }>(
         sql`select lps_company_id "companyId" from lps_entry where id=${id} and deleted_at is null`,

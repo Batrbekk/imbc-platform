@@ -201,6 +201,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS class G real PostgreSQL and
     },
     ip: null,
   });
+  it('saves an outside company atomically with its project (LPS-03)',async()=>{
+    const outsideCompanyName='Atomic project fixture', scopeDescription='Fixture outside project';
+    const count=async()=>(await pool.query('select count(*)::int as n from lps_company where name=$1',[outsideCompanyName])).rows[0].n;
+    const bad=await http.send('POST',ROOT+'/entries','administrator',{outsideCompanyName,scopeDescription,statusId:references.KZ});
+    expect(bad.status).toBe(400);
+    expect(await count()).toBe(0);
+    const saved=lpsEntryReadSchema.parse(await json(await http.send('POST',ROOT+'/entries','administrator',
+      {outsideCompanyName,scopeDescription,statusId:references.planning})));
+    expect(saved.company.name).toBe(outsideCompanyName);
+    expect(await count()).toBe(1);
+    expect((await http.send('DELETE',ROOT+'/entries/'+saved.id,'administrator')).status).toBe(204);
+    expect((await http.send('DELETE',ROOT+'/companies/'+saved.company.id,'administrator')).status).toBe(204);
+  });
   const appSql = async <T>(work: (client: pg.PoolClient) => Promise<T>) => {
     await pool.query(
       "DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='lps_review_app') THEN CREATE ROLE lps_review_app; END IF; END $$",

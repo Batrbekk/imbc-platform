@@ -244,7 +244,7 @@ describe("кабинет администратора: действия (ADM-01,
 
     // Своя строка — ни блокировки, ни смены роли; других действий у активного администратора нет.
     expect(screen.queryByRole("button", { name: fill(en.portal.ui.rowActions.forRow, { name: "admin@imbc.local" }) })).toBeNull();
-    expect(await openMenu(user, en, "expert@imbc.local")).toEqual([t.resendInvitation, t.changeRole, t.block]);
+    expect(await openMenu(user, en, "expert@imbc.local")).toEqual([t.resendInvitation, t.editUser, t.block]);
     await closeMenu(user);
     expect(await openMenu(user, en, "operator@operator.local")).toEqual([t.unblock]);
     await closeMenu(user);
@@ -252,7 +252,7 @@ describe("кабинет администратора: действия (ADM-01,
     expect(await openMenu(user, en, "observer@observer.local")).toEqual([t.block]);
     await closeMenu(user);
     // Активный: ссылка сброса пароля (решение владельца 30.11.2026); у приглашённого, заблокированного и неактивного её нет.
-    expect(await openMenu(user, en, "maker@maker.local")).toEqual([t.changeEmail, t.sendPasswordReset, t.block]);
+    expect(await openMenu(user, en, "maker@maker.local")).toEqual([t.editLoginEmail, t.sendPasswordReset, t.block]);
     await closeMenu(user);
 
     // Повтор приглашения — сразу, без подтверждения.
@@ -328,7 +328,7 @@ describe("кабинет администратора: действия (ADM-01,
     await screen.findByText("Оператор (демо)");
 
     await openMenu(user, ru, "expert@imbc.local");
-    await user.click(screen.getByRole("menuitem", { name: t.changeRole }));
+    await user.click(screen.getByRole("menuitem", { name: t.editUser }));
     let dialog = within(
       await screen.findByRole("dialog", { name: fill(t.changeRoleTitle, { email: "expert@imbc.local" }) }),
     );
@@ -342,7 +342,7 @@ describe("кабинет администратора: действия (ADM-01,
     expect(sent(api, "PUT", rolePath)).toEqual([{ role: "director" }]);
 
     await openMenu(user, ru, "maker@maker.local");
-    await user.click(screen.getByRole("menuitem", { name: t.changeEmail }));
+    await user.click(screen.getByRole("menuitem", { name: t.editLoginEmail }));
     dialog = within(
       await screen.findByRole("dialog", { name: fill(t.changeEmailTitle, { email: "maker@maker.local" }) }),
     );
@@ -385,7 +385,7 @@ describe("кабинет администратора: действия (ADM-01,
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
     await openMenu(user, ru, "maker@maker.local");
-    await user.click(screen.getByRole("menuitem", { name: t.changeEmail }));
+    await user.click(screen.getByRole("menuitem", { name: t.editLoginEmail }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.type(dialog.getByLabelText(t.newEmail), "maker2@maker.local");
     await user.click(dialog.getByRole("button", { name: t.save }));
@@ -404,7 +404,7 @@ describe("кабинет администратора: действия (ADM-01,
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
     await openMenu(user, ru, "expert@imbc.local");
-    await user.click(screen.getByRole("menuitem", { name: t.changeRole }));
+    await user.click(screen.getByRole("menuitem", { name: t.editUser }));
     const role = within(await screen.findByRole("dialog"));
     await choose(user, t.role, ru.roles.director);
     await user.click(role.getByRole("button", { name: t.save }));
@@ -486,8 +486,8 @@ describe("кабинет администратора: действия (ADM-01,
     // Роль и организация — выбор портала (`Choice`): кнопки с подписью поля.
     expect(within(dialog).getByRole("button", { name: ru.adminAccounts.role })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: ru.adminAccounts.organization })).toBeTruthy();
-    expect(within(dialog).getByLabelText(ru.adminAccounts.email)).toBeTruthy();
-    expect(within(dialog).getByLabelText(ru.adminAccounts.name)).toBeTruthy();
+    expect(within(dialog).getByLabelText(ru.portal.auth.loginEmail)).toBeTruthy();
+    expect(within(dialog).getByLabelText(ru.portal.auth.fullName)).toBeTruthy();
   });
 
   it("меню и диалоги доступны с клавиатуры (Enter, Escape, возврат фокуса)", async () => {
@@ -521,7 +521,7 @@ describe("кабинет администратора: действия (ADM-01,
     // Подтверждение блокировки с клавиатуры: Escape закрывает без запроса, фокус — на кнопке меню.
     await user.keyboard("{Enter}");
     await screen.findByRole("menu");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe(t.changeEmail));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(t.editLoginEmail));
     await user.keyboard("{ArrowDown}");
     await waitFor(() => expect(document.activeElement?.textContent).toBe(t.sendPasswordReset));
     await user.keyboard("{ArrowDown}");
@@ -537,7 +537,7 @@ describe("кабинет администратора: действия (ADM-01,
     // Смена почты: Enter в поле отправляет форму; после успеха фокус снова на кнопке меню.
     await user.keyboard("{Enter}");
     await screen.findByRole("menu");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe(t.changeEmail));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(t.editLoginEmail));
     await user.keyboard("{Enter}");
     const email = within(await screen.findByRole("dialog"));
     await waitFor(() => expect(document.activeElement).toBe(email.getByLabelText(t.newEmail)));
@@ -559,7 +559,7 @@ describe("кабинет администратора: действия (ADM-01,
       await screen.findByText("Оператор (демо)");
 
       expect(screen.getByRole("button", { name: t.inviteUser }), locale).toBeTruthy();
-      expect(await openMenu(user, m, "expert@imbc.local"), locale).toEqual([t.resendInvitation, t.changeRole, t.block]);
+      expect(await openMenu(user, m, "expert@imbc.local"), locale).toEqual([t.resendInvitation, t.editUser, t.block]);
       await user.click(screen.getByRole("menuitem", { name: t.block }));
       const confirm = within(await screen.findByRole("alertdialog"));
       expect(confirm.getByRole("heading", { name: t.block }), locale).toBeTruthy();
@@ -628,7 +628,7 @@ describe("кабинет администратора: разделы и сос�
       const { user } = renderRoute("/admin/accounts", { locale: "ru" });
       await screen.findByText("Оператор (демо)");
       await openMenu(user, ru, "maker@maker.local");
-      await user.click(screen.getByRole("menuitem", { name: t.changeEmail }));
+      await user.click(screen.getByRole("menuitem", { name: t.editLoginEmail }));
       const dialog = within(await screen.findByRole("dialog"));
       expect(dialog.getByText(expected[state]), state).toBeTruthy();
       if (state === "inactive" || state === "blocked") {
@@ -651,7 +651,7 @@ describe("кабинет администратора: диалоги и стр�
     await screen.findByText("Оператор (демо)");
 
     await openMenu(user, en, "expert@imbc.local");
-    await user.click(screen.getByRole("menuitem", { name: t.changeRole }));
+    await user.click(screen.getByRole("menuitem", { name: t.editUser }));
     const dialog = within(await screen.findByRole("dialog"));
     const save = () => dialog.getByRole("button", { name: t.save }) as HTMLButtonElement;
     // Роль не менялась — сохранять нечего; вернули прежнюю — снова нечего.
@@ -680,7 +680,7 @@ describe("кабинет администратора: диалоги и стр�
     await screen.findByText("Оператор (демо)");
 
     await openMenu(user, en, "expert@imbc.local");
-    await user.click(screen.getByRole("menuitem", { name: t.changeRole }));
+    await user.click(screen.getByRole("menuitem", { name: t.editUser }));
     const dialog = within(await screen.findByRole("dialog"));
     await choose(user, t.role, en.roles.director);
     await user.click(dialog.getByRole("button", { name: t.save }));

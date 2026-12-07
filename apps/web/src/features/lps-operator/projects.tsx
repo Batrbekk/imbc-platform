@@ -243,8 +243,9 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
       const trigger=document.getElementById("project-open-"+row.id)??document.querySelector<HTMLElement>(`[data-card-key="lps:${row.id}"]`);
       if(trigger){trigger.focus({preventScroll:true});open(row.id,trigger);}
     }},
-    ...(row.manufacturerProfileId?[{id:"lps-open-profile",label:actionLabel("companyProfile"),icon:"buildings",onSelect:()=>void navigate("/companies/"+row.manufacturerProfileId)}]:[]),
-    ...(rowActions?.(row.id)??[])
+    // shared-views.js `project-menu`: the role's items (`projectMenuItems`) sit between the details and the company profile.
+    ...(rowActions?.(row.id)??[]),
+    ...(row.manufacturerProfileId?[{id:"lps-open-profile",label:actionLabel("companyProfile"),icon:"buildings",onSelect:()=>void navigate("/companies/"+row.manufacturerProfileId)}]:[])
   ]}/>;
   const sort=(column:string)=>change({sort:column,direction:query.sort===column&&query.direction==="asc"?"desc":"asc"});
   const field=(row:ProjectDisplay,column:typeof columns[number])=>{
