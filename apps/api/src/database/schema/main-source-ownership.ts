@@ -156,7 +156,10 @@ export const mainSiteSourceBinding = pgTable(
     tenantFk('main_site_source_binding_main_org_fk', t.mainInformationId, t.organizationId, mainInformation),
     tenantFk('main_site_source_binding_identity_org_fk', t.identityId, t.organizationId, productionSiteIdentity),
     uniqueIndex('main_site_source_binding_registration_uq').on(t.mainInformationId, t.registrationNumber),
-    check('main_site_source_binding_registration_ck', sql`${t.registrationNumber} ~ '^[0-9]+$'`),
+    check(
+      'main_site_source_binding_registration_ck',
+      sql`${t.registrationNumber} ~ '^[-A-Za-z0-9\\u0400-\\u04FF./№ ]+$'`,
+    ),
   ],
 );
 
