@@ -153,7 +153,7 @@ export class ProfileSectionsService {
     );
   }
 
-  async editorChoices(actor: AuthUser, rawKind: string, ip: string | null = null): Promise<unknown> {
+  async editorChoices(actor: AuthUser, rawKind: string, ip: string | null = null, includeProductChoices = false): Promise<unknown> {
     const kind = this.kind(rawKind);
     return this.run(actor, 'profile.edit', '/api/v1/profiles/own/sections/:kind/choices', ip, async (tx, graph) => {
       await this.prepareInitialSources(tx, graph);
@@ -164,7 +164,7 @@ export class ProfileSectionsService {
       if (!handler?.editorChoices || !handler.editorChoicesSchema || !section || !revision) throw sectionUnavailable();
       return parseResponse(
         handler.editorChoicesSchema,
-        await handler.editorChoices(tx, this.context(graph.profile, section, revision)),
+        await handler.editorChoices(tx, { ...this.context(graph.profile, section, revision), ...(includeProductChoices ? { includeProductChoices: true as const } : {}) }),
         'варианты для редактирования раздела',
       );
     });
