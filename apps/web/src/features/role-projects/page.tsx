@@ -290,7 +290,8 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
             : undefined
         }
         error={list.error ? err(list.error) : null}
-        overviewError={summaryFailure}
+        // Ошибка выдачи уже закрывает реестр своим блоком: второй блок ошибки сводки под ним не показывается.
+        overviewError={list.error ? null : summaryFailure}
         headerActions={
           editing ? (
             <div className="flex flex-wrap items-center gap-2">

@@ -410,7 +410,7 @@ function Card({
               <PublishPanel
                 client={client}
                 profile={profileId}
-                version={v.publication.sourceVersion}
+                company={companyName}
                 close={() => setPanel(null)}
                 saved={() => {
                   setPanel(null);

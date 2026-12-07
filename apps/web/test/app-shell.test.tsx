@@ -241,7 +241,8 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(await screen.findByRole("heading", { level: 1, name: kk.manufacturerPortal.overview })).toBeTruthy();
     const page = within(screen.getByRole("main"));
     // Ссылка с видом кнопки остаётся ссылкой, а не кнопкой Base UI.
-    expect(page.getByRole("link", { name: kk.manufacturerPortal.submitTitle }).getAttribute("href")).toBe("/profile#submission");
+    // MAN-41: «Отправить на проверку IMBC» opens its window on the Overview (prototype), not a link to /profile.
+    expect(page.getByRole("button", { name: kk.manufacturerPortal.submitTitle })).toBeTruthy();
     expect(document.title).toBe(`${kk.manufacturerPortal.overview} · ${kk.common.appName}`);
     // Меню производителя — профиль компании, без каталога и дашборда.
     expect(screen.getByRole("link", { name: kk.portal.shell.companyProfile }).getAttribute("href")).toBe("/profile");

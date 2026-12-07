@@ -22,6 +22,7 @@ import { Icon } from "@/portal/ui/icon";
 import { Field, inputClass } from "@/portal/ui/field";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Pagination } from "@/portal/ui/pagination";
+import { EmptyState } from "@/portal/ui/empty-state";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { PdfRows, PdfPanel } from "./edition-documents";
 import { fh, polling, useForecastRoutes, useHistory, type ForecastScope } from "./publication-session";
@@ -50,7 +51,8 @@ export function ForecastAdminHome({
     [why, write] = useState(""),
     [key, setKey] = useState(""),
     [pending, working] = useState(false),
-    [err, error] = useState("");
+    [err, error] = useState(""),
+    [pdfs, openPdfs] = useState<string | null>(null);
   const d = q.isError ? undefined : q.data,
     current = d?.current;
   const caption = (r: PortalForecastRelease) => r.title ?? t("unspecified", { date: fmt.date(r.at) });
@@ -116,16 +118,11 @@ export function ForecastAdminHome({
         }
         actions={
           <>
-            {current && <Button icon="files" label={t("byCommodity")} onClick={() => start(current)} />}{" "}
+            {current && <Button icon="files" label={t("byCommodity")} onClick={() => openPdfs(current.versionId)} />}{" "}
             {!small && <Button primary icon="plus" label={t("import")} onClick={openImport} />}
           </>
         }
       />
-      {current && (
-        <p className="pub-meta">
-          <strong>{caption(current)}</strong>
-        </p>
-      )}
       {children}
       <section className="imbc-card pub-section" aria-label={t("archive")}>
         <h2 className="section-title">{t("history")}</h2>
@@ -136,7 +133,7 @@ export function ForecastAdminHome({
         ) : !d ? (
           <p role="status">{t("load")}</p>
         ) : !d.items.some((r) => !r.current) ? (
-          <p role="status">{t("noHistory")}</p>
+          <EmptyState icon="clock-counter-clockwise" title={t("noHistory")} subtitle={t("historyHint")} />
         ) : small ? (
           <div className="pub-mobile-list" role="list">
             {d.items
@@ -180,20 +177,24 @@ export function ForecastAdminHome({
           <Pagination page={offset / 25 + 1} pageSize={25} total={d.total} onPage={(p) => at((p - 1) * 25)} />
         )}
       </section>
-      <details className="pub-section">
-        <summary>{t("stage")}</summary>
-        {registry}
-      </details>
+      {/* Подготовленные, но не опубликованные книги (черновики сервера); в прототипе черновик живёт только в окне. */}
+      {registry}
+      {pdfs && current && pdfs === current.versionId && (
+        <Panel open kind="forecast-documents" icon="files" title={t("byCommodity")} dirty={false} onClose={() => openPdfs(null)}>
+          <ForecastEditionDesk scope={scope} version={current.versionId} readOnly />
+        </Panel>
+      )}
       {active && view && !view.restore && (
         <Panel
           open
-          kind="forecast-documents"
-          icon="files"
+          kind="forecast-history"
+          icon="clock-counter-clockwise"
           title={caption(active)}
           dirty={false}
           onClose={() => show(null)}
         >
           <div className="pub-meta">
+            {active.author && <span translate="no">{active.author}</span>}
             <span>{fmt.date(active.at)}</span>
             <span>
               {t("items")}: {fmt.number(active.rowCount)}

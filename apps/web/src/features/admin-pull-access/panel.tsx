@@ -2,6 +2,7 @@ import {PortalKeyRegister} from './portal-key-register';
 import {useSmallScreen} from '@/portal/ui/use-small-screen';
 import {Button as PortalButton} from '@/portal/ui/button';
 import {Field as PortalField,inputClass} from '@/portal/ui/field';
+import {fieldInvalidProps} from '@/portal/ui/field-a11y';
 import {Panel} from '@/portal/ui/panel';
 import {Property} from '@/portal/ui/property';
 import {
@@ -76,6 +77,7 @@ function Workbench({scope,operators,portal,small,initialOrg}:{scope:Scope;operat
     selectId = useId();
   const [target, setTarget] = useState<string | null>(()=>portal?(operators.find(x=>x.id===initialOrg)?.id??operators[0]?.id??null):null);
   const [purpose,setPurpose]=useState("");
+  const [purposeError,setPurposeError]=useState(false);
   const [metadata, setMetadata] = useState<Metadata | null>(null);
   const [reload, setReload] = useState(0);
   const [readError, setReadError] = useState(false);
@@ -273,6 +275,10 @@ function Workbench({scope,operators,portal,small,initialOrg}:{scope:Scope;operat
     }
     return true;
   }
+  function submitIssue(action: Action) {
+    if (!purpose.trim()) { setPurposeError(true); document.getElementById("admin-key-purpose")?.focus(); return; }
+    void perform(action);
+  }
   async function perform(action: Action) {
     if (small || !orgId || !forTarget(orgId) || previousOperation.current || metadata?.target !== orgId) return;
     if(portal&&action.kind==="issue"&&!purpose.trim())return;
@@ -385,7 +391,7 @@ function Workbench({scope,operators,portal,small,initialOrg}:{scope:Scope;operat
     {portal?<PortalKeyRegister operators={operators} orgId={orgId} rows={rows} choose={v=>{setPurpose("");select(v);}} mobile={small} busy={busy||checking}
       error={!!retired||!!readError} retry={refresh} ambiguous={uncertain} notice={notice?t(notice):undefined}
       blocked={!!rows&&(rows.filter(currentKey).length>=2||!!(uncertain&&orgId&&unresolved(orgId,rows)))}
-      onIssue={()=>{setPurpose("");setConfirmation({kind:"issue"});}} onRevoke={r=>setConfirmation({kind:"revoke",row:r})}/>:
+      onIssue={()=>{setPurpose("");setPurposeError(false);setConfirmation({kind:"issue"});}} onRevoke={r=>setConfirmation({kind:"revoke",row:r})}/>:
     <Card className="min-w-0" size="sm">
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
@@ -440,25 +446,25 @@ function Workbench({scope,operators,portal,small,initialOrg}:{scope:Scope;operat
       {portal&&!small&&confirmation && operator && !retired && (confirmation.kind === "issue" ?
         <Panel open kind="admin-key-issue" icon="key" title={sys("issue")} onClose={() => setConfirmation(null)} footer={<>
           <PortalButton label={t("cancel")} onClick={() => setConfirmation(null)}/>
-          <PortalButton primary label={sys("issue")} disabled={!purpose.trim()} onClick={() => void perform(confirmation)}/></>}>
-          <form className="admin-form" noValidate onSubmit={e => { e.preventDefault(); if (purpose.trim()) void perform(confirmation); }}>
+          <PortalButton primary label={sys("issue")} onClick={() => submitIssue(confirmation)}/></>}>
+          {/* ADM-05, прототип `admin-key-issue`: «Выдать ключ» доступна сразу; пустое назначение — ошибка под полем. */}
+          <form className="admin-form" noValidate onSubmit={e => { e.preventDefault(); submitIssue(confirmation); }}>
             <Property label={accounts("organization")}>{operator.name}</Property>
-            <PortalField id="admin-key-purpose" label={sys("keyPurpose") + " *"}><input id="admin-key-purpose" className={inputClass} maxLength={160} required value={purpose} onChange={e=>setPurpose(e.target.value)}/></PortalField>
-            <p className="admin-secondary">{t("issueConfirmHint", { organization: operator.name })}</p>
+            <PortalField id="admin-key-purpose" label={sys("keyPurpose")} required error={purposeError ? sys("enterPurpose") : undefined}><input id="admin-key-purpose" className={inputClass} maxLength={160} {...fieldInvalidProps("admin-key-purpose", purposeError ? sys("enterPurpose") : undefined, true)} value={purpose} onChange={e=>{setPurpose(e.target.value);setPurposeError(false);}}/></PortalField>
           </form>
         </Panel> :
-        <Panel open alert icon="key" title={t("revokeConfirm")} onClose={() => setConfirmation(null)} footer={<>
+        <Panel open alert icon="key" title={sys("revokeTitle", { id: confirmation.row.keyPrefix })} onClose={() => setConfirmation(null)} footer={<>
           <PortalButton label={t("cancel")} onClick={() => setConfirmation(null)}/>
-          <PortalButton danger label={sys("revoke")} onClick={() => void perform(confirmation)}/></>}>
-          <p>{t("revokeConfirmHint", { organization: operator.name, prefix: confirmation.row.keyPrefix })}</p>
+          <PortalButton danger label={sys("revokeKey")} onClick={() => void perform(confirmation)}/></>}>
+          <p>{sys("revokeBody")}</p>
         </Panel>)}
-      {portal&&!small&&disclosed && <Panel open kind="api-secret" icon="key" title={t("secretTitle")} onClose={clearSecret} footer={<>
+      {portal&&!small&&disclosed && <Panel open kind="api-secret" icon="key" title={sys("keyCreated")} onClose={clearSecret} footer={<>
         <PortalButton label={t("dismissSecret")} onClick={clearSecret}/>
-        <PortalButton primary icon="copy" label={t("copy")} onClick={() => void copy(disclosed)}/></>}>
+        <PortalButton primary icon="copy" label={sys("copySecret")} onClick={() => void copy(disclosed)}/></>}>
         <div className="admin-form">
           {operator && <Property label={accounts("organization")}>{operator.name}</Property>}
           <code className="api-secret" translate="no">{disclosed.key}</code>
-          <p className="section-subtitle">{t("secretHint")}</p>
+          <p className="section-subtitle">{sys("secretWarning")}</p>
           {copyStatus && <p role="status">{t(copyStatus)}</p>}
         </div>
       </Panel>}
