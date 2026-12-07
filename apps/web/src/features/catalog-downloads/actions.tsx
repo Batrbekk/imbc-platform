@@ -61,7 +61,7 @@ function saveFile(response: Response, blob: Blob, kind: Kind, format: Format) {
   const header = response.headers.get("content-disposition") ?? "";
   const candidate = /^attachment\s*;\s*filename="([a-z0-9.-]+)"/i.exec(header)?.[1];
   const expected =
-    kind === "company" ? /^company-\d{12}\.pdf$/ : new RegExp(`^manufacturers-\\d{4}-\\d{2}-\\d{2}\\.${format}$`);
+    kind === "company" ? /^(?:IMBC-\d{12}-(?:kk|ru|en)|company-\d{12})\.pdf$/ : new RegExp(`^manufacturers-\\d{4}-\\d{2}-\\d{2}\\.${format}$`);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

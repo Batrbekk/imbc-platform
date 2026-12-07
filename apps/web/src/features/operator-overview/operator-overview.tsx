@@ -298,15 +298,22 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   for (const code of criteria.type) if (!typesByCode.has(code)) typesByCode.set(code, { code, label: code, group: null, count: 0 });
   const allTypes = [...typesByCode.values()];
   // Item 5: with a group chosen, the type filter offers that group's types (and keeps a chosen type to remove it).
+  const groupCounts = context.data && new Map(context.data.production.groups.map(({ group, count }) => [group, count]));
+  const typeCounts = context.data && new Map(context.data.production.types.map(({ code, count }) => [code, count]));
   const typeChoices = criteria.group.length ? allTypes.filter(({ code, group }) => (group && criteria.group.includes(group)) || criteria.type.includes(code)) : allTypes;
   const filters = (
     <div className="overview-filter-row">
       <div className="overview-filter-controls">
-        <Filter id="op01-region" label={t("region")} options={regions.map(({ code, label }) => ({ value: code, label }))}
+        {/* OPR-01, prototype `renderOp01*Options`: each choice shows its count of the visible projection read for this role,
+            with the other facets applied and its own facet left open (regions: `regional`; groups and types: `context`). */}
+        <Filter id="op01-region" label={t("region")} searchPlaceholder={t("findRegion")} selectAll
+          options={regions.map(({ code, label, count }) => ({ value: code, label, count: regional.data ? count : undefined }))}
           value={criteria.region} onChange={(values) => patch({ region: values.map(String) })} />
-        <Filter id="op01-group" label={t("group")} options={COMMODITY_GROUPS.map((value) => ({ value, label: `${t("groupName", { group: value })} · ${t(`groups.${value}`)}` }))}
+        <Filter id="op01-group" label={t("group")} searchable={false} selectAll
+          options={COMMODITY_GROUPS.map((value) => ({ value, label: t("groupName", { group: value }), hint: t(`groups.${value}`), color: GROUP_COLOR[value], count: groupCounts?.get(value) ?? (groupCounts ? 0 : undefined) }))}
           value={criteria.group} onChange={(values) => update((value) => withGroups(value, values.map(String).filter(isGroup)))} />
-        <Filter id="op01-type" label={t("type")} options={typeChoices.map(({ code, label }) => ({ value: code, label }))}
+        <Filter id="op01-type" label={t("type")} searchPlaceholder={t("findTypeOption")} selectAll
+          options={typeChoices.map(({ code, label }) => ({ value: code, label, count: typeCounts?.get(code) ?? (typeCounts ? 0 : undefined) }))}
           value={criteria.type} onChange={(values) => patch({ type: values.map(String) })} />
         {!!address && !mobile && <button id="op01-reset-btn" type="button" className="filter-reset filter-reset-static" onClick={() => set(EMPTY)}>
           <Icon name="x" className="text-[14px]" /><span>{t("reset")}</span>

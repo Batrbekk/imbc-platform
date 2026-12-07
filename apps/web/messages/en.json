@@ -5299,7 +5299,8 @@
         "delete": "Delete",
         "report": "Export details",
         "download": "Download"
-      }
+      },
+      "selectAll": "Select All"
     },
     "viewer": {
       "loading": "Opening file…",
@@ -5368,7 +5369,7 @@
       "share": "Registry share",
       "shareOf": "Out of {total} companies",
       "percent": "{value}%",
-      "regionsTitle": "Manufacturers by region",
+      "regionsTitle": "Manufacturers by Region",
       "regionUnspecified": "Region not specified: {count}",
       "regionsHint": "Select regions to compare",
       "map": "Map of Kazakhstan’s Manufacturers",
@@ -5470,7 +5471,9 @@
         "allNews": "All news",
         "newsEmpty": "No manufacturer updates yet",
         "loading": "Loading…"
-      }
+      },
+      "findRegion": "Search Regions",
+      "findTypeOption": "Search Commodity Types"
     },
     "catalogue": {
       "profileStatuses": {
@@ -5499,6 +5502,7 @@
       "groupValue": "Group {group}",
       "type": "Commodity type",
       "certificate": "Certificate",
+      "stKzCertificate": "СТ-KZ",
       "certificateAll": "All",
       "survey": "Inspection",
       "surveyAny": "Any",
@@ -5864,6 +5868,17 @@
     "bodyHint": "Describe the information you need",
     "optionalCompany": "Related manufacturer (optional)",
     "section": "Profile section",
+    "cards": {
+      "main_information": "General Information",
+      "category": "Category and Verification",
+      "about": "About the Company",
+      "legal": "Legal Information",
+      "eondiris": "e-Ondiris Details",
+      "products": "Products",
+      "documents": "Documents",
+      "contacts": "Contacts",
+      "production": "Production and Gallery"
+    },
     "selectSection": "Choose a section",
     "privacy": "Hide the sender from the manufacturer",
     "privacyHint": "The manufacturer will not see your name or organization. IMBC can see the sender. Text and attachments are not anonymized automatically.",
@@ -5936,13 +5951,13 @@
     "section": "Company activity",
     "audience": "Operators Only",
     "audiencePrivate": "Operators Only, Private",
-    "quickTitle": "Your organisation’s activity",
+    "quickTitle": "Your Organization's Activity",
     "yes": "Working together",
     "no": "Not working together",
     "unset": "Not marked",
     "visits": "Visits",
     "notes": "Notes",
-    "history": "View history",
+    "history": "View History",
     "you": "You",
     "edited": "edited {date}",
     "delete": "Delete entry",
