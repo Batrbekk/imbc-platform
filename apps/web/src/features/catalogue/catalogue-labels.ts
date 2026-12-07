@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "use-intl";
 
 import { type CatalogAuthority, currentAuthority, readCatalog } from "@/features/catalog-downloads/session-proof";
+import { withStKzChoice } from "./certificate-filter";
 import { withoutEditorHint } from "@/lib/reference-label";
 import type { FilterOption } from "@/portal/ui/filter-state";
 
@@ -69,7 +70,8 @@ export function useCatalogueLabels(authority: CatalogAuthority, role: Role, enab
 
   const regionEntries = regions.isError ? [] : (regions.data ?? []);
   const certificateEntries = certificates.isError ? [] : (certificates.data ?? []);
-  const unspecified = useTranslations("portal.catalogue")("regionUnspecified");
+  const t = useTranslations("portal.catalogue");
+  const unspecified = t("regionUnspecified");
   const nameOf = (entries: FilterOption[], code: string) =>
     code === CATALOG_REGION_UNSPECIFIED && entries === regionEntries ? unspecified : (entries.find((entry) => entry.value === code)?.label ?? code);
   // В строке выдачи — только подпись: без неё значение пустое, а не код (SYS-07). Варианты фильтра оставляют код, чтобы
@@ -85,6 +87,6 @@ export function useCatalogueLabels(authority: CatalogAuthority, role: Role, enab
     certificate: (code) => nameOf(certificateEntries, code),
     ready: !enabled || (!regions.isPending && !certificates.isPending),
     regionOptions: regionCodes.map((code) => ({ value: code, label: nameOf(regionEntries, code) })),
-    certificateOptions: certificateEntries,
+    certificateOptions: withStKzChoice(certificateEntries, t("stKzCertificate")),
   };
 }

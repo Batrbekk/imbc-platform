@@ -5490,6 +5490,7 @@
       "groupValue": "{group} тобы",
       "type": "Тауар түрі",
       "certificate": "Сертификат",
+      "stKzCertificate": "СТ-KZ",
       "certificateAll": "Барлығы",
       "survey": "Тексеру",
       "surveyAny": "Кез келген",

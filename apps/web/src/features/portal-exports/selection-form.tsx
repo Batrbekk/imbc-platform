@@ -17,6 +17,7 @@ import { UNSAFE_DataRouterContext } from "react-router";
 import { ApiError } from "@/lib/api";
 import { useLocale, useTranslations } from "use-intl";
 import { downloadLink, scopeDenied } from "@/features/export-subscriptions/api";
+import { withStKzChoice } from "@/features/catalogue/certificate-filter";
 import { useDictionaryFilter } from "@/features/catalogue/use-dictionary-filter";
 import { catalogSessionProof, readCatalog } from "@/features/catalog-downloads/session-proof";
 import { catalogExportPreviewSchema } from "@/features/catalog-downloads/preview";
@@ -331,7 +332,8 @@ export function ExportSelectionForm({
     const cached = key === "region"
       ? client.getQueryData<DictionaryChoicesPage>(["catalog", authority.identity, "dictionary", "region", locale])?.items ?? []
       : [];
-    const o = (choices.data?.[key] ?? cached).map((x) => ({ value: x.code, label: x.name }));
+    const items = (choices.data?.[key] ?? cached).map((x) => ({ value: x.code, label: x.name }));
+    const o = key === "cert" ? withStKzChoice(items, cat("stKzCertificate")) : items;
     for (const v of selection[key] ?? []) {
       if (!o.some((x) => x.value === v))
         o.push({ value: v, label: key !== "region" ? v : choices.isPending ? ui("loading") : "—" });
