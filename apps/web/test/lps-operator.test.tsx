@@ -125,7 +125,7 @@ describe('Human-approved LPS7 operator route',()=>{
     // P0-01 (owner decision 05.12.2026, instead of 30.11.2026): only the open projection — no record fields, no source
     // workbook; the «Attachments» block names no file and no request for one is issued.
     expect(within(panel).getByRole("heading",{name:"Attachments"})).toBeTruthy();
-    expect(within(panel).getByText(en.lpsProjects.filesUnavailable)).toBeTruthy();
+    expect(within(panel).getByText(en.lpsProjects.emptyAttachments)).toBeTruthy();
     expect(within(panel).getByText("Production site").nextElementSibling?.textContent).toBe(en.lpsProjects.siteUnavailable);
     expect(panel.textContent).not.toMatch(/xlsx|Sheet .*row|Fixture contact|@fixture\.local|\+7701/i);
     expect(calls.mock.calls.some(([url])=>String(url).includes('source-evidence'))).toBe(false);

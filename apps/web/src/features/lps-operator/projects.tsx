@@ -341,7 +341,7 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
       <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)||t("classificationNotSpecified")],...(audience==="operator"?[["site",t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
       {internal}
       {audience!=="observer"&&<section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
-        <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><div className="p-4 text-xs text-slate-500">{attachment??t("filesUnavailable")}</div></div>
+        <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><div className="p-4 text-xs text-slate-500">{attachment??t(audience==="operator"?"emptyAttachments":"filesUnavailable")}</div></div>
       </section>}
     </div>:<p role="status">{legacy("loading")}</p>)}
   </Panel>;
