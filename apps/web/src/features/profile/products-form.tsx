@@ -1,3 +1,4 @@
+import { useAnnualCapacityLabel } from "./annual-capacity";
 import {
   entryDisplayName,
   MANUAL_CAPACITY_UNIT_CODES,
@@ -101,13 +102,17 @@ export function ProductsForm({
   };
   const storedById = new Map(source.lines.map((row) => [row.identityId, row]));
   // A-36: мощность в таблице редактора — число и локализованная единица, как в просмотре (`ProductsView`).
+  const annual = useAnnualCapacityLabel();
   function capacity(row: ProfileProductWrite) {
     const stored = storedById.get(row.identityId);
     const quantity = row.kind === "manual" ? row.capacityQuantity : stored?.capacityQuantity;
     const unitId = row.kind === "manual" ? row.capacityUnitId : stored?.capacityUnitId;
     const unit =
       source.selectedReferences.units.find((item) => item.id === unitId) ?? references.items.unit?.[unitId ?? ""];
-    if (quantity && unit) return `${format.decimal(quantity)} ${entryDisplayName(unit.names, locale, unit.code)}`;
+    if (quantity && unit) {
+      const name = entryDisplayName(unit.names, locale, unit.code);
+      return `${format.decimal(quantity)} ${row.kind === "manual" ? annual(unit.code, name) : name}`;
+    }
     return (row.kind === "manual" ? null : stored?.capacityText) || (quantity ? format.decimal(quantity) : "—");
   }
   function title(row: ProfileProductWrite, index: number) {

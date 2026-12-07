@@ -6,6 +6,7 @@ import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { Button } from "@/portal/ui/button";
 import {ProfileEntryReferences,type DraftReference} from "./entry-activity";
+import { useAnnualCapacityLabel } from "./annual-capacity";
 import { commodityTypeLabel } from "./commodity-label";
 import { useFieldMessage, useProfileFieldId } from "./form-data";
 import { ProfileChoice, ProfileChoiceField, ProfileField, ProfileGroupError, ReadOnlyValue } from "./form-fields";
@@ -43,6 +44,8 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   useEffect(() => { const timer = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 250); return () => clearTimeout(timer); }, [search]);
   // MAN-23: a manufacturer is offered only types under a current group A–E, named "D · Name".
   const commodity = kind === "commodity_type";
+  const annual = useAnnualCapacityLabel();
+  const show = (code: string, label: string) => kind === "unit" && allowedCodes ? annual(code, label) : referenceLabel(kind, code, label);
   const result = useQuery({
     queryKey: ["profile", "reference-picker", kind, locale, query, page], enabled: !disabled,
     // Поиск внутри открытого списка не блокирует поле, пока сервер отвечает на новый запрос.
@@ -52,10 +55,10 @@ export function ProfileReferencePicker({ kind, path, label, value, selected, onC
   const name = (item: ProductReference) => {
     const group = (item as ProductReference & { group?: ProductReference | null }).group;
     if (commodity) return commodityTypeLabel({ ...item, group }, locale, group?.code ?? (item as DraftReference).groupCode ?? null);
-    return referenceLabel(kind, item.code, entryDisplayName(item.names, locale, item.code));
+    return show(item.code, entryDisplayName(item.names, locale, item.code));
   };
   const choices = (result.data?.items ?? []).filter((item) => !allowedCodes || allowedCodes.includes(item.code))
-    .map((item) => ({ value: item.id, label: commodity ? (item.parentCode ? `${item.parentCode} · ${item.name}` : item.name) : referenceLabel(kind, item.code, item.name), disabled: false }));
+    .map((item) => ({ value: item.id, label: commodity ? (item.parentCode ? `${item.parentCode} · ${item.name}` : item.name) : show(item.code, item.name), disabled: false }));
   const found = choices.length;
   const metadata = new Map([...chosen, ...Object.values(memory?.items[kind]??{}).filter((item)=>item.id===value), ...selected].map((item) => [item.id, item]));
   for (const item of metadata.values()) if (!choices.some((choice) => choice.value === item.id))
