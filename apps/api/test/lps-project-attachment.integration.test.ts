@@ -154,7 +154,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(old.status).toBe(200);
       const oldBody = await old.json();
       expect(oldEntry.parse(oldBody).id).toBe(original.id);
-      expect(Object.hasOwn(oldBody, 'attachment')).toBe(false);
+      expect(oldBody).not.toHaveProperty('attachment');
       const check = await http.get(path + '?locale=en&includeAttachment=1', 'administrator');
       expect(lpsEntryReadSchema.parse(await check.json()).attachment).toEqual(first);
       for (const role of ['director', 'administrator', 'expert'] as const) {
@@ -185,7 +185,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
       const emptyPath = endpoint + '/' + lpsEntryReadSchema.parse(await empty.json()).id;
       const oldEmpty = await (await http.get(emptyPath, 'administrator')).json();
       expect(oldEntry.parse(oldEmpty).id).toBeTruthy();
-      expect(Object.hasOwn(oldEmpty, 'attachment')).toBe(false);
+      expect(oldEmpty).not.toHaveProperty('attachment');
       expect(await (await http.get(emptyPath + '?includeAttachment=1', 'administrator')).json()).toHaveProperty(
         'attachment',
         null,
