@@ -63,7 +63,9 @@ function PublicationBadge({ row, role }: { row: CatalogueRow; role: Role }) {
   const t = useTranslations("adminRegistry");
   if (role !== "administrator") return null;
   const published = "published" in row ? row.published : row.view === "public";
-  return <Badge label={t(published ? "published" : "unpublished")} tone={published ? "success" : "neutral"} />;
+  // ADM-03, прототип `#admin/catalog`: у опубликованной компании своей плашки нет; помечается только неопубликованная.
+  if (published) return null;
+  return <Badge label={t("unpublished")} tone="neutral" />;
 }
 
 /** Desktop `catalogueCards`: the reference shows a large company logo when the row has no preview image. */

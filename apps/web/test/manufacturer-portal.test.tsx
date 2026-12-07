@@ -262,21 +262,24 @@ it("submits a site request only on confirmation and refreshes the scoped list", 
   expect(submitted).toBe(false);
   let dialog = within(await screen.findByRole("dialog"));
   expect((dialog.getByRole("button", { name: "Send inquiry" }) as HTMLButtonElement).disabled).toBe(true);
+  // Prototype `mfr-survey-request`: the question as the title and the visit hint as the text.
+  expect(dialog.getByRole("heading", { name: en.manufacturerPortal.development.surveyConfirm })).toBeTruthy();
+  expect(dialog.getByText(en.manufacturerPortal.development.surveyHint)).toBeTruthy();
   // P2-07: an explicit «Cancel» closes the dialog without a request.
-  await dialog.findByRole("combobox", { name: "Production site" });
+  await dialog.findByRole("group", { name: "Production site" });
   await user.click(dialog.getByRole("button", { name: en.portal.ui.cancel }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(submitted).toBe(false);
   await user.click(screen.getByRole("button", { name: "Request a site inspection" }));
   dialog = within(await screen.findByRole("dialog"));
-  // P2-07: the site is chosen with the UI Kit select (not a native <select>), by mouse or keyboard.
-  const site = await dialog.findByRole("combobox", { name: "Production site" });
-  expect(site.tagName).not.toBe("SELECT");
+  // P2-07, form rule: two sites are radio choices in the window (no popup over its title or footer), by mouse or keyboard.
+  const site = await dialog.findByRole("radio", { name: "South workshop" });
+  expect(dialog.getAllByRole("radio")).toHaveLength(2);
   await user.click(site);
-  await user.click(await screen.findByRole("option", { name: "South workshop" }));
-  expect(site.textContent).toContain("South workshop");
+  expect((site as HTMLInputElement).checked).toBe(true);
   await user.click(dialog.getByRole("button", { name: "Send inquiry" }));
   await waitFor(() => expect(submitted).toBe(true));
+  await waitFor(() => expect(within(document.getElementById("sonner-toast")!).getByText(en.manufacturerPortal.development.surveyNotice)).toBeTruthy());
   await waitFor(() =>
     expect(document.querySelector(".mfr-dev-survey time")?.getAttribute("datetime")).toBe(renewed.requestedAt),
   );
@@ -414,14 +417,14 @@ it("P1-11: after a reload «Развитие» shows how the SME closed the late
   expect(within(after).getByRole("button", { name: d.surveyRequest })).toBeTruthy();
   // B-32: «Запросить обследование» — простое окно 520 px с единым подвалом: «Отмена» слева, отправка справа.
   fireEvent.click(within(after).getByRole("button", { name: d.surveyRequest }));
-  const request = await screen.findByRole("dialog", { name: d.surveyRequest });
+  const request = await screen.findByRole("dialog", { name: d.surveyConfirm });
   expect(request.classList.contains("final-dialog-simple")).toBe(true);
   expect([...request.querySelectorAll(":scope > footer button")].map((button) => button.textContent?.trim())).toEqual([
     en.portal.ui.cancel,
     d.send,
   ]);
   fireEvent.click(within(request).getByRole("button", { name: en.portal.ui.cancel }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: d.surveyRequest })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: d.surveyConfirm })).toBeNull());
   // A positive result shows its validity: a date, or «No expiry».
   for (const expiresOn of ["2027-11-25", null]) {
     cleanup();
@@ -499,4 +502,58 @@ it("SYS-07: «Подтвердить актуальность» — тост о�
   await waitFor(() => expect(history.querySelectorAll(".mfr-dev-record")).toHaveLength(2));
   // Две строки одного дня различаются временем по Алматы.
   expect([...history.querySelectorAll(".mfr-dev-record time")].map((time) => time.textContent)).toEqual(["06.12.2026, 16:35", "06.12.2026, 01:56"]);
+});
+
+it("IMBC-25: «Запросить AGAR» sends at once with the prototype toast; a failed attempt retries with the same key", async () => {
+  const v: ManufacturerPortal = {
+    ...portal, published: true, visibleToOperators: true, expanded: true, lifecycle: "verified", currentNdaAccepted: true, tier: "tier_1",
+  };
+  const product = "00000000-0000-4000-8000-000000000051",
+    revision = "00000000-0000-4000-8000-000000000052",
+    token = "b".repeat(64);
+  const reviewer = { expectedAccountId: accountId, expectedOrganizationId: organizationId };
+  const posts: (string | null)[] = [];
+  let recorded = false;
+  stubApi({
+    "GET /api/auth/me": {
+      body: {
+        user: { id: accountId, organizationId, role: "manufacturer", organizationType: "manufacturer", locale: "en", email: "synthetic@qa.local" },
+        gates: { mfa: true, responsibility: true }, manufacturerExtendedAccess: true, manufacturerProfilePublished: true,
+      },
+    },
+    "GET /api/v1/profiles/own/portal": { body: v },
+    "GET /api/v1/inquiries/badge": { body: { unreadRepliedCount: 0 } },
+    "GET /api/v1/profiles/own/sections/products/verified/agar-choices": {
+      body: { reviewer, profileId, revisionId: revision, mainRevisionId: revision,
+        items: [{ productLineIdentityId: product, nameEn: "Synthetic gate valve", nameRu: null, tnVedCode: "8481808199", site: null }] },
+    },
+    ["GET /api/v1/profiles/own/agar-requests/" + product]: () =>
+      Response.json({ reviewer, profileId, productLineIdentityId: product, status: recorded ? "already_recorded" : "eligible", eligibilityToken: recorded ? null : token }),
+    ["POST /api/v1/profiles/own/agar-requests/" + product]: (_url, init) => {
+      posts.push(new Headers(init?.headers).get("idempotency-key"));
+      if (posts.length === 1) return Response.json({ code: "temporarily_unavailable" }, { status: 503 });
+      recorded = true;
+      return Response.json({ id: "00000000-0000-4000-8000-000000000053", profileId, productLineIdentityId: product, kind: "agar", status: "requested", disposition: "created" });
+    },
+    "GET /api/v1/profiles/own/agar-cdp-statuses": { body: { profileId, items: [], total: 0, offset: 0, limit: 25 } },
+    "GET /api/v1/profiles/own/freshness": problem(503, "temporarily_unavailable"),
+    "GET /api/v1/profiles/own/freshness/history": { body: { items: [], total: 0 } },
+    ["GET /api/v1/profiles/" + profileId + "/site-survey-requests"]: { body: { total: 0, offset: 0, limit: 1, items: [] } },
+  });
+  mockSmallScreen(false);
+  renderRoute("/manufacturer/development", { locale: "en" });
+  const d = en.manufacturerPortal.development;
+  const button = await screen.findByRole("button", { name: d.agarRequest });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  // No confirmation window: the request leaves on the press.
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(document.querySelector("section.final-dialog")).toBeNull();
+  const stack = document.getElementById("sonner-toast")!;
+  await waitFor(() => expect(within(stack).getByText(en.agarRequests.cannotSend)).toBeTruthy());
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  await waitFor(() => expect(within(stack).getByText(d.agarNotice)).toBeTruthy());
+  expect(posts).toHaveLength(2);
+  expect(posts[1]).toBe(posts[0]);
 });

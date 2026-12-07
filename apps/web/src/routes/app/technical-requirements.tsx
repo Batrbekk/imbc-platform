@@ -12,13 +12,14 @@ import { PageTitle } from "@/components/app/page-title";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { Icon } from "@/portal/ui/icon";
-import { Button as PortalButton } from "@/portal/ui/button";
+import { Button as PortalButton, buttonClass as portalButtonClass } from "@/portal/ui/button";
+import { EmptyState } from "@/portal/ui/empty-state";
 import { Panel } from "@/portal/ui/panel";
 import { ProtectedPageViewer } from "@/portal/ui/page-viewer";
 import { StandardsGrid } from "@/features/technical-requirements/standards-grid";
 import { ReplaceDocumentPanel } from "@/features/technical-requirements/replace-panel";
 import { toast } from "@/portal/ui/toast-store";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 
 import { Spinner } from "@/components/ui/spinner";
 import { CurrentRequirementsAgreement } from "@/features/technical-requirements/current-agreement";
@@ -28,7 +29,6 @@ import {
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { meKey, useMe, type Me } from "@/lib/session";
-import { cn } from "@/lib/utils";
 import "@/features/manufacturer-portal/manufacturer-portal.css";
 
 const freshAccess = {
@@ -154,13 +154,15 @@ function Catalog({ scope, reader, onAccountChanged, expertWorkspace }: {
   if (catalog.isError) {
     const error = catalog.error instanceof ApiError ? catalog.error : undefined;
     if (reader === "manufacturer" && error?.code === "nda_acceptance_required") return <CurrentRequirementsAgreement scope={scope} onAccepted={reload} />;
-    if (reader === "manufacturer" && error?.code === "profile_verification_required") return <Alert>
-      <AlertTitle>{t("verificationTitle")}</AlertTitle>
-      <AlertDescription>
-        <p>{t("verificationDescription")}</p>
-        <Link className={cn(buttonVariants({ variant: "outline" }), "mt-2")} to="/profile">{t("openProfile")}</Link>
-      </AlertDescription>
-    </Alert>;
+    // Как у «Прогноза спроса» (`Status`): состояние производителя — карточка с `F.empty` прототипа, без shadcn Alert.
+    if (reader === "manufacturer" && error?.code === "profile_verification_required") return <div className="imbc-card" role="status">
+      <EmptyState icon="file-text" title={t("verificationTitle")} subtitle={t("verificationDescription")}
+        action={<Link className={portalButtonClass({})} to="/profile">{t("openProfile")}</Link>} />
+    </div>;
+    if (reader === "manufacturer") return <div className="imbc-card" role="status">
+      <EmptyState icon="file-text" title={error?.code === "technical_requirements_page_changed" ? t("catalogChanged") : t("catalogUnavailable")}
+        action={<PortalButton label={t("retry")} icon="arrow-clockwise" onClick={() => void reload()} />} />
+    </div>;
     if (reader === "staff" && error?.status === 403)
       return <Alert variant="destructive"><AlertTitle>{t("staffDenied")}</AlertTitle></Alert>;
     return <Alert variant="destructive">

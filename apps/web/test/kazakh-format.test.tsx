@@ -129,7 +129,7 @@ describe("казахский интерфейс без данных kk в ICU б
     expect(kazakhRequests).toEqual([]);
   });
 
-  it("дашборд: счётчики с пробелом между разрядами, время обновления dd.MM.yyyy, HH:mm", async () => {
+  it("дашборд: счётчики с пробелом между разрядами", async () => {
     stubWorkspace();
     renderRoute("/dashboard");
 
@@ -137,8 +137,7 @@ describe("казахский интерфейс без данных kk в ICU б
     expect(spaces(document.getElementById("kpi-manufacturers")?.textContent)).toBe("1 234 567");
     expect(spaces(document.querySelector('[data-bar-region="KZ-ATY"]')?.textContent)).toContain("2 500");
     expect(spaces(document.getElementById("kpi-listings")?.textContent)).toBe("1 200");
-    // 10:00 UTC — 15:00 in Almaty; existing v1.4 indicators are available in the register summary.
-    expect(screen.getByText(kk.dashboard.generatedAt.replace("{time}", "11.11.2026, 15:00"))).toBeTruthy();
+    // Блок «Показатели реестра» со временем обновления убран (решение владельца 06.12.2026); формат времени — ниже, в хуке.
     expect(kazakhRequests).toEqual([]);
   });
 
@@ -152,6 +151,8 @@ describe("казахский интерфейс без данных kk в ICU б
     expect(result.current.dateNumeric("2026-10-15")).toBe("15.10.2026");
     expect(result.current.dateNumeric("2026-11-28T20:30:00Z")).toBe("29.11.2026");
     expect(result.current.dateNumeric("not a date")).toBe("—");
+    // 10:00 UTC — 15:00 по Алматы, dd.MM.yyyy, HH:mm.
+    expect(result.current.dateTime("2026-11-11T10:00:00Z")).toBe("11.11.2026, 15:00");
     expect(kazakhRequests).toEqual([]);
   });
 });
