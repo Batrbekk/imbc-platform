@@ -39,7 +39,7 @@ export function ForecastAdminHome({
   registry: ReactNode;
   children?: ReactNode;
 }) {
-  const t = useTranslations("portalForecastEditions"),
+  const t = useTranslations("portalForecastEditions"), specialist = useTranslations("expertPublication"),
     routes = useForecastRoutes(),
     ep = routes.api + "/editions",
     small = useSmallScreen(),
@@ -119,7 +119,7 @@ export function ForecastAdminHome({
         actions={
           <>
             {current && <Button icon="files" label={t("byCommodity")} onClick={() => openPdfs(current.versionId)} />}{" "}
-            {!small && <Button primary icon="plus" label={t("import")} onClick={openImport} />}
+            {!small && <Button primary icon="plus" label={routes.role==="expert" ? specialist("workbook") : t("import")} onClick={openImport} />}
           </>
         }
       />

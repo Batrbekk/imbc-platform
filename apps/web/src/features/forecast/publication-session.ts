@@ -11,7 +11,7 @@ export const fh = (s: ForecastScope) => ({
 export const polling = { retry: false, gcTime: 0, refetchInterval: 30000, refetchIntervalInBackground: false } as const;
 
 /**
- * P1-10 (решение владельца 05.12.2026): the same import wizard, edition desk and history serve two writers.
+ * P1-10 (решение владельца 05.12.2026): separate upload forms share the reviewed intake, edition desk and history.
  * The SME publishes over `/v1/imbc/forecast/*` (forecast.publish), the IMBC administrator imports and publishes over
  * `/v1/admin/forecast/*` (forecast.manage); the server checks each route.
  */

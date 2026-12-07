@@ -1,3 +1,4 @@
+import {FilePicker, PickedFile} from '@/portal/ui/file-picker';
 import {Field,inputClass} from '@/portal/ui/field';
 import {Disclosure} from '@/portal/ui/disclosure';
 import {Icon} from '@/portal/ui/icon';
@@ -13,7 +14,7 @@ import {Panel} from '@/portal/ui/panel';
 import {Button as PortalButton} from '@/portal/ui/button';
 import {SMALL_SCREEN_QUERY,useSmallScreen} from '@/portal/ui/use-small-screen';
 import {
-  forecastBookReferencesSchema, type ForecastBookReferences,
+  can, forecastBookReferencesSchema, type ForecastBookReferences,
   forecastIntakeAliasBytes, forecastIntakeAliasesSchema, forecastIntakeApprovalReceiptSchema,
   forecastAdminVersionsSchema, forecastIntakeReviewSchema, forecastIntakeStageReceiptSchema, forecastPreparationStatement,
   MAX_FILE_BYTES, type ForecastIntakeAliases, type ForecastIntakeReview, type ForecastIntakeStageReceipt,
@@ -44,13 +45,13 @@ const matchingScope = (expected: ForecastAdminScope, actual: ForecastAdminScope)
 const versionsKey = (scope: ForecastAdminScope) => ["forecast-admin-versions", scope.expectedAccountId, scope.expectedOrganizationId] as const;
 
 export function AdminForecastImportPage() {
-  const t=useTranslations("forecastAdmin"), c=useTranslations("adminContent"), small=useSmallScreen();
+  const t=useTranslations("forecastAdmin"), c=useTranslations("adminContent"), specialist=useTranslations("expertPublication"), small=useSmallScreen();
   const [openedFor,openFor]=useState<string|null>(null);
   const me = useMe({ revalidateSensitiveView: true });
   const routes = useForecastRoutes();
   const user = me.isError ? null : me.data?.user;
   // P1-10: the SME on `/imbc/forecast/publication`, the IMBC administrator in «Контент» → «Прогноз спроса».
-  const scope = user?.role === routes.role && user.organizationType === "imbc"
+  const scope = user?.role === routes.role && user.organizationType === "imbc" && can(user.role, routes.role === "expert" ? "forecast.publish" : "forecast.manage", "f_forecast")
     ? { expectedAccountId: user.id, expectedOrganizationId: user.organizationId } : null;
   const currentScope = scope && !small ? scope.expectedAccountId + ":" + scope.expectedOrganizationId : null;
   const opening = openedFor !== null && openedFor === currentScope;
@@ -61,12 +62,14 @@ export function AdminForecastImportPage() {
     <>
       <div className="space-y-4" data-publication="forecast">
         <PageTitle title={c('forecast')}/>
-        <PortalPageTitle title={c('forecast')} subtitle={t('description')} actions={scope&&!small?<PortalButton primary icon="plus" label={c('importVersion')} onClick={()=>setOpening(true)}/>:undefined}/>
+        <PortalPageTitle title={c('forecast')} subtitle={t('description')} actions={scope&&!small?<PortalButton primary icon="plus" label={routes.role==="expert" ? specialist("workbook") : c('importVersion')} onClick={()=>setOpening(true)}/>:undefined}/>
         {scope?<div key={JSON.stringify(scope)} className="space-y-4">
           <VersionsList scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>
-          {opening&&!small&&<Panel open title={c('importVersion')} icon="file-xls" onClose={()=>setOpening(false)}>
+          {opening&&!small&&(routes.role==="expert" ?
+            <ImportForm scope={scope} portalClose={()=>setOpening(false)} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/> :
+            <Panel open title={c('importVersion')} icon="file-xls" onClose={()=>setOpening(false)}>
             <ImportForm scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>
-          </Panel>}
+          </Panel>)}
         </div>:me.isPending?<p role="status">{t('loading')}</p>:<Status>{t('forbidden')}</Status>}
       </div>
     </>
@@ -84,6 +87,8 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
   const t = useTranslations("forecastAdmin");
   const p = useTranslations("portalForecastEditions");
   const routes = useForecastRoutes(), endpoint = routes.api + "/intake";
+  const expertUpload = !!portalClose && routes.role === "expert";
+  const specialist = useTranslations("expertPublication");
   const fmt=useFormat();
   const u=useTranslations("portal.ui");
   const [title,setTitle]=useState(""),[notes,setNotes]=useState("");
@@ -112,13 +117,13 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
   // FC-10, решение IMBC 01.12.2026: справочники утверждённой книги заводятся из неё самой.
   const referencesMutation = useMutation({
     gcTime: 0,
-    mutationFn: async ({ workbook, horizonEndYear, signal }: { workbook: File; horizonEndYear: number; signal: AbortSignal }) => {
+    mutationFn: async ({ workbook, horizonEndYear, signal }: { workbook: File; horizonEndYear?: number; signal: AbortSignal }) => {
       if (signal.aborted || window.matchMedia(SMALL_SCREEN_QUERY).matches) throw new Error("review unavailable");
       const form = new FormData();
       form.set("file", workbook);
       form.set("input", JSON.stringify({ ...scope, horizonEndYear }));
       const data = forecastBookReferencesSchema.parse(await api<unknown>(`${endpoint}/references`, { method: "POST", body: form, signal }));
-      if (!matchingScope(scope, data.reviewer) || data.horizonEndYear !== horizonEndYear) throw new Error("scope");
+      if (!matchingScope(scope, data.reviewer) || (horizonEndYear !== undefined && data.horizonEndYear !== horizonEndYear)) throw new Error("scope");
       return data;
     },
   });
@@ -180,8 +185,8 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
       void refresh();
       return;
     }
-    if (error instanceof ApiError &&
-        ["forecast_reference_changed", "forecast_preparation_mismatch", "forecast_preparation_required"].includes(error.code)) {
+    if ((error instanceof Error && error.message === "receipt") || (error instanceof ApiError &&
+        ["forecast_reference_changed", "forecast_preparation_mismatch", "forecast_preparation_required"].includes(error.code))) {
       clearReview();
       setProblem(t("staleReview"));
       return;
@@ -197,10 +202,10 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
     event.preventDefault();
     if (checkingIdentity || pending.current) return;
     clearReview();
-    if(portalClose&&!title.trim()){setProblem(p("needTitle"));return;}
-    const horizonEndYear = Number(horizon);
-    if (!workbook || workbook.size === 0 || workbook.size > MAX_FILE_BYTES || !/^[0-9]{4}$/.test(horizon) ||
-        horizonEndYear < 1000) {
+    if(portalClose&&!expertUpload&&!title.trim()){setProblem(p("needTitle"));return;}
+    const horizonEndYear = expertUpload ? undefined : Number(horizon);
+    if (!workbook || workbook.size === 0 || workbook.size > MAX_FILE_BYTES || (expertUpload && !/\.xlsx$/i.test(workbook.name)) ||
+        (horizonEndYear !== undefined && !/^[1-9][0-9]{3}$/.test(horizon))) {
       setProblem(t("invalidWorkbook"));
       return;
     }
@@ -235,8 +240,11 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
         aliases = references.approvedAliases;
       }
       if (operation.signal.aborted) return;
-      const source = { workbook, aliases, horizonEndYear };
+      const year = references?.horizonEndYear ?? horizonEndYear;
+      if (year === undefined) throw new Error("Invalid workbook horizon");
+      const source = { workbook, aliases, horizonEndYear: year };
       const data = await reviewMutation.mutateAsync({ source, signal: operation.signal });
+      if (data.horizonEndYear !== year || (references && data.sourceSha256 !== references.sourceSha256)) throw new Error("receipt");
       if (mounted.current && !operation.signal.aborted) setReview({ source, data, references });
     } catch (error) {
       if (!operation.signal.aborted) explain(error);
@@ -287,6 +295,33 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
 
   if (forbidden) return <Status>{t("forbidden")}</Status>;
   if (checkingIdentity) return null;
+  // SME-06: one attachment on entry; review, saving a draft and publishing it are separate decisions.
+  if (expertUpload && portalClose) {
+    return <Panel open simple={!review && !staged} icon="file-xls" title={specialist("workbook")} onClose={()=>{if(!busy)portalClose();}}
+      dirty={!staged && !!workbook && !busy} footer={<>
+        <PortalButton label={staged ? p("later") : u("cancel")} data-fa="close-panel" disabled={busy}/>
+        {!staged && !review && <PortalButton primary label={specialist("upload")} type="submit" form={ids+"-expert-source"} disabled={busy || !workbook}/>}
+        {review && <PortalButton primary label={t("saveDraft")} disabled={busy || !acknowledged || !review.data.sourceRows} onClick={()=>void submitDraft()}/>}
+      </>}>
+      {!review && !staged && <form id={ids+"-expert-source"} onSubmit={requestReview}>
+        <Field id={ids+"-expert-book"} label={specialist("file")} required>
+          <FilePicker id={ids+"-expert-book"} accept=".xlsx" inputLabel={specialist("file")} disabled={busy} onFiles={files=>{clearReview();setWorkbook(files[0]);}}/>
+          {workbook && <PickedFile name={workbook.name}/>}
+        </Field>
+      </form>}
+      {review && <div className="pub-form">
+        <h3 className="section-title">{t("summary")}</h3>
+        {review.references && <BookReferences value={review.references}/>}
+        {review.data.sensitiveTerms && <SensitiveTerms value={review.data.sensitiveTerms}/>}
+        <IntakeSummary data={review.data}/>
+        <label className="flex items-start gap-2"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={setAcknowledged}/>{t("attestation")}</label>
+      </div>}
+      {staged && <div className="pub-form" role="status"><strong>{t("draftSaved")}</strong><p>{t("draftNotPublished")}</p>
+        <Link className={cn(buttonVariants())} to={routes.pages+"/"+staged.versionId}>{t("openDraft")}</Link>
+      </div>}
+      {busy && <p role="status">{t("loading")}</p>}{problem && <p className="pub-error" role="alert">{problem}</p>}
+    </Panel>;
+  }
   if(portalClose){
     const step=staged?3:review?2:1; const headerKeys=(['code','className','tariff','commodity','subcategory','description','unit','total'] as const);
     const column=(k:'group'|typeof headerKeys[number])=>k==='total'?p('through',{year:horizon}):p(k);
