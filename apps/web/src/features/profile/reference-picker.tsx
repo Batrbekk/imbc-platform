@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
  * справочников (тип оборудования, процессы, единицы) — только название на языке интерфейса.
  */
 const CODED: readonly DictionaryCode[] = ["tn_ved", "kpved"];
+// eslint-disable-next-line react-refresh/only-export-components -- помощник рядом с компонентами, которым он служит
 export const referenceLabel = (kind: DictionaryCode, code: string, name: string) =>
   CODED.includes(kind) && name !== code ? `${code} — ${name}` : name;
 
