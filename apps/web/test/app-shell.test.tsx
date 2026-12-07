@@ -148,6 +148,8 @@ const START_REQUESTS: Record<Me["user"]["role"], string[]> = {
 };
 async function expectStartRequestsOnly(api: ReturnType<typeof stubApi>, role: Me["user"]["role"], entry?: string, locale = "kk") {
   const expected = START_REQUESTS[role].map((url) => url.replace("lang=kk", "lang=" + locale));
+  // Every dashboard with the published map uses the same localized region dictionary as its catalogue.
+  if (role !== "manufacturer") expected.push(`/api/v1/dictionaries/region/choices?lang=${locale}&q=&pageSize=100`);
   await waitFor(() => expect(apiCalls(api).sort(), entry).toEqual([...expected, bellRead(locale)].sort()));
 }
 const DASHBOARD: Dashboard = {
@@ -660,6 +662,7 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     let fail = true;
     const fixture = { ...OVERVIEW, total: 7, siteSurveyed: 7, byRegion: [{ region: "KZ-ATY", count: 7 }] };
     stubApi({
+      "GET /api/v1/dictionaries/region/choices": { body: { items: [{ code: "KZ-ATY", name: "Atyrau Region" }], page: 1, pageSize: 100, total: 1 } },
       "GET /api/auth/me": { body: me("operator") },
       "GET /api/v1/dashboard/overview": () =>
         fail

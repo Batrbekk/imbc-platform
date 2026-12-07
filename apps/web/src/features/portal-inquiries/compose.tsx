@@ -175,6 +175,7 @@ export function Compose({
       {/* Общий выпадающий список с поиском (shadcn combobox): по ширине поля, не обрезается рамкой шторки. */}
       <SearchCombobox<{ profileId: string; name: string; bin: string; legalForm?: LegalFormCode | null }>
         id="final-request-company"
+        label={imbc ? t("optionalCompany") : t("manufacturer")}
         initiallyOpen={!imbc}
         items={(search.data?.items ?? []).map((p) => ({ profileId: p.profileId, name: nameOf(p), bin: p.bin, legalForm: p.legalForm ?? null }))}
         value={chosen ? { profileId: chosen.id, name: chosen.name, bin: chosen.bin, legalForm: chosen.legalForm ?? null } : null}
