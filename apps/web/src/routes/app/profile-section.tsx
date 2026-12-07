@@ -26,11 +26,10 @@ import {ProfileEntryActivity} from "@/features/profile/entry-activity";
 import { ProfileUnsavedUploads, ProfileUploadActivity, useReportedIds } from "@/features/profile/upload-activity";
 import type { z } from "zod";
 import { ProfileReturnedContext } from "@/features/profile/workspace-state";
-import { FieldRemarkScope, ReviewAnnotations } from "@/features/profile/review-notes";
+import { FieldRemarkScope, ReviewAnnotations, SectionReviewBanner } from "@/features/profile/review-notes";
 import { ProfileWorkspace } from "@/features/profile/workspace";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ErrorState } from "@/portal/ui/error-state";
+import { SkeletonCards } from "@/portal/ui/skeleton";
 import { ContactsForm } from "@/features/profile/contacts-form";
 import {
   EditorHeading,
@@ -44,8 +43,6 @@ import { PersonnelForm } from "@/features/profile/personnel-form";
 import { DocumentsForm } from "@/features/profile/documents-form";
 import { ProductsForm } from "@/features/profile/products-form";
 import { ProductionForm } from "@/features/profile/production-form";
-import { ProfileReviewDetails } from "@/features/profile/review-details";
-import { ProfileFileHistory } from "@/features/profile/file-history";
 import { FreshnessSectionConfirmation } from "@/features/profile/freshness-panel";
 import { mergeFileObservations } from "@/features/profile/file-observations";
 import { CertificatesForm } from "@/features/profile/certificates-form";
@@ -127,14 +124,9 @@ function ProfileSectionContent({kind,detailedFreshness}:{kind:SectionKind;detail
       ) : (
         <>
           {query.isError || scope.authorityDenied ? (
-            <Alert variant="destructive">
-              <AlertDescription>{t("loadError")}</AlertDescription>
-              <Button variant="outline" onClick={() => void query.refetch()}>
-                {t("retry")}
-              </Button>
-            </Alert>
+            <ErrorState title={t("loadError")} onRetry={() => void query.refetch()} />
           ) : (
-            <Skeleton className="h-96" />
+            <SkeletonCards cards={2} />
           )}
         </>
       )}
@@ -269,6 +261,8 @@ function AdditionalEditor<Read, Write>({
     <>
       <EditorHeading kind={kind} section={editor.server} />
       <EditorState {...editor.server} editing={editor.editing} />
+      {/* MAN-44, REV-06…08: `reviewBanner` прототипа (PP:372) — только когда у раздела есть решение SME. */}
+      <SectionReviewBanner kind={kind} />
       {reading ? (
         <FieldRemarkScope kind={kind} editable={editable(editor.server.data)} original={editable(editor.server.data)} revisionId={editor.server.revisionId}>
           {view(source)}
@@ -296,7 +290,6 @@ function AdditionalEditor<Read, Write>({
       </form>
       )}
       {!reading && <EditorMissing section={editor.server} fieldLabel={label} />}
-      {!reading && <EditorTools kind={kind} files status={initial.profileStatus} />}
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
@@ -319,6 +312,7 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
     <>
       <EditorHeading kind="main_information" section={initial} />
       <EditorState {...initial} editing={editor.editing} />
+      <SectionReviewBanner kind="main_information" />
       {/* PP:598: the read view is not a form in the prototype: cards of properties (MainInformationView). */}
       {editor.disabled && !editor.saving ? (
         <FieldRemarkScope kind="main_information" editable={editor.server.data.editable} original={editor.server.data.editable} revisionId={editor.server.revisionId}>
@@ -346,7 +340,6 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
       </form>
       )}
       {!(editor.disabled && !editor.saving) && <EditorMissing section={editor.server} fieldLabel={label} />}
-      {!(editor.disabled && !editor.saving) && <EditorTools kind="main_information" files status={initial.profileStatus} />}
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
@@ -367,6 +360,7 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
     <>
       <EditorHeading kind="contacts" section={initial} />
       <EditorState {...initial} editing={editor.editing} />
+      <SectionReviewBanner kind="contacts" />
       {editor.disabled && !editor.saving ? (
         <FieldRemarkScope kind="contacts" editable={editor.server.data} original={editor.server.data} revisionId={editor.server.revisionId}>
           <ContactsView data={editor.server.data} />
@@ -389,7 +383,6 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
       </form>
       )}
       {!(editor.disabled && !editor.saving) && <EditorMissing section={editor.server} fieldLabel={label} />}
-      {!(editor.disabled && !editor.saving) && <EditorTools kind="contacts" status={initial.profileStatus} />}
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
@@ -399,28 +392,5 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
       />
       <UnsavedDialog {...editor.navigationGuard} />
     </>
-  );
-}
-
-/**
- * История файлов раздела и решения по последней рассмотренной версии (MAN-44, REV-06…08). В прототипе этих блоков нет;
- * в просмотре они скрыты, а в режиме правки собраны в одну карточку раздела в стиле прототипа (`profile-card`).
- */
-function EditorTools({ kind, files = false, status }: { kind: SectionKind; files?: boolean; status: string }) {
-  const t = useTranslations("profileView");
-  const returned = useContext(ProfileReturnedContext) || status === "returned";
-  return (
-    <section className="profile-card mfr-card" data-profile-editor-tools={kind}>
-      <header className="profile-card-header">
-        <div>
-          <h3>{t("editorTools")}</h3>
-          <p className="section-subtitle">{t("editorToolsHint")}</p>
-        </div>
-      </header>
-      <div className="profile-card-body mfr-editor-tools">
-        {files && <ProfileFileHistory kind={kind} />}
-        <ProfileReviewDetails key={kind + String(returned)} kind={kind} returned={returned} />
-      </div>
-    </section>
   );
 }

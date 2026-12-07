@@ -46,6 +46,23 @@ export const AGAR_PROGRAM_STATUSES = [
 
 export const CATALOG_PRIVATE_WORK = ['cooperation', 'visits', 'notes'] as const;
 /**
+ * «Регион не указан» в фильтре «Регион» каталога (прототип: значение региона компании без области, `shared-views.js`).
+ * Значение фильтра, а не код справочника: отбирает видимые профили без региона площадки (OPR-02, OPR-04).
+ */
+export const CATALOG_REGION_UNSPECIFIED = 'none';
+/** OPR-04: one catalogue filter; older entries used Latin CT or Cyrillic СТ under Other. */
+export const ST_KZ_CERTIFICATE = 'ST-KZ';
+export const ST_KZ_CODES: readonly string[] = [ST_KZ_CERTIFICATE, 'CT-KZ', 'СТ-KZ', 'СТ-КЗ'];
+export const isStKzCertificate = (code: string) => ST_KZ_CODES.includes(code.trim().toUpperCase());
+/**
+ * OP-02 (решение владельца 06.12.2026, сортировка как в прототипе `catalogueSortFields`): «Рекомендуемые» и шесть
+ * столбцов таблицы. `verified_at` — прежнее значение старых ссылок и сохранённых подписок (NFR-06), в интерфейсе его нет.
+ * Порядок считает сервер по проекции видимых профилей; unresponsive всегда ниже (UPD-04).
+ */
+export const CATALOG_SORTS = ['recommended', 'name', 'region', 'product', 'tier', 'certificates', 'fresh', 'verified_at'] as const;
+export type CatalogSort = (typeof CATALOG_SORTS)[number];
+export const CATALOG_SORT_DIRECTIONS = ['asc', 'desc'] as const;
+/**
  * REV-04, таблица прав v1.4 (SME — все профили): «Статус профиля» в каталоге сотрудника IMBC, значения прототипа
  * (`moderation`). Только для ролей, читающих все профили; оператору и наблюдателю сервер отвечает 403 (GEN-08).
  */
@@ -96,12 +113,21 @@ export const catalogFilterFields = {
      */
     adata: z.enum(['yes', 'no']).optional(),
     /**
+     * «e-Ondiris» прототипа (`subKeys` подписки, `catalogueExtraConditions` каталога): «Есть данные» / «Нет данных».
+     * Условие — отметка реестра e-Ondiris в проекции видимых профилей (`catalog_visible.unified_register`), та же, что
+     * плашка «Данные e-Ondiris» на странице компании. Открыто всем читателям каталога, как «Единый реестр» (OPR-03, OPR-15).
+     */
+    eondiris: z.enum(['yes', 'no']).optional(),
+    /**
      * «Оценка IMBC» (просьба IMBC 03.12.2026, B12): диапазон текущей оценки завода. Отбор раскрывает, у кого какая оценка,
      * поэтому его принимают только роли с `imbc_assessment.filter` (GEN-08); Pull API и плановые выгрузки — никогда.
      */
     assessment: csv(z.enum(IMBC_ASSESSMENT_BAND_KEYS)),
     // Выдача
-    sort: z.enum(['name', 'verified_at', 'region']).default('name'),
+    /** Умолчание API прежнее (`name`, Pull API и подписки — NFR-06); каталог в интерфейсе передаёт `recommended` явно. */
+    sort: z.enum(CATALOG_SORTS).default('name'),
+    /** Направление выбранной сортировки; без него — по возрастанию (`verified_at` — по убыванию, как раньше). */
+    dir: z.enum(CATALOG_SORT_DIRECTIONS).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(25),
 };
@@ -207,13 +233,14 @@ export const dashboardSchema = z.object({
   unifiedRegister: count,
   updateStatus: z.object({ active: count, outdated: count, unresponsive: count }),
   tier: z.object({ tier_1: count, tier_2: count, tier_3: count.optional() }),
+  /** Профили без региона площадки (вариант «Регион не указан» фильтра каталога); у прежнего сервера и кеша ключа нет. */
+  unknownRegionCount: count.optional(),
   generatedAt: z.iso.datetime(),
 });
 export type Dashboard = z.infer<typeof dashboardSchema>;
 
 export const catalogOverviewSchema = dashboardSchema.extend({
   // Absent on older servers; never infer this from memberships of multi-region profiles.
-  unknownRegionCount: count.optional(),
   production: z.object({
     products: count,
     groups: z.array(z.object({ group: z.enum(COMMODITY_GROUPS), count })),

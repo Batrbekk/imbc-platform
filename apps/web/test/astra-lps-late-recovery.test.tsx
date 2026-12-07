@@ -25,7 +25,7 @@ const entryRecord = { ...LPS_ENTRY }; delete (entryRecord as Partial<typeof entr
 /*
 */
 const shapes = [
-  { path: "/lps", api: "entries", id: LPS_ENTRY.id, label: en.lps.scopeRequired, marker: LPS_ENTRY.scopeDescription,
+  { path: "/lps", api: "entries", id: LPS_ENTRY.id, label: en.lpsProjects.form.scope, marker: LPS_ENTRY.scopeDescription,
     body: (marker: string) => lpsList([{ ...LPS_ENTRY, scopeDescription: marker }]), record: entryRecord },
   { path: "/lps/companies", api: "companies", id: LPS_COMPANY.id, label: en.lps.companyNameRequired, marker: LPS_COMPANY.name,
     body: (marker: string) => ({ total: 1, offset: 0, limit: 50, items: [{ ...LPS_COMPANY, name: marker }] }), record: LPS_COMPANY },

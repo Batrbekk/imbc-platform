@@ -23,7 +23,7 @@ export function ProfileOrgChartSample() {
   });
   // Do not show cached metadata while the current sample is being revalidated, or after a failed read.
   const current = !sample.isFetching && !sample.isError ? sample.data?.current : null;
-  return <section aria-labelledby={titleId}>
+  return <section aria-labelledby={titleId} data-org-chart-sample="">
     <Card size="sm">
       <CardHeader>
         <CardTitle><h3 id={titleId}>{t("title")}</h3></CardTitle>

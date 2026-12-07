@@ -5,6 +5,7 @@ import {
   COMPANY_ISO_CODES,
   PLATFORM_TIMEZONE,
   type CertificatesRead,
+  type CertificateEditorChoices,
   type CertificatesWrite,
   type CompletenessInput,
   type ProfileCertificateType,
@@ -132,7 +133,19 @@ export class CertificatesHandler implements TypedSectionHandler<CertificatesWrit
     const ids = await currentRequirementIds(tx, 'certificates');
     const types = await this.types(tx, ids);
     const links=await this.productLinks(tx,context);
-    return { ...(links.length?{productLinks:links}:{}), requiredTypes: ids.flatMap((id) => (types.get(id) ? [types.get(id)!] : [])) };
+    const choices={ ...(links.length?{productLinks:links}:{}), requiredTypes: ids.flatMap(id=>types.get(id) ?? []) };
+    if (!context.includeProductChoices) return choices;
+    const {rows: revisions} = await tx.execute<{id:string; editVersion:number}>(sql`
+      select r.id, r.edit_version as "editVersion" from profile_section p join section_revision r
+      on r.id=${profileCandidateRevisionSql('p')} and r.organization_id=p.organization_id and r.profile_section_id=p.id
+      where p.profile_id=${context.profileId} and p.organization_id=${context.organizationId} and p.kind='products'`);
+    const revision = revisions[0];
+    const {rows:items} = revision ? await tx.execute<NonNullable<CertificateEditorChoices['productChoices']>['items'][number]>(sql`
+      select line.identity_id as "identityId", line.name_ru as "nameRu", line.name_en as "nameEn"
+      from product_line line join product_line_identity pi on pi.id=line.identity_id and pi.organization_id=line.organization_id
+      where line.section_revision_id=${revision.id} and line.organization_id=${context.organizationId} and pi.profile_id=${context.profileId}
+      order by line.position_in_list,line.id`) : {rows:[]};
+    return { ...choices, ...(revision ? {productChoices:{revisionId:revision.id,editVersion:revision.editVersion,items}} : {}) };
   }
   async read(tx: Database, context: SectionContext): Promise<CertificatesRead> {
     const rows = await this.rows(tx, context);
@@ -211,7 +224,7 @@ export class CertificatesHandler implements TypedSectionHandler<CertificatesWrit
     const next = new Map(input.certificates.map((row) => [row.identityId, row]));
     for (const { identityId } of linked) {
       const row = next.get(identityId);
-      if (!row || row.group !== 'product' || row.notHeld) throw sectionFieldError('certificates', 'certificate_in_use');
+      if ((!row || row.group !== 'product' || row.notHeld) && !context.detachingCertificates?.has(identityId)) throw sectionFieldError('certificates', 'certificate_in_use');
     }
     const ids = input.certificates.map((row) => row.identityId).sort();
     if (ids.length > 0) {

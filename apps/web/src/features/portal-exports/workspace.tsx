@@ -1,7 +1,9 @@
-import type { PortalExportJob, PortalSubscriptionView } from "@imbc/contracts";
+import { catalogDownloadContext } from "@imbc/contracts";
+import type { PortalExportJob, PortalExportSelection, PortalSubscriptionView } from "@imbc/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import {useSearchParams} from "react-router";
+import { useLocation, useSearchParams } from "react-router";
+import { catalogueSelection, dropCatalogueSelection } from "@/features/export-subscriptions/catalogue-draft";
 import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import {
@@ -14,7 +16,9 @@ import {
 } from "@/features/export-subscriptions/api";
 import { useFormat } from "@/i18n/format";
 import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
-import { useMe, type Me } from "@/lib/session";
+import { catalogSessionProof, useCatalogSessionInvalidated } from "@/features/catalog-downloads/session-proof";
+import { ApiError } from "@/lib/api";
+import { meKey, useMe, type Me } from "@/lib/session";
 import { Badge } from "@/portal/ui/badge";
 import { Button, buttonClass } from "@/portal/ui/button";
 import { Choice } from "@/portal/ui/choice";
@@ -38,13 +42,14 @@ import { defaults, readWorkspace, type Scope, type Tab, type Filters } from "./a
 import { ExportSelectionForm } from "./selection-form";
 
 type Row = PortalSubscriptionView | PortalExportJob;
-type View = { kind: "detail" | "edit" | "delete"; row: Row } | { kind: "create" | "once" };
+type View = { kind: "detail" | "edit" | "delete"; row: Row } | { kind: "create" | "once"; initialFilters?: PortalExportSelection };
 const job = (row: Row): row is PortalExportJob => "source" in row;
 export function ExportWorkspacePage() {
   const t = useTranslations("portalExports"),
     me = useMe({ revalidateSensitiveView: true });
   const [route]=useSearchParams();
-  const scope = ownerScope(me.data);
+  const client = useQueryClient(), invalidated = useCatalogSessionInvalidated(client);
+  const scope = !me.data?.gates.initialNdaRequired && ownerScope(me.data);
   return (
     <section data-screen="OP-06" className="space-y-5">
       <PageTitle title={t("title")} />
@@ -53,7 +58,9 @@ export function ExportWorkspacePage() {
           key={ownerKey(scope).join(":")+":"+(route.get("tab")==="history"?"history":"subscriptions")}
           scope={scope}
           me={me.data}
-          confirmed={me.isSuccess && me.fetchStatus === "idle"}
+          confirmed={me.isSuccess && me.fetchStatus === "idle" && !invalidated}
+          sessionError={(me.isError || invalidated) && me.fetchStatus === "idle"}
+          retrySession={() => void me.refetch()}
         />
       ) : (
         <>
@@ -73,7 +80,8 @@ function useDueSlot(next: number | undefined) {
   }, [next, clock]);
   return next !== undefined && next <= clock;
 }
-function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: boolean }) {
+function Workspace({ scope, me, confirmed, sessionError, retrySession }: { scope: Scope; me: Me; confirmed: boolean; sessionError: boolean; retrySession: () => void }) {
+  const common = useTranslations("common");
   const t = useTranslations("portalExports"),
     locale = useLocale(),
     old = useTranslations("exportSubscriptions"),
@@ -86,17 +94,29 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     mobile = useSmallScreen();
   const [params,setParams]=useSearchParams(),tab:Tab=params.get("tab")==="history"?"history":"subscriptions";
   const [q, setQ] = useState<Filters>(()=>defaults(tab)),
-    [view, show] = useState<View | null>(null);
+    location = useLocation(),
+    token: unknown = location.state?.subscriptionDraft,
+    [view, show] = useState<View | null>(() => {
+      const filters = catalogueSelection(client, token, scope);
+      return filters && tab === "subscriptions" ? { kind: "create", initialFilters: filters } : null;
+    });
+  useEffect(() => { dropCatalogueSelection(client, token); }, [client, token]);
   const [saved, setSaved] = useState<Filters | null>(null),
     [denied, deny] = useState(false);
   const history = tab === "history",
     key = ["portal-export-workspace", ...ownerKey(scope)],
-    queryKey = [...key, tab, q, locale];
+    fromCatalogue = view?.kind === "create" && !!view.initialFilters,
+    proofNumber = client.getQueryState(meKey)?.dataUpdateCount ?? 0,
+    queryKey = fromCatalogue ? [...key, tab, q, locale, proofNumber] : [...key, tab, q, locale];
   const read = async (signal: AbortSignal, passive = false) => {
+    const proof = fromCatalogue ? catalogSessionProof(client, catalogDownloadContext(me.user), proofNumber) : undefined;
     try {
       return await readWorkspace(scope, tab, q, signal, locale, passive);
     } catch (e) {
-      if (scopeDenied(e)) deny(true);
+      if (!signal.aborted && scopeDenied(e)) {
+        if (proof && e instanceof ApiError && e.status === 409) proof.refuse();
+        else deny(true);
+      }
       throw e;
     }
   };
@@ -230,7 +250,7 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     const tokens = Object.entries(f)
       // P1-07: Tier 3 продукции входит в «Tier 3», как в каталоге и форме; отдельно — только явное «нет».
       .filter(([k, v]) => k !== "sort" && !(k === "productTier3" && v === true) && v !== null && v !== "" && !(Array.isArray(v) && !v.length))
-      .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => [k, String(x)]));
+      .flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).map((x) => k === "unifiedRegister" && typeof x === "boolean" ? ["eondiris", x ? "yes" : "no"] : [k, String(x)]));
     if (f.productTier3 === true && !(Array.isArray(f.tier) && f.tier.includes("tier_3"))) tokens.unshift(["tier", "tier_3"]);
     // P1-07: год и статус AGAR — одна грань «Программа AGAR», как в форме подписки.
     if (f.agarYear !== undefined && f.agarYear !== null)
@@ -246,6 +266,9 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     if (k === "tier" && ["tier_1", "tier_2", "tier_3"].includes(v)) return cat("tier." + v);
     if (k === "group") return cat("groupValue", { group: v });
     if (k === "adata" && (v === "yes" || v === "no")) return cat(v === "yes" ? "adataYes" : "adataNo");
+    // Подписи грани формы подписки (`subValueLabel` прототипа), а не «Да / Нет».
+    if (k === "eondiris" && (v === "yes" || v === "no")) return cat(v === "yes" ? "eondirisYes" : "eondirisNo");
+    if (k === "surveyed" && (v === "true" || v === "false")) return t(v === "true" ? "surveyDone" : "surveyMissing");
     if (k === "agarStatus" && ["under_assessment", "recommendations_issued", "in_implementation", "ceased"].includes(v)) return t(v);
     if (k === "agar" && ["under_assessment", "recommendations_issued", "in_implementation", "ceased"].includes(v))
       return t("agarChip", { status: t(v) });
@@ -377,7 +400,8 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
     void refresh();
   };
   let contents: ReactNode;
-  if (!confirmed || (!page && query.isPending && !denied)) contents = <p role="status">{t("loading")}</p>;
+  if (sessionError) contents = <EmptyState title={common("error")} icon="warning" action={<Button label={common("retry")} onClick={retrySession} />} />;
+  else if (!confirmed || (!page && query.isPending && !denied)) contents = <p role="status">{t("loading")}</p>;
   else if (!permitted || query.isError || !page)
     contents = (
       <div className="imbc-card" role="alert">
@@ -614,7 +638,7 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
         {contents}
       </div>
       {write.isError && <p role="alert">{t("uncertain")}</p>}
-      {permitted &&
+      {(permitted || (view?.kind === "create" && view.initialFilters && !denied)) &&
         view &&
         (!mobile || view.kind === "detail") &&
         (view.kind === "create" || view.kind === "once" || (view.kind === "edit" && selected && !job(selected))) && (
@@ -622,6 +646,9 @@ function Workspace({ scope, me, confirmed }: { scope: Scope; me: Me; confirmed: 
             scope={scope}
             me={me}
             mode={view.kind}
+            initialFilters={view.kind === "create" ? view.initialFilters : undefined}
+            visible={confirmed && !denied}
+            onAcknowledgedOutOfView={() => show(null)}
             record={selected && !job(selected) ? selected : undefined}
             onClose={() => show(null)}
             onSaved={savedDone}

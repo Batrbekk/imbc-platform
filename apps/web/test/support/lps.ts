@@ -22,11 +22,16 @@ export function lpsMe(role: Role): Me {
   return { user: { id: lpsId(1), email: `${role}@lps.local`, fullName: "Demo user", role, organizationId: lpsId(2), organizationType: role === "manufacturer" ? "manufacturer" : role === "operator" ? "operator" : "imbc", locale: "en" }, gates: { mfa: true, responsibility: true }, homePath: "/lps", otpDelivery: "email" };
 }
 export const lpsList = (items = [LPS_ENTRY], total = items.length, offset = 0) => ({ total, offset, limit: 50, items });
+export function lpsEntryDetailsForTest() {
+  const entry:LpsEntryRead & {rowNumber?:number}={...LPS_ENTRY};delete entry.rowNumber;
+  return {...entry,attachment:null};
+}
 export function stubLps(role: Role = "expert", overrides: Record<string, ApiReply> = {}) {
   lpsListSchema.parse(lpsList());
   const dictionaries = { country: LPS_COMPANY.countries, programme: [LPS_ENTRY.sourceType, lpsReference(26, "LC")], lps_status: [LPS_ENTRY.status, lpsReference(27, "on_hold", "On hold")], commodity_type: LPS_ENTRY.commodityTypes, commodity_group: LPS_ENTRY.commodityGroups, region: [LPS_ENTRY.locations[0].region!] };
   return stubApi({
     "GET /api/auth/me": { body: lpsMe(role) },
+    [`GET /api/v1/lps/entries/${LPS_ENTRY.id}`]: {body: lpsEntryDetailsForTest()},
     "GET /api/v1/lps/entries": { body: lpsList() },
     "GET /api/v1/lps/companies": { body: { total: 1, offset: 0, limit: 50, items: [LPS_COMPANY] } },
     "GET /api/v1/lps/dashboard": { body: { totalEntries: 1, totalCompanies: 1, statuses: [{ reference: LPS_ENTRY.status, count: 1 }], regions: [{ reference: null, count: 1 }], commodityGroups: [{ reference: null, count: 1 }] } },

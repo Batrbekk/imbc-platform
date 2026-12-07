@@ -10,6 +10,10 @@ export interface SectionContext {
   revisionId: string;
   /** On freshness review, linked labels must come only from other verified revisions. */
   verifiedReview?: true;
+  /** MAN-23 / NFR-06: the new certificate editor explicitly requests versioned product choices. */
+  includeProductChoices?: true;
+  /** Current product links explicitly removed by the same atomic own-profile edit (MAN-23/33). */
+  detachingCertificates?: ReadonlySet<string>;
 }
 
 /** Registration order does not affect the seven-section overview (MAN-21, MAN-41). */

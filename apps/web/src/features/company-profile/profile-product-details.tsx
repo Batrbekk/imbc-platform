@@ -51,7 +51,7 @@ export function ProfileProductDetails({
   const other = locale === "en" ? line.nameRu : line.nameEn;
   const name = lineName(line, locale) ?? row.type ?? "—";
   const copy = (value: string | null, label: string) =>
-    value ? <CopyValue value={value} copyLabel={`${t("copy")}: ${label}`} /> : <Missing />;
+    value ? <CopyValue value={value} copyLabel={t("copyCode", { label })} /> : <Missing />;
   const optional = (label: string, value: string | null) => (value ? <Property label={label}>{value}</Property> : null);
 
   return (

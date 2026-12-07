@@ -32,9 +32,9 @@ const overview = {
   ],
 };
 const expected = {
-  en: { launch: ["Q3 2026", "To be determined", "Q1 2026 – Q4 2027"], messages: en },
-  ru: { launch: ["III кв. 2026", "Срок не определён", "I кв. 2026 – IV кв. 2027"], messages: ru },
-  kk: { launch: ["2026 ж. III тоқсан", "Мерзімі анықталмаған", "2026 ж. I тоқсан – 2027 ж. IV тоқсан"], messages: kk },
+  en: { launch: ["Q3 2026", "To be confirmed", "Q1 2026 – Q4 2027"], messages: en },
+  ru: { launch: ["III кв. 2026", "Срок уточняется", "I кв. 2026 – IV кв. 2027"], messages: ru },
+  kk: { launch: ["2026 ж. III тоқсан", "Мерзімі нақтыланады", "2026 ж. I тоқсан – 2027 ж. IV тоқсан"], messages: kk },
 } as const;
 
 describe("localization project glossary (P2-02)", () => {

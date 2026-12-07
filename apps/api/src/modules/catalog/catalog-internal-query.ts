@@ -48,7 +48,7 @@ with chosen as (
  case when published.profile_id is not null then ${siteSurveyedPredicate(sql`p.id`,sql`p.organization_id`,sql`(current_timestamp at time zone 'Asia/Almaty')::date`)} else null end as site_surveyed,
  case when published.profile_id is null then null else ${effectiveTierSql(sql`p.id`,siteSurveyedPredicate(sql`p.id`,sql`p.organization_id`,sql`(current_timestamp at time zone 'Asia/Almaty')::date`),capabilities.manualTier)} end as tier,coalesce(m.unified_register_registered,false) as unified_register,
  p.update_status,p.has_pending_changes as pending_changes,p.verified_at,p.status as profile_status,published.profile_id is not null as published,
- jsonb_build_object('certificateEvidence',coalesce((select jsonb_agg(jsonb_build_object('type',c.type_code,'expiresOn',c.expires_on,'notHeld',c.not_held,'verified',c.verified)) from certs c where c.profile_id=p.id),'[]'::jsonb)) as card
+ jsonb_build_object('certificateEvidence',coalesce((select jsonb_agg(jsonb_build_object('type',c.type_code,'customTypeName',c.custom_type_name,'expiresOn',c.expires_on,'notHeld',c.not_held,'verified',c.verified)) from certs c where c.profile_id=p.id),'[]'::jsonb)) as card
  from manufacturer_profile p join organizations o on o.id=p.organization_id
  left join chosen main on main.profile_id=p.id and main.organization_id=p.organization_id and main.kind='main_information'
  left join main_information m on m.section_revision_id=main.revision_id and m.organization_id=main.organization_id

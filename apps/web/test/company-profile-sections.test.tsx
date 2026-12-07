@@ -399,10 +399,26 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(within(about).queryByText(ABSENT.cooperation)).toBeNull();
   });
 
+  it.each([true, false, null])("собственная отметка %s в категории оператора отделена от числа крупных операторов", async cooperation => {
+    stubApi({ "GET /api/auth/me": {body: me("operator")}, [`GET ${API}`]: {body: operatorCard()},
+      [`GET /api/v1/operator/companies/${ID}/work`]: {body:{cooperation, legacyPending:false, review:null,
+        counts:{cooperation:0,visit:0,note:0},items:[]}} });
+    renderRoute(`/companies/${ID}`, { locale:"en" }); await ready();
+    const card=cardOf(P.card.category);
+    await within(card).findByText(en.portal.catalogue.cooperation);
+    expect(kvValue(card,en.portal.catalogue.cooperation).textContent).toBe(cooperation===true?P.kv.ownCooperation:cooperation===false?P.kv.noOwnCooperation:"—");
+    expect(kvValue(card,P.kv.largeOperators).textContent).toBe("2 of 3");
+    expect(kvValue(cardOf(P.card.company),en.profile.registeredAt).textContent).toBe("01.11.2026");
+  });
+
   it("обследование без отчёта: «Проведено» / «Не проводилось» по признаку", async () => {
     open("operator", operatorCard({ siteSurvey: null, siteSurveyed: false }));
     await ready();
-    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.kv.surveyUnconfirmed);
+    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.surveyUnconfirmed);
+    cleanup();
+    open("operator", operatorCard({ siteSurvey: null, siteSurveyed: false, siteSurveyRecorded: false }));
+    await ready();
+    expect(kvValue(section("about"), P.kv.survey).textContent).toBe(P.surveyNever);
     cleanup();
     open("operator", operatorCard({ siteSurvey: null, siteSurveyed: true }));
     await ready();
@@ -490,7 +506,7 @@ describe("«Продукция» (OPR-09, IMBC-22, GEN-08)", () => {
       en.profileProducts.enstru, en.profileProducts.registration, en.profileProducts.registerActive, en.profileProducts.includedOn,
       en.profileProducts.site, en.profileProducts.certificates, en.profileProducts.note])
       expect(within(dialog).getByText(label)).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: `${P.copy}: ${P.kv.tnved}` })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: P.copyCode.replace("{label}", P.kv.tnved) })).toBeTruthy();
     await user.click(within(dialog).getAllByRole("button", { name: en.portal.ui.close })[0]!);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);
@@ -896,7 +912,8 @@ describe("раунд 1: факты Release 2 не теряются (OPR-10, OPR-
     await ready();
     await user.click(section("production").querySelector("button.profile-gallery-preview") as HTMLElement);
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("0.001 MB");
+    // Меньше 1 МБ — в КБ (замечание владельца 06.12.2026, lib/file-size).
+    expect(dialog.textContent).toContain("1 KB");
     const link = within(dialog).getByRole("link", { name: new RegExp(en.profileAttachments.download.replace("{version}", "4")) });
     expect(link.getAttribute("href")).toBe(`/api/v1/files/${uuid(104)}/content?version=4`);
     expect(link.tagName).toBe("A");

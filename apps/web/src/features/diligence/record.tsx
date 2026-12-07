@@ -6,13 +6,15 @@ import { EmptyState } from "@/portal/ui/empty-state";
 import { Icon } from "@/portal/ui/icon";
 import { Kv, ProfileCard } from "@/features/company-profile/profile-card";
 import { useFormat } from "@/i18n/format";
+import { useFileSizeLabel } from "@/lib/file-size";
 import { canDownloadFile, fileAvailabilityKey } from "@/features/profile/file-capabilities";
 import { diligenceReportUrl } from "./api";
 
 export function DiligenceReport({ file, label }: { file: ProfileFile | null; label: string }) {
   const t = useTranslations("diligence"),
     files = useTranslations("profileAttachments"),
-    format = useFormat();
+    format = useFormat(),
+    size = useFileSizeLabel();
   if (!file) return null;
   // Строка документа карточки компании прототипа (`profile-document-item`).
   return (
@@ -25,7 +27,7 @@ export function DiligenceReport({ file, label }: { file: ProfileFile | null; lab
           <h3>{file.originalName ?? label}</h3>
           <p>
             <span>{files(`state.${fileAvailabilityKey(file)}`)}</span> ·{" "}
-            {file.byteSize !== null ? files("size", { size: format.number(file.byteSize / 1024 / 1024) }) : files("sizeUnknown")} ·{" "}
+            {size(file.byteSize)} ·{" "}
             {format.dateTime(file.uploadedAt)}
           </p>
         </div>

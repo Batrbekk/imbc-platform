@@ -8,7 +8,7 @@ import type { Me } from "@/lib/session";
 
 import en from "../messages/en.json";
 import ru from "../messages/ru.json";
-import { stubApi } from "./support/api";
+import { stubOverviewApi as stubApi } from "./support/region-dictionary";
 import { renderRoute } from "./support/render";
 
 vi.mock("@/lib/leave-app", () => ({ leaveApp: vi.fn(), reloadApp: vi.fn() }));
@@ -133,7 +133,37 @@ describe("overview after the owner's remarks of 03.12.2026", () => {
     // The type filter offers only the chosen group's types.
     await user.click(screen.getByRole("button", { name: en.portal.overview.type }));
     const panel = document.querySelector("#final-popover > [data-final-pop]") as HTMLElement;
-    expect(within(panel).getByRole("checkbox", { name: "Sample valves" })).toBeTruthy();
-    expect(within(panel).queryByRole("checkbox", { name: "Sample seals" })).toBeNull();
+    expect(within(panel).getByRole("checkbox", { name: /^Sample valves/ })).toBeTruthy();
+    expect(within(panel).queryByRole("checkbox", { name: /^Sample seals/ })).toBeNull();
+  });
+
+  it("OPR-01: facet choices show the server's counts, as `renderOp01*Options`; «Select All» chooses every option", async () => {
+    stubApi({ "GET /api/auth/me": { body: OPERATOR }, "GET /api/v1/dashboard/overview": { body: OVERVIEW } });
+    const { user, router } = renderRoute("/dashboard", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: en.portal.overview.region }));
+    let panel = document.querySelector("#final-popover > [data-final-pop]") as HTMLElement;
+    const count = (value: string) => panel.querySelector(`[data-facet-option="${value}"] [data-facet-count]`)?.textContent;
+    await waitFor(() => expect(count("KZ-AST")).toBe("4"));
+    expect(count("KZ-ATY")).toBe("3");
+    // A mapped region without profiles stays selectable at zero.
+    expect(count("KZ-KAR")).toBe("0");
+    expect(within(panel).getByPlaceholderText(en.portal.overview.findRegion)).toBeTruthy();
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: en.portal.overview.group }));
+    panel = document.querySelector("#final-popover > [data-final-pop]") as HTMLElement;
+    expect(within(panel).queryByRole("searchbox")).toBeNull();
+    expect(count("A")).toBe("4");
+    expect(count("B")).toBe("3");
+    expect(count("E")).toBe("0");
+    expect(panel.querySelector('[data-facet-option="A"]')?.textContent).toContain(en.portal.overview.groups.A);
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: en.portal.overview.type }));
+    panel = document.querySelector("#final-popover > [data-final-pop]") as HTMLElement;
+    expect(count("A-01")).toBe("4");
+    expect(count("B-02")).toBe("3");
+    await user.click(within(panel).getByRole("button", { name: en.portal.ui.selectAll }));
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get("type")?.split(",").sort()).toEqual(["A-01", "B-02"]));
   });
 });

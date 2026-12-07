@@ -13,12 +13,16 @@ export const SECTION_KINDS = [
 ] as const;
 export type SectionKind = (typeof SECTION_KINDS)[number];
 
-/** The optional production section is excluded from the profile average (MAN-41). */
+/**
+ * Разделы среднего заполнения профиля (MAN-41). Решение владельца 06.12.2026: «Производство» обязательно и входит
+ * в среднее наравне с остальными — семь равных весов, как `completion()` прототипа.
+ */
 export const COMPLETENESS_SECTIONS = [
   'main_information',
   'contacts',
   'personnel',
   'products',
+  'production',
   'certificates',
   'documents',
 ] as const satisfies readonly SectionKind[];
@@ -118,7 +122,7 @@ export function sectionCompleteness(inputs: readonly CompletenessInput[]): Secti
   };
 }
 
-/** Six equal weights; a not-yet-implemented required section contributes zero, not 100. */
+/** Seven equal weights; a not-yet-implemented required section contributes zero, not 100. */
 export function profileCompleteness(
   sections: readonly Pick<SectionOverview, 'kind' | 'available' | 'completeness'>[],
 ): number {

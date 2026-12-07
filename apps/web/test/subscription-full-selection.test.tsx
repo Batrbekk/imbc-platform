@@ -33,6 +33,27 @@ const item: ExportSubscription = {
 };
 const pageOf = (items: unknown[]) => ({ items, total: items.length, unfilteredTotal: items.length, asOf: now });
 
+describe("SYS-07 — region of a subscription reads as a name, never as its code", () => {
+  it("while the form dictionary loads, the chip uses the catalogue labels; a code is never shown", async () => {
+    const waiting: ((value: Response) => void)[] = [];
+    const regions = { items: [{ id: fixtureId(31), code: "KZ-ATY", name: "Atyrau Region", parentCode: null }], total: 1, page: 1, pageSize: 100 };
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      "POST /api/v1/catalog/exports/preview": () => Response.json({ contractVersion: 2, profileCount: 0, rowCount: 0, snapshotTime: now, selectionBasis: "visible_verified_products" }),
+      // The catalogue reads the region dictionary with `q=`; the form pages it with `page=` and that request hangs.
+      "GET /api/v1/dictionaries/region/choices": (url) =>
+        url.searchParams.has("page") ? (new Promise<Response>((resolve) => { waiting.push(resolve); }) as unknown as Response) : Response.json(regions),
+    });
+    const { user } = renderRoute("/catalog?region=KZ-ATY", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: cat.subscribe }, { timeout: 5000 }));
+    const dialog = await screen.findByRole("dialog", { name: portal.create });
+    expect(within(dialog).getByRole("button", { name: chip(portal.region, "Atyrau Region") })).toBeTruthy();
+    expect(dialog.textContent).not.toContain("KZ-ATY");
+    for (const resolve of waiting) resolve(Response.json(regions));
+  });
+});
+
 describe("P1-07 — a subscription keeps the whole catalogue search", () => {
   it("opens from a catalogue search with Tier 3, AGAR and Adata, previews and saves the same selection", async () => {
     const previews: Record<string, unknown>[] = [], writes: ReturnType<typeof createExportSubscriptionSchema.parse>[] = [];
@@ -110,5 +131,63 @@ describe("P1-07 — a subscription keeps the whole catalogue search", () => {
     const adata = document.getElementById("subscription-adata")!;
     expect(adata.getAttribute("aria-label")).toBe(portal.adata);
     expect(adata.textContent).toBe(cat.adataAny);
+  });
+});
+
+// Сверка с прототипом 07.12.2026 (OPR-03, OPR-15): `subKeys` прототипа — «Обследование площадки», «Работа с компанией» и
+// «e-Ondiris» среди основных граней формы подписки, в том же порядке; условия — ключи общего фильтра каталога.
+describe("subscription form offers the prototype facets survey, company activity and e-Ondiris", () => {
+  it("opens the existing false registry flag as the negative e-Ondiris option, without widening it", async () => {
+    let preview: Record<string, unknown> = {};
+    stubApi({
+      "GET /api/auth/me": { body:me }, "GET /api/v1/dashboard/overview": {body:overview},
+      "GET /api/v1/catalog/search": {body:{items:[],total:0,page:1,pageSize:25}},
+      "POST /api/v1/catalog/exports/preview": (_url,init) => {
+        preview=JSON.parse(String(init?.body));
+        return Response.json({contractVersion:2,profileCount:0,rowCount:0,snapshotTime:now,selectionBasis:"visible_verified_products"});
+      }
+    });
+    const {user}=renderRoute("/catalog?unifiedRegister=false",{locale:"en"});
+    await user.click(await screen.findByRole("button",{name:cat.subscribe}));
+    const dialog=await screen.findByRole("dialog",{name:portal.create});
+    await waitFor(()=>expect(preview.eondiris).toBe("no"));
+    expect(within(dialog).getByRole("button",{name:chip(portal.eondiris,cat.eondirisNo)})).toBeTruthy();
+    await user.click(document.querySelector<HTMLElement>('[data-fa="filter"][data-fv="subscription-eondiris"]')!);
+    const choice=await screen.findByRole("checkbox",{name:cat.eondirisNo}) as HTMLInputElement;
+    expect(choice.checked).toBe(true);
+  });
+  it("shows them in the main grid in the prototype order and saves surveyed and eondiris", async () => {
+    const previews: Record<string, unknown>[] = [];
+    stubApi({
+      "GET /api/auth/me": { body: me },
+      "GET /api/v1/dashboard/overview": { body: overview },
+      "GET /api/v1/catalog/search": { body: { items: [], total: 0, page: 1, pageSize: 25 } },
+      "POST /api/v1/catalog/exports/preview": (_url, init) => {
+        previews.push(JSON.parse(String(init?.body)));
+        return Response.json({ contractVersion: 2, profileCount: 0, rowCount: 0, snapshotTime: now, selectionBasis: "visible_verified_products" });
+      },
+    });
+    const { user } = renderRoute("/catalog", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: cat.subscribe }, { timeout: 5000 }));
+    const dialog = await screen.findByRole("dialog", { name: portal.create });
+    await waitFor(() => expect(document.getElementById("subscription-agar")).toBeTruthy());
+    const labels = Array.from(document.querySelectorAll("#subscription-draft-facets .subscription-draft-label"), (n) => n.textContent);
+    expect(labels).toEqual([portal.region, portal.group, portal.type, portal.cert, portal.surveyed, portal.tier, portal.work,
+      portal.updateStatus, portal.eondiris, portal.agar]);
+    const facets = within(document.getElementById("subscription-draft-facets")!);
+    await user.click(facets.getByRole("button", { name: portal.surveyed }));
+    await user.click(await screen.findByRole("checkbox", { name: portal.surveyDone }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await user.click(facets.getByRole("button", { name: portal.eondiris }));
+    await user.click(await screen.findByRole("checkbox", { name: cat.eondirisYes }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() => expect(previews.at(-1)).toEqual({ surveyed: true, eondiris: "yes", ...ACTIVE, sort: "name" }));
+    expect(within(dialog).getByRole("button", { name: chip(portal.surveyed, portal.surveyDone) })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: chip(portal.eondiris, cat.eondirisYes) })).toBeTruthy();
+    // Both values of a yes/no facet mean no condition, as in the prototype filter.
+    await user.click(document.querySelector<HTMLElement>('[data-fa="filter"][data-fv="subscription-eondiris"]')!);
+    await user.click(await screen.findByRole("checkbox", { name: cat.eondirisNo }));
+    await user.click(screen.getByRole("button", { name: en.portal.ui.done }));
+    await waitFor(() => expect(previews.at(-1)).toEqual({ surveyed: true, ...ACTIVE, sort: "name" }));
   });
 });

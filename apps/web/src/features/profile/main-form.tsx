@@ -1,8 +1,18 @@
+import { RequiredMark } from "@/portal/ui/field";
 import { ProfileFieldRemark } from "./review-notes";
 import { LegalDetailsCard } from "./section-views";
-import { useProfileFieldId, moveRow, useProfileChoices, siteLocation, requiredErrors } from "./form-data";
-import { productionSiteWriteSchema, type MainInformationRead, type MainInformationWrite } from "@imbc/contracts";
+import { useProfileFieldId, useProfileChoices, siteLocation, requiredErrors } from "./form-data";
+import {
+  productionSiteWriteSchema,
+  type MainInformationRead,
+  type MainInformationWrite,
+  type ProductsRead,
+  type SectionRead,
+} from "@imbc/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { api } from "@/lib/api";
+import { useOwnProfileScope } from "./scope";
 import { RecordEditor } from "./record-editor";
 import { FormGrid } from "@/portal/ui/form-grid";
 import { formGridFull } from "@/portal/ui/form-grid-class";
@@ -74,7 +84,10 @@ export function MainInformationForm({
             </div>
           </div>
           <Field>
-            <FieldLabel htmlFor={fieldId("description")}>{w("description")}</FieldLabel>
+            <FieldLabel htmlFor={fieldId("description")}>
+              {w("description")}
+              {!disabled && <RequiredMark />}
+            </FieldLabel>
             {disabled ? (
               <p id={fieldId("description")} className="mfr-read-value">
                 {value.description || "—"}
@@ -87,6 +100,7 @@ export function MainInformationForm({
                 maxLength={2000}
                 value={value.description ?? ""}
                 onChange={(event) => onChange({ ...value, description: event.target.value })}
+                aria-required
                 aria-invalid={Boolean(brandError)}
                 aria-describedby={brandError ? `${fieldId("description")}-error` : undefined}
               />
@@ -102,11 +116,10 @@ export function MainInformationForm({
           <h3>{w("connection")}</h3>
         </header>
         <div className="profile-card-body">
-          {/* PP:458: сайт, телефон и контактный email компании — в порядке прототипа. Компоновка форм (QA 02.12):
-              сайт на всю ширину, «Телефон» и «Email» — парой. */}
+          {/* PP:58 `generalFields`: сайт, телефон и контактный email компании — в порядке и сетке прототипа (две колонки);
+              телефон и email обязательны (SYS-06). */}
           <FormGrid cols={2}>
             <ProfileTextField
-              className={formGridFull}
               path="website"
               label={v("website")}
               value={value.website}
@@ -118,6 +131,7 @@ export function MainInformationForm({
             />
             <ProfileTextField
               path="companyPhone"
+              required
               label={v("companyPhone")}
               value={value.companyPhone}
               onChange={(next) => set("companyPhone", next)}
@@ -128,6 +142,7 @@ export function MainInformationForm({
             />
             <ProfileTextField
               path="contactEmail"
+              required
               label={v("companyEmail")}
               value={value.contactEmail}
               onChange={(next) => set("contactEmail", next)}
@@ -250,9 +265,26 @@ function ProductionSites({
   };
   const describe = (row: Site, index: number) =>
     siteLocation(row) || regionName(row.regionId) || t("siteNumber", { number: format.number(index + 1) });
+  // PP:807: площадки, которые указаны у товарных линий в текущей редакции «Продукции» (её черновик или отправленная).
+  const productsScope = useOwnProfileScope("sections", "products", "site-usage");
+  const products = useQuery({
+    queryKey: productsScope.queryKey,
+    enabled: productsScope.allowed && !disabled,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => api<SectionRead<ProductsRead>>("/v1/profiles/own/sections/products", { signal }),
+  });
+  const usedSites = new Set(
+    products.data?.data.editable.products.flatMap((row) => (row.productionSiteIdentityId ? [row.productionSiteIdentityId] : [])),
+  );
   return (
     <>
       <ProfileGroupError path="sites" errors={errors} />
+      {!disabled && products.isError && (
+        <Alert variant="destructive">
+          <AlertDescription>{t("siteLinksLoadError")}</AlertDescription>
+          <Button type="button" variant="outline" size="sm" onClick={() => void products.refetch()}>{t("retry")}</Button>
+        </Alert>
+      )}
       {regions.isError && (
         <Alert variant="destructive">
           <AlertDescription>{t("referenceLoadError")}</AlertDescription>
@@ -275,6 +307,7 @@ function ProductionSites({
         members={value.sites.map((row, index) => ({ row, index, id: key(row) }))}
         describe={describe}
         columns={[t("region"), t("siteLocation")]}
+        columnWidths={[33, 53, 14]}
         cells={(row) => [regionName(row.regionId) ?? "—", siteLocation(row) || "—"]}
         create={() => ({ identityId: null, address: null, city: null, regionId: null })}
         commit={(id, row, isNew) =>
@@ -289,8 +322,17 @@ function ProductionSites({
                 }),
           })
         }
-        remove={(id) => onChange({ ...value, sites: value.sites.filter((item) => key(item) !== id) })}
-        move={(from, to) => onChange({ ...value, sites: moveRow(value.sites, from, to) })}
+        remove={products.isSuccess && !products.isFetching || value.sites.every(site=>!site.identityId)
+          ? (id) => onChange({ ...value, sites: value.sites.filter((item) => key(item) !== id) })
+          : undefined}
+        // PP:1087: у площадки в меню — только «Редактировать» и «Удалить»; окно правки — «Редактировать производственную площадку».
+        viewable={false}
+        editTitle={t("editSite")}
+        // PP:807: площадку, указанную у продукции, удалить нельзя — сначала выбрать другую площадку у товарных линий
+        // (MAN-11; сервер отклоняет такое удаление кодом `site_in_use`).
+        removeBlocked={(row) =>
+          row.identityId && usedSites.has(row.identityId) ? { title: t("siteInUse"), detail: t("siteInUseDetail") } : null
+        }
         validate={(row, index) => {
           const parsed = productionSiteWriteSchema.safeParse(row);
           // A-18, SYS-06: регион и «Город и адрес площадки» обязательны; пустая строка не добавляется.

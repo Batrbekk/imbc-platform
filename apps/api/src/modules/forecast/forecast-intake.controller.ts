@@ -1,6 +1,7 @@
 import {
   LOCALES,
   forecastBookReferencesCommandSchema,
+  expertForecastBookReferencesCommandSchema,
   forecastBookReferencesSchema,
   forecastIntakeAliasBytes,
   forecastIntakeApprovalCommandSchema,
@@ -76,7 +77,7 @@ export class ForecastIntakeController {
   @Post('references')
   @HttpCode(200)
   async references(@Auth() auth: AuthContext, @Body() body: unknown, @UploadedFile() file: Express.Multer.File | undefined, @Req() request: Request) {
-    const { expectedAccountId, expectedOrganizationId, ...input } = command(forecastBookReferencesCommandSchema, body);
+    const { expectedAccountId, expectedOrganizationId, ...input } = command(auth.user.role === 'expert' ? expertForecastBookReferencesCommandSchema : forecastBookReferencesCommandSchema, body);
     bindReview(auth.user, expectedAccountId, expectedOrganizationId);
     const prepared = await this.intake.prepareBookReferences(auth.user, await workbook(file), input, auditIp(request));
     return response(forecastBookReferencesSchema, { ...prepared, reviewer: reviewer(auth.user) });

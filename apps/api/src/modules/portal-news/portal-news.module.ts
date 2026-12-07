@@ -1,4 +1,4 @@
-import { catalogDownloadContext } from '@imbc/contracts';
+import { catalogDownloadContext, PORTAL_NEWS_FACETS_MEDIA } from '@imbc/contracts';
 import { ProblemException } from '../../common/problem.js';
 import {
   CanActivate,
@@ -30,7 +30,10 @@ import { PortalNewsService } from './portal-news.service.js';
 export class PortalNewsController {
   constructor(private readonly s: PortalNewsService) {}
   @Get() @Can('news.read') list(@Auth() a: AuthContext, @Query() q: unknown, @Req() r: Request) {
-    return this.s.list(a.user, q, auditIp(r));
+    const facets = r.accepts(['application/json', PORTAL_NEWS_FACETS_MEDIA]) === PORTAL_NEWS_FACETS_MEDIA;
+    r.res?.vary('Accept');
+    if (facets) r.res?.type(PORTAL_NEWS_FACETS_MEDIA);
+    return this.s.list(a.user, q, auditIp(r), facets);
   }
   // Before `:id`: the digest choice of the reader (preliminary, owner's decision 30.11.2026; platform only, no email).
   @Get('digest') @Can('news.read') digest(@Auth() a: AuthContext, @Req() r: Request) {

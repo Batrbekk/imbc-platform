@@ -225,7 +225,8 @@
     "release2_forecast_read": [
       "test/forecast-read.integration.test.ts",
       "test/forecast-read-volume.integration.test.ts",
-      "test/forecast-live-names.integration.test.ts"
+      "test/forecast-live-names.integration.test.ts",
+      "test/forecast-live-kpved-names.integration.test.ts"
     ],
     "release2_subscription_execution": [
       "test/export-subscription-execution.integration.test.ts"
@@ -278,9 +279,11 @@
       "test/agar-roster-registry.integration.test.ts",
       "test/imbc-assessment-import.integration.test.ts"
     ],
+    "lps_project_attachment": ["test/lps-project-attachment.integration.test.ts"],
     "overview_read": [
       "test/overview-read.integration.test.ts",
-      "test/catalog-projection-cache.integration.test.ts"
+      "test/catalog-projection-cache.integration.test.ts",
+      "test/catalog-reproject.integration.test.ts"
     ]
   },
   "separateSeed31Process": "Immutable175-member archive, actual old source and original policy76; no-reset phase preserves all hashes and exactly approved policy4",

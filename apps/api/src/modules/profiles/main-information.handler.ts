@@ -71,6 +71,7 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
         ...getTableColumns(mainInformation),
         companyDescription: sql<string | null>`to_jsonb(${mainInformation}) ->> 'company_description'`,
         logoFileId: sql<string | null>`to_jsonb(${mainInformation}) ->> 'logo_file_id'`,
+        brandingStored: sql<boolean>`jsonb_exists(to_jsonb(${mainInformation}), 'company_description')`,
       })
       .from(mainInformation)
       .where(
@@ -356,8 +357,14 @@ export class MainInformationHandler implements TypedSectionHandler<MainInformati
 
   async mandatoryInputs(tx: Database, context: SectionContext): Promise<CompletenessInput[]> {
     const data = await this.editable(tx, context);
+    // Строка до брендинга (0083) не может хранить описание — требовать его там нельзя (NFR-06).
+    const describable = (await this.row(tx, context))?.brandingStored ?? true;
     return [
+      // Обязательность как в прототипе (`sectionProgress('general')`, решение владельца 06.12.2026): описание,
+      // телефон и контактный email компании и хотя бы одна площадка с регионом и адресом (MAN-06, MAN-09, MAN-41).
+      ...(describable ? [{ path: 'description', code: 'required', satisfied: Boolean(data.description?.trim()) }] : []),
       { path: 'companyPhone', code: 'required', satisfied: Boolean(data.companyPhone) },
+      { path: 'contactEmail', code: 'required', satisfied: Boolean(data.contactEmail?.trim()) },
       { path: 'sites', code: 'site_required', satisfied: data.sites.length > 0 },
       // P2-08 / MAN-11: a site needs a region and «city and address» (one field; a legacy row may hold the city
       // in its own column, the address is still required). A separate city is no longer a required input.

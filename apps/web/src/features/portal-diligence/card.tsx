@@ -306,7 +306,9 @@ function Card({
   useLiveRefresh(req?.status === "pending" && !panel, REQUEST_REFRESH_MS, () =>
     origin.run(() => q.refetch({ throwOnError: true, cancelRefetch: false })),
   );
-  const update = !!v?.checkedAt,
+  // Прототип (`reviewText(report ? 'requestUpdate' : 'requestCheck')`): «Запросить обновление» — когда есть опубликованный
+  // отчёт; без него — «Запросить проверку Due Diligence», даже если проверка уже была (OP-03, IMBC-07).
+  const update = full && !!v.report,
     canRequest = role === "operator" && !small && v?.canRequest === true && req?.status !== "pending",
     canPublish = full && role === "expert" && v.publication.canPublish && !!v.publication.sourceVersion && !small;
   if (q.error instanceof ApiError && [401, 403, 404].includes(q.error.status)) return null;

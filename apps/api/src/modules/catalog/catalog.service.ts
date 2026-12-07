@@ -1,6 +1,6 @@
 import { catalogCompanyNames, knownLegalForm, legalFormFields } from './catalog-company-name.js';
 import {
-  directorSummarySchema, type CatalogFilter, type CatalogProductMatch, type CatalogProfileStatus,
+  CATALOG_REGION_UNSPECIFIED, ST_KZ_CODES, isStKzCertificate, directorSummarySchema, type CatalogFilter, type CatalogProductMatch, type CatalogProfileStatus,
   type CatalogPage,
   type CompanyCardData,
   type CompanyPage,
@@ -90,14 +90,76 @@ const profileStatusMatch = (values: readonly CatalogProfileStatus[], status: SQL
   verified: sql`(${status}='verified' and not ${pending})`,
   draft: sql`${status}='draft'`,
 })[value]), sql` or `)})`;
-export function catalogOrder(sort: CatalogFilter['sort'],mode:'legacy'|'public'='legacy',name:SQL=sql`${t.nameRu}`): SQL[] {
+export type CatalogOrderMode = 'legacy' | 'public' | 'internal';
+export type CatalogOrderOptions = {
+  dir?: CatalogFilter['dir'];
+  /** Как в `buildConditions`: уровень компании — выбор эксперта (решение владельца 30.11.2026). */
+  manualTier?: boolean;
+  /** A-01: читатель без `tier.read_products` — «Продукция» сортируется по первой видимой ему позиции. */
+  hideTier3Lines?: boolean;
+};
+/** Русская подпись записи справочника (порядок прототипа — `localeCompare('ru')`), без записи — сам код. */
+const dictionaryLabel = (dictionaryCode: string, code: SQL) => sql`coalesce((select tr.name from dictionary_entry e
+  join dictionary d on d.id=e.dictionary_id and d.code=${dictionaryCode}
+  join dictionary_entry_translation tr on tr.dictionary_entry_id=e.id and tr.language='ru'
+  where e.code=${code} limit 1),nullif(${code},''))`;
+const tierRank = (tier: SQL) => sql`(case ${tier}::text when 'tier_3' then 3 when 'tier_2' then 2 when 'tier_1' then 1 end)`;
+const freshRank = (status: SQL) => sql`(case ${status}::text when 'active' then 0 when 'outdated' then 1 when 'unresponsive' then 2 end)`;
+/** Пустое значение — в конце при любом направлении (прототип `catalogueRows`, OPR-41). */
+const by = (value: SQL, descending: boolean) => sql`${value} ${descending ? sql`desc` : sql`asc`} nulls last`;
+
+/**
+ * Порядок выдачи (OP-02, сортировки прототипа `catalogueSortValue`): unresponsive ниже active и outdated при любой
+ * сортировке и направлении (UPD-04, OPR-01, OPR-33), затем ключи выбранной сортировки, при равенстве — название.
+ * Последний ключ — первичный ключ проекции profile_id: смысла не несёт, только делает страницы устойчивыми.
+ *
+ * «Рекомендуемые»: в прототипе это демо-поля `completenessRank` и `demoPriority`, формулы нет. Правило по спецификации:
+ * выше уровень (Tier 3 → 1, IMBC-19…26), затем актуальность (active выше outdated, UPD-04), затем свежая проверка
+ * (`verified_at`), затем название. Это порядок, а не рейтинг: число или место компании нигде не показывается (IMBC-06).
+ */
+export function catalogOrder(sort: CatalogFilter['sort'],mode:CatalogOrderMode='legacy',name:SQL=sql`${t.nameRu}`,options:CatalogOrderOptions={}): SQL[] {
   // Delta v1.4: the internal selection passes its short-name key (companySortNameSql) instead of the full legal name.
-  const keys = {
-    name: [asc(name)],
-    verified_at: [desc(t.verifiedAt)],
-    region: [asc(t.region), asc(name)],
-  }[sort];
-  return [sql`(${mode==='public'?currentUpdate():t.updateStatus} = 'unresponsive') asc`, ...keys, asc(t.profileId)];
+  const update = mode==='public' ? currentUpdate() : sql`${t.updateStatus}`;
+  const reverse = options.dir === 'desc';
+  const tier = mode==='public' ? publicTier(options.manualTier ?? true) : sql`${t.tier}`;
+  // Первый регион строки — тот, что показывает каталог (`regions[0]`, коды по возрастанию).
+  const region = mode==='public'
+    ? sql`(select f.code from catalog_profile_facet f where f.profile_id=${t.profileId} and f.facet='region' order by f.code limit 1)`
+    : sql`${t.region}`;
+  const certificates = sql`nullif(array_to_string(array(select ${dictionaryLabel('certificate_type', sql`u.code`)}
+    from unnest(${t.certificateTypes}) with ordinality u(code,n) order by u.n),', '),'')`;
+  const product = (): SQL => {
+    if (mode === 'internal')
+      return sql`(select nullif(btrim(concat_ws(' ',(select tr.name from dictionary_entry_translation tr where tr.dictionary_entry_id=line.commodity_type_id and tr.language='ru'),line.name_ru)),'')
+        from products line where line.profile_id=${t.profileId} order by line.position_in_list,line.identity_id limit 1)`;
+    const line = options.hideTier3Lines ? sql`(${visibleCardLines(t.profileId, t.card)} -> 0)` : sql`(${t.card} #> '{verifiedSections,products,lines,0}')`;
+    return sql`nullif(btrim(concat_ws(' ',(select ct->'names'->>'ru' from jsonb_array_elements(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}')='array'
+      then ${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}' else '[]'::jsonb end) ct where ct->>'id'=${line}->>'commodityTypeId' limit 1),${line}->>'nameRu')),'')`;
+  };
+  const keys: SQL[] = (() => {
+    switch (mode === 'legacy' && (sort === 'product' || sort === 'recommended') ? 'name' : sort) {
+      case 'recommended':
+        // OP-02, ВРЕМЕННОЕ правило до утверждения IMBC (решение владельца 06.12.2026): в прототипе «Рекомендуемые» —
+        // демо-поля полноты и приоритета, формулы нет. Здесь: Tier по убыванию → актуальные раньше устаревших →
+        // свежая верификация → название; неотвечающие всё равно последние (UPD-04), номер места не показывается (IMBC-06).
+        return [by(tierRank(tier), !reverse), by(freshRank(update), reverse), by(sql`${t.verifiedAt}`, !reverse), asc(name)];
+      case 'verified_at':
+        return [options.dir === 'asc' ? by(sql`${t.verifiedAt}`, false) : desc(t.verifiedAt)];
+      case 'region':
+        return mode === 'legacy' ? [reverse ? desc(t.region) : asc(t.region), asc(name)] : [by(dictionaryLabel('region', region), reverse), asc(name)];
+      case 'product':
+        return [by(product(), reverse), asc(name)];
+      case 'tier':
+        return [by(tierRank(tier), reverse), asc(name)];
+      case 'certificates':
+        return [by(certificates, reverse), asc(name)];
+      case 'fresh':
+        return [by(freshRank(update), reverse), asc(name)];
+      default:
+        return [reverse ? desc(name) : asc(name)];
+    }
+  })();
+  return [sql`(${update} = 'unresponsive') asc`, ...keys, asc(t.profileId)];
 }
 
 /**
@@ -151,8 +213,14 @@ export class CatalogService {
         where.push(sql`(${t.nameNormalized} like ${`%${norm}%`} or ${norm} <% ${t.nameNormalized})`);
       }
     }
-    if (f.region?.length) where.push(mode==='legacy'?inArray(t.region,f.region):mode==='internal'?sql`catalog_visible.regions && ${sql.param(f.region)}::text[]`:
-      sql`exists(select 1 from catalog_profile_facet facet where facet.profile_id=${t.profileId} and facet.facet='region' and facet.code=any(${sql.param(f.region)}::text[]))`);
+    if (f.region?.length) {
+      // «Регион не указан» (OPR-02, прототип): профиль без региона площадки — та же мера, что счётчик обзора.
+      const codes = f.region.filter((code) => code !== CATALOG_REGION_UNSPECIFIED), none = codes.length < f.region.length;
+      const matched = !codes.length ? null : mode==='legacy'?inArray(t.region,codes):mode==='internal'?sql`catalog_visible.regions && ${sql.param(codes)}::text[]`:
+        sql`exists(select 1 from catalog_profile_facet facet where facet.profile_id=${t.profileId} and facet.facet='region' and facet.code=any(${sql.param(codes)}::text[]))`;
+      const missing = !none ? null : mode==='legacy'?sql`${t.region}=''`:mode==='internal'?sql`cardinality(catalog_visible.regions)=0`:lacksPublishedRegion(t.profileId);
+      where.push(matched && missing ? sql`(${matched} or ${missing})` : (matched ?? missing)!);
+    }
     if (f.group?.length) where.push(hide ? sql`${visibleCardGroups(t.profileId, t.card)} && ${sql.param(f.group)}::text[]` : arrayOverlaps(t.commodityGroups, f.group));
     if (f.type?.length) where.push(visibleTypes ? sql`${visibleTypes} && ${sql.param(f.type)}::text[]` : arrayOverlaps(t.commodityTypes, f.type));
     if (mode !== 'legacy' && groupAndType === 'same-product' && f.group?.length && f.type?.length) {
@@ -167,15 +235,20 @@ export class CatalogService {
       )`);
     }
     if ((f.cert?.length||f.certValidUntil)&&mode!=='legacy') {
-      const type=f.cert?.length?sql`and c.type_code=any(${sql.param(f.cert)}::text[])`:sql``;
+      // OPR-04: an existing verified "Other" can identify ST-KZ by its custom name.
+      // Check the same evidence row as its validity; never match unrelated Other certificates.
+      const matchStKz = f.cert?.some(isStKzCertificate);
+      const type = !f.cert?.length ? sql`` : sql`and (c.type_code=any(${sql.param(f.cert)}::text[])
+        ${matchStKz ? sql`or upper(trim(case when lower(c.type_code)='other' then c.custom_type_name else c.type_code end))=any(${sql.param(ST_KZ_CODES)}::text[])` : sql``})`;
       const expiry=f.certAnyStatus?sql``:sql`and (c.expires_on is null or c.expires_on >= (current_timestamp at time zone 'Asia/Almaty')::date)`;
       const through=f.certValidUntil?sql`and (c.expires_on is null or c.expires_on>=${f.certValidUntil}::date)`:sql``;
       const certificates=mode==='public'?sql`catalog_verified_certificate c`:sql`(select v->>'type' as type_code,(v->>'expiresOn')::date as expires_on,
-        (v->>'notHeld')::boolean as not_held,(v->>'verified')::boolean as verified from jsonb_array_elements(${t.card}->'certificateEvidence') v) c`;
+        v->>'customTypeName' as custom_type_name,(v->>'notHeld')::boolean as not_held,(v->>'verified')::boolean as verified from jsonb_array_elements(${t.card}->'certificateEvidence') v) c`;
       where.push(sql`exists(select 1 from ${certificates} where ${mode==='public'?sql`c.profile_id=${t.profileId} and`:sql``} c.verified and not c.not_held ${type} ${expiry} ${through})`);
     } else if (f.cert?.length) {
-      where.push(f.certAnyStatus?arrayOverlaps(t.certificateTypes,f.cert):sql`exists (select 1 from jsonb_each_text(${t.certificatesValidUntil}) c
-        where c.key in ${f.cert} and (c.value is null or c.value::date >= (current_timestamp at time zone 'Asia/Almaty')::date))`);
+      const codes = f.cert.some(isStKzCertificate) ? [...new Set([...f.cert, ...ST_KZ_CODES])] : f.cert;
+      where.push(f.certAnyStatus?arrayOverlaps(t.certificateTypes,codes):sql`exists (select 1 from jsonb_each_text(${t.certificatesValidUntil}) c
+        where c.key in ${codes} and (c.value is null or c.value::date >= (current_timestamp at time zone 'Asia/Almaty')::date))`);
     }
     if (f.surveyed !== undefined) where.push(eq(sql`${mode==='public'?publicSurvey():t.siteSurveyed}`,f.surveyed));
     // Прототип (`shared-views.js tierMatches`): «Tier 3» — уровень компании Tier 3 или текущая продукция Tier 3.
@@ -214,6 +287,9 @@ export class CatalogService {
       );
     }
     if (f.unifiedRegister !== undefined) where.push(eq(t.unifiedRegister, f.unifiedRegister));
+    // «e-Ondiris» прототипа (OPR-03, OPR-15): отметка реестра e-Ondiris видимого профиля — то же значение, что у плашки
+    // «Данные e-Ondiris» и в выгрузке; во внутреннем реестре — текущая анкета (`catalogInternalCte`).
+    if (f.eondiris) where.push(eq(t.unifiedRegister, f.eondiris === 'yes'));
     // P2-09: «Показать неактивные» выключен — `active,outdated`. Профиль без статуса обновления (ещё не опубликован, виден
     // только ролям IMBC во внутреннем реестре) не неактивен: как в публичной проекции (`currentUpdate`), он считается active.
     if (f.updateStatus?.length) where.push(inArray(sql`${mode==='public'?currentUpdate():mode==='internal'?sql`coalesce(${t.updateStatus},'active')`:t.updateStatus}`, f.updateStatus));
@@ -251,7 +327,7 @@ export class CatalogService {
           verified_at as "verifiedAt",update_status as "updateStatus",pending_changes as "pendingChanges",works_with_major_count(profile_id) as "worksWithCount",
           profile_status as "profileStatus",published,organization_name as "organizationName",legal_name as "legalName",
           alternative_name as "alternativeName",legal_form_source as "legalFormSource" from catalog_visible where ${where}
-          order by ${sql.join(catalogOrder(f.sort,'legacy',sql`name_sort`),sql`, `)}
+          order by ${sql.join(catalogOrder(f.sort,'internal',sql`name_sort`,{dir:f.dir}),sql`, `)}
           limit ${f.pageSize} offset ${(f.page-1)*f.pageSize}`)).rows;
         return internalCatalogPageSchema.parse({...roster,contractVersion:2,view:'internal',items:rows.map(({organizationName,legalName,alternativeName,legalFormSource,...row})=>{
           // Delta v1.4: the same short names and legal form as the published projection, from the current legal name.
@@ -273,7 +349,7 @@ export class CatalogService {
               where ct->>'id'=${t.card} #>> '{verifiedSections,products,lines,0,commodityTypeId}' limit 1)) end))`}:{}),
         commodityGroups:t.commodityGroups,mainTnved:t.mainTnved,certificateTypes:t.certificateTypes,siteSurveyed:v2?sql<boolean>`${publicSurvey()}`:t.siteSurveyed,tier:v2?publicTier():t.tier,
         verifiedAt:t.verifiedAt,updateStatus:v2?sql<'active'|'outdated'|'unresponsive'>`${currentUpdate()}`:t.updateStatus,pendingChanges:v2?sql<boolean>`${currentPending()}`:t.pendingChanges,worksWithCount:sql<number>`works_with_major_count(${t.profileId})`})
-        .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy')).limit(f.pageSize).offset((f.page-1)*f.pageSize);
+        .from(t).where(where).orderBy(...catalogOrder(f.sort,v2?'public':'legacy',undefined,{dir:f.dir,hideTier3Lines:hideTier3})).limit(f.pageSize).offset((f.page-1)*f.pageSize);
       if(hideTier3)await this.hideTier3Rows(tx,rows);
       const page={...roster,...(v2?{contractVersion:2 as const,view:'public' as const}:{}),items:rows.map(({verifiedAt,legalForm,...row})=>({...(v2?this.validSummary(row):row),...(v2?{view:'public' as const,legalForm:knownLegalForm(legalForm)}:{}),verifiedAt:verifiedAt?.toISOString()??null})),total:totals[0]?.total??0,page:f.page,pageSize:f.pageSize};
       return v2?catalogPublicPageSchema.parse(page):page;
@@ -454,6 +530,7 @@ export class CatalogService {
       siteSurveyed: siteSurvey !== null,
       tier: effectiveTier(selectedTier, siteSurvey !== null),
       siteSurvey,
+      siteSurveyRecorded: currentSurvey.recorded,
       certificates: certificateTypes.map((type) => ({ type, validUntil: validUntil(certificatesValidUntil, type) })),
       verifiedAt: verifiedAt.toISOString(),
       companyPhone: contacts.companyPhone,
@@ -483,9 +560,12 @@ export class CatalogService {
       // repeatable-read snapshot instead of re-evaluating `catalog_projection_current` for every row of every statement.
       const ids=(await tx.execute<{ids:string[]}>(sql`select coalesce(array_agg(profile_id),'{}') as ids from catalog_visible where ${where}`)).rows[0]!.ids;
       const matchedSet=sql`${t.profileId}=any(${sql.param(ids)}::uuid[])`;
+      // GEN-08: the published overview includes this geographical measure; the observer's legacy dashboard does not.
+      const regionMeasure=overview||actor.role!=='observer'
+        ?sql`count(*) filter(where ${lacksPublishedRegion(sql`matched.profile_id`)})::int as "unknownRegionCount",`:sql.empty();
       const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,${hideTier3?sql`${visibleCardGroups(t.profileId,t.card)}`:sql`commodity_groups`} as commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${matchedSet})
         select count(*)::int as total,
-        ${overview?sql`count(*) filter(where ${lacksPublishedRegion(sql`matched.profile_id`)})::int as "unknownRegionCount",`:sql`` }
+        ${regionMeasure}
         count(*) filter(where site_surveyed)::int as "siteSurveyed",count(*) filter(where unified_register)::int as "unifiedRegister",
         jsonb_build_object('active',count(*) filter(where update_status='active'),'outdated',count(*) filter(where update_status='outdated'),'unresponsive',count(*) filter(where update_status='unresponsive')) as "updateStatus",
         jsonb_build_object('tier_1',count(*) filter(where tier='tier_1'),'tier_2',count(*) filter(where tier='tier_2'),'tier_3',count(*) filter(where tier='tier_3')) as tier,

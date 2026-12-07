@@ -242,6 +242,22 @@ afterEach(() => {
 });
 
 describe("профиль компании: рамка по прототипу (OPR-09)", () => {
+  // OPR-10, решение 06.12.2026: серая плашка обследования различает «не проводилось» и «нет действующего».
+  it.each([
+    [false, en.portal.company.surveyNever],
+    [true, en.portal.company.surveyUnconfirmed],
+    [undefined, en.portal.company.surveyUnconfirmed],
+  ])("плашка обследования: записи есть = %s", async (recorded, label) => {
+    stubLayout();
+    open("operator", operatorCard(recorded === undefined ? {} : { siteSurveyRecorded: recorded }));
+    await screen.findByRole("heading", { level: 1 });
+    const statuses = document.querySelector(".profile-meta .profile-statuses") as HTMLElement;
+    const texts = Array.from(statuses.children).map((badge) => badge.textContent);
+    expect(texts).toContain(label);
+    expect(document.querySelector(".profile-unconfirmed")?.textContent).toBe(label);
+    expect(texts).not.toContain(label === en.portal.company.surveyNever ? en.portal.company.surveyUnconfirmed : en.portal.company.surveyNever);
+  });
+
   it("разметка шапки по прототипу", async () => {
     stubLayout();
     const { user } = open("operator", operatorCard({ pendingChanges: true }));
@@ -528,7 +544,7 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
   const request = () => screen.queryByRole("button", { name: company.requestData });
   const pdf = () => screen.queryByRole("button", { name: company.downloadPdf });
 
-  it("оператор: «Запросить данные» и PDF; запрос — шторкой поверх профиля (OPR-26)", async () => {
+  it("оператор: только «Запросить данные», без PDF (OP-03, прототип); запрос — шторкой поверх профиля (OPR-26)", async () => {
     const { router, user } = open("operator", operatorCard());
     await screen.findByRole("heading", { level: 1 });
     const link = request()!;
@@ -536,20 +552,18 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
     expect(link.classList.contains("profile-primary")).toBe(true);
     expect(link.getAttribute("data-fa")).toBe("profile-request");
     expect(link.querySelector("i.ph-paper-plane-tilt")).toBeTruthy();
-    const button = pdf()!;
-    expect(button.classList.contains("profile-primary")).toBe(true);
-    expect(button.getAttribute("data-fa")).toBe("profile-pdf-download");
-    expect(button.querySelector("i.ph-file-pdf")).toBeTruthy();
-    // Те же действия — в панели (в дереве доступности она скрыта).
+    // `profileHeaderAction` прототипа: у запрашивающей роли PDF в шапке нет (решение владельца 06.12.2026).
+    expect(pdf()).toBeNull();
+    // То же действие — в панели (в дереве доступности она скрыта).
     const bar = within(stickyBar());
     expect(bar.getByText(company.requestData, { selector: ".profile-sticky-request" })).toBeTruthy();
-    expect(stickyBar().querySelector('[data-fa="profile-pdf-download"]')?.classList.contains("profile-sticky-request")).toBe(true);
+    expect(stickyBar().querySelector('[data-fa="profile-pdf-download"]')).toBeNull();
     await user.click(link);
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByText(en.portalInquiries.newManufacturer)).toBeTruthy();
     // Получатель — эта компания, раздел предвыбран: «Основные сведения» (`profileRequest(company, 'Общие сведения')`).
     await dialog.findByText(en.portalInquiries.binValue.replace("{bin}", operatorCard().bin));
-    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.operatorRequests.sections.main_information);
+    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.portalInquiries.selectSection);
     expect(router.state.location.pathname).toBe(`/companies/${ID}`);
   });
 
@@ -558,12 +572,12 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
     await screen.findByRole("heading", { level: 1 });
     const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("button.profile-section-clarify"));
     expect(buttons.map((b) => b.getAttribute("data-fv")?.split("|")[1])).toEqual([
-      "main_information", "products", "production", "documents", "contacts",
+      "about", "products", "production", "documents", "contacts",
     ]);
     expect(buttons.every((b) => b.hasAttribute("data-mobile-desktop-only") && b.textContent === company.clarify)).toBe(true);
     await user.click(buttons[3]!);
     await screen.findByRole("dialog");
-    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.operatorRequests.sections.documents);
+    expect(document.querySelector("#final-request-section")?.textContent).toContain(en.portalInquiries.cards.documents);
   });
 
   it("наблюдатель: только PDF", async () => {
@@ -1052,8 +1066,8 @@ describe("одна загрузка PDF на страницу (OPR-13)", () => {
     stubLayout();
     let release!: (response: Response) => void;
     const api = stubApi({...privateFixtures,
-      "GET /api/auth/me": { body: me("operator") },
-      [`GET ${API}`]: { body: operatorCard() },
+      "GET /api/auth/me": { body: me("observer") },
+      [`GET ${API}`]: { body: observerCard() },
       [`GET ${PDF}`]: () => new Promise<Response>((resolve) => (release = resolve)),
     });
     const { user } = renderRoute(`/companies/${ID}`, { locale: "en" });
@@ -1074,8 +1088,8 @@ describe("одна загрузка PDF на страницу (OPR-13)", () => {
   it("сбой после возврата наверх виден: одна ошибка под кнопкой шапки, не в скрытой панели", async () => {
     stubLayout();
     stubApi({...privateFixtures,
-      "GET /api/auth/me": { body: me("operator") },
-      [`GET ${API}`]: { body: operatorCard() },
+      "GET /api/auth/me": { body: me("observer") },
+      [`GET ${API}`]: { body: observerCard() },
       [`GET ${PDF}`]: async () => {
         await new Promise((resolve) => setTimeout(resolve, 30));
         return new Response("x", { status: 500 });
@@ -1096,8 +1110,8 @@ describe("одна загрузка PDF на страницу (OPR-13)", () => {
     stubLayout();
     mockSmallScreen(true);
     stubApi({...privateFixtures,
-      "GET /api/auth/me": { body: me("operator") },
-      [`GET ${API}`]: { body: operatorCard() },
+      "GET /api/auth/me": { body: me("observer") },
+      [`GET ${API}`]: { body: observerCard() },
       [`GET ${PDF}`]: () => new Promise<Response>(() => {}),
     });
     const { user } = renderRoute(`/companies/${ID}`, { locale: "en" });

@@ -524,7 +524,10 @@ function Editor({
   const [id] = useState(() => (target.mode === "copy" ? crypto.randomUUID() : target.id)),
     [op] = useState(() => crypto.randomUUID());
   const [discard, askDiscard] = useState(false);
+  // `dirty` — черновик не сохранён на сервере (новая редакция и копия — сразу); `touched` — правка пользователя.
+  // Защита от ухода — только после правки, как `F.markPanelDirty` прототипа: Esc в нетронутой копии закрывает окно.
   const [dirty, mark] = useState(target.mode === "new" || target.mode === "copy"),
+    [touched, touch] = useState(false),
     [conf, C] = useState(false),
     [busy, B] = useState(false),
     [err, E] = useState(""),
@@ -535,6 +538,7 @@ function Editor({
   const set = <K extends keyof PortalNdaDraft>(k: K, v: PortalNdaDraft[K]) => {
     D((x) => ({ ...x, [k]: v }));
     mark(true);
+    touch(true);
     E("");
   };
   const send = async (opType: "draft" | "confirm" | "delete") => {
@@ -667,7 +671,7 @@ function Editor({
       icon="file-text"
       eyebrow={view ? undefined : versionLabel(doc.label)}
       title={view ? t("nda") + " / " + doc.label : t("editDraft")}
-      dirty={!view && dirty}
+      dirty={!view && dirty && touched}
       onClose={() => {
         if (!busy) close();
       }}
@@ -676,7 +680,7 @@ function Editor({
           <Button
             disabled={busy}
             label={t(view ? "close" : "cancel")}
-            onClick={() => (!view && dirty ? askDiscard(true) : close())}
+            onClick={() => (!view && dirty && touched ? askDiscard(true) : close())}
           />
           {!view && (
             <>

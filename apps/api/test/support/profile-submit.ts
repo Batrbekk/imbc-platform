@@ -89,9 +89,20 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
   const commodityType = await entry('commodity_type', 'submit_type', { parentEntryId: group });
   const tnVed = await entry('tn_ved', '0012345678');
   const unit = await entry('unit', 'pieces');
+  // Обязательность как в прототипе (решение владельца 06.12.2026): описание, телефон и контактный email. Старые схемы
+  // (фикстуры обновления) этих столбцов могут не иметь — пишем только существующие.
+  const mainColumns = new Set(
+    (await pool.query<{ column_name: string }>(
+      "select column_name from information_schema.columns where table_schema='public' and table_name='main_information'",
+    )).rows.map((row) => row.column_name),
+  );
   await db
     .update(s.mainInformation)
-    .set({ companyPhone: '+7 777 111 2233' })
+    .set({
+      companyPhone: '+7 777 111 2233',
+      ...(mainColumns.has('company_description') ? { companyDescription: 'Fixture company description' } : {}),
+      ...(mainColumns.has('contact_email') ? { contactEmail: 'company@submit.local' } : {}),
+    })
     .where(eq(s.mainInformation.id, String(graph.rows.main_information!.id)));
   await db
     .update(s.productionSite)
@@ -124,6 +135,11 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
     .update(s.personnel)
     .set({ managersCount: 0, engineersCount: 0, productionWorkersCount: 0, nonresidentCount: 0 })
     .where(eq(s.personnel.id, String(graph.rows.personnel!.id)));
+  // Решение владельца 06.12.2026: «Производство» обязательно — площадь, цеха, загрузка (процесс и фото уже в графе).
+  await db
+    .update(s.production)
+    .set({ areaSqm: '1200', workshopCount: 2, utilisationPercent: '75' })
+    .where(eq(s.production.id, String(graph.rows.production!.id)));
   await db
     .update(s.productLine)
     .set({
@@ -206,4 +222,27 @@ export async function seedSubmissionProfile(pool: pg.Pool, base?: { profile: str
       ]),
     ) as Record<SectionKind, string>,
   };
+}
+
+/**
+ * Поля, обязательные с решения владельца 06.12.2026 (MAN-06, MAN-09, MAN-26, MAN-41): описание, контактный email,
+ * площадь, цеха, загрузка. Профиль, засеянный на старой схеме до этих правил, после миграции имеет их пустыми —
+ * как реальный производитель, он заполняет их перед следующей отправкой (NFR-06). Пишем только пустые значения.
+ */
+export async function completeRequiredSinceOwnerRule(pool: pg.Pool, organizationId: string) {
+  const columns = new Set(
+    (await pool.query<{ name: string }>(
+      `select table_name || '.' || column_name as name from information_schema.columns
+        where table_schema='public' and table_name in ('main_information','production')`,
+    )).rows.map((row) => row.name),
+  );
+  const fill = async (table: string, column: string, value: string | number) => {
+    if (!columns.has(`${table}.${column}`)) return;
+    await pool.query(`update ${table} set ${column} = $1 where organization_id = $2 and ${column} is null`, [value, organizationId]);
+  };
+  await fill('main_information', 'company_description', 'Fixture company description');
+  await fill('main_information', 'contact_email', 'company@submit.local');
+  await fill('production', 'area_sqm', 1200);
+  await fill('production', 'workshop_count', 2);
+  await fill('production', 'utilisation_percent', 75);
 }

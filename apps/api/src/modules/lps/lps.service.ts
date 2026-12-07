@@ -1,3 +1,5 @@
+import type { QueueDb } from '../../database/transaction.js';
+import { readLpsAttachment, type RegisterLpsAttachment } from './lps-project-attachment.js';
 import {
   COMMODITY_GROUPS,
   DICTIONARY_CODE_PATTERNS,
@@ -6,7 +8,8 @@ import {
   lpsCompanyQuerySchema,
   lpsCompanyWriteSchema,
   lpsDashboardSchema,
-  lpsEntryWriteSchema,
+  lpsEntrySubmissionSchema,
+  type LpsEntrySubmission,
   lpsEvidenceQuerySchema,
   lpsFiltersSchema,
   lpsListSchema,
@@ -68,11 +71,11 @@ export class LpsService {
     context: Context,
     action: LpsAuditAction,
     route: LpsAuditRoute,
-    run: (tx: Database, policy: PolicyEngine) => Promise<T>,
+    run: (tx: Database, policy: PolicyEngine, queue:QueueDb) => Promise<T>,
   ) {
     try {
       // ADM-02: reads share the actor row with the parallel project reads of the same page; writes keep the exclusive lock.
-      return await actorTransaction(this.pool, this.audit, context.actor, { action, route, ip: context.ip, read: action !== 'lps.edit' }, async (tx) => {
+      return await actorTransaction(this.pool, this.audit, context.actor, { action, route, ip: context.ip, read: action !== 'lps.edit' }, async (tx,queue) => {
       // Actor is already locked by actorTransaction. Lock its organisation before dictionary/LPS rows.
       const actual = (await tx.execute<{ role: AuthUser['role']; organizationId: string; type: string }>(sql`
         select a.role,a.organization_id as "organizationId",o.type from user_accounts a
@@ -91,7 +94,7 @@ export class LpsService {
           ? sql`select pg_advisory_xact_lock(2146711110,0)`
           : sql`select pg_advisory_xact_lock_shared(2146711110,0)`,
       );
-      return run(tx, policy);
+      return run(tx, policy, queue);
       });
     } catch (error) {
       if (error instanceof LpsScopeDenied) {
@@ -214,10 +217,16 @@ export class LpsService {
       });
     });
   }
-  readEntry(context: Context, rawId: unknown, locale = 'kk') {
+  readEntry(context: Context, rawId: unknown, locale = 'kk', includeAttachment = false) {
     const id = lpsUuidSchema.parse(rawId);
-    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.entry, async (tx, policy) =>
-      projectLpsStaffEntry(await this.entry(tx, id, locale), canReadInternalProfileLink(policy, context.actor.role)));
+    return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.entry, async (tx, policy) => {
+      const row = projectLpsStaffEntry(await this.entry(tx,id,locale),canReadInternalProfileLink(policy,context.actor.role));
+      // Older clients use a strict entry schema. Do not query or expose the private pin without explicit opt-in.
+      if (!includeAttachment) return row;
+      // Historical installations and immutable import replays can predate the private attachment relation.
+      const installed=(await tx.execute<{ok:boolean}>(sql`select to_regclass('public.lps_project_attachment') is not null ok`)).rows[0]?.ok;
+      return installed ? {...row,attachment:await readLpsAttachment(tx,id,context.actor.organizationId)} : row;
+    });
   }
   sourceEvidence(context: Context, rawId: unknown, rawQuery: unknown) {
     const id = lpsUuidSchema.parse(rawId);
@@ -412,9 +421,20 @@ export class LpsService {
       );
     });
   }
-  createEntry(context: Context, raw: unknown) {
-    const input = lpsEntryWriteSchema.parse(raw);
-    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entries, async (tx, policy) => {
+  // LPS-03: an outside company and its project are one save. A rejected project rolls back the company and both audit events.
+  private async resolveEntryCompany(tx: Database, context: Context, submission: LpsEntrySubmission): Promise<LpsEntryWrite> {
+    if ('companyId' in submission) return submission;
+    const { outsideCompanyName, ...entry } = submission;
+    const inserted = await tx.execute<{id:string}>(sql`insert into lps_company(name,created_by,updated_by)
+      values(${outsideCompanyName},${context.actor.id},${context.actor.id}) returning id`);
+    const companyId=inserted.rows[0]!.id;
+    await this.record(tx, context, 'lps_company', companyId, null, await this.company(tx, companyId), 'create');
+    return {...entry, companyId};
+  }
+  createEntry(context: Context, raw: unknown, attach?:RegisterLpsAttachment) {
+    const submission = lpsEntrySubmissionSchema.parse(raw);
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entries, async (tx, policy, queue) => {
+      const input = await this.resolveEntryCompany(tx, context, submission);
       await tx.execute(sql`select id from lps_company where id=${input.companyId} for update`);
       await this.company(tx, input.companyId);
       let sourceTypeId = input.sourceTypeId;
@@ -433,15 +453,17 @@ export class LpsService {
         values(${input.companyId},${sourceTypeId},${input.scopeDescription},${input.statusId},${input.potential ?? null},${input.manufacturerProfileId ?? null},${input.plannedLaunch},${input.comment},${input.investmentUsd}::numeric,${input.newJobs},${input.lastUpdatedOn}::date,${context.actor.id},${context.actor.id}) returning id`);
       const id = result.rows[0]!.id;
       await this.saveChildren(tx, id, input);
-      const after = await this.entry(tx, id);
+      const row = await this.entry(tx,id);
+      const after = attach ? {...row, attachment:await attach(tx,queue,id)} : row;
       await this.record(tx, context, 'lps_entry', id, null, after, 'create');
       return projectLpsStaffEntry(after, canReadInternalProfileLink(policy, context.actor.role));
     });
   }
-  updateEntry(context: Context, rawId: unknown, raw: unknown) {
+  updateEntry(context: Context, rawId: unknown, raw: unknown, attach?:RegisterLpsAttachment) {
     const id = lpsUuidSchema.parse(rawId),
-      input = lpsEntryWriteSchema.parse(raw);
-    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entry, async (tx, policy) => {
+      submission = lpsEntrySubmissionSchema.parse(raw);
+    return this.run(context, 'lps.edit', LPS_AUDIT_ROUTES.entry, async (tx, policy, queue) => {
+      const input = await this.resolveEntryCompany(tx, context, submission);
       // Advisory serialization makes the initial company-ID lookup stable; parent locks precede entry locks.
       const old = await tx.execute<{ companyId: string }>(
         sql`select lps_company_id "companyId" from lps_entry where id=${id} and deleted_at is null`,
@@ -469,7 +491,8 @@ export class LpsService {
         sql`update lps_entry set lps_company_id=${input.companyId},source_type_id=${sourceTypeId},scope_description=${input.scopeDescription},status_id=${input.statusId},localization_potential=${input.potential === undefined ? before.potential ?? null : input.potential},manufacturer_profile_id=${profileId},planned_launch=${input.plannedLaunch},comment=${input.comment},investment_usd=${input.investmentUsd}::numeric,new_jobs=${input.newJobs},last_updated_on=${input.lastUpdatedOn}::date,updated_at=clock_timestamp(),updated_by=${context.actor.id} where id=${id}`,
       );
       await this.saveChildren(tx, id, input);
-      const after = await this.entry(tx, id);
+      const row = await this.entry(tx,id);
+      const after = attach ? {...row, attachment:await attach(tx,queue,id)} : row;
       await this.record(tx, context, 'lps_entry', id, before, after, 'update');
       return projectLpsStaffEntry(after, canReadInternalProfileLink(policy, context.actor.role));
     });

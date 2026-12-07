@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "use-intl";
 import { useQuery } from "@tanstack/react-query";
 import {
   CATALOG_DOWNLOAD_CONTEXT_HEADER,
-  SECTION_KINDS,
+  type SectionKind,
   catalogPublicPageSchema,
   catalogPublicCompanySchema,
   type LegalFormCode,
@@ -16,10 +16,12 @@ import { Choice } from "@/portal/ui/choice";
 import { Field, inputClass } from "@/portal/ui/field";
 import { CompanyLogo } from "@/portal/ui/logo";
 import { Panel } from "@/portal/ui/panel";
+import { useEditedSince } from "@/portal/ui/panel-dirty";
 import { useLegalFormLabels } from "@/features/catalogue/legal-form-label";
 import { type Transport } from "./client";
 import { useDiscardOnLeave } from "./discard";
 import { Uploads } from "./files";
+import { REQUEST_CARDS, isRequestCard, requestSection, type RequestSection } from "./request-sections";
 import { useSubmit } from "./submit";
 
 // Only the selected published recipient is retained here; the form never stores the profile's contacts.
@@ -28,6 +30,7 @@ const recipientSchema = catalogPublicCompanySchema
   .strip();
 export function Compose({
   kind,
+  visible = true,
   initialProfile,
   initialSection,
   client,
@@ -37,6 +40,7 @@ export function Compose({
   onRefused,
 }: {
   kind: "manufacturer" | "imbc";
+  visible?: boolean;
   initialProfile: string | null;
   initialSection: string | null;
   client: Transport;
@@ -51,11 +55,12 @@ export function Compose({
     imbc = kind === "imbc";
   const [subject, setSubject] = useState(""),
     [body, setBody] = useState(""),
-    [section, setSection] = useState(SECTION_KINDS.find((x) => x === initialSection) ?? ""),
+    [section, setSection] = useState<RequestSection | "">(requestSection(initialSection) ?? ""),
     [anonymous, setAnonymous] = useState(true),
     [files, setFiles] = useState<PortalInquiryAttachment[]>([]),
-    [uploading, setUploading] = useState(false),
+    [uploadBatch, setUploadBatch] = useState<AbortSignal | null>(null),
     [errors, setErrors] = useState({ company: "", subject: "", message: "" });
+  const labelSection = (s: string) => isRequestCard(s) ? t("cards." + s) : sections(s);
   const [q, setQ] = useState(""),
     [term, setTerm] = useState(""),
     [chosen, setChosen] = useState<{ id: string; name: string; bin: string; legalForm?: LegalFormCode | null } | null>(null);
@@ -70,7 +75,7 @@ export function Compose({
   const head = { [CATALOG_DOWNLOAD_CONTEXT_HEADER]: identity };
   const fixed = useQuery({
     queryKey: ["inquiry-company", identity, initialProfile],
-    enabled: !!initialProfile,
+    enabled: visible && !!initialProfile,
     retry: false,
     queryFn: async ({ signal }) => {
       const p = recipientSchema.parse(
@@ -83,7 +88,7 @@ export function Compose({
   const search = useQuery({
     queryKey: ["inquiry-company-search", identity, term],
     // `updateCombo`: без ввода список показывает первые компании каталога.
-    enabled: !initialProfile && !chosen,
+    enabled: visible && !initialProfile && !chosen,
     retry: false,
     queryFn: async ({ signal }) =>
       catalogPublicPageSchema.parse(
@@ -105,7 +110,18 @@ export function Compose({
     },
     onRefused,
   );
+  const uploading = uploadBatch !== null;
+  // The picker aborts its own batch on unmount. A late abort or completion must not unlock a newer batch.
+  function uploadChanged(busy: boolean, batch: AbortSignal) {
+    const finish = () => setUploadBatch(current => current === batch ? null : current);
+    if (busy) {
+      setUploadBatch(batch);
+      batch.addEventListener("abort", finish, { once: true });
+    } else finish();
+  }
   const locked = uploading || save.sending || save.uncertain;
+  // Правка — отличие от значений при открытии: предвыбранный раздел и получатель правкой не считаются (как в прототипе).
+  const edited = useEditedSince({ subject, body, files: files.map((x) => x.id), chosen: chosen?.id ?? null, q, section, anonymous });
   useDiscardOnLeave(client, files, () => delivered.current || save.sending || save.uncertain);
   const clear = (key: keyof typeof errors) => setErrors((e) => (e[key] ? { ...e, [key]: "" } : e));
   /** `submitRequest`: ошибки у полей (`aria-invalid`), фокус — на первое ошибочное поле. */
@@ -128,12 +144,12 @@ export function Compose({
     const summary = imbc
       ? subject.trim()
       : section
-        ? t("sectionInquiry", { section: sections(section) })
+        ? t("sectionInquiry", { section: labelSection(section) })
         : t("newManufacturer");
     void save.submit({
       counterparty: kind,
       ...(company ? { profileId: company.id } : {}),
-      ...(section && !imbc ? { sectionKind: section } : {}),
+      ...(section && !imbc ? { sectionKind: (isRequestCard(section) ? REQUEST_CARDS[section] : section) satisfies SectionKind } : {}),
       subject: summary,
       body: body.trim(),
       anonymous: !imbc && anonymous,
@@ -170,6 +186,8 @@ export function Compose({
       {/* Общий выпадающий список с поиском (shadcn combobox): по ширине поля, не обрезается рамкой шторки. */}
       <SearchCombobox<{ profileId: string; name: string; bin: string; legalForm?: LegalFormCode | null }>
         id="final-request-company"
+        label={imbc ? t("optionalCompany") : t("manufacturer")}
+        initiallyOpen={!imbc}
         items={(search.data?.items ?? []).map((p) => ({ profileId: p.profileId, name: nameOf(p), bin: p.bin, legalForm: p.legalForm ?? null }))}
         value={chosen ? { profileId: chosen.id, name: chosen.name, bin: chosen.bin, legalForm: chosen.legalForm ?? null } : null}
         inputValue={q}
@@ -198,12 +216,12 @@ export function Compose({
   );
   return (
     <Panel
-      open
+      open={visible}
       profile
       kind="request"
       title={t(imbc ? "newImbc" : "newManufacturer")}
       icon="chat-circle-text"
-      dirty={!!(subject || body || files.length || chosen || q || section || !anonymous || uploading)}
+      dirty={edited || uploading}
       onClose={() => {
         if (!save.sending && !uploading) onClose();
       }}
@@ -227,6 +245,7 @@ export function Compose({
         {imbc ? (
           <Field label={t("subject")} required id="final-request-subject">
             <input
+              autoFocus
               id="final-request-subject"
               name="subject"
               className={inputClass}
@@ -253,16 +272,18 @@ export function Compose({
               value={section}
               options={[
                 { value: "", label: t("selectSection") },
-                ...SECTION_KINDS.map((x) => ({ value: x, label: sections(x) })),
+                ...Object.keys(REQUEST_CARDS).map((x) => ({ value: x, label: labelSection(x) })),
+                ...(section && !isRequestCard(section) ? [{ value: section, label: labelSection(section) }] : []),
               ]}
               onChange={(v) => {
-                if (!locked) setSection(v);
+                if (!locked) setSection(requestSection(v) ?? "");
               }}
             />
           </Field>
         )}
         <Field label={t(imbc ? "body" : "question")} required id="final-request-message">
           <textarea
+            autoFocus={!imbc && !!initialProfile}
             id="final-request-message"
             name="message"
             className="profile-textarea"
@@ -307,7 +328,7 @@ export function Compose({
           files={files}
           change={setFiles}
           busy={uploading}
-          onBusy={setUploading}
+          onBusy={uploadChanged}
           id="request-files"
           variant="chips"
           locked={save.sending || save.uncertain}

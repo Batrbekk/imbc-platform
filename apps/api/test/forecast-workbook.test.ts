@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import {
   collectForecastBookValues,
+  readForecastBookReferences,
   sensitiveMatcher,
   stageForecastWorkbook,
   type ForecastApprovedAliases,
@@ -642,6 +643,14 @@ describe('approved 2026-12-01 forecast book', () => {
     // FPAL heading itself is optional.
     expect((await stageForecastWorkbook(await single([bookRow()], bookHeader.map((h) => (h === 'FPAL_code' ? 'note' : h))), 2031, approved)).acceptedLines[0])
       .toMatchObject({ fpalCode: null });
+  });
+  it('SME-06: derives the horizon from one approved heading; rejects missing, conflicting and duplicate years', async () => {
+    const columns = ['Total_Estimated_until_2048', ...bookHeader.slice(1)];
+    const bytes = await single([bookRow()], columns);
+    expect(await readForecastBookReferences(bytes)).toEqual({horizonEndYear: 2048, values: await collectForecastBookValues(bytes, 2048)});
+    for (const invalid of [columns.slice(1), [...columns, 'Total_Estimated_until_2031'], [...columns, columns[0]!]]) {
+      await expect(readForecastBookReferences(await single([bookRow()], invalid))).rejects.toMatchObject({code:'forecast_headers_invalid', fields:['total_quantity']});
+    }
   });
   it('collects the distinct book values for its reference step', async () => {
     const bytes = await single([bookRow(), bookRow({ 1: 'PCS', 4: '25.11.23', 5: 'Other KPVED', 8: 'Pipes' }), bookRow({ 6: '12' })]);

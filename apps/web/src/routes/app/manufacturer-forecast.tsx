@@ -425,7 +425,7 @@ function ForecastContent({
           end={
             !small && (
               <div className="forecast-order">
-                <ForecastOrder sort={sort.key} direction={sort.dir} onSort={selectSort} />
+                <ForecastOrder admin={role === "administrator"} sort={sort.key} direction={sort.dir} onSort={selectSort} />
               </div>
             )
           }
@@ -510,6 +510,7 @@ function ForecastContent({
         {invalid && <Status message={t("invalidFilters")} />}
       </form>
       <ForecastGrid
+        admin={role === "administrator"}
         documentScope={documents&&role!=="director"?expected:undefined}
         page={result}
         sort={sort.key}

@@ -34,7 +34,7 @@ export function Uploads({
   files: PortalInquiryAttachment[];
   change: (files: PortalInquiryAttachment[]) => void;
   busy: boolean;
-  onBusy: (busy: boolean) => void;
+  onBusy: (busy: boolean, batch: AbortSignal) => void;
   id: string;
   locked: boolean;
   /** `field` — поле файла (производитель); `chips` — `F.attachmentControl` прототипа (новый запрос оператора). */
@@ -63,7 +63,7 @@ export function Uploads({
     const op = new AbortController();
     alive.current = op;
     setErr(null);
-    onBusy(true);
+    onBusy(true, op.signal);
     const next = [...files];
     try {
       for (const f of batch) {
@@ -79,7 +79,7 @@ export function Uploads({
       }
     } finally {
       if (!op.signal.aborted) {
-        onBusy(false);
+        onBusy(false, op.signal);
         alive.current = null;
       }
     }
@@ -109,7 +109,7 @@ export function Uploads({
     }
     const op = new AbortController();
     alive.current = op;
-    onBusy(true);
+    onBusy(true, op.signal);
     const next = [...files];
     try {
       for (const f of accepted) {
@@ -127,7 +127,7 @@ export function Uploads({
       setFailures([...problems]);
     } finally {
       if (!op.signal.aborted) {
-        onBusy(false);
+        onBusy(false, op.signal);
         alive.current = null;
       }
     }
