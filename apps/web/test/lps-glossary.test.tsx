@@ -59,10 +59,11 @@ describe("localization project glossary (P2-02)", () => {
     expect(within(body[0]!).getByText(m.lpsProjects.levels.high)).toBeTruthy();
     for (const unrated of body.slice(1)) expect(within(unrated).getAllByText("—").length).toBeGreaterThan(0);
     expect(Object.keys(m.lpsProjects.levels)).toEqual(["high", "medium", "low"]);
-    // OP-04: only actual potential levels are plotted. Two unassessed projects count towards the stage total of three.
+    // OP-04: the neutral portion counts the two unassessed projects without offering another potential filter.
     const chart = document.getElementById("op04-lps-stacked-chart")!;
     const row = chart.querySelector<HTMLElement>('[data-lps-portfolio-group="on_hold"]')!;
-    expect(row.querySelectorAll(".project-bar-portion")).toHaveLength(1);
+    expect([...row.querySelectorAll(".project-bar-portion")].map(segment=>segment.textContent)).toEqual(["1","2"]);
+    expect(row.querySelector(".project-potential-none button")).toBeNull();
     expect(within(row).getByTitle(`${m.lpsProjects.unrated}: 2`).firstChild?.textContent).toBe("3");
     expect(within(chart).getByRole("button", { name: `${m.lpsProjects.stages.on_hold}, ${m.lpsProjects.levels.high}, 1` })).toBeTruthy();
     // Planned launch in the interface language, including TBD.
