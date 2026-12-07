@@ -103,7 +103,7 @@ export function useProfileUpload({
     reportUnsaved(activityId, hasUnsaved);
     return () => reportUnsaved(activityId, false);
   }, [reportUnsaved, activityId, hasUnsaved]);
-  async function upload(selected: readonly File[], replacing: string | null = null) {
+  async function upload(selected: readonly File[], replacing: string | null = null, bind?: (file: ProfileFile) => void) {
     if (!selected.length || disabled || uploading || !scope.allowed || window.matchMedia(SMALL_SCREEN_QUERY).matches)
       return;
     if (maxFiles && !replacing && current.current.ids.length + selected.length > maxFiles) {
@@ -131,7 +131,8 @@ export function useProfileUpload({
             : [result.upload.fileId];
         // Keep edits made during the request; an unmounted or locked row never receives the result.
         current.current.ids = next;
-        current.current.onChange(next);
+        if (bind) bind(result.upload);
+        else current.current.onChange(next);
         if (!multiple || replacing) break;
       }
     } catch (cause) {
@@ -166,6 +167,7 @@ export function ProfileAttachments({
   multiple = true,
   maxFiles,
   renderRows,
+  renderPicker,
   renderFile,
   staff,
   uploadLabel,
@@ -187,6 +189,12 @@ export function ProfileAttachments({
   errors: SectionFieldErrors;
   multiple?: boolean;
   maxFiles?: number;
+  renderPicker?: (picker: {
+    accept: string;
+    busy: boolean;
+    failure: string | null;
+    submit: (file: File, bind: (stored: ProfileFile) => void) => Promise<void>;
+  }) => ReactNode;
   renderRows?: (rows: { id: string; item: ReactNode }[]) => ReactNode;
   renderFile?: (id: string, file: ProfileFile | undefined) => ReactNode;
   staff?: boolean;
@@ -284,7 +292,12 @@ export function ProfileAttachments({
     };
   });
   const canAdd = !disabled && (multiple || ids.length === 0) && !(maxFiles !== undefined && ids.length >= maxFiles);
-  const picker = canAdd ? (
+  const picker = canAdd && renderPicker ? renderPicker({
+    accept: files$.accept,
+    busy: uploading,
+    failure: files$.failureText,
+    submit: (file, bind) => files$.upload([file], null, bind),
+  }) : canAdd ? (
     <FilePicker
       id={`${fieldId(path)}-input`}
       label={uploadLabel ?? t("upload")}
