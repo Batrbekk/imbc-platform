@@ -60,7 +60,10 @@ describe("IMBC forecast administration", () => {
     expect(calls.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
   });
 
-  it("only stages the reviewed workbook and mapping after explicit confirmation", async () => {
+  it("the legacy administrator import stages the reviewed workbook and mapping only after explicit confirmation", async () => {
+    const endpoint = "/api/v1/admin/forecast", route = "/admin/content/forecast";
+    const session = {user:{id:scope.expectedAccountId,organizationId:scope.expectedOrganizationId,organizationType:"imbc",role:"administrator",email:"admin@forecast.local",fullName:null,locale:"en"},
+      gates:{mfa:true,responsibility:true},homePath:"/admin/overview"};
     const approvedAliases = { commodities: [], subcommodities: [], units: [], kpved: [] };
     const book = new File(["synthetic workbook"], "forecast.xlsx", {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

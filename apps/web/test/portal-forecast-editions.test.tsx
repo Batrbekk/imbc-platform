@@ -1,7 +1,7 @@
 import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { renderRoute } from "./support/render";
-import { stubApi } from "./support/api";
+import { problem, stubApi } from "./support/api";
 import { dismissAllToasts } from "@/portal/ui/toast-store";
 import { mockSmallScreen } from "./support/media";
 import en from "../messages/en.json";
@@ -118,10 +118,12 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
     version = id(99),
     base = { reviewer: scope, sourceSha256, horizonEndYear: 2044 },
     counts = { sourceRows: 2, draftRows: 2, withheldRows: 0, issueCount: 0 };
+  const ep = "/api/v1/admin/forecast/editions";
+  const admin = {...me, user:{...me.user,role:"administrator"},homePath:"/admin/overview"};
   const calls = stubApi({
-    "GET /api/auth/me": { body: me },
+    "GET /api/auth/me": { body: admin },
     ["GET " + ep]: { body: { current: null, items: [], total: 0, offset: 0 } },
-    "POST /api/v1/imbc/forecast/intake/review": (_u, init) => {
+    "POST /api/v1/admin/forecast/intake/review": (_u, init) => {
       expect(new Headers(init?.headers).get("x-imbc-forecast-preview")).toBe("1");
       return Response.json({
         ...base,
@@ -143,10 +145,10 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
         },
       });
     },
-    "POST /api/v1/imbc/forecast/intake/approve": {
+    "POST /api/v1/admin/forecast/intake/approve": {
       body: { ...base, referenceSha256, approvalId: id(6), approvedBy: id(1), approvedAt: ts, replayed: false },
     },
-    "POST /api/v1/imbc/forecast/intake/stage": {
+    "POST /api/v1/admin/forecast/intake/stage": {
       body: {
         ...base,
         ...counts,
@@ -166,7 +168,7 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
         items: [{ commodityId: id(12), label: "Actual commodity", available: false, document: null }],
       },
     },
-    "GET /api/v1/imbc/forecast/versions": { body: { reviewer: scope, rows: [], nextBefore: null } },
+    "GET /api/v1/admin/forecast/versions": { body: { reviewer: scope, rows: [], nextBefore: null } },
     ["DELETE " + ep + "/" + version]: () => new Response(null, { status: 204 }),
     ["PUT " + ep + "/" + version]: (_u, init) => {
       const b = JSON.parse(String(init?.body)) as { title: string; notes: string };
@@ -174,7 +176,7 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
         items: [{ commodityId: id(12), label: "Actual commodity", available: false, document: null }] });
     },
   });
-  const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
+  const { user } = renderRoute("/admin/content/forecast", { locale: "en" });
   await user.click(await screen.findByRole("button", { name: "Import a new version" }));
   const dlg = await screen.findByRole("dialog");
   expect(dlg.querySelector('[aria-current="step"]')?.textContent).toContain("Upload file");
@@ -238,7 +240,7 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
 });
 
 // FC-05, FC-10 / решение IMBC 01.12.2026: справочники утверждённой книги заводятся из неё самой, без JSON.
-it("FC-10: a book without a mapping file fills its references first and shows the non-blocking FC-05 hints", async () => {
+it("SME-06 / FC-10: one explicit upload reads the approved year, checks the book, and saves only an acknowledged draft", async () => {
   const scope = { expectedAccountId: id(1), expectedOrganizationId: id(2) },
     approvedAliases = {
       commodities: [{ source: "Synthetic Valves", dictionaryEntryId: id(31) }],
@@ -248,10 +250,12 @@ it("FC-10: a book without a mapping file fills its references first and shows th
     };
   const inputs: Record<string, unknown>[] = [];
   const input = (init?: RequestInit) => JSON.parse(String((init?.body as FormData).get("input"))) as Record<string, unknown>;
-  stubApi({
+  const calls = stubApi({
     "GET /api/auth/me": { body: me },
     ["GET " + ep]: { body: { current: null, items: [], total: 0, offset: 0 } },
     "GET /api/v1/imbc/forecast/versions": { body: { reviewer: scope, rows: [], nextBefore: null } },
+    "POST /api/v1/imbc/forecast/intake/approve": {body: {reviewer:scope,sourceSha256:"a".repeat(64),referenceSha256:"b".repeat(64),horizonEndYear:2031,approvedBy:scope.expectedAccountId,approvalId:id(41),approvedAt:"2026-12-07T09:00:00.000Z",replayed:false}},
+    "POST /api/v1/imbc/forecast/intake/stage": {body: {reviewer:scope,sourceSha256:"a".repeat(64),horizonEndYear:2031,sourceRows:3,draftRows:2,withheldRows:1,issueCount:1,versionId:id(42),preparationApprovalId:id(41),importedBy:scope.expectedAccountId,replayed:false}},
     "POST /api/v1/imbc/forecast/intake/references": (_u, init) => {
       inputs.push({ step: "references", ...input(init) });
       return Response.json({
@@ -269,30 +273,51 @@ it("FC-10: a book without a mapping file fills its references first and shows th
       });
     },
   });
-  const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
-  await user.click(await screen.findByRole("button", { name: "Import a new version" }));
-  const dlg = await screen.findByRole("dialog");
-  await user.upload(dlg.querySelector<HTMLInputElement>("#pub-file")!, new File(["workbook"], "approved-book.xlsx"));
-  await user.type(within(dlg).getByLabelText("Version name / date *"), "Approved book");
-  await user.click(within(dlg).getByText("Workbook settings"));
-  const horizon = dlg.querySelector<HTMLInputElement>('[inputmode="numeric"]')!;
-  await user.clear(horizon);
-  await user.type(horizon, "2031");
-  expect((within(dlg).getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false);
-  fireEvent.submit(dlg.querySelector("form")!);
-  await within(dlg).findByText("Synthetic Valves");
+  const { user } = renderRoute("/imbc/forecast", { locale: "en" });
+  await user.click(await screen.findByRole("button", { name: en.expertPublication.workbook }));
+  const dlg = await screen.findByRole("dialog", {name: en.expertPublication.workbook});
+  expect(dlg.querySelectorAll("input,textarea,select")).toHaveLength(1);
+  expect(within(dlg).queryByText("Workbook settings")).toBeNull();
+  await user.upload(within(dlg).getByLabelText(en.expertPublication.file), new File(["workbook"], "approved-book.xlsx"));
+  expect(inputs).toEqual([]);
+  await user.click(within(dlg).getByRole("button",{name:en.expertPublication.upload}));
+  await within(dlg).findByText(/1 new categories/);
   expect(inputs).toEqual([
-    { step: "references", ...scope, horizonEndYear: 2031 },
+    { step: "references", ...scope },
     { step: "review", ...scope, horizonEndYear: 2031, approvedAliases },
   ]);
   expect(within(dlg).getByText(/1 new categories, 1 units, 1 KPVED codes and 2 TN VED codes added/)).toBeTruthy();
   expect(within(dlg).getByText("Possible operator, project or brand names: 1 row")).toBeTruthy();
   expect(within(dlg).getByText("Row 2, Full description: Tengiz")).toBeTruthy();
-  expect(within(dlg).getByText("Recognized columns (10)")).toBeTruthy();
-  expect(within(dlg).getByText("FPAL code (IMBC only)")).toBeTruthy();
-  // The hint never blocks: the attestation still enables the next step.
+  const save = within(dlg).getByRole("button", {name:en.forecastAdmin.saveDraft}) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  expect(calls.mock.calls.some(([url])=>/\/(approve|stage|publish)$/.test(String(url)))).toBe(false);
   await user.click(within(dlg).getByRole("checkbox"));
-  expect((within(dlg).getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false);
+  await user.click(save);
+  expect((await within(dlg).findByRole("link",{name:en.forecastAdmin.openDraft})).getAttribute("href")).toBe("/imbc/forecast/publication/"+id(42));
+  expect(calls.mock.calls.some(([url])=>String(url).endsWith("/publish") || String(url).includes("/v1/admin/"))).toBe(false);
+});
+
+it.each(["invalid", "stale", "changedAccount"] as const)("SME-06: %s workbook review cannot approve, stage or publish", async mode => {
+  const scope = {expectedAccountId:id(1),expectedOrganizationId:id(2)};
+  const base = {reviewer:scope,sourceSha256:"a".repeat(64),horizonEndYear:2047};
+  const ep = "/api/v1/imbc/forecast/intake";
+  const calls = stubApi({
+    "GET /api/auth/me": {body:me},
+    ["POST "+ep+"/references"]: mode==="invalid" ? problem(415,"invalid_forecast_xlsx") : {body:{...base,
+      approvedAliases:{commodities:[],subcommodities:[],units:[],kpved:[]},created:{commodities:0,units:0,kpved:0,tnVed:0},retired:0}},
+    ["POST "+ep+"/review"]: {body:{...base,reviewer:mode==="changedAccount"?{...scope,expectedAccountId:id(91)}:scope,
+      sourceSha256:"c".repeat(64),referenceSha256:"b".repeat(64),sourceRows:3,draftRows:3,withheldRows:0,issueCount:0,classificationLabels:[]}},
+  });
+  const {user}=renderRoute("/imbc/forecast",{locale:"en"});
+  await user.click(await screen.findByRole("button",{name:en.expertPublication.workbook}));
+  const dlg=within(screen.getByRole("dialog"));
+  await user.upload(dlg.getByLabelText(en.expertPublication.file),new File(["not a verified book"],"selection.xlsx"));
+  await user.click(dlg.getByRole("button",{name:en.expertPublication.upload}));
+  await screen.findByText(mode==="invalid"?en.forecastAdmin.invalidWorkbook:mode==="stale"?en.forecastAdmin.staleReview:en.forecastAdmin.forbidden);
+  if (mode!=="changedAccount") expect(dlg.getByText("selection.xlsx")).toBeTruthy();
+  expect(screen.queryByRole("button",{name:en.forecastAdmin.saveDraft})).toBeNull();
+  expect(calls.mock.calls.some(([url])=>/\/(approve|stage|publish)$/.test(String(url)))).toBe(false);
 });
 
 it("SME-06: expert selects real XLSX and direction PDF workflows; standards show the publisher's verified filename", async () => {

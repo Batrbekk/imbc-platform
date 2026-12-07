@@ -484,8 +484,14 @@ export async function stageForecastWorkbook(
  * names, units as written, KPVED codes with the book's name, and well-formed TN VED codes. Nothing else.
  */
 export async function collectForecastBookValues(bytes: Buffer, horizonEndYear: number): Promise<ForecastBookValues> {
-  if (!Number.isInteger(horizonEndYear) || horizonEndYear < 1000 || horizonEndYear > 9999)
+  return (await readForecastBookReferences(bytes, horizonEndYear)).values;
+}
+
+/** SME-06: detect the approved book's unique total heading during the existing bounded header scan. */
+export async function readForecastBookReferences(bytes: Buffer, expectedHorizon?: number): Promise<{horizonEndYear: number; values: ForecastBookValues}> {
+  if (expectedHorizon !== undefined && (!Number.isInteger(expectedHorizon) || expectedHorizon < 1000 || expectedHorizon > 9999))
     throw new ForecastWorkbookContractError('forecast_horizon_invalid');
+  let horizonEndYear = expectedHorizon;
   let contract: HeaderContract | undefined;
   let sheetName = '';
   const commodities = new Set<string>(), units = new Set<string>(), tnVed = new Set<string>();
@@ -494,6 +500,14 @@ export async function collectForecastBookValues(bytes: Buffer, horizonEndYear: n
     c && (c.kind === 'text' || (numeric && c.kind === 'number')) && c.value?.trim() ? c.value.trim() : null;
   await eachConsolidatedRow(bytes, (rowNumber, cells) => {
     if (rowNumber === 1) {
+      if (horizonEndYear === undefined) {
+        const years = [...cells.values()].flatMap(cell => {
+          const match = cell.kind === 'text' && cell.value?.trim().match(/^Total_Estimated_until_([1-9]\d{3})$/);
+          return match ? [Number(match[1])] : [];
+        });
+        if (years.length !== 1) throw new ForecastWorkbookContractError('forecast_headers_invalid', ['total_quantity']);
+        horizonEndYear = years[0]!;
+      }
       contract = sheetContract(cells, horizonEndYear, sheetName);
       if (contract.format !== 'book') throw new ForecastWorkbookContractError('forecast_headers_invalid', ['commodity_group']);
       return { columns: new Set(contract.columns.values()), numeric: contract.columns.get('total_quantity')! };
@@ -506,9 +520,9 @@ export async function collectForecastBookValues(bytes: Buffer, horizonEndYear: n
     if (code && !kpved.has(code)) kpved.set(code, text(cell('kpved_name')));
     if (tn && tnVedCodePattern.test(bookTnVed(tn))) tnVed.add(bookTnVed(tn));
   }, (name) => { sheetName = name; });
-  if (!contract) throw new ForecastWorkbookContractError('forecast_headers_invalid', requiredHeaders);
-  return {
+  if (!contract || horizonEndYear === undefined) throw new ForecastWorkbookContractError('forecast_headers_invalid', requiredHeaders);
+  return { horizonEndYear, values: {
     commodities: [...commodities], units: [...units],
     kpved: [...kpved].map(([code, name]) => ({ code, name })), tnVed: [...tnVed],
-  };
+  }};
 }
