@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   agarVerifiedProductChoicesSchema,
+  certificatesWriteSchema,
+  productsWriteSchema,
   displayCompleteness,
   ownProductsSchema,
   ownSectionsOverviewSchema,
@@ -43,7 +45,7 @@ import {
 } from './profile-store.js';
 import { copyRevisionContent, revisionContent } from './revision-copy.js';
 import { PROFILE_SECTION_HANDLERS, type SectionContext, type SectionHandler } from './section-handler.js';
-import { profileLocked, sectionChanged, sectionUnavailable, sectionValidationError } from './section-errors.js';
+import { profileLocked, sectionFieldError, sectionChanged, sectionUnavailable, sectionValidationError } from './section-errors.js';
 import { syncProfileCertificateSchedules } from '../freshness/freshness-hooks.js';
 import { readProfileFileHistory, retainProfileFiles } from './profile-file-history.js';
 
@@ -179,86 +181,130 @@ export class ProfileSectionsService {
       // A cold pre-pin editor must reload with the materialized version, never reinterpret its NULL values.
       await this.prepareInitialSources(tx, graph);
       if (profileIsLocked(graph.profile, graph.sections)) throw profileLocked();
-      const handler = this.handlers.get(kind);
-      const section = graph.sections.find((row) => row.kind === kind);
-      if (!handler || !section) throw sectionUnavailable();
-      const current = selectedRevision(section, graph.revisions);
-      if (!current) throw sectionUnavailable();
-      if (input.editVersion !== current.editVersion) throw sectionChanged();
-      const parsed = handler.parse(input.data);
-      const context = this.context(graph.profile, section, current);
-      const editable = await handler.editable(tx, context);
-      const normalized = handler.preserveOmitted?.(parsed, editable) ?? parsed;
-      // Normalized no-op preserves history, except an explicit clear of unsaved first-read source prefills.
-      if (isDeepStrictEqual(normalized, editable)) {
-        const hasUnsavedPrefill = (await handler.hasUnsavedPrefill?.(tx, context)) ?? false;
-        if (!hasUnsavedPrefill) return this.readIn(tx, graph, kind);
+      if (kind !== 'certificates') {
+        await this.saveIn(tx, graph, kind, input, actor, ip);
+      } else {
+        const { productLinkEdits, certificates } = certificatesWriteSchema.parse(input.data);
+        if (!productLinkEdits) {
+          await this.saveIn(tx, graph, kind, { ...input, data: { certificates } }, actor, ip);
+        } else {
+          // Links belong to products, not certificates. Both writes take the same own-profile
+          // lock and use normal copy-on-write, audit, completeness and optimistic concurrency.
+          const productSection = graph.sections.find(s => s.kind === 'products');
+          const productRevision = productSection && selectedRevision(productSection, graph.revisions);
+          const productsHandler = this.handlers.get('products');
+          if (!productSection || !productRevision || !productsHandler) throw sectionUnavailable();
+          if (productRevision.id !== productLinkEdits.revisionId || productRevision.editVersion !== productLinkEdits.editVersion)
+            throw sectionChanged();
+          const products = productsWriteSchema.parse(await productsHandler.editable(tx, this.context(graph.profile, productSection, productRevision)));
+          const ownProducts = new Set(products.products.map(row => row.identityId));
+          const targetCerts = new Map(certificates.map(row => [row.identityId,row]));
+          const changes = new Map(productLinkEdits.changes.map(({ certificateId, productIds }) => [certificateId, new Set(productIds)]));
+          const detaching = new Set<string>();
+          const additions = new Map<string,string[]>();
+          for (const [id, selected] of changes) {
+            const cert = targetCerts.get(id);
+            if ([...selected].some(productId => !ownProducts.has(productId))) throw sectionFieldError('productLinkEdits','product_invalid');
+            if (selected.size && (!cert || cert.group !== 'product' || cert.notHeld || !cert.fileId))
+              throw sectionFieldError('productLinkEdits','certificate_invalid');
+            if (!selected.size) detaching.add(id);
+            for (const productId of selected) {
+              const ids = additions.get(productId) ?? []; ids.push(id); additions.set(productId,ids);
+            }
+          }
+          const updated = products.products.map(row => {
+            const retained = row.certificateIdentityIds.filter(id => !changes.has(id));
+            return { ...row, certificateIdentityIds: [...retained, ...(additions.get(row.identityId) ?? [])].sort() };
+          });
+          await this.saveIn(tx, graph, kind, { ...input, data: { certificates } }, actor, ip, detaching);
+          await this.saveIn(tx, graph, 'products', { editVersion: productRevision.editVersion, data: { ...products, products: updated } }, actor, ip);
+        }
       }
-
-      const before = await revisionContent(tx, kind, current.id, graph.profile.organizationId);
-      await retainProfileFiles(tx, context, current.editVersion, actor.id);
-      const working =
-        current.state === 'working' ? current : await this.copyWorking(tx, graph, section, current, actor.id);
-      const workingContext = this.context(graph.profile, section, working);
-      await handler.save(tx, workingContext, normalized);
-      await retainProfileFiles(tx, workingContext, current.editVersion + 1, actor.id);
-      const completeness = sectionCompleteness(await handler.mandatoryInputs(tx, workingContext));
-      const savedAt = new Date();
-      const [saved] = await tx
-        .update(sectionRevision)
-        .set({
-          editVersion: current.editVersion + 1,
-          savedAt,
-          authorId: actor.id,
-          completenessPct: String(completeness.percent),
-        })
-        .where(
-          and(eq(sectionRevision.id, working.id), eq(sectionRevision.organizationId, graph.profile.organizationId)),
-        )
-        .returning();
-      if (!saved) throw new Error('Saved profile revision is missing');
-      await tx
-        .update(profileSection)
-        .set({ workingRevisionId: saved.id, completenessPct: String(completeness.percent), updatedAt: savedAt })
-        .where(and(eq(profileSection.id, section.id), eq(profileSection.organizationId, graph.profile.organizationId)));
-      section.workingRevisionId = saved.id;
-      section.completenessPct = String(completeness.percent);
-      graph.revisions = graph.revisions.filter((revision) => revision.id !== saved.id).concat(saved);
-
-      // MAN-45, R1 compatibility: Save creates unsent work, leaving the legacy review-queue flag unchanged.
-      const overview = await this.overviewIn(tx, graph);
-      await tx
-        .update(manufacturerProfile)
-        .set({
-          completenessPercent: String(overview.completenessPct),
-          // R1 reads the legacy whole-percent column; new clients use the exact numeric value.
-          completenessPct: displayCompleteness(overview.completenessPct),
-          updatedAt: savedAt,
-        })
-        .where(eq(manufacturerProfile.id, graph.profile.id));
-      if (kind==='certificates') await syncProfileCertificateSchedules(tx,{profileId:graph.profile.id,organizationId:graph.profile.organizationId},actor.id);
-      const after = await revisionContent(tx, kind, saved.id, graph.profile.organizationId);
-      await this.audit.record(
-        {
-          userId: actor.id,
-          organizationId: graph.profile.organizationId,
-          action: 'profile.section.save',
-          objectType: 'profile_section',
-          objectId: section.id,
-          ip,
-          diff: {
-            operationId: randomUUID(),
-            kind,
-            sourceRevisionId: current.id,
-            targetRevisionId: saved.id,
-            before: { editVersion: current.editVersion, content: before },
-            after: { editVersion: saved.editVersion, content: after },
-          },
-        },
-        tx,
-      );
       return this.readIn(tx, graph, kind);
     });
+  }
+
+  /** Caller owns a single actor transaction and has locked the own profile. */
+  private async saveIn(tx: Database, graph: OwnGraph, kind: SectionKind, input: SectionSaveInput<unknown>,
+    actor: AuthUser, ip: string | null, detachingCertificates?: ReadonlySet<string>): Promise<void> {
+    const handler = this.handlers.get(kind);
+    const section = graph.sections.find((row) => row.kind === kind);
+    if (!handler || !section) throw sectionUnavailable();
+    const current = selectedRevision(section, graph.revisions);
+    if (!current) throw sectionUnavailable();
+    if (input.editVersion !== current.editVersion) throw sectionChanged();
+    const parsed = handler.parse(input.data);
+    const context = this.context(graph.profile, section, current);
+    const editable = await handler.editable(tx, context);
+    const normalized = handler.preserveOmitted?.(parsed, editable) ?? parsed;
+    // Normalized no-op preserves history, except an explicit clear of unsaved first-read source prefills.
+    if (isDeepStrictEqual(normalized, editable)) {
+      const hasUnsavedPrefill = (await handler.hasUnsavedPrefill?.(tx, context)) ?? false;
+      if (!hasUnsavedPrefill) return;
+    }
+
+    const before = await revisionContent(tx, kind, current.id, graph.profile.organizationId);
+    await retainProfileFiles(tx, context, current.editVersion, actor.id);
+    const working =
+      current.state === 'working' ? current : await this.copyWorking(tx, graph, section, current, actor.id);
+    const workingContext = this.context(graph.profile, section, working);
+    await handler.save(tx, { ...workingContext, detachingCertificates }, normalized);
+    await retainProfileFiles(tx, workingContext, current.editVersion + 1, actor.id);
+    const completeness = sectionCompleteness(await handler.mandatoryInputs(tx, workingContext));
+    const savedAt = new Date();
+    const [saved] = await tx
+      .update(sectionRevision)
+      .set({
+        editVersion: current.editVersion + 1,
+        savedAt,
+        authorId: actor.id,
+        completenessPct: String(completeness.percent),
+      })
+      .where(
+        and(eq(sectionRevision.id, working.id), eq(sectionRevision.organizationId, graph.profile.organizationId)),
+      )
+      .returning();
+    if (!saved) throw new Error('Saved profile revision is missing');
+    await tx
+      .update(profileSection)
+      .set({ workingRevisionId: saved.id, completenessPct: String(completeness.percent), updatedAt: savedAt })
+      .where(and(eq(profileSection.id, section.id), eq(profileSection.organizationId, graph.profile.organizationId)));
+    section.workingRevisionId = saved.id;
+    section.completenessPct = String(completeness.percent);
+    graph.revisions = graph.revisions.filter((revision) => revision.id !== saved.id).concat(saved);
+
+    // MAN-45, R1 compatibility: Save creates unsent work, leaving the legacy review-queue flag unchanged.
+    const overview = await this.overviewIn(tx, graph);
+    await tx
+      .update(manufacturerProfile)
+      .set({
+        completenessPercent: String(overview.completenessPct),
+        // R1 reads the legacy whole-percent column; new clients use the exact numeric value.
+        completenessPct: displayCompleteness(overview.completenessPct),
+        updatedAt: savedAt,
+      })
+      .where(eq(manufacturerProfile.id, graph.profile.id));
+    if (kind==='certificates') await syncProfileCertificateSchedules(tx,{profileId:graph.profile.id,organizationId:graph.profile.organizationId},actor.id);
+    const after = await revisionContent(tx, kind, saved.id, graph.profile.organizationId);
+    await this.audit.record(
+      {
+        userId: actor.id,
+        organizationId: graph.profile.organizationId,
+        action: 'profile.section.save',
+        objectType: 'profile_section',
+        objectId: section.id,
+        ip,
+        diff: {
+          operationId: randomUUID(),
+          kind,
+          sourceRevisionId: current.id,
+          targetRevisionId: saved.id,
+          before: { editVersion: current.editVersion, content: before },
+          after: { editVersion: saved.editVersion, content: after },
+        },
+      },
+      tx,
+    );
   }
 
   private kind(rawKind: string): SectionKind {

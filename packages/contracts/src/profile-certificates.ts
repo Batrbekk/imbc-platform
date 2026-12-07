@@ -31,8 +31,23 @@ export const profileCertificateWriteSchema = z
   });
 export type ProfileCertificateWrite = z.infer<typeof profileCertificateWriteSchema>;
 export const certificatesWriteSchema = z
-  .strictObject({ certificates: z.array(profileCertificateWriteSchema) })
-  .superRefine(({ certificates }, ctx) => {
+   .strictObject({
+    certificates: z.array(profileCertificateWriteSchema),
+    // MAN-23/33: optional write-only commands for links owned by the products revision.
+    productLinkEdits: z.strictObject({
+      revisionId: uuid, editVersion: z.number().int().nonnegative(),
+      changes: z.array(z.strictObject({ certificateId: uuid, productIds: z.array(uuid) })).min(1),
+    }).optional(),
+  })
+  .superRefine(({ certificates, productLinkEdits }, ctx) => {
+    if (productLinkEdits) {
+      const seen = new Set<string>();
+      productLinkEdits.changes.forEach(({ certificateId, productIds }, i) => {
+        if (seen.has(certificateId) || productIds.length !== new Set(productIds).size)
+          ctx.addIssue({code: 'custom', path: ['productLinkEdits','changes',i], message: 'duplicate_reference'});
+        seen.add(certificateId);
+      });
+    }
     const ids = new Set<string>();
     certificates.forEach((row, index) => {
       if (ids.has(row.identityId))
@@ -48,6 +63,10 @@ export const profileCertificateTypeSchema = z.strictObject({
   customNameAllowed: z.boolean(),
 });
 export type ProfileCertificateType = z.infer<typeof profileCertificateTypeSchema>;
+const certificateProductChoicesSchema = z.strictObject({
+  revisionId: z.uuid(), editVersion: z.number().int().nonnegative(),
+  items: z.array(z.strictObject({ identityId:z.uuid(), nameRu:z.string().nullable(), nameEn:z.string().nullable() })),
+});
 const certificateProductLinksSchema=z.array(z.strictObject({
   certificateIdentityId:z.uuid(),productIdentityId:z.uuid(),nameRu:z.string().nullable(),nameEn:z.string().nullable(),
 }));
@@ -66,7 +85,7 @@ export const certificatesReadSchema = z.strictObject({
   requirementSource: z.enum(['current', 'submission']),
 });
 export type CertificatesRead = z.infer<typeof certificatesReadSchema>;
-export const certificateEditorChoicesSchema = certificatesReadSchema.pick({ requiredTypes: true,productLinks:true });
+export const certificateEditorChoicesSchema = certificatesReadSchema.pick({ requiredTypes: true, productLinks: true }).extend({ productChoices: certificateProductChoicesSchema.optional() });
 export type CertificateEditorChoices = z.infer<typeof certificateEditorChoicesSchema>;
 export const ownCertificatesSchema = sectionReadSchema(certificatesReadSchema);
 export const saveCertificatesSchema = sectionSaveInputSchema(certificatesWriteSchema);
