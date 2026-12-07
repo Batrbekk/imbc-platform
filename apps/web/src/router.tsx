@@ -195,7 +195,7 @@ export const routes: RouteObject[] = [
           },
           {
             path: "catalog/subscriptions",
-            handle: { title: "exportSubscriptions.title" } satisfies AppRouteHandle,
+            handle: { title: "exportSubscriptions.title", preserveTransientSession: true } satisfies AppRouteHandle,
             lazy: lazyPage(() => import("@/routes/app/export-subscriptions"), (m) => m.ExportSubscriptionsPage),
           },
           {

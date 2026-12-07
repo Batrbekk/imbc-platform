@@ -127,9 +127,8 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   const actions = (
     <>
       {subscriptionOwner && (
-        // Keep mutation state and its operation key while Me is unresolved; this action renders nothing then.
         <CreateSubscriptionAction key={JSON.stringify(ownerKey(subscriptionOwner))} trigger="portal"
-          scope={subscriptionOwner} currentSearch={selection} refresh={refresh} authorityCurrent={authority} />
+          scope={subscriptionOwner} currentSearch={selection} authorityCurrent={authority} />
       )}
       {/* Выше проверки `authority`: окно выгрузки переживает повторное подтверждение сеанса того же владельца. */}
       {role !== "director" && (
