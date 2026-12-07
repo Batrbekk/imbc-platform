@@ -4943,6 +4943,7 @@
     "attachments": "Attachments",
     "site": "Production site",
     "siteUnavailable": "Not provided",
+    "emptyAttachments": "This project has no attachments yet",
     "filesUnavailable": "Attachment information is not available in this view.",
     "summaryError": "Could not load the project summary. The register below is available."
   },
