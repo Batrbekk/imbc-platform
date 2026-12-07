@@ -22,7 +22,7 @@ const ADVANCED_KEYS = [
 ] as const satisfies readonly (keyof CatalogueFilters)[];
 
 /** Ключи не про выбор: поиск, сортировка, страница и её размер. */
-const NOT_COUNTED = new Set<keyof CatalogueFilters>(["q", "sort", "page", "pageSize", "agarStatus"]);
+const NOT_COUNTED = new Set<keyof CatalogueFilters>(["q", "sort", "dir", "page", "pageSize", "agarStatus"]);
 
 const isSet = (value: unknown) =>
   Array.isArray(value) ? value.length > 0 : value !== null && value !== undefined && value !== "";
@@ -80,7 +80,7 @@ export const EMPTY_FILTERS = {
   updateStatus: [],
   adata: null,
   assessment: [],
-} satisfies Record<Exclude<keyof CatalogueFilters, "q" | "sort" | "page" | "pageSize">, unknown>;
+} satisfies Record<Exclude<keyof CatalogueFilters, "q" | "sort" | "dir" | "page" | "pageSize">, unknown>;
 
 /** «Сбросить доп. фильтры»: только ключи, которые прячет «Ещё фильтры». */
 export const EMPTY_ADVANCED = Object.fromEntries(

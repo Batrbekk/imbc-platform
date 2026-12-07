@@ -33,6 +33,58 @@ describe('порядок выдачи каталога (UPD-04, OPR-01, OPR-33)'
   );
 });
 
+describe('сортировки прототипа (OP-02, решение владельца 06.12.2026)', () => {
+  const text = (sort: Parameters<typeof catalogOrder>[0], mode: Parameters<typeof catalogOrder>[1], dir?: 'asc' | 'desc', hideTier3Lines = false) =>
+    new PgDialect().sqlToQuery(sql.join(catalogOrder(sort, mode, undefined, { dir, hideTier3Lines }), sql`, `)).sql;
+  const SORTS = ['recommended', 'name', 'region', 'product', 'tier', 'certificates', 'fresh', 'verified_at'] as const;
+
+  it('API принимает семь сортировок прототипа и направление; без значения — прежнее умолчание name (NFR-06)', () => {
+    for (const sort of SORTS) expect(catalogFilterSchema.parse({ sort }).sort).toBe(sort);
+    expect(catalogFilterSchema.parse({}).sort).toBe('name');
+    expect(catalogFilterSchema.parse({ dir: 'desc' }).dir).toBe('desc');
+    expect(catalogFilterSchema.safeParse({ sort: 'rank' }).success).toBe(false);
+    expect(catalogFilterSchema.safeParse({ dir: 'up' }).success).toBe(false);
+  });
+
+  it.each(SORTS.flatMap((sort) => (['asc', 'desc'] as const).map((dir) => [sort, dir] as const)))(
+    '%s %s: unresponsive ниже при любом направлении (UPD-04), последний ключ — profile_id',
+    (sort, dir) => {
+      const order = text(sort, 'public', dir);
+      expect(order).toMatch(/^\(\(select coalesce\(p\.update_status,'active'\)[^]*= 'unresponsive'\) asc, /);
+      expect(order).toMatch(/, "catalog_visible"\."profile_id" asc$/);
+    },
+  );
+
+  it('«Рекомендуемые»: Tier выше, затем актуальность, затем свежая проверка, затем название (IMBC-19, UPD-04)', () => {
+    const order = text('recommended', 'public');
+    const tier = order.indexOf("when 'tier_3' then 3"), fresh = order.indexOf("when 'active' then 0"), verified = order.indexOf('"catalog_visible"."verified_at" desc nulls last');
+    expect(tier).toBeGreaterThan(0);
+    expect(fresh).toBeGreaterThan(tier);
+    expect(verified).toBeGreaterThan(fresh);
+    expect(order).toMatch(/end\) desc nulls last, .*end\) asc nulls last, "catalog_visible"\."verified_at" desc nulls last, "catalog_visible"\."name_ru" asc/s);
+  });
+
+  it('направление меняет ключ сортировки, пустые значения — в конце, при равенстве — название по возрастанию (OPR-41)', () => {
+    expect(text('tier', 'public', 'asc')).toMatch(/end\) asc nulls last, "catalog_visible"\."name_ru" asc, "catalog_visible"\."profile_id" asc$/);
+    expect(text('tier', 'public', 'desc')).toMatch(/end\) desc nulls last, "catalog_visible"\."name_ru" asc, "catalog_visible"\."profile_id" asc$/);
+    expect(text('name', 'public', 'desc')).toMatch(/"catalog_visible"\."name_ru" desc, "catalog_visible"\."profile_id" asc$/);
+    expect(text('certificates', 'public')).toContain("d.code=$");
+  });
+
+  it('регион и продукция — по подписи, которую видит каталог: справочник и первая позиция карточки', () => {
+    expect(text('region', 'public')).toContain("catalog_profile_facet f where f.profile_id=\"catalog_visible\".\"profile_id\" and f.facet='region' order by f.code limit 1");
+    expect(text('product', 'public')).toContain("'{verifiedSections,products,lines,0}'");
+    // A-01: читатель без tier.read_products — по первой видимой ему позиции, без строк Tier 3.
+    expect(text('product', 'public', undefined, true)).toContain('catalog_tier3_product');
+    expect(text('product', 'internal')).toContain('from products line');
+  });
+
+  it('прежняя проекция (до v2) не знает карточек: «Рекомендуемые» и «Продукция» — по названию', () => {
+    expect(text('recommended', 'legacy')).toBe(text('name', 'legacy'));
+    expect(text('product', 'legacy')).toBe(text('name', 'legacy'));
+  });
+});
+
 describe('условия фильтров каталога (OPR-02, OPR-04)', () => {
   const service = new CatalogService(null as never, null as never);
   const conditions = (query: Record<string, string>, mode: 'public' | 'legacy' = 'public') =>

@@ -214,8 +214,7 @@ describe("действия только для компьютера помече
     const request = screen.getAllByRole("button", { name: en.portal.company.requestData })[0]!;
     expect(request.classList.contains("profile-primary")).toBe(true);
     expect(request.getAttribute("data-fa")).not.toBe("profile-pdf-download");
-    const pdf = screen.getAllByRole("button", { name: en.portal.company.downloadPdf, hidden: true })[0]!;
-    expect(pdf.getAttribute("data-fa")).toBe("profile-pdf-download");
-    expect(pdf.closest("[data-mobile-desktop-only]")).toBeNull();
+    // OPR-13, прототип 06.12.2026: у Оператора в шапке только «Запросить данные», PDF-профиля нет.
+    expect(screen.queryAllByRole("button", { name: en.portal.company.downloadPdf, hidden: true })).toHaveLength(0);
   });
 });

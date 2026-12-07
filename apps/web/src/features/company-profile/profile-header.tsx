@@ -48,7 +48,7 @@ function StatusBadge({ status }: { status: ProfileStatus }) {
     case "fresh":
       return <FreshnessStatusBadge status={status.status} />;
     case "surveyUnconfirmed":
-      return <Badge label={t("surveyUnconfirmed")} tone="neutral" />;
+      return <Badge label={t(status.never ? "surveyNever" : "surveyUnconfirmed")} tone="neutral" />;
     case "pending":
       return <Badge label={company("pending")} tone="warning" />;
   }

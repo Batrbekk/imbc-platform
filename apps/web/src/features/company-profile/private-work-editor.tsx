@@ -213,7 +213,10 @@ export function WorkEditor({
                 />
               </Field>
             )}
+            {/* OPR-19, прототип 06.12.2026 (`F.attachmentControl` в `final-company-form`): «Добавить вложение» со скрепкой,
+                файлы — плашками, подсказка «… до 25 МБ». */}
             <Uploads
+              variant="chips"
               client={client}
               id="company"
               files={files}

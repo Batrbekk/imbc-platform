@@ -142,7 +142,7 @@ export class CatalogPullService{
    assertOverviewFiltersAllowed(f,!!policy.can('operator','tier.read_products','a_register'));
    const where=and(...this.catalog.buildConditions(f,'public','independent'),sql`catalog_projection_current_cached(catalog_visible.profile_id)`)!;
    const total=(await tx.execute<{total:number}>(sql`select count(*)::int as total from catalog_visible where ${where}`)).rows[0]!.total;
-   const ids=(await tx.execute<{id:string}>(sql`select profile_id as id from catalog_visible where ${where} order by ${sql.join(catalogOrder(f.sort,'public'),sql`, `)}
+   const ids=(await tx.execute<{id:string}>(sql`select profile_id as id from catalog_visible where ${where} order by ${sql.join(catalogOrder(f.sort,'public',undefined,{dir:f.dir}),sql`, `)}
      limit ${f.pageSize} offset ${(f.page-1)*f.pageSize}`)).rows;
    const items=await readCatalogCompanyBatch(tx,ids.map(row=>row.id),{
      focal:!!policy.can('operator','focal_point.read','b_manufacturer'),tier3:!!policy.can('operator','tier.read_products','a_register'),

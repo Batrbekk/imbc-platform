@@ -13,6 +13,7 @@ import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
 import { CatalogueCard, CatalogueGridCard, CatalogueRowCells } from "./catalogue-cells";
 import type { CatalogueLabels } from "./catalogue-labels";
+import { headerSort, sortColumn, sortDirection } from "./catalogue-sort";
 import type { CatalogueView } from "./catalogue-view-switch";
 
 export type CatalogueTableProps = {
@@ -25,8 +26,8 @@ export type CatalogueTableProps = {
   search: string;
   labels: CatalogueLabels;
   role: Role;
-  sort: CatalogueFilters["sort"];
-  onSort: (sort: CatalogueFilters["sort"]) => void;
+  sort: Pick<CatalogueFilters, "sort" | "dir">;
+  onSort: (sort: Pick<CatalogueFilters, "sort" | "dir">) => void;
   page: number;
   pageSize: 10 | 20 | 50 | 100;
   onPage: (page: number) => void;
@@ -37,18 +38,18 @@ export type CatalogueTableProps = {
 };
 
 /**
- * Сортировка — только то, что умеет API: направление задаёт сервер (`catalogOrder`), поэтому у столбца оно фиксировано,
- * а повторный щелчок по активному ничего не меняет. «Продукция», «Проверка и Tier», «Сертификаты» — без кнопки.
+ * OP-02 (`catalogueSortableTable` прототипа): сортируют все шесть столбцов прототипа, повторное нажатие меняет направление;
+ * порядок считает сервер (`catalogOrder`). «Форма» (delta v1.4) — без сортировки, её в прототипе нет.
  */
 const COLUMNS = [
-  { id: "name", sort: "name", dir: "asc" },
+  { id: "name", sort: "name" },
   // Delta v1.4: короткая форма собственности отдельной колонкой сразу после названия.
   { id: "legalForm" },
-  { id: "region", sort: "region", dir: "asc" },
-  { id: "product" },
-  { id: "verification" },
-  { id: "certificates" },
-  { id: "fresh", sort: "verified_at", dir: "desc" },
+  { id: "region", sort: "region" },
+  { id: "product", sort: "product" },
+  { id: "verification", sort: "tier" },
+  { id: "certificates", sort: "certificates" },
+  { id: "fresh", sort: "fresh" },
 ] as const;
 const WIDTHS = [21, 6, 11, 17, 14, 12, 13, 6];
 const SIZES = [10, 20, 50, 100] as const;
@@ -133,13 +134,14 @@ export function CatalogueTable({
                       {name}
                     </th>
                   );
-                const active = sort === column.sort;
+                const active = sortColumn(sort.sort) === column.id;
+                const direction = sortDirection(sort);
                 return (
                   <th
                     key={column.id}
                     scope="col"
                     className="py-3 px-3.5 font-medium"
-                    aria-sort={active ? (column.dir === "asc" ? "ascending" : "descending") : "none"}
+                    aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}
                   >
                     <button
                       type="button"
@@ -149,12 +151,10 @@ export function CatalogueTable({
                       data-fv={column.sort}
                       aria-label={ui("sortByColumn", { name })}
                       title={name}
-                      onClick={() => {
-                        if (!active) onSort(column.sort);
-                      }}
+                      onClick={() => onSort(headerSort(sort, column.sort))}
                     >
                       <span>{name}</span>
-                      <SortGlyph direction={active ? column.dir : null} />
+                      <SortGlyph direction={active ? direction : null} />
                     </button>
                   </th>
                 );

@@ -708,6 +708,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const bytes=readFileSync(new URL('./fixtures/files/sample.pdf',import.meta.url));
   const upload=async(name:string)=>{const accepted=await acceptUpload({buffer:bytes,originalname:name,mimetype:'application/pdf'}as Express.Multer.File);return (await uploads.upload(w.expert,g.profile,accepted,null)).upload;};
   const older=await upload('Older public survey.pdf'),newer=await upload('Newer public survey.pdf');
+  // OPR-10 (решение 06.12.2026): признак «записи обследования есть» совпадает с журналом site_survey_record.
+  const hadRecords=(await pool.query('select count(*)::int n from site_survey_record where profile_id=$1',[g.profile])).rows[0].n>0;
+  expect(catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)).siteSurveyRecorded).toBe(hadRecords);
   const create=async(visit:string,fileId:string)=>surveys.create(w.expert,g.profile,{visitStartedOn:visit,visitEndedOn:null,result:'yes',reportFileId:fileId,expiresOn:null,comment:'PRIVATE SURVEY COMMENTS MUST NOT LEAK'},randomUUID());
   await create('2020-01-01',older.fileId);const latest=await create('2021-01-01',newer.fileId);
   expect(catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator)).siteSurvey!.report.fileId).toBe(newer.fileId);
@@ -716,7 +719,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
   const today=(await pool.query("select (current_timestamp at time zone 'Asia/Almaty')::date::text as day")).rows[0].day;
   await surveys.update(w.expert,g.profile,latest.id,{visitStartedOn:latest.visitStartedOn!,visitEndedOn:latest.visitEndedOn,result:latest.result,reportFileId:latest.reportFileId,expiresOn:today,comment:latest.comment,expectedUpdatedAt:latest.updatedAt});
   await rebuild();await rebuild();
-  const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));expect(company.siteSurveyed).toBe(true);expect(company.siteSurvey!.report.fileId).toBe(older.fileId);expect(JSON.stringify(company)).not.toContain('PRIVATE SURVEY');
+  const company=catalogPublicCompanySchema.parse(await catalog.company(g.profile,'operator',actors.operator));expect(company.siteSurveyed).toBe(true);expect(company.siteSurvey!.report.fileId).toBe(older.fileId);expect(company.siteSurveyRecorded).toBe(true);expect(JSON.stringify(company)).not.toContain('PRIVATE SURVEY');
   expect((await pool.query('select generation::text as generation from site_survey_publication_state where profile_id=$1',[g.profile])).rows[0].generation).toBe(before);
   expect((await pool.query('select count(*)::int n from site_survey_notice_outbox where profile_id=$1',[g.profile])).rows[0].n).toBe(outbox);
   const credential=await pull.issue(actors.administrator,actors.operator.organizationId,null),authorization='Bearer '+String(credential.key);
