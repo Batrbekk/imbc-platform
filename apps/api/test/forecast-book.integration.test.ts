@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { forecastPreparationStatement, forecastPublicationStatement, forecastResolutionStatement } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -80,7 +81,10 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('FC-10: the approved single-sheet book
 
     // Only the SME publisher prepares the book (SME-06).
     await expect(intake.prepareBookReferences(director, bytes, { horizonEndYear: 2031 })).rejects.toMatchObject({ code: 'forbidden' });
-    const references = await intake.prepareBookReferences(expert, bytes, { horizonEndYear: 2031 }, ip);
+    // SME-06: one-file upload discovers the approved horizon; explicit administrative intake still requires it.
+    await expect(intake.prepareBookReferences(admin, bytes, {}, ip)).rejects.toMatchObject({name: 'ZodError'});
+    const references = await intake.prepareBookReferences(expert, bytes, {}, ip);
+    expect(references.horizonEndYear).toBe(2031);
     // PCS and pcs are one unit (case-insensitive dictionary code); both spellings map to it.
     expect(references.created).toEqual({ commodities: 2, units: 2, kpved: 2, tnVed: 2 });
     expect(references.approvedAliases.subcommodities).toEqual([]);
@@ -238,6 +242,26 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('FC-10: the approved single-sheet book
     expect(ru.items[2]).toMatchObject({ kpvedName: 'Synthetic structures', tnVedName: null });
     const en = await forecast.workspace(maker.actor, scope(maker.actor), ip);
     expect(en.items[0]).toMatchObject({ kpvedName: 'Synthetic taps', tnVedName: null });
+
+    // Optional local acceptance on the runner's disposable database. Never check a customer workbook into Git.
+    const localBook = process.env.IMBC_FORECAST_QA_XLSX;
+    if (localBook) {
+      const selected = await readFile(localBook);
+      const refs = await intake.prepareBookReferences(expert, selected, {}, ip);
+      const retained = {horizonEndYear:refs.horizonEndYear, approvedAliases:refs.approvedAliases};
+      const check = await intake.reviewPreparation(expert, selected, retained, ip);
+      expect(check.sourceSha256 === refs.sourceSha256).toBe(true);
+      expect(check.draftRows + check.withheldRows).toBe(check.sourceRows);
+      expect(check.draftRows).toBeGreaterThan(0);
+      const confirmed = await intake.approvePreparation(expert, selected, {...retained, reviewedSourceSha256:check.sourceSha256,
+        reviewedReferenceSha256:check.referenceSha256, statement:forecastPreparationStatement}, ip);
+      const draft = await intake.stage(expert, selected, {...retained,preparationApprovalId:confirmed.approvalId},ip);
+      expect(draft.draftRows).toBe(check.draftRows);
+      // Starting a new draft must not replace the previously published release.
+      expect((await forecast.workspace(maker.actor, scope(maker.actor), ip)).edition?.id).toBe(editionId);
+      console.info('SME-06 local XLSX', {bytes:selected.length, horizon:refs.horizonEndYear, sourceRows:check.sourceRows,
+        draftRows:draft.draftRows, withheldRows:draft.withheldRows, issues:draft.issueCount, previousReleasePreserved:true});
+    }
   } finally {
     await runtime?.end();
     if (roleCreated) await owner.query(`drop owned by ${pg.escapeIdentifier(role)}; drop role ${pg.escapeIdentifier(role)}`);
