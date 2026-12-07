@@ -38,7 +38,7 @@ export function Filter({
   /** Панель обзора прототипа: подсказка поиска, без поиска, подвал «Выбрать все / Сбросить». */
   searchPlaceholder?: string;
   searchable?: boolean;
-  selectAll?: boolean;
+  selectAll?: boolean | "with-done";
 }) {
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
