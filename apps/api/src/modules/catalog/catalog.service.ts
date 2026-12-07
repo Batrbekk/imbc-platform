@@ -560,9 +560,12 @@ export class CatalogService {
       // repeatable-read snapshot instead of re-evaluating `catalog_projection_current` for every row of every statement.
       const ids=(await tx.execute<{ids:string[]}>(sql`select coalesce(array_agg(profile_id),'{}') as ids from catalog_visible where ${where}`)).rows[0]!.ids;
       const matchedSet=sql`${t.profileId}=any(${sql.param(ids)}::uuid[])`;
+      // GEN-08: the published overview includes this geographical measure; the observer's legacy dashboard does not.
+      const regionMeasure=overview||actor.role!=='observer'
+        ?sql`count(*) filter(where ${lacksPublishedRegion(sql`matched.profile_id`)})::int as "unknownRegionCount",`:sql.empty();
       const result=(await tx.execute<Record<string,unknown>>(sql`with matched as(select profile_id,${hideTier3?sql`${visibleCardGroups(t.profileId,t.card)}`:sql`commodity_groups`} as commodity_groups,unified_register,${currentUpdate()} as update_status,${publicSurvey()} as site_surveyed,${publicTier()} as tier from catalog_visible where ${matchedSet})
         select count(*)::int as total,
-        count(*) filter(where ${lacksPublishedRegion(sql`matched.profile_id`)})::int as "unknownRegionCount",
+        ${regionMeasure}
         count(*) filter(where site_surveyed)::int as "siteSurveyed",count(*) filter(where unified_register)::int as "unifiedRegister",
         jsonb_build_object('active',count(*) filter(where update_status='active'),'outdated',count(*) filter(where update_status='outdated'),'unresponsive',count(*) filter(where update_status='unresponsive')) as "updateStatus",
         jsonb_build_object('tier_1',count(*) filter(where tier='tier_1'),'tier_2',count(*) filter(where tier='tier_2'),'tier_3',count(*) filter(where tier='tier_3')) as tier,
