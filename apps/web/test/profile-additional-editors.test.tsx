@@ -77,11 +77,12 @@ describe("additional profile editors", () => {
     await user.type(screen.getByRole("spinbutton", { name: en.profilePersonnel.productionWorkersCount }), "6");
     // MFR-01 / P2-10 (wave 2): the manufacturer enters non-citizens, as in the prototype; citizens = total − non-citizens.
     const foreign = screen.getByRole("spinbutton", { name: en.profilePersonnel.nonCitizenCount });
-    const share = screen.getByRole("textbox", { name: en.profilePersonnel.citizenSharePct }) as HTMLInputElement;
-    expect(share.value).toBe("—");
-    await user.type(foreign, "15"); expect(share.value).toContain("0%");
-    await user.clear(foreign); await user.type(foreign, "6"); expect(share.value).toContain("60%");
-    expect((screen.getByRole("textbox", { name: en.profilePersonnel.totalHeadcount }) as HTMLInputElement).value).toBe("15");
+    // PP:479: итог и доля граждан — плашки `<output>` (роль status), не поля ввода (живая сверка 07.12.2026, п. 5).
+    const share = screen.getByRole("status", { name: en.profilePersonnel.citizenSharePct });
+    expect(share.textContent).toBe("—");
+    await user.type(foreign, "15"); expect(share.textContent).toContain("0%");
+    await user.clear(foreign); await user.type(foreign, "6"); expect(share.textContent).toContain("60%");
+    expect(screen.getByRole("status", { name: en.profilePersonnel.totalHeadcount }).textContent).toBe("15");
     // P1-№6 (designer pack 1): one non-citizen field only — «Of whom non-residents» is gone, and the write omits the
     // residency count so the server keeps the stored value.
     expect(screen.queryByRole("spinbutton", { name: en.profileView.nonResidents })).toBeNull();
@@ -113,7 +114,7 @@ describe("additional profile editors", () => {
       const managers = screen.getByRole("spinbutton", { name: m.profilePersonnel.managersCount });
       await view.user.clear(managers); await view.user.type(managers, "5");
       expect((foreign as HTMLInputElement).value).toBe("6");
-      expect((screen.getByRole("textbox", { name: m.profilePersonnel.totalHeadcount }) as HTMLInputElement).value).toBe("10");
+      expect(screen.getByRole("status", { name: m.profilePersonnel.totalHeadcount }).textContent).toBe("10");
       cleanup();
     }
   });
