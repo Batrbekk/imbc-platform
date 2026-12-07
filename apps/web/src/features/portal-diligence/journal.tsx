@@ -295,7 +295,6 @@ function Journal({ me }: { me: Me }) {
                 </span>
               </span>
               <strong className="kpi-value tabular-nums" data-journal-stat={n}>{f.number(data.summary[n])}</strong>
-              {n === "reports" ? <small className="text-xs text-slate-500">{t("checksScope")}</small> : null}
             </article>
           ))}
         </div>

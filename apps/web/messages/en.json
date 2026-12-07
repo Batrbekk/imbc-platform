@@ -54,7 +54,6 @@
     "ddSub": "Request and store counterparty checks. Completed checks are saved automatically to the manufacturer profile",
     "newDD": "Request a check",
     "totalDD": "Total checks",
-    "checksScope": "Completed only, whole journal without filters",
     "lowRisk": "Low risk",
     "otherRisk": "Medium / high risk",
     "fromOperators": "Operator inquiries",
