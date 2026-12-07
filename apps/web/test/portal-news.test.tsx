@@ -53,6 +53,8 @@ const list = {
   limit: 10,
   offset: 0,
   categories: ["products"],
+  // Сверка с прототипом 07.12.2026: варианты «Тип события» — типы ленты (`trigger`), подписи карточек.
+  triggers: ["manual"],
   companies: [],
 };
 const itemAdmin = {
@@ -125,17 +127,17 @@ describe("OP-07 portal route and editorial UI", () => {
       await user.click(document.querySelector('[data-screen="OP-07"] .mobile-filter-trigger')!);
       const d = within(await screen.findByRole("dialog"));
       await user.click(d.getByRole("button", { name: /Event type/i }));
-      await user.click(await screen.findByRole("checkbox", { name: /Products/i }));
+      await user.click(await screen.findByRole("checkbox", { name: /IMBC announcement/i }));
       await user.keyboard("{Escape}");
     };
     await toggle();
     await user.keyboard("{Escape}");
     expect(router.state.location.search).toBe("");
-    expect(f.mock.calls.some(([url]) => String(url).includes("category=products"))).toBe(false);
+    expect(f.mock.calls.some(([url]) => String(url).includes("trigger=manual"))).toBe(false);
     await toggle();
     await user.click(document.querySelector(".mobile-filter-apply")!);
-    await waitFor(() => expect(router.state.location.search).toContain("category=products"));
-    expect(f.mock.calls.some(([url]) => String(url).includes("category=products"))).toBe(true);
+    await waitFor(() => expect(router.state.location.search).toContain("trigger=manual"));
+    expect(f.mock.calls.some(([url]) => String(url).includes("trigger=manual"))).toBe(true);
   });
   it("never turns an invalid 200 reply into an empty success", async () => {
     stubApi({

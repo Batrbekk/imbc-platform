@@ -229,6 +229,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const rows = await projects();
       expect(rows).toHaveLength(1);
       expect(rows[0]!.company).toBeNull();
+      // Сверка с прототипом 07.12.2026: «Тип события» — типы ленты; фильтр по типу отбирает только этот тип.
+      const byTrigger = portalNewsList.parse(await (await req('director', 'news?trigger=project&language=en')).json());
+      expect(byTrigger.triggers).toContain('project');
+      expect(byTrigger.items.map((n) => n.trigger)).toEqual(byTrigger.items.map(() => 'project'));
+      expect(byTrigger.items.some((n) => n.id === rows[0]!.id)).toBe(true);
       // P2-10: the automatic heading names the company and the object, so several project events differ in the feed.
       expect(rows[0]!.title).toBe('New localization project: Fixture LPS — published register item');
       const ruItem = portalNewsList
