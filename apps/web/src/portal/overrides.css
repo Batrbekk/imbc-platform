@@ -310,6 +310,8 @@
 /* MFR-01 (wave 2): the prototype's unlayered `.hidden { display: none }` (utilities.css) beats the layered
  * `group-data-empty/combobox-content:flex` of shadcn ComboboxEmpty, so «Ничего не найдено» never showed. */
 .portal-combobox-content[data-empty] [data-slot="combobox-empty"] { display: flex; }
+/* OP-04: distinguish the unassessed part from both the low-potential colour and the unused track. */
+.project-potential-none { --potential: var(--card); --potential-value: var(--muted-foreground); box-shadow: inset 0 0 0 1px var(--border); }
 /* LPS portfolio tiles on a phone: a long sum ("$147,8 млн") wrapped to two lines and pushed the neighbour tile's number
  * down; the sum stays on one line and shrinks with the screen instead. */
 @media (max-width: 768px) {

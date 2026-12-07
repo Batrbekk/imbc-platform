@@ -102,19 +102,21 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
       <div className="lps-dashboard-chart"><h3 className="font-heading text-[14.5px] font-bold text-slate-900">{t("progress")}</h3>
         <div id="op04-lps-stacked-chart" className="mt-4 space-y-3">{groups.map(({code,status,count,buckets})=>{
           const label=status?stageName(status):t(`stages.${code}`);
-          // P2-01/P2-02: only the three levels are drawn, as in the design; projects without a potential stay the
-          // unfilled rest of the stage bar (its total is on the right), not a hatched fourth level.
+          // OP-04: only assigned levels are filters. The neutral remainder counts towards the stage total.
           const segments=buckets.flatMap(({potential,count:amount})=>potential?[{potential,count:amount}]:[])
             .toSorted((a,b)=>LPS_POTENTIALS.indexOf(a.potential)-LPS_POTENTIALS.indexOf(b.potential));
           const unrated=buckets.find(bucket=>bucket.potential===null)?.count ?? 0;
           const missingHint=unrated ? `${t("unrated")}: ${format.number(unrated)}` : undefined;
           return <div className="lps-dashboard-stack" data-lps-portfolio-group={code} key={code}>
             <button type="button" className="project-stage-trigger" aria-pressed={active(status?.id)} disabled={!status||!count} onClick={()=>status&&choose(status.id)}>{label}</button>
-            <div className="project-bar-track" onClick={mobile&&status?()=>choose(status.id):undefined}><div className="project-bar-fill" style={{width:`${100*count/max}%`,"--segment-count":segments.length} as CSSProperties}>
+            <div className="project-bar-track" onClick={mobile&&status?()=>choose(status.id):undefined}><div className="project-bar-fill" style={{width:`${100*count/max}%`,"--segment-count":segments.length+Number(unrated>0)} as CSSProperties}>
               {segments.map(({potential,count:amount})=><span key={potential} className={`project-bar-portion project-potential-${potential}`} style={{width:`${100*amount/count}%`}} title={`${t(`levels.${potential}`)}: ${format.number(amount)}`}>
                 <span aria-hidden="true">{format.number(amount)}</span>
                 {!mobile&&status&&<button type="button" className="lps-stack-seg project-segment" aria-pressed={active(status.id,potential)} aria-label={t("segment",{stage:label,potential:t(`levels.${potential}`),count:format.number(amount)})} onClick={()=>choose(status.id,potential)}/>}
               </span>)}
+              {unrated>0&&<span className="project-bar-portion project-potential-none" style={{width:`${100*unrated/count}%`}} aria-hidden="true">
+                <span>{format.number(unrated)}</span>
+              </span>}
             </div></div><span className="text-right text-xs font-semibold text-slate-600 tabular-nums" title={missingHint}>{format.number(count)}{missingHint&&<span className="sr-only">, {missingHint}</span>}</span>
             <div className="project-touch-segments">{segments.flatMap(({potential,count:amount})=>status?[<button key={potential} type="button" className={`project-touch-segment project-potential-${potential}`} aria-pressed={active(status.id,potential)} onClick={()=>choose(status.id,potential)}>
               <span className="project-potential-dot" aria-hidden="true"/><span>{t(`levels.${potential}`)}</span><strong>{format.number(amount)}</strong>
