@@ -43,6 +43,10 @@ export class PortalDiligenceController {
   ) {
     return this.service.read(a.user, id, q, auditIp(r));
   }
+  /** The version «Опубликовать версию отчёта» would store, built from the source (owner 06.12.2026; NFR-06: new address). */
+  @Get('preview') @Can('imbc_records.edit') preview(@Auth() a: AuthContext, @Param('id') id: string, @Req() r: Request) {
+    return this.service.preview(a.user, id, auditIp(r));
+  }
   @Post('requests') @Can('inquiry.write') request(
     @Auth() a: AuthContext,
     @Param('id') id: string,
