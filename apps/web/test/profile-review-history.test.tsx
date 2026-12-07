@@ -129,7 +129,8 @@ describe("historical review context and current editing requirements", () => {
       await user.click(within(row).getByRole("button"));
       await user.click(await screen.findByRole("menuitem",{name:en.manufacturerProfileWorkspace.rowView}));
       const panel = await screen.findByRole("dialog");
-      expect((within(panel).getByRole("textbox",{name:en.profileEditor.email}) as HTMLTextAreaElement).value).toBe(contacts.data.contacts[1]!.email);
+      // PP:1078: «Просмотреть» — свойства строки (подпись и значение), замечание SME — у своего поля.
+      expect(within(panel).getByText(contacts.data.contacts[1]!.email!)).toBeTruthy();
       expect(within(panel).getByRole("note").textContent).toContain("Replace the second email");
     } else expect(inline).toBeNull();
     expect(document.querySelector('[data-review-field="contacts.0.email"]')).toBeNull();

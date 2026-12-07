@@ -2869,11 +2869,9 @@
   },
   "manufacturerProfileWorkspace": {
     "rowErrors": "Review fields",
-    "removeRecord": "Remove {name} from this draft?",
     "rowView": "View",
     "rowEdit": "Edit",
     "rowApply": "Save",
-    "removeContactConfirm": "Remove {name} from this draft?",
     "citizenCountSummary": "{percent}% ({count} of {total} employees)",
     "emptyContacts": "No contacts yet",
     "actions": "Actions",
@@ -2912,7 +2910,10 @@
     "resend": "Resubmit",
     "edit": "Edit profile",
     "smeComment": "IMBC specialist feedback",
-    "sectionReturned": "The section was returned for revision without a comment."
+    "sectionReturned": "The section was returned for revision without a comment.",
+    "rowDelete": "Delete",
+    "deleteTitle": "Delete this entry?",
+    "deleteDetail": "“{name}” will be removed from the draft when you save the section"
   },
   "profileView": {
     "description": "About the company",
@@ -3355,10 +3356,18 @@
       "product_name_ru_required": "Enter the product name in Russian",
       "product_name_en_required": "Enter the product name in English",
       "equipment_name_required": "Enter the equipment name",
-      "production_photo_required": "Add at least one production photo."
+      "production_photo_required": "Add at least one production photo.",
+      "field_required": "Complete this field"
     },
     "descriptionLabel": "About the company",
-    "focalShort": "Primary"
+    "focalShort": "Primary",
+    "editContact": "Edit contact",
+    "fullNameExample": "For example: Kasymov Yerlan Serikovich",
+    "emailExample": "name@company.kz",
+    "focalPointHint": "Shown first in the company profile for Operators and IMBC",
+    "editSite": "Edit production site",
+    "siteInUse": "Site is linked to a product",
+    "siteInUseDetail": "Assign another site to the linked product lines first"
   },
   "profileAttachments": {
     "previewLoading": "Opening file…",
@@ -3548,7 +3557,9 @@
       "manual": "Manual",
       "e_ondiris": "e-Öndiris",
       "migration": "Imported"
-    }
+    },
+    "editProduct": "Edit product",
+    "linkProduct": "Link site and certificates"
   },
   "profileProduction": {
     "base": "Production facilities",
@@ -3580,7 +3591,8 @@
     "products": "Linked products",
     "productNumber": "Linked product {number}",
     "addProduct": "Select a product",
-    "productionHint": "Enter the site details, production processes and equipment"
+    "productionHint": "Enter the site details, production processes and equipment",
+    "editEquipment": "Edit equipment"
   },
   "profileOrgChartSample": {
     "title": "Organisation chart sample",
