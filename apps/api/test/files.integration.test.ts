@@ -32,6 +32,7 @@ import { diligenceReportReadRule } from '../src/modules/due-diligence/report-fil
 import { siteSurveyReportReadRule } from '../src/modules/site-survey/site-survey-files.js';
 import { agarCdpReportReadRule } from '../src/modules/agar-cdp/agar-cdp-files.js';
 import { operatorVisitFileReadRule } from '../src/modules/operator-visits/visit-files.js';
+import { lpsAttachmentReadRule } from '../src/modules/lps/lps-project-attachment.js';
 
 import { FILE_ROUTES, FilesService } from '../src/modules/files/files.service.js';
 import { type AcceptedUpload, acceptUpload, uploadInterceptor } from '../src/modules/files/upload.js';
@@ -519,13 +520,18 @@ describe.skipIf(!databaseUrl)('files: completed private registration and exact a
                   ? agarCdpReportReadRule
                   : purpose === 'operator_visit_file'
                     ? operatorVisitFileReadRule
-                    : denyAll,
+                    : purpose === 'lps_project_attachment'
+                      ? lpsAttachmentReadRule
+                      : denyAll,
       );
 
     const cv = await createFile({ purpose: 'cv' });
     const survey = await createFile({ purpose: 'site_survey_report', dataClass: 'c_imbc' });
     const unboundAgar = await createFile({ purpose: 'agar_cdp_report', dataClass: 'c_imbc' });
     const unboundVisit = await createFile({ purpose: 'operator_visit_file', dataClass: 'd_operator' });
+    const unboundLps = await createFile({
+      purpose: 'lps_project_attachment', dataClass: 'g_lps', organizationId: actors.expert.organizationId,
+    });
     await attachPersonnelFile(cv.fileObjectId, 'cv');
 
     // Delta v1.4: the administrator reads the profile with its files, like the director.
@@ -540,10 +546,13 @@ describe.skipIf(!databaseUrl)('files: completed private registration and exact a
       expect(a.status, `unbound agar_cdp_report ${role}`).toBe(403);
       const visit = await http.get(content(unboundVisit.fileObjectId), role);
       expect(visit.status, `unbound operator_visit_file ${role}`).toBe(403);
+      const lps = await http.get(content(unboundLps.fileObjectId), role);
+      expect(lps.status, `unbound lps_project_attachment ${role}`).toBe(403);
     }
     expect(await audits('file.read', survey.fileObjectId)).toHaveLength(ROLES.length);
     expect(await audits('file.read', unboundAgar.fileObjectId)).toHaveLength(ROLES.length);
     expect(await audits('file.read', unboundVisit.fileObjectId)).toHaveLength(ROLES.length);
+    expect(await audits('file.read', unboundLps.fileObjectId)).toHaveLength(ROLES.length);
     expect(await audits('file.read', cv.fileObjectId)).toHaveLength(ROLES.length - allowed.size);
   });
 
