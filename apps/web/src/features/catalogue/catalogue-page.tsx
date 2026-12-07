@@ -93,7 +93,7 @@ export function CataloguePage() {
   const proof = client.getQueryState(meKey)?.dataUpdateCount ?? 0;
   // «Запросить данные» из меню строки открывает шторку запроса поверх каталога (`profile-request`, OPR-26).
   return (
-    <ProfileRequestProvider me={session}>
+    <ProfileRequestProvider me={session} confirmed={authority}>
       <CatalogueWorkspace key={identity} identity={identity} session={session} refresh={me.refetch}
         authority={authority} sessionError={(me.isError || invalidated) && me.fetchStatus === "idle"} proof={proof} />
     </ProfileRequestProvider>
