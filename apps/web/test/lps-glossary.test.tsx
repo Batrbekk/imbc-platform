@@ -59,15 +59,11 @@ describe("localization project glossary (P2-02)", () => {
     expect(within(body[0]!).getByText(m.lpsProjects.levels.high)).toBeTruthy();
     for (const unrated of body.slice(1)) expect(within(unrated).getAllByText("—").length).toBeGreaterThan(0);
     expect(Object.keys(m.lpsProjects.levels)).toEqual(["high", "medium", "low"]);
-    // Chart: one level segment (the rated project). P1-№4 (пакет 1, 06.12.2026): the two unrated ones are a visible light
-    // remainder of the same bar, not a fourth level — no button, no legend entry; the total stays 3.
+    // OP-04: only actual potential levels are plotted. Two unassessed projects count towards the stage total of three.
     const chart = document.getElementById("op04-lps-stacked-chart")!;
-    expect(chart.querySelectorAll(".project-bar-portion:not(.project-potential-none)")).toHaveLength(1);
-    const remainder = chart.querySelectorAll<HTMLElement>(".project-potential-none");
-    expect(remainder).toHaveLength(1);
-    expect(remainder[0]!.textContent).toBe("2");
-    expect(remainder[0]!.querySelector("button")).toBeNull();
-    expect(chart.querySelector(`[data-lps-portfolio-group="on_hold"] .project-bar-fill`)?.hasAttribute("data-unrated")).toBe(true);
+    const row = chart.querySelector<HTMLElement>('[data-lps-portfolio-group="on_hold"]')!;
+    expect(row.querySelectorAll(".project-bar-portion")).toHaveLength(1);
+    expect(within(row).getByTitle(`${m.lpsProjects.unrated}: 2`).firstChild?.textContent).toBe("3");
     expect(within(chart).getByRole("button", { name: `${m.lpsProjects.stages.on_hold}, ${m.lpsProjects.levels.high}, 1` })).toBeTruthy();
     // Planned launch in the interface language, including TBD.
     body.forEach((tr, index) => expect(within(tr).getByText(launch[index]!)).toBeTruthy());
