@@ -17,6 +17,7 @@ import { actorTransaction, ActorDenied, notFound, isUuid } from '../../common/ac
 import { policyForTransaction } from '../../common/policy.js';
 import { type AuthUser } from '../auth/auth.types.js';
 import { AuditService } from '../../common/audit.service.js';
+import { lockAdataBudget } from '../adata/allowance.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
 import { journalView, journalDetail } from './sme-journal-store.js';
 import { catalogCompanyNames } from '../catalog/catalog-company-name.js';
@@ -158,6 +159,7 @@ export class SmeJournalService {
         if (!known) throw journalConflict();
         await assignedRequest(tx, a.id, p.request.id, known.id, bin);
       }
+      if (!known) await lockAdataBudget(tx);
       const attempt = known ? await enqueueKnownDiligence(tx, q, this.queue, this.audit, a, known.id, ip, true) : null;
       const id = (
         await tx.execute<{ id: string }>(

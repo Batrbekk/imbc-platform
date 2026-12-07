@@ -4,9 +4,9 @@
 // будет проверено, остаток квоты после запуска и предупреждение о квоте заказчика. Число и права пересчитывает сервер
 // (GEN-08): если оно изменилось — 409, окно показывает новое число. Как и все кнопки прототипа `desktopButton`, на
 // телефоне кнопки нет.
-import { adminAdataBulkSyncResultSchema } from "@imbc/contracts";
+import { adminAdataBulkSyncResultSchema, type AdminAdataBulkSyncPreview } from "@imbc/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { useFormat } from "@/i18n/format";
@@ -31,12 +31,24 @@ export function AdataBulkSync({
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState("");
   const [changed, setChanged] = useState(false);
+  const [shown, setShown] = useState<AdminAdataBulkSyncPreview>();
+  const [readFailed, setReadFailed] = useState(false);
+  const generation = useRef(0), submitting = useRef(false);
+  const refresh = async () => {
+    const id = ++generation.current;
+    setShown(undefined);
+    setReadFailed(false);
+    const next = await preview.refetch();
+    if (id !== generation.current) return;
+    if (next.isError || !next.data) setReadFailed(true);
+    else setShown(next.data);
+  };
   const run = useMutation({
-    mutationFn: async (input: { expectedCount: number; key: string }) =>
+    mutationFn: async (input: { expectedCount: number; confirmation: string; key: string }) =>
       adminAdataBulkSyncResultSchema.parse(
         await api(PATH, {
           method: "POST",
-          json: { expectedCount: input.expectedCount },
+          json: { expectedCount: input.expectedCount, confirmation: input.confirmation },
           headers: { "Idempotency-Key": input.key },
         }),
       ),
@@ -50,11 +62,12 @@ export function AdataBulkSync({
         // The server counted another number: show it; the next confirmation is a new request.
         setChanged(true);
         setKey(crypto.randomUUID());
-        void preview.refetch();
+        void refresh();
       }
     },
+    onSettled: () => { submitting.current = false; },
   });
-  const data = preview.data;
+  const data = open ? shown : preview.data;
   const blocked = bulkBlock(data);
   const start = () => {
     run.reset();
@@ -62,10 +75,10 @@ export function AdataBulkSync({
     setKey(crypto.randomUUID());
     setOpen(true);
     // The window shows the server's current number, not the one read with the card.
-    void preview.refetch();
+    void refresh();
   };
   const close = () => {
-    if (!run.isPending) setOpen(false);
+    if (!submitting.current) { generation.current++; setOpen(false); }
   };
   const failure = run.isError && !(run.error instanceof ApiError && run.error.code === "adata_bulk_count_changed");
   return (
@@ -77,7 +90,7 @@ export function AdataBulkSync({
           label={t("run")}
           data-fa="admin-sync"
           data-fv="adata"
-          disabled={!data || !!blocked}
+          disabled={!preview.data || !!bulkBlock(preview.data)}
           aria-describedby={blocked ? hintId : undefined}
           onClick={start}
         />
@@ -96,8 +109,12 @@ export function AdataBulkSync({
             <Button
               danger
               label={t("confirm")}
-              disabled={run.isPending || preview.isFetching || !data || !!blocked}
-              onClick={() => data && run.mutate({ expectedCount: data.willQueue, key })}
+              disabled={run.isPending || !data || !!blocked}
+              onClick={() => {
+                if (!data || blocked || submitting.current) return;
+                submitting.current = true;
+                run.mutate({ expectedCount: data.willQueue, confirmation: data.confirmation, key });
+              }}
             />
           </>
         }
@@ -107,8 +124,11 @@ export function AdataBulkSync({
             <strong>Adata</strong>
             <p className="section-subtitle">{t("warning")}</p>
           </div>
+          {readFailed && <p className="admin-error" role="alert">{t("previewFailed")}</p>}
           {data && (
             <>
+              {data.eligible !== data.willQueue && <Property label={t("eligible")}>{f.number(data.eligible)}</Property>}
+              <Property label={t("remainingBefore")}>{t("ofLimit",{left:f.number(data.remaining),limit:f.number(data.limit)})}</Property>
               <Property label={t("companies")}>
                 <span data-bulk-companies="">{f.number(data.willQueue)}</span>
               </Property>

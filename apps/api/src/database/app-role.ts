@@ -141,6 +141,10 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`REVOKE ALL ON public.audit_event_actor_context FROM ${name}`);
       await client.query(`GRANT SELECT ON public.audit_event_actor_context TO ${name}`);
     }
+    if ((await client.query("select to_regclass('public.adata_bulk_receipt') is not null as installed")).rows[0]?.installed) {
+      await client.query(`REVOKE ALL ON public.adata_bulk_receipt,public.adata_bulk_priority FROM ${name}`);
+      await client.query(`GRANT SELECT, INSERT ON public.adata_bulk_receipt,public.adata_bulk_priority TO ${name}`);
+    }
     // Журнал аудита (AUD-02) и принятия NDA (FC-02, DBML: append-only) — только добавление:
     // у роли приложения нет UPDATE/DELETE.
     await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON audit_entries FROM ${name}`);
