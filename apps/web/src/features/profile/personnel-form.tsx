@@ -1,3 +1,4 @@
+import { RequiredMark } from "@/portal/ui/field";
 import { ProfileFieldRemark } from "./review-notes";
 import { personnelCitizenShare, type PersonnelRead, type PersonnelWrite } from "@imbc/contracts";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -76,6 +77,7 @@ export function PersonnelForm({
       label={t(path)}
       disabled={disabled}
       errors={errors}
+      required
       onChange={(count) => setCategory(path, count)}
     />
   );
@@ -139,6 +141,8 @@ export function PersonnelForm({
           <ProfileAttachments
             target={{ kind: "personnel", purpose: "organisation_chart" }}
             staff
+            // PP:497: одна оргструктура — «Заменить» в её строке, «Загрузить оргструктуру» только пока её нет.
+            maxFiles={1}
             uploadLabel={t("addChart")}
             path="organisationChartIds"
             label={t("organisationCharts")}
@@ -174,7 +178,10 @@ function CountField({
   errors,
   message,
   onChange,
+  required = false,
 }: {
+  /** SYS-06: три категории численности обязательны (`staffFields`, PP:61). */
+  required?: boolean;
   path: string;
   label: string;
   hint?: string;
@@ -201,7 +208,10 @@ function CountField({
     );
   return (
     <Field data-invalid={Boolean(error)}>
-      <FieldLabel htmlFor={fieldId(path)}>{label}</FieldLabel>
+      <FieldLabel htmlFor={fieldId(path)}>
+        {label}
+        {required && !disabled && <RequiredMark />}
+      </FieldLabel>
       {disabled ? (
         // MFR-01: a read-only count keeps the geometry of the editable number fields in the same row.
         <Input id={fieldId(path)} readOnly className="tabular-nums" value={value === null ? "—" : format.number(value)} />
@@ -215,6 +225,7 @@ function CountField({
           inputMode="numeric"
           value={value ?? ""}
           onChange={(event) => onChange(event.target.value === "" ? null : Number(event.target.value))}
+          aria-required={required || undefined}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${fieldId(path)}-error` : undefined}
         />

@@ -119,17 +119,29 @@ describe("additional profile editors", () => {
   });
 
   it("documents honor the dictionary custom-name flag and save only editable fields", async () => {
-    const api = sectionApi("documents", { editable: { documents: [] }, documents: [], requiredTypes: [], requirementSource: "current" }, {
+    // MAN-37: дополнительный документ правится в окне записи (`showRowForm`) карточки «Дополнительные документы»;
+    // файл в окне обязателен, поэтому строка берётся сохранённой — с файлом и без типа.
+    const file = { fileId: second, versionId: uuid(503), versionNumber: 1, originalName: "evidence.pdf", byteSize: 2048,
+      mediaType: "application/pdf", contentAvailable: true, uploadedAt: "2026-11-20T10:00:00Z", canDownload: true };
+    const saved = { identityId: uuid(504), documentTypeId: null, customName: null, fileId: second };
+    const api = sectionApi("documents", { editable: { documents: [saved] }, documents: [{ identityId: saved.identityId, documentType: null, status: "uploaded", file }], requiredTypes: [], requirementSource: "current" }, {
       "GET /api/v1/dictionaries/document_type/choices": { body: { ...choices, total: 1, items: [{ id, code: "named", name: "Named document", parentCode: null, customNameAllowed: true }] } },
     });
     const { user } = renderRoute("/profile/documents", { locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.profileDocuments.add }));
-    await waitFor(() => expect((screen.getByRole("combobox", { name: en.profileDocuments.type }) as HTMLButtonElement).disabled).toBe(false));
-    await user.click(screen.getByRole("combobox", { name: en.profileDocuments.type })); await user.click(await screen.findByRole("option", { name: "Named document" }));
-    await user.type(await screen.findByRole("textbox", { name: en.profileDocuments.name }), "Additional evidence");
+    // Строка файла: имя, размер в КБ и действия «Просмотреть / Заменить / Удалить» (замечание владельца 06.12.2026).
+    const line = (await screen.findAllByText("evidence.pdf"))[0]!.closest(".mfr-file") as HTMLElement;
+    expect(line.textContent).toContain("2 KB");
+    expect(within(line).getByRole("button", { name: en.profileView.view })).toBeTruthy();
+    await user.click(within(line).getByRole("button", { name: en.profileView.replace }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await waitFor(() => expect((dialog.getByRole("button", { name: en.profileDocuments.type }) as HTMLButtonElement).disabled).toBe(false));
+    expect(dialog.queryByRole("textbox", { name: en.profileDocuments.name })).toBeNull();
+    await user.click(dialog.getByRole("button", { name: en.profileDocuments.type })); await user.click(await screen.findByRole("option", { name: "Named document" }));
+    await user.type(await dialog.findByRole("textbox", { name: en.profileDocuments.name }), "Additional evidence");
+    await user.click(dialog.getByRole("button", { name: en.manufacturerProfileWorkspace.rowApply }));
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
     const row = (api.writes[0].data.documents as Record<string, unknown>[])[0];
-    expect(row).toMatchObject({ documentTypeId: id, customName: "Additional evidence", fileId: null });
+    expect(row).toMatchObject({ documentTypeId: id, customName: "Additional evidence", fileId: second });
     expect(Object.keys(row).sort()).toEqual(["identityId", "documentTypeId", "customName", "fileId"].sort());
   });
 
@@ -143,10 +155,17 @@ describe("additional profile editors", () => {
     await user.click(await screen.findByRole("checkbox", { name: en.profileCertificates.notHeld }));
     let prompt=within(await screen.findByRole("alertdialog"));
     await user.click(prompt.getByRole("button",{name:en.portal.ui.cancel}));
-    expect((screen.getByRole("textbox",{name:en.profileCertificates.number}) as HTMLInputElement).value).toBe("N-1");
+    // PP:518: у ISO строка файла с номером сертификата; после отмены она на месте, флажок снят.
+    expect(screen.getByText("N-1").closest(".mfr-file")).toBeTruthy();
+    expect((screen.getByRole("checkbox",{name:en.profileCertificates.notHeld}) as HTMLInputElement).checked).toBe(false);
     await user.click(screen.getByRole("checkbox",{name:en.profileCertificates.notHeld}));
     prompt=within(await screen.findByRole("alertdialog"));await user.click(prompt.getByRole("button",{name:en.profileCertificates.confirmAbsent}));
-    expect(screen.queryByRole("textbox", { name: en.profileCertificates.number })).toBeNull();
+    expect(screen.queryByText("N-1")).toBeNull();
+    expect((screen.getByRole("checkbox",{name:en.profileCertificates.notHeld}) as HTMLInputElement).checked).toBe(true);
+    // PP:521: отсутствие видно по флажку; в шапке карточки снова «Добавить сертификат», без отдельной плашки.
+    expect(screen.queryByText(en.profileRecords.status.not_held)).toBeNull();
+    const isoCard = screen.getByRole("checkbox", { name: en.profileCertificates.notHeld }).closest(".mfr-card") as HTMLElement;
+    expect(within(isoCard).getByRole("button", { name: en.profileCertificates.add })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: en.profileEditor.save })); await screen.findByText(en.profileEditor.saved);
     expect((api.writes[0].data.certificates as unknown[])[0]).toEqual({ ...row, notHeld: true, number: null, issuingBody: null, issuedOn: null });
   });
@@ -269,7 +288,7 @@ describe("additional profile editors", () => {
     });
     const { user } = renderRoute("/profile/products", { locale: "ru" });
     await editProduct(user,"ru");
-    await user.click(await screen.findByRole("combobox", { name: ru.profileProducts.type }));
+    await user.click(await screen.findByRole("button", { name: ru.profileProducts.type }));
     await user.click(await screen.findByRole("option", { name: "D · Металлоконструкции" }));
     await commitRow(user,"ru");
     await user.click(screen.getByRole("button", { name: ru.profileEditor.save }));
@@ -279,7 +298,7 @@ describe("additional profile editors", () => {
     expect(api.requests.mock.calls.some(([url]) => String(url).includes("commodity_type/choices") && String(url).includes("scope=product"))).toBe(true);
   });
 
-  it("optional production saves incomplete equipment and rejects percentage precision before sending", async () => {
+  it("production saves incomplete equipment (equipment stays optional, MAN-41) and rejects percentage precision before sending", async () => {
     const api = sectionApi("production", { editable: { areaSqm: null, workshopCount: null, utilisationPercent: null, processEntryIds: [], photoIds: [], equipment: [] },
       photos: [], equipmentPhotos: [], selectedReferences: { processes: [], equipmentTypes: [] }, productChoices: [] }, {
       "GET /api/v1/profiles/own/sections/production/choices": { body: [] },
@@ -315,20 +334,20 @@ it("TN VED pages retain a selected leading-zero code after another search, witho
     items: url.searchParams.get("q") ? [] : [{ id, code: "0000000001", name: "First classification", parentCode: null }],
   }) });
   const { user } = renderRoute("/", { locale: "en", routes: [{ path: "/", element: <Picker /> }] });
-  await waitFor(() => expect((screen.getByRole("combobox", { name: "TN VED" }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByRole("button", { name: "TN VED" }) as HTMLButtonElement).disabled).toBe(false));
   // MFR-01 (wave 2): search and page controls live inside the choice popover, not next to the field.
-  expect(screen.queryByRole("textbox", { name: "Search: TN VED" })).toBeNull();
+  expect(screen.queryByRole("searchbox", { name: "Search: TN VED" })).toBeNull();
   expect(screen.queryByRole("button", { name: en.profileRecords.next })).toBeNull();
-  await user.click(screen.getByRole("combobox", { name: "TN VED" }));
+  await user.click(screen.getByRole("button", { name: "TN VED" }));
   await user.click(await screen.findByRole("button", { name: en.profileRecords.next }));
   await waitFor(() => expect(requests.mock.calls.some(([url]) => String(url).includes("page=2"))).toBe(true));
   await user.click(await screen.findByRole("option", { name: "0000000001 — First classification" }));
-  expect(screen.getByRole("combobox", { name: "TN VED" }).textContent).toContain("0000000001");
-  await user.click(screen.getByRole("combobox", { name: "TN VED" }));
-  await user.type(await screen.findByRole("combobox", { name: "Search: TN VED" }), "not found");
+  expect(screen.getByRole("button", { name: "TN VED" }).textContent).toContain("0000000001");
+  await user.click(screen.getByRole("button", { name: "TN VED" }));
+  await user.type(await screen.findByRole("searchbox", { name: "Search: TN VED" }), "not found");
   await waitFor(() => expect(requests.mock.calls.some(([url]) => String(url).includes("q=not+found"))).toBe(true));
   expect(await screen.findByText(en.portal.ui.noResults)).toBeTruthy();
-  expect(screen.getByRole("combobox", { name: "TN VED" }).textContent).toContain("0000000001");
+  expect(screen.getByRole("button", { name: "TN VED" }).textContent).toContain("0000000001");
   expect(requests.mock.calls.length).toBeLessThan(10);
 });
 
@@ -343,25 +362,30 @@ it("MFR-01: equipment type and main processes search inside their popover; a sin
     "GET /api/v1/dictionaries/equipment_type/choices": equipment,
   }, { completeness: { percent: 100, missing: [] } });
   const { user } = renderRoute("/profile/production", { locale: "en" });
-  const processes = await screen.findByRole("combobox", { name: en.profileProduction.processes });
+  // Пока справочник грузится, кнопка выбора выводится отдельным неактивным элементом — берём её заново.
+  const processesButton = () => screen.getByRole("button", { name: en.profileProduction.processes }) as HTMLButtonElement;
+  await screen.findByRole("button", { name: en.profileProduction.processes });
   expect(screen.queryByText(en.profileRecords.searchReference.replace("{label}", "").trim(), { exact: false })).toBeNull();
   expect(screen.queryByRole("button", { name: en.profileRecords.next })).toBeNull();
-  await waitFor(() => expect((processes as HTMLButtonElement).disabled).toBe(false));
-  await user.click(processes);
-  await user.click(await screen.findByRole("option", { name: "welding — Welding" }));
-  expect(await screen.findByText("welding — Welding")).toBeTruthy();
+  await waitFor(() => expect(processesButton().disabled).toBe(false));
+  await user.click(processesButton());
+  // Замечание владельца 06.12.2026: у процессов и типов оборудования — только название, без служебного кода.
+  await user.click(await screen.findByRole("option", { name: "Welding" }));
+  expect(await screen.findByText("Welding")).toBeTruthy();
+  expect(screen.queryByText(/welding —/)).toBeNull();
   await user.click(screen.getByRole("button", { name: en.profileProduction.add }));
   const dialog = await screen.findByRole("dialog");
-  const picker = within(dialog).getByRole("combobox", { name: en.profileProduction.type });
-  expect(within(dialog).queryByRole("textbox", { name: en.profileRecords.searchReference.replace("{label}", en.profileProduction.type) })).toBeNull();
+  const pickerButton = () => within(dialog).getByRole("button", { name: en.profileProduction.type }) as HTMLButtonElement;
+  expect(within(dialog).queryByRole("searchbox", { name: en.profileRecords.searchReference.replace("{label}", en.profileProduction.type) })).toBeNull();
   expect(within(dialog).queryByRole("button", { name: en.profileRecords.previous })).toBeNull();
-  await waitFor(() => expect((picker as HTMLButtonElement).disabled).toBe(false));
-  await user.click(picker);
-  const search = await screen.findByRole("combobox", { name: en.profileRecords.searchReference.replace("{label}", en.profileProduction.type) });
+  await waitFor(() => expect(pickerButton().disabled).toBe(false));
+  await user.click(pickerButton());
+  const search = await screen.findByRole("searchbox", { name: en.profileRecords.searchReference.replace("{label}", en.profileProduction.type) });
   await user.type(search, "zz");
   expect(await screen.findByText(en.portal.ui.noResults)).toBeTruthy();
   await user.clear(search);
-  await user.click(await screen.findByRole("option", { name: "lathe — Lathe" }));
-  expect(picker.textContent).toContain("lathe — Lathe");
+  await user.click(await screen.findByRole("option", { name: "Lathe" }));
+  expect(pickerButton().textContent).toContain("Lathe");
+  expect(pickerButton().textContent).not.toContain("lathe —");
   expect(requests.requests.mock.calls.some(([url]) => String(url).includes("equipment_type/choices") && String(url).includes("q=zz"))).toBe(true);
 });

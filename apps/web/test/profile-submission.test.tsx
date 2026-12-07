@@ -131,8 +131,10 @@ describe("manufacturer Send and Unlock", () => {
         document.dispatchEvent(new Event("visibilitychange"));
         await vi.advanceTimersByTimeAsync(100);
       });
-      // MFR-02: the returned state is announced by the workspace notice (there is no separate profile summary).
-      expect(screen.getByRole("region", { name: en.manufacturerProfileWorkspace.returnedTitle })).toBeTruthy();
+      // REV-06: возврат виден по «Отправить повторно» и замечаниям в разделах (`reviewBanner`); плашка «На проверке» ушла,
+      // общей плашки возврата над разделом нет (как в прототипе).
+      expect(screen.queryByText(en.manufacturerProfileWorkspace.waiting)).toBeNull();
+      expect(screen.queryByRole("region", { name: en.manufacturerProfileWorkspace.returnedTitle })).toBeNull();
       // P:576: a returned profile is sent again with «Resubmit».
       expect(screen.getByRole("button", { name: en.profileSubmission.resubmit })).toBeTruthy();
       expect(screen.queryByRole("dialog")).toBeNull();

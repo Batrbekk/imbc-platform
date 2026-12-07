@@ -210,10 +210,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       await save('filled');
       await save('phone', 0, 'main_information');
       const filled = ownSectionsOverviewSchema.parse(await (await http.get(ROOT, 'manufacturer')).json());
-      expect(filled.completenessPct).toBeCloseTo(100 / 3, 12);
+      // Семь равных весов (решение владельца 06.12.2026: «Производство» обязательно): 2 из 7 разделов.
+      expect(filled.completenessPct).toBeCloseTo(200 / 7, 12);
       const [stored] = await db.select().from(s.manufacturerProfile).where(eq(s.manufacturerProfile.id, profile.id));
-      expect(Number(stored!.completenessPercent)).toBeCloseTo(100 / 3, 12);
-      expect(stored!.completenessPct).toBe(33);
+      expect(Number(stored!.completenessPercent)).toBeCloseTo(200 / 7, 12);
+      expect(stored!.completenessPct).toBe(28);
     });
 
     it('reads the rejected sent candidate after unlock and copies that candidate when correcting it', async () => {

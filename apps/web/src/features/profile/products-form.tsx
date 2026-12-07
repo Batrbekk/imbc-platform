@@ -421,6 +421,7 @@ export function ProductsForm({
             disabled={disabled}
             // MFR-01 (wave 2): короткие заголовки таблицы из словаря прототипа (`field.siteShort`, `field.tnved`, `field.capacityShort`).
             columns={[t("productName"), view("site"), view("tnved"), view("capacity")]}
+            columnWidths={[29, 26, 17, 18, 10]}
             editLabel={kind==="registry"?t("link"):undefined}
             describe={title}
             cells={(row, index) => {
@@ -480,6 +481,8 @@ export function ProductsForm({
               target={{ kind: "products", purpose: "unified_register_extract" }}
               path="unifiedRegisterExtractId"
               label={t("extract")}
+              // PP:540: «Выписка e-Ondiris» — необязательно, одна на весь перечень (`extractHint`).
+              description={view("extractHint")}
               ids={value.unifiedRegisterExtractId ? [value.unifiedRegisterExtractId] : []}
               files={source.extract ? [source.extract] : []}
               disabled={disabled}

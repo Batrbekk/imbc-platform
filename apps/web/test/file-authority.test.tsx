@@ -1,5 +1,6 @@
 import { ownPersonnelSchema } from "@imbc/contracts";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { ProfileFileHistory } from "@/features/profile/file-history";
 import { describe, expect, it } from "vitest";
 import { DiligencePage } from "@/routes/app/diligence";
 import en from "../messages/en.json";
@@ -122,8 +123,11 @@ describe("current file authority and retained drafts", () => {
       pdf(),
     );
     await screen.findByText(uploaded.originalName);
+    // Строка файла прототипа: «Просмотреть» открывает окно файла со ссылкой на точную версию.
+    await user.click(screen.getByRole("button", { name: en.profileView.view }));
+    const viewer = await screen.findByRole("dialog");
     expect(
-      screen.getByRole("link", { name: en.profileAttachments.download.replace("{version}", "1") }).getAttribute("href"),
+      within(viewer).getByRole("link", { name: en.profileAttachments.download.replace("{version}", "1") }).getAttribute("href"),
     ).toBe(`/api/v1/files/${uploaded.fileId}/content?version=1`);
     expect(requests.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
   });
@@ -184,12 +188,16 @@ describe("current file authority and retained drafts", () => {
               limit: 50,
             }),
     });
-    const { user, queryClient } = renderRoute("/profile/personnel", { locale: "en" });
+    // MAN-44 (замечание владельца 06.12.2026): в разделе производителя истории версий файлов нет.
+    renderRoute("/profile/personnel", { locale: "en" });
     await screen.findByLabelText(
       en.profileAttachments.choose.replace("{label}", en.profilePersonnel.organisationCharts),
     );
-    // shadcn Collapsible вместо <details>: заголовок истории — кнопка раскрытия.
-    await user.click(screen.getByRole("button", { name: en.profileAttachments.history }));
+    expect(screen.queryByRole("button", { name: en.profileAttachments.history })).toBeNull();
+    cleanup();
+    // Сам компонент истории (сохранён для других ролей) по-прежнему прячет удержанные имена после 403.
+    const { user, queryClient } = renderRoute("/", { locale: "en", routes: [{ path: "/", element: <ProfileFileHistory kind="personnel" /> }] });
+    await user.click(await screen.findByRole("button", { name: en.profileAttachments.history }));
     await screen.findByText(old.originalName);
     denied = true;
     await act(async () => {

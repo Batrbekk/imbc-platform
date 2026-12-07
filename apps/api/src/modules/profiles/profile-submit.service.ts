@@ -279,9 +279,9 @@ export class ProfileSubmitService {
               .mandatoryInputs(tx, context(profile.id, profile.organizationId, item)),
           );
           completeness.set(item.section.kind, detail.percent);
-          if (item.section.kind !== 'production')
-            for (const field of detail.missing)
-              missing.push({ kind: item.section.kind, path: field.path, code: field.code });
+          // Решение владельца 06.12.2026: «Производство» обязательно — без исключения раздела (MAN-41, GEN-08).
+          for (const field of detail.missing)
+            missing.push({ kind: item.section.kind, path: field.path, code: field.code });
         }
         if (missing.length)
           throw new ProblemException(

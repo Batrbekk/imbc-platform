@@ -172,7 +172,7 @@ describe("MFR-02 real section workspace", () => {
     expect(screen.queryByRole("button", { name: en.profileSubmission.send })).toBeNull();
     expect(req.mock.calls.filter(([, i]) => i?.method && i.method !== "GET")).toHaveLength(0);
   });
-  it("REV-06/REV-08: the returned notice lists each returned section with its comment and a link", async () => {
+  it("REV-06/REV-08: returned sections are marked in the navigation with their remark count; no shared notice above the section", async () => {
     mockSmallScreen(false);
     fixture("needs_revision", {
       remarks: [
@@ -181,18 +181,20 @@ describe("MFR-02 real section workspace", () => {
       ],
     });
     renderRoute("/profile/contacts", { locale: "en" });
-    const box = await screen.findByRole("region", { name: w.returnedTitle });
-    expect(within(box).getByText(w.returnedWithRemarks)).toBeTruthy();
-    const items = within(box).getAllByRole("listitem");
-    expect(items).toHaveLength(2);
-    const contacts = within(items[0]!).getByRole("link", { name: en.profileEditor.sections.contacts });
+    // `navLink` прототипа (PP:560): состояние attention, значок предупреждения и число замечаний у раздела.
+    const nav = await screen.findByRole("navigation", { name: w.sections });
+    const contacts = await within(nav).findByRole("link", { name: `${en.profileEditor.sections.contacts}, ${w.remarks.replace("{count}", "1")}` });
     expect(contacts.getAttribute("href")).toBe("/profile/contacts");
-    expect(contacts.getAttribute("aria-current")).toBe("location");
-    expect(items[0]!.textContent).toContain("Add the sales director's phone");
-    expect(within(items[1]!).getByRole("link", { name: en.profileEditor.sections.documents }).getAttribute("href")).toBe(
-      "/profile/documents",
-    );
-    expect(items[1]!.textContent).toContain(w.remarkNoComment);
+    expect(contacts.getAttribute("data-state")).toBe("attention");
+    expect(contacts.querySelector("small")?.textContent).toBe("1");
+    const documents = within(nav).getByRole("link", { name: `${en.profileEditor.sections.documents}, ${w.remarks.replace("{count}", "1")}` });
+    expect(documents.getAttribute("data-state")).toBe("attention");
+    const personnel = within(nav).getByRole("link", { name: new RegExp(`^${en.profileEditor.sections.personnel}, `) });
+    expect(personnel.getAttribute("data-state")).not.toBe("attention");
+    expect(personnel.querySelector("small")).toBeNull();
+    // REV-06: замечания — в самом разделе (`reviewBanner`), общей плашки «Профиль возвращён» над разделом нет.
+    expect(screen.queryByRole("region", { name: w.returnedTitle })).toBeNull();
+    expect(screen.queryByText(w.returnedWithRemarks)).toBeNull();
     expect(screen.queryByText(w.returned)).toBeNull();
   });
 });
