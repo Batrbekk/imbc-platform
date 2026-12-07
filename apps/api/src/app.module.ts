@@ -71,6 +71,7 @@ import { ExportSubscriptionsController } from './modules/catalog/export-subscrip
 import { ExportSubscriptionsService } from './modules/catalog/export-subscriptions.service.js';
 import { DictionariesController } from './modules/dictionaries/dictionaries.controller.js';
 import { DictionariesService } from './modules/dictionaries/dictionaries.service.js';
+import { LpsAttachmentController } from './modules/lps/lps-attachment.controller.js';
 import { FilesController } from './modules/files/files.controller.js';
 import { FilesService } from './modules/files/files.service.js';
 import { OrgChartSampleController } from './modules/files/org-chart-sample.controller.js';
@@ -256,6 +257,7 @@ import { OperatorNotesService } from './modules/operator-notes/operator-notes.se
     OrganizationsController,
     DictionariesController,
     FilesController,
+    LpsAttachmentController,
     OrgChartSampleController,
     DiligenceUploadController,
     ExpertTechnicalRequirementsController,

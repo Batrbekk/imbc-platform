@@ -3885,6 +3885,8 @@
       "lastUpdatedOn": "Last business update"
     },
     "errors": {
+      "attachmentFile": "The file could not be verified. Choose an unencrypted PDF or XLSX.",
+      "attachmentChanged": "The attachment changed. Reopen the project before replacing it.",
       "validation": "Check the required company, product / service and status, launch period, numbers, location pairs and contact methods.",
       "forbidden": "You do not have access to the localization project register.",
       "session": "Sign in again to continue.",
@@ -4819,6 +4821,10 @@
   },
   "lpsProjects": {
     "form": {
+      "attachment": "Attachment",
+      "attachmentHint": "PDF or XLSX, up to 25 MB. Only IMBC staff with project access can open it.",
+      "attachmentInvalid": "Choose a non-empty PDF or XLSX up to 25 MB.",
+      "removeSelection": "Remove selection",
       "add": "Add project",
       "edit": "Edit project",
       "company": "Company",

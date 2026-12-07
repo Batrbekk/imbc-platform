@@ -279,6 +279,7 @@
       "test/agar-roster-registry.integration.test.ts",
       "test/imbc-assessment-import.integration.test.ts"
     ],
+    "lps_project_attachment": ["test/lps-project-attachment.integration.test.ts"],
     "overview_read": [
       "test/overview-read.integration.test.ts",
       "test/catalog-projection-cache.integration.test.ts",

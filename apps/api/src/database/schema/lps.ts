@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { fileObject, fileVersion } from './files.js';
 import { id } from './_shared.js';
 import { userAccounts } from './access.js';
 import { manufacturerProfile } from './profile.js';
@@ -173,3 +174,11 @@ export const lpsContactPhone = pgTable(
     check('lps_contact_phone_order_ck', sql`${t.sortOrder} >= 0`),
   ],
 );
+
+
+// The current private attachment; older object versions stay in file_version for retention.
+export const lpsProjectAttachment = pgTable('lps_project_attachment', {
+  entryId: uuid('entry_id').primaryKey().references(()=>lpsEntry.id),
+  fileObjectId: uuid('file_object_id').notNull().unique().references(()=>fileObject.id),
+  fileVersionId: uuid('file_version_id').notNull(),
+}, t=>[foreignKey({columns:[t.fileVersionId,t.fileObjectId],foreignColumns:[fileVersion.id,fileVersion.fileObjectId]})]);

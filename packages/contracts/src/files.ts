@@ -29,6 +29,7 @@ export const FILE_PURPOSES = [
   'export',
   'company_logo',
   'forecast_commodity_pdf',
+  'lps_project_attachment',
 ] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
