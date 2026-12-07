@@ -925,6 +925,13 @@
       "when": 1796011069317,
       "tag": "0131_eondiris_record_product_key",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1796011070317,
+      "tag": "0132_eondiris_registration_number_text",
+      "breakpoints": true
     }
   ]
 }
