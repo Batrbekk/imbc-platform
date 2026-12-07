@@ -5287,7 +5287,8 @@
         "delete": "Удалить",
         "report": "Подробнее о выгрузке",
         "download": "Скачать"
-      }
+      },
+      "selectAll": "Выбрать все"
     },
     "viewer": {
       "loading": "Открываем файл…",
@@ -5458,7 +5459,9 @@
         "allNews": "Все новости",
         "newsEmpty": "Обновлений производителей пока нет",
         "loading": "Загрузка…"
-      }
+      },
+      "findRegion": "Найти регион",
+      "findTypeOption": "Найти тип товара"
     },
     "catalogue": {
       "profileStatuses": {

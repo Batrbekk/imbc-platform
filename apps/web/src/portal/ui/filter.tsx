@@ -18,6 +18,9 @@ export function Filter({
   onChange,
   query,
   status,
+  searchPlaceholder,
+  searchable,
+  selectAll,
 }: {
   id: string;
   triggerId?: string;
@@ -32,6 +35,10 @@ export function Filter({
   query?: { value: string; onChange: (query: string) => void };
   /** Состояние внешнего поиска: загрузка, ошибка, «введите название…». */
   status?: string;
+  /** Панель обзора прототипа: подсказка поиска, без поиска, подвал «Выбрать все / Сбросить». */
+  searchPlaceholder?: string;
+  searchable?: boolean;
+  selectAll?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
@@ -68,6 +75,9 @@ export function Filter({
           anchor={button}
           query={query}
           status={status}
+          searchPlaceholder={searchPlaceholder}
+          searchable={searchable}
+          selectAll={selectAll}
         />
       ) : null}
     </>

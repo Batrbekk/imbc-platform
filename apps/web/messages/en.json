@@ -5287,7 +5287,8 @@
         "delete": "Delete",
         "report": "Export details",
         "download": "Download"
-      }
+      },
+      "selectAll": "Select All"
     },
     "viewer": {
       "loading": "Opening file…",
@@ -5458,7 +5459,9 @@
         "allNews": "All news",
         "newsEmpty": "No manufacturer updates yet",
         "loading": "Loading…"
-      }
+      },
+      "findRegion": "Search Regions",
+      "findTypeOption": "Search Commodity Types"
     },
     "catalogue": {
       "profileStatuses": {
