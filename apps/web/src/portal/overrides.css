@@ -310,14 +310,6 @@
 /* MFR-01 (wave 2): the prototype's unlayered `.hidden { display: none }` (utilities.css) beats the layered
  * `group-data-empty/combobox-content:flex` of shadcn ComboboxEmpty, so «Ничего не найдено» never showed. */
 .portal-combobox-content[data-empty] [data-slot="combobox-empty"] { display: flex; }
-/* P2-01/P2-02: projects without a potential are not a fourth level; their part of the stage bar is the bar's empty
- * state — the same track as no projects — so only the three levels of the design are drawn, on one scale. */
-.project-bar-fill[data-unrated] { background: transparent; }
-/* P1-№4 (дизайнер, 06.12.2026): the unrated rest of a stage is still drawn — a light outlined part — so the bar length
- * follows the stage total instead of reading as an empty grey track with one coloured «1». */
-.project-potential-none { --potential: var(--card); --potential-value: var(--muted-foreground); box-shadow: inset 0 0 0 1px var(--border); }
-.project-unrated-legend { display: flex; align-items: center; gap: 6px; }
-.project-unrated-legend > .project-potential-none { display: inline-block; width: 14px; height: 10px; border-radius: 2px; background: var(--card); }
 /* LPS portfolio tiles on a phone: a long sum ("$147,8 млн") wrapped to two lines and pushed the neighbour tile's number
  * down; the sum stays on one line and shrinks with the screen instead. */
 @media (max-width: 768px) {

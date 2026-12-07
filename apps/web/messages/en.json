@@ -4883,7 +4883,6 @@
     "status": "Stage",
     "potential": "Potential",
     "unrated": "Potential not set",
-    "unratedLegend": "The light part of a bar: projects of the stage without a potential.",
     "company": "Company",
     "scopeDescription": "Localization Scope",
     "regions": "Region",
