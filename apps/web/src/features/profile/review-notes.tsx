@@ -24,6 +24,7 @@ const ReviewNotes = createContext<SectionReview | undefined>(undefined);
  * видит их так, как в прототипе (`feedbackWrap`, `reviewBanner`, `review-note`): жёлтая подсветка и комментарий
  * у раздела, поля, документа или сертификата. Отдельного блока истории проверки нет.
  */
+// eslint-disable-next-line react-refresh/only-export-components -- помощник рядом с компонентами, которым он служит
 export function useOwnReview(returned: boolean) {
   const scope = useOwnProfileAuthority("review");
   const query = useQuery({
@@ -36,6 +37,7 @@ export function useOwnReview(returned: boolean) {
 }
 
 /** Замечания раздела по решению SME: комментарий раздела, замечания к полям и отклонённые документы/сертификаты/файлы. */
+// eslint-disable-next-line react-refresh/only-export-components -- помощник рядом с компонентами, которым он служит
 export function sectionRemarks(section: SectionReview | undefined) {
   if (!section?.reviewedRevisionId) return { section: null, fields: [], items: [] as ReviewItem[], count: 0 };
   const rejected = section.decision?.outcome === "rejected" ? section.decision : null;
@@ -78,6 +80,7 @@ function rejectedItem(
 }
 
 /** Есть ли у записи решение «на доработку»: для жёлтой подсветки карточки или строки файла. */
+// eslint-disable-next-line react-refresh/only-export-components -- помощник рядом с компонентами, которым он служит
 export function useRejectedItem() {
   const section = useContext(ReviewNotes);
   return (kind: "document" | "certificate" | "file", id: string | null | undefined, objectId?: string) =>

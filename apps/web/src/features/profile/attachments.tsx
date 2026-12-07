@@ -39,6 +39,7 @@ const FAILURES = [
   "validation",
 ];
 
+// eslint-disable-next-line react-refresh/only-export-components -- помощник рядом с компонентами, которым он служит
 export const profileUploadAccept = (purpose: ProfileUploadTarget["purpose"]) =>
   purpose === "company_logo" || purpose === "production_photo"
     ? ".png,.jpg,.jpeg"
@@ -48,6 +49,7 @@ export const profileUploadAccept = (purpose: ProfileUploadTarget["purpose"]) =>
  * Загрузка файла раздела (MAN-40): файл уходит на сервер сразу, а к разделу привязывается только «Сохранить черновик».
  * Общая для поля файлов и строк документов: состояние загрузки, ошибки, известные файлы и несохранённые загрузки.
  */
+// eslint-disable-next-line react-refresh/only-export-components -- помощник рядом с компонентами, которым он служит
 export function useProfileUpload({
   target,
   ids,

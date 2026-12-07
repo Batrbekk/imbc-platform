@@ -57,6 +57,7 @@ export function ProfileFileLine({
 }
 
 /** «12 КБ · 05.12.2026»: размер общим форматом и дата загрузки. */
+// eslint-disable-next-line react-refresh/only-export-components -- помощник рядом с компонентами, которым он служит
 export function useFileMeta() {
   const size = useFileSizeLabel();
   const format = useFormat();
