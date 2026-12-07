@@ -13,7 +13,7 @@ import type { Database } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import { QUEUES } from '../src/jobs/queues.js';
 import { AdataDispatcher, quarterStart } from '../src/modules/adata/adata-dispatcher.js';
-import { allowancePeriodStart } from '../src/modules/adata/allowance.js';
+import { allowancePeriodStart, reserveAllowance } from '../src/modules/adata/allowance.js';
 import { AccountLifecycleService } from '../src/modules/admin/account-lifecycle.service.js';
 import {
   ADMIN_BULK_SYNC_AUDIT_ACTION, ADMIN_BULK_SYNC_ROUTE, ADMIN_SYNC_AUDIT_ACTION, AdminCompanySyncService,
@@ -35,7 +35,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('administrator integrations and 
   let admin: AuthUser, expert: AuthUser;
   let serial = 0;
   const env = (over: Partial<Env> = {}) => ({
-    PROCESS_ROLE: 'worker', ADATA_API_TOKEN: 'synthetic-unused', ADATA_MONTHLY_LIMIT: 5,
+    SESSION_SECRET: 'a-local-only-admin-preview-test-key', PROCESS_ROLE: 'worker', ADATA_API_TOKEN: 'synthetic-unused', ADATA_MONTHLY_LIMIT: 5,
     ADATA_AUTOMATIC_DISPATCH_ENABLED: false, ADATA_QUARTERLY_SYNC_ENABLED: true, ...over,
   } as Env);
   const dispatcher = (over: Partial<Env> = {}) => new AdataDispatcher(app, boss, env(over), audit);
@@ -82,13 +82,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('administrator integrations and 
   });
 
   /** Invented company with a checksum-valid BIN and a Draft profile; nothing is copied from real data. */
-  async function company(options: { validBin?: boolean } = {}) {
+  function nextBin(valid = true) {
     let bin = '';
     while (!bin) {
       const prefix = String(20000000000 + 7919 * ++serial);
       const digit = computeBinCheckDigit(prefix);
-      if (digit !== null) bin = prefix + (options.validBin === false ? (digit + 1) % 10 : digit);
+      if (digit !== null) bin = prefix + (valid ? digit : (digit + 1) % 10);
     }
+    return bin;
+  }
+  async function company(options: { validBin?: boolean; bin?:string } = {}) {
+    const bin = options.bin ?? nextBin(options.validBin !== false);
     const poolDb = drizzle(pool, { schema, casing: 'snake_case' });
     const [org] = await poolDb.insert(schema.organizations).values({ bin, name: 'Invented company', type: 'manufacturer' }).returning();
     const [user] = await poolDb.insert(schema.userAccounts).values({
@@ -295,25 +299,42 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('administrator integrations and 
     const mock = await company();
     await pool.query(`insert into external_check(profile_id,organization_id,connector,is_mock) values($1,$2,'adata',true)`,
       [mock.profileId, mock.organizationId]);
-    const journal = await company();
+    const journalBin = nextBin();
     await pool.query(`insert into sme_diligence_run(actor_id,idempotency_key,input_sha,bin,company_name,basis)
-      values($1,gen_random_uuid(),repeat('a',64),$2,'Invented company','Synthetic basis')`, [expert.id, journal.bin]);
+      values($1,gen_random_uuid(),repeat('a',64),$2,'Invented company','Synthetic basis')`, [expert.id, journalBin]);
+    const journal = await company({bin:journalBin});
     await pool.query(`insert into adata_allowance(period_start,used) values($1,2)
       on conflict(period_start) do update set used=2`, [period]);
 
-    // Room: limit 7 − 2 spent − 1 queued = 4; five companies can be checked, four will be.
-    const service = syncService({ ADATA_MONTHLY_LIMIT: 7 });
+    // Room: limit 8 − 2 spent − 1 queued attempt − 1 standalone journal = 4; five companies can be checked, four will be.
+    const service = syncService({ ADATA_MONTHLY_LIMIT: 8 });
+    const { confirmation } = await service.bulkPreview(admin,now);
     expect(adminAdataBulkSyncPreviewSchema.parse(await service.bulkPreview(admin, now)))
-      .toEqual({ eligible: 5, willQueue: 4, remaining: 4, limit: 7, used: 2 });
+      .toMatchObject({ eligible: 5, willQueue: 4, remaining: 4, limit: 8, used: 2 });
 
     // The window's number is stale: 409 with the server's number, nothing queued and no audit event.
     const key = randomUUID();
-    const stale = await service.bulkRequest(admin, { expectedCount: 5 }, key, null, now).catch((e: unknown) => e);
+    const stale = await service.bulkRequest(admin, { confirmation, expectedCount: 5 }, key, null, now).catch((e: unknown) => e);
     expect(stale).toMatchObject({ code: 'adata_bulk_count_changed', extra: { preview: { eligible: 5, willQueue: 4 } } });
     expect(await jobs(QUEUES.adataPrefill)).toEqual([]);
 
-    const result = await service.bulkRequest(admin, { expectedCount: 4 }, key, '127.0.0.1', now);
-    expect(result).toEqual({ queued: 4, remaining: 0, limit: 7, used: 2, replayed: false });
+    // A different eligible BIN with exactly the same count and quota must require a new confirmation.
+    await pool.query('update admin_registry_state set archived=false where profile_id=$1', [archived.profileId]);
+    await pool.query("insert into admin_registry_state(profile_id,archived,version,changed_by) values($1,true,1,$2)", [fresh[0]!.profileId,admin.id]);
+    const swapped = await service.bulkPreview(admin,now);
+    expect(swapped).toMatchObject({willQueue:4,remaining:4,eligible:5});
+    expect(swapped.confirmation).not.toBe(confirmation);
+    expect(await failure(service.bulkRequest(admin,{confirmation,expectedCount:4},key,null,now))).toEqual(problem('adata_bulk_count_changed'));
+    await pool.query('delete from admin_registry_state where profile_id=$1', [fresh[0]!.profileId]);
+    await pool.query('update admin_registry_state set archived=true where profile_id=$1',[archived.profileId]);
+    expect(await failure(service.bulkRequest(admin,{confirmation,expectedCount:4},key,null,new Date(+now+600_000)))).toEqual(problem('adata_bulk_count_changed'));
+    expect(await failure(service.bulkRequest(admin,{confirmation,expectedCount:4},key,null,new Date(+now-1_000)))).toEqual(problem('adata_bulk_count_changed'));
+    expect(await jobs(QUEUES.adataPrefill)).toEqual([]);
+
+    const together = await Promise.all([1,2].map(()=>service.bulkRequest(admin,{confirmation,expectedCount:4},key,'127.0.0.1',now)));
+    expect(together.map(r=>r.replayed).sort()).toEqual([false,true]);
+    const result = together.find(r=>!r.replayed)!;
+    expect(result).toEqual({ queued: 4, remaining: 0, limit: 8, used: 2, replayed: false });
     const staged = [];
     for (const c of fresh) {
       const list = await attempts(c.profileId);
@@ -331,16 +352,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('administrator integrations and 
     expect((await pool.query('select used from adata_allowance where period_start=$1', [period])).rows).toEqual([{ used: 2 }]);
 
     // Same Idempotency-Key: the first answer again, no second set of jobs; with another number it is a conflict.
-    expect(await service.bulkRequest(admin, { expectedCount: 4 }, key, null, now)).toEqual({ ...result, replayed: true });
+    expect(await service.bulkRequest(admin, { confirmation, expectedCount: 4 }, key, null, now)).toEqual({ ...result, replayed: true });
+    // Replay is a stored result, even after expiry, monthly reset and a different configured quota.
+    expect(await syncService({ADATA_MONTHLY_LIMIT:1}).bulkRequest(admin,{expectedCount:4,confirmation},key,null,new Date(+now+35*86400000))).toEqual({...result,replayed:true});
+    expect(await failure(service.bulkRequest(admin,{expectedCount:4,confirmation:swapped.confirmation},key,null,now))).toEqual(problem('idempotency_conflict'));
+    await expect(service.bulkPreview({...admin,organizationId:expert.id}, now)).rejects.toMatchObject({code:'forbidden'});
     expect(await jobs(QUEUES.adataPrefill)).toHaveLength(4);
-    expect(await failure(service.bulkRequest(admin, { expectedCount: 1 }, key, null, now))).toEqual(problem('idempotency_conflict'));
+    expect(await failure(service.bulkRequest(admin, { confirmation, expectedCount: 1 }, key, null, now))).toEqual(problem('idempotency_conflict'));
 
     // The room is taken now: nothing more to queue; a new key with the old number is refused.
-    expect(await service.bulkPreview(admin, now)).toEqual({ eligible: 1, willQueue: 0, remaining: 0, limit: 7, used: 2 });
-    expect(await failure(service.bulkRequest(admin, { expectedCount: 1 }, randomUUID(), null, now)))
+    expect(await service.bulkPreview(admin, now)).toMatchObject({ eligible: 1, willQueue: 0, remaining: 0, limit: 8, used: 2 });
+    expect(await failure(service.bulkRequest(admin, { confirmation, expectedCount: 1 }, randomUUID(), null, now)))
       .toEqual(problem('adata_bulk_count_changed'));
     expect(await syncService({ ADATA_MONTHLY_LIMIT: 0 }).bulkPreview(admin, now))
-      .toEqual({ eligible: 1, willQueue: 0, remaining: 0, limit: 0, used: 2 });
+      .toMatchObject({ eligible: 1, willQueue: 0, remaining: 0, limit: 0, used: 2 });
     expect(await jobs(QUEUES.adataPrefill)).toHaveLength(4);
 
     // One audit event with numbers only: no BIN, no company.
@@ -348,7 +373,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('administrator integrations and 
       [ADMIN_BULK_SYNC_AUDIT_ACTION])).rows;
     expect(events).toEqual([{
       user_id: admin.id, object_type: 'adata_bulk_sync', object_id: key,
-      diff: { queued: 4, remaining: 0, limit: 7, used: 2 }, ip: '127.0.0.1/32',
+      diff: { queued: 4, remaining: 0, limit: 8, used: 2 }, ip: '127.0.0.1/32',
     }]);
     const text = JSON.stringify(events);
     for (const c of [...fresh, checked]) {
@@ -357,14 +382,69 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('administrator integrations and 
     }
 
     // Input: the key and a positive number are required.
-    await expect(service.bulkRequest(admin, { expectedCount: 1 }, undefined, null, now)).rejects.toBeInstanceOf(ZodError);
-    await expect(service.bulkRequest(admin, { expectedCount: 0 }, randomUUID(), null, now)).rejects.toBeInstanceOf(ZodError);
+    await expect(service.bulkRequest(admin, { confirmation, expectedCount: 1 }, undefined, null, now)).rejects.toBeInstanceOf(ZodError);
+    await expect(service.bulkRequest(admin, { confirmation, expectedCount: 0 }, randomUUID(), null, now)).rejects.toBeInstanceOf(ZodError);
 
     // GEN-08: the neighbouring IMBC role has no grant; the refusal is audited after rollback.
-    expect(await failure(service.bulkRequest(expert, { expectedCount: 1 }, randomUUID(), null, now))).toEqual(problem('forbidden', 403));
+    expect(await failure(service.bulkRequest(expert, { confirmation, expectedCount: 1 }, randomUUID(), null, now))).toEqual(problem('forbidden', 403));
     expect((await pool.query(`select outcome from audit_entries where user_id=$1 and action='external_sync.run' and object_id=$2`,
       [expert.id, ADMIN_BULK_SYNC_ROUTE])).rows).toEqual([{ outcome: 'denied' }]);
     await expect(service.bulkPreview(expert, now)).rejects.toMatchObject({ code: 'forbidden' });
+    // The two real reservation paths share priority without charging in advance. Every simulated debit rolls back.
+    const oldJournal=(await pool.query('select id from sme_diligence_run where bin=$1',[journal.bin])).rows[0].id;
+    const newcomer=(await pool.query(`insert into sme_diligence_run(actor_id,idempotency_key,input_sha,bin,company_name,basis)
+      values ($1,gen_random_uuid(),repeat('b',64),$2,'Local test','Local test') returning id`,[expert.id,nextBin()])).rows[0].id;
+    const paid = async (intent:{attemptId:string}|{journalId:string},at=period) => {
+      const rollback=new Error('rollback test reservation'); let can=false;
+      await db.transaction(async tx=>{can=await reserveAllowance(tx,at,8,intent);throw rollback;}).catch(e=>{if(e!==rollback)throw e;});
+      return can;
+    };
+    expect(await paid({journalId:newcomer})).toBe(false);
+    expect(await paid({journalId:oldJournal})).toBe(true);
+    expect(await paid({attemptId:(await attempts(queued.profileId))[0].id})).toBe(true);
+    expect(await paid({attemptId:staged[0]!})).toBe(true);
+    expect(await paid({journalId:newcomer},'2027-08-04')).toBe(true); // no hold in the new allowance period
+    await pool.query("update external_check_attempt set state='not_configured',completed_at=clock_timestamp() where id=$1",[staged[0]]);
+    expect(await paid({journalId:newcomer})).toBe(true); // cancelled without spending
+    await pool.query("update external_check_attempt set state='queued',requested_at=clock_timestamp()+interval '1 second',completed_at=null where id=$1",[staged[0]]);
+    expect(await paid({journalId:newcomer})).toBe(true); // the old claim does not revive with a recycled attempt
+    expect((await pool.query('select used from adata_allowance where period_start=$1',[period])).rows).toEqual([{used:2}]);
+
+    await boss.deleteAllJobs(QUEUES.adataPrefill);
+  });
+
+  it('disjoint single and bulk admin requests compete for one remaining unit without spending it', async () => {
+    const now = new Date('2028-03-07T12:00:00Z');
+    await pool.query(`insert into admin_registry_state(profile_id,archived,version,changed_by)
+      select id,true,1,$1 from manufacturer_profile on conflict(profile_id) do update set archived=true`,[admin.id]);
+    await answerAll();
+    const [first, other] = (await Promise.all([company(),company()])).sort((a,b)=>a.profileId.localeCompare(b.profileId));
+    const {rows:[another]} = await pool.query<{id:string}>(`insert into user_accounts(organization_id,email,role,state)
+      values($1,$2,'administrator','active') returning id`,[admin.organizationId,randomUUID()+'@admin-integrations.local']);
+    const anotherAdmin:AuthUser={...admin,id:another!.id};
+    const probe=await syncService({ADATA_MONTHLY_LIMIT:50}).bulkPreview(admin,now);
+    const svc=syncService({ADATA_MONTHLY_LIMIT:51-probe.remaining}), preview=await svc.bulkPreview(admin,now);
+    expect(preview).toMatchObject({eligible:2,willQueue:1,remaining:1});
+    const blocker=await pool.connect();
+    const requestKey=randomUUID();
+    let bulk:Promise<unknown>|undefined, single:Promise<unknown>|undefined;
+    try {
+      await blocker.query('begin');
+      await blocker.query('select id from manufacturer_profile where id=$1 for no key update',[first!.profileId]);
+      bulk=svc.bulkRequest(admin,{expectedCount:1,confirmation:preview.confirmation},requestKey,null,now).catch(e=>e);
+      await vi.waitFor(async()=>expect((await pool.query(`select 1 from pg_locks where locktype='advisory'
+        and classid=2146711149 and objid=0 and granted`)).rowCount).toBeGreaterThan(0),{timeout:1500,interval:10});
+      single=svc.request(anotherAdmin,other!.profileId,null,now).catch(e=>e);
+      await vi.waitFor(async()=>expect((await pool.query(`select 1 from pg_locks where locktype='advisory'
+        and classid=2146711149 and objid=0 and not granted`)).rowCount).toBeGreaterThan(0),{timeout:1500,interval:10});
+    } finally { await blocker.query('rollback'); blocker.release(); }
+    expect(await bulk).toMatchObject({queued:1,remaining:0,used:0});
+    expect(await single).toMatchObject({code:'adata_quota_exhausted'});
+    await expect(svc.bulkRequest(anotherAdmin,{expectedCount:1,confirmation:preview.confirmation},requestKey,null,now))
+      .rejects.toMatchObject({code:'idempotency_conflict'});
+    expect(await attempts(first!.profileId)).toHaveLength(1);
+    expect(await attempts(other!.profileId)).toHaveLength(0);
+    expect((await pool.query('select used from adata_allowance where period_start=$1',[allowancePeriodStart(now)])).rows).toEqual([]);
     await boss.deleteAllJobs(QUEUES.adataPrefill);
   });
 

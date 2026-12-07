@@ -35,11 +35,14 @@ const integrations = (over: Partial<AdminIntegrations["quarterly"]> = {}): Admin
 });
 
 describe("вкладка интеграций администратора", () => {
-  it("последний и следующий квартальный прогон, квота Adata; кнопок массового запуска нет", async () => {
+  it("последний и следующий квартальный прогон, квота Adata; только у Adata есть кнопка массового запуска", async () => {
     stubApi({
       "GET /api/auth/me": me,
       "GET /api/v1/admin/portal/operators": { body: { items: [] } },
       "GET /api/v1/org-chart-sample": { body: { current: null } },
+      "GET /api/v1/admin/portal/integrations/adata/sync": {body:{
+        eligible: 6,willQueue:5,remaining:5,limit:25,used:20,confirmation:"1800000000000."+"a".repeat(64),
+      }},
       "GET /api/v1/admin/portal/integrations": { body: integrations() },
     });
     renderRoute("/admin/system?tab=references", { locale: "en" });
@@ -84,7 +87,7 @@ describe("вкладка интеграций администратора", () 
 describe("запуск Adata по всем компаниям", () => {
   const BULK = "/api/v1/admin/portal/integrations/adata/sync";
   const preview = (over: Partial<AdminAdataBulkSyncPreview> = {}): AdminAdataBulkSyncPreview => ({
-    eligible: 812, willQueue: 5, remaining: 5, limit: 25, used: 20, ...over,
+    eligible: 812, willQueue: 5, remaining: 5, limit: 25, used: 20, confirmation: "1800000000000." + "a".repeat(64), ...over,
   });
   const base = (extra: Record<string, ApiReply>) => ({
     "GET /api/auth/me": me,
@@ -140,7 +143,7 @@ describe("запуск Adata по всем компаниям", () => {
     expect(await screen.findByText(fill(t.started, { total: "3" }))).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     const [[, init]] = posts(api);
-    expect(JSON.parse(String(init?.body))).toEqual({ expectedCount: 3 });
+    expect(JSON.parse(String(init?.body))).toEqual({ expectedCount: 3, confirmation: preview().confirmation });
     expect((init?.headers as Record<string, string>)["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
     // Nothing left to queue: the button waits with the reason.
     expect(await screen.findByText(t.hint.noneEligible)).toBeTruthy();

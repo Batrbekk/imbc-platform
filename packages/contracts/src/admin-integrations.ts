@@ -77,6 +77,8 @@ export type AdminIntegrations = z.infer<typeof adminIntegrationsSchema>;
 export const adminAdataBulkSyncPreviewSchema = z.strictObject({
   /** Компании, которые можно проверить сейчас, без учёта квоты. */
   eligible: count,
+  /** Signed short-lived consent for this actor, current quota and exact ordered scope. */
+  confirmation: z.string().regex(/^\d{10,14}\.[a-f0-9]{64}$/),
   /** Столько попыток поставит запуск: `min(eligible, remaining)`. */
   willQueue: count,
   /** Свободная квота периода до запуска: лимит минус списанное и минус уже стоящие в очереди запросы. */
@@ -87,8 +89,8 @@ export const adminAdataBulkSyncPreviewSchema = z.strictObject({
 });
 export type AdminAdataBulkSyncPreview = z.infer<typeof adminAdataBulkSyncPreviewSchema>;
 
-/** Тело запуска: число из предпросмотра. Если на сервере оно другое — 409 `adata_bulk_count_changed`. */
-export const adminAdataBulkSyncInputSchema = z.strictObject({ expectedCount: z.int().positive().max(1_000_000) });
+/** Однократное намерение: возвращаем число и подпись снимка; устаревшие состав или квота дают 409. */
+export const adminAdataBulkSyncInputSchema = z.strictObject({ expectedCount: z.int().positive().max(1_000_000), confirmation: adminAdataBulkSyncPreviewSchema.shape.confirmation });
 export type AdminAdataBulkSyncInput = z.infer<typeof adminAdataBulkSyncInputSchema>;
 
 export const adminAdataBulkSyncResultSchema = z.strictObject({

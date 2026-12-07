@@ -11,11 +11,11 @@ import { boundLockWaits } from '../../database/lock-waits.js';
 import { withQueueTransaction, type QueueDb } from '../../database/transaction.js';
 import { QUEUE } from '../../infra/infra.module.js';
 import { PLATFORM_TZ, QUEUES, type AdataPrefillJob } from '../../jobs/queues.js';
-import { allowancePeriodStart } from './allowance.js';
+import { lockAdataBudget, adataQueueUsage, ADATA_DISPATCH_LOCK, allowancePeriodStart } from './allowance.js';
 
 export const ADATA_DISPATCH_BATCH = 10;
 /** Advisory lock of the Adata queue room: the dispatcher tick and the administrator's bulk run never share one free slot. */
-export const ADATA_DISPATCH_LOCK = 2146711149;
+export { ADATA_DISPATCH_LOCK } from './allowance.js';
 type Trigger = 'import' | 'quarterly';
 type Candidate = {
   profileId: string;
@@ -193,11 +193,9 @@ export class AdataDispatcher {
 
       // Allowance is reserved only by the provider worker, which still enforces the hard limit.
       // Leave room for already queued manual and automatic requests in the shared Adata queue.
-      const { rows: [usage] } = await tx.execute<{ occupied: number }>(sql`
-        select (coalesce((select used from adata_allowance where period_start=${at.period}::date),0)
-          + (select count(*) from external_check_attempt a join external_check c on c.id=a.external_check_id
-             where c.connector='adata' and a.state='queued' and a.request_sent_at is null))::int occupied`);
-      const capacity = Math.min(ADATA_DISPATCH_BATCH, this.env.ADATA_MONTHLY_LIMIT - usage!.occupied);
+      await lockAdataBudget(tx); // Selection uses SKIP LOCKED for profile/organization scope.
+      const usage = await adataQueueUsage(tx, at.period);
+      const capacity = Math.min(ADATA_DISPATCH_BATCH, this.env.ADATA_MONTHLY_LIMIT - usage.used - usage.queued);
 
       let count = 0;
       // Let PostgreSQL skip busy and invalid profiles before counting the bounded candidates.

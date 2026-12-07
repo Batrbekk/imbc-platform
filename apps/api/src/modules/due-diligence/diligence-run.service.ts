@@ -6,6 +6,7 @@ import type { PgBoss } from 'pg-boss';
 import { z } from 'zod';
 import { actorTransaction, isUuid, notFound } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
+import { lockAdataBudget } from '../adata/allowance.js';
 import { policyForTransaction } from '../../common/policy.js';
 import { ProblemException } from '../../common/problem.js';
 import type { QueueDb } from '../../database/transaction.js';
@@ -134,6 +135,7 @@ export async function enqueueKnownDiligence(
     ).rows.length > 0
   )
     return busy();
+  await lockAdataBudget(tx);
   let attemptId: string,
     requeued = false;
   if (reusable) {
