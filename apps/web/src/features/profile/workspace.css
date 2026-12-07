@@ -185,6 +185,12 @@
 .form-field:has(> [data-review-field]) :is(input:not([type="checkbox"]), textarea, .filter-btn) {
   border-color: var(--lps-at-risk);
 }
+/* MAN-44: строка файла, возвращённая SME, — `.mfr-row-flagged` прототипа с внутренним отступом, чтобы имя файла
+   и комментарий не прилегали к янтарной рамке (у строки таблицы прототипа отступ дают ячейки). */
+[data-manufacturer-profile] .mfr-file.mfr-row-flagged {
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+}
 
 /* «Образец оргструктуры» — на всю ширину над парой «Оргструктура | Резюме» (`staffDocuments`, PP:495): без одинокой
    карточки во втором ряду (apps/web/AGENTS.md «Widths and grids»). */
