@@ -1,7 +1,7 @@
 // Подписи регионов и типов сертификатов в выдаче каталога из справочников (OPR-06). Код региона данными не показывается
 // (SYS-07): пока справочники грузятся, строк нет (скелет таблицы); региона, которого нет в справочнике, — «—».
 // Тип сертификата без записи справочника подписан своим кодом (`ST-KZ`, `ISO 9001` — читаемые обозначения).
-import { CATALOG_REGION_UNSPECIFIED, can, type Dashboard, type DictionaryChoicesPage, type Role } from "@imbc/contracts";
+import { CATALOG_OVERVIEW_ROSTER_HEADER, CATALOG_REGION_UNSPECIFIED, can, type Dashboard, type DictionaryChoicesPage, type Role } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -61,7 +61,12 @@ export function useCatalogueLabels(authority: CatalogAuthority, role: Role, enab
   const certificates = useDictionary(authority, "certificate_type", enabled);
   const dashboard = useQuery({
     queryKey: ["catalog", authority.identity, "regions"],
-    queryFn: ({ signal }) => readCatalog<Dashboard>(client, currentAuthority(client, authority.identity), "/v1/dashboard", signal),
+    // The observer may read this measure only for the published register in its overview.
+    queryFn: ({ signal }) => readCatalog<Dashboard>(
+      client, currentAuthority(client, authority.identity),
+      role === "observer" ? "/v1/dashboard/overview?register=published" : "/v1/dashboard", signal,
+      role === "observer" ? { headers: { [CATALOG_OVERVIEW_ROSTER_HEADER]: "omit" } } : undefined,
+    ),
     // Прототип: «Регион не указан» — среди вариантов, если такие компании есть в видимом каталоге (OPR-02).
     select: (d) => [...d.byRegion.map((r) => r.region).sort(), ...(d.unknownRegionCount ? [CATALOG_REGION_UNSPECIFIED] : [])],
     enabled: enabled && Boolean(can(role, "dashboard.read")),
