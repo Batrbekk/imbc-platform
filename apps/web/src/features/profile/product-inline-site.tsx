@@ -50,7 +50,7 @@ export function ProductInlineSite({onAdded, disabled, triggerId}:{onAdded:(site:
   }
   if(disabled)return null;
   return <>
-    <Button small icon="plus" data-fa="manufacturer-inline-site" aria-expanded={open} label={t("inlineAdd")} onClick={()=>{setFailure(false);setOpen(!open);}} disabled={busy}/>
+    <Button small icon="plus" data-fa="manufacturer-inline-site" aria-expanded={open} aria-controls="mfr-inline-site" label={t("inlineAdd")} onClick={()=>{setFailure(false);setOpen(!open);}} disabled={busy}/>
     {open && <div id="mfr-inline-site"><h4>{t("newSite")}</h4><FormGrid cols={2}>
       <ProfileChoiceField path="inlineSite.regionId" label={v("region")} value={region} choices={regions.choices} required search
         errors={errors} disabled={busy||regions.isPending||regions.isError} onChange={setRegion}/>
