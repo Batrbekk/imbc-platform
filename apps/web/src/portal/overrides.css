@@ -954,11 +954,21 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .auth-code-slots [data-slot='input-otp-slot'] {
   width: clamp(32px, 10vw, 44px);
   height: 48px;
+  border: 1px solid color-mix(in srgb, var(--muted-foreground) 80%, var(--card));
   background-color: var(--card);
   color: var(--foreground);
   font-size: 20px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.auth-code-slots [data-slot='input-otp-slot'] + [data-slot='input-otp-slot'] {
+  border-inline-start-width: 0;
+}
+.auth-code-slots [data-slot='input-otp-slot']:first-child {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+.auth-code-slots [data-slot='input-otp-slot']:last-child {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
 }
 .auth-code-slots [data-active='true'] {
   border-color: var(--primary);
