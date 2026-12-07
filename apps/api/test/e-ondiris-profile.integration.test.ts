@@ -265,7 +265,7 @@ describe.skipIf(!url)('Stage 4a actual profile graph, handlers and source COW', 
       production_address: 'Synthetic skip site',
       ...over,
     });
-    // 0132: a registration number with letters and `-./№` is stored and bound to a site (owner rule 07.12.2026).
+    // 0137: a registration number with letters and `-./№` is stored and bound to a site (owner rule 07.12.2026).
     const day1 = [
       product('5000', 'Synthetic kept A'),
       product('ҚР-05/№7', 'Synthetic kept B'),
