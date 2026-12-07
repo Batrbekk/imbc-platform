@@ -18,6 +18,7 @@ import { sectionPath } from "@/features/profile/profile-data";
 import { InspectionSitePicker } from "@/features/site-survey/site-picker";
 import { useInspectionSites } from "@/features/site-survey/site-choice";
 import { readOwnSurveyRequests, requestSurvey } from "@/features/site-survey/api";
+import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
 import { useLiveRefresh, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { Badge } from "@/portal/ui/badge";
@@ -26,7 +27,9 @@ import { DataTable } from "@/portal/ui/data-table";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Icon } from "@/portal/ui/icon";
+import { toast } from "@/portal/ui/toast-store";
 import { PortalPageTitle } from "@/portal/ui/page-title";
+import { Pagination } from "@/portal/ui/pagination";
 import { Panel } from "@/portal/ui/panel";
 import { Property } from "@/portal/ui/property";
 import { RowMenu } from "@/portal/ui/row-menu";
@@ -180,6 +183,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
       if (result.organizationId !== v.organizationId || result.requestedBy !== v.accountId) throw Error();
       if (!ctl.signal.aborted) {
         setSurveyKey(null);
+        toast(t("development.surveyNotice"));
         await surveys.refetch({ throwOnError: true });
       }
     } catch {
@@ -393,18 +397,21 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
             empty={<EmptyState variant="inline" title={t("development.noRecords")} />}
           />
         )}
+        {/* SYS-05: the shared pagination (hidden while everything fits on one page or there is nothing). */}
         {data && data.total > 25 && (
-          <footer className="mfr-dev-footer">
-            <Button disabled={!offset} label={t("prev")} onClick={() => setOffset((n) => Math.max(0, n - 25))} />
-            <Button disabled={offset + 25 >= data.total} label={t("next")} onClick={() => setOffset((n) => n + 25)} />
-          </footer>
+          <Pagination page={offset / 25 + 1} pageSize={25} total={data.total} onPage={(p) => setOffset((p - 1) * 25)} />
         )}
       </section>
       <Freshness view={v} />
+      {/* Prototype `mfr-survey-request`: the question as the title, the hint as the body, «Отмена / Отправить запрос».
+          The site choice is ours (IMBC-20) and stays under the hint; the width is the simple window of B-32. */}
       <Panel
         open={!!surveyKey}
         simple
-        title={t("development.surveyRequest")}
+        title={t("development.surveyConfirm")}
+        icon="calendar-blank"
+        kind="mfr-survey-confirm"
+        dirty={false}
         onClose={() => {
           if (!busy) setSurveyKey(null);
         }}
@@ -422,7 +429,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
         }
       >
         <div className="grid gap-4">
-          <p>{t("development.surveyConfirm")}</p>
+          <p className="section-subtitle">{t("development.surveyHint")}</p>
           <InspectionSitePicker state={site} locked={busy || error} />
           {error && <p role="alert">{common("error")}</p>}
         </div>
@@ -462,15 +469,13 @@ function Product({
 }) {
   const t = useTranslations("manufacturerPortal"),
     agar = useTranslations("agarRequests"),
-    ui = useTranslations("portal.ui"),
     roster = useTranslations("portal.overview.agar.status"),
     states = useTranslations("agarCdp.statuses"),
     locale = useLocale(),
     client = useQueryClient(),
     owner = scope(v),
     [attempt, setAttempt] = useState<RequestAttempt | null>(null),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(false);
+    [busy, setBusy] = useState(false);
   const ctl = useRef<AbortController | null>(null);
   useEffect(() => () => ctl.current?.abort(), []);
   const eligibility = useQuery({
@@ -479,24 +484,36 @@ function Product({
     queryFn: ({ signal }) => readEligibility(owner, v.profileId, line.productLineIdentityId, revision, main, signal),
   });
   const d = eligibility.isSuccess ? eligibility.data : undefined,
-    cap = d?.status === "eligible" ? d.eligibilityToken : null,
-    show = attempt && attempt.eligibilityToken === cap ? attempt : null;
+    cap = d?.status === "eligible" ? d.eligibilityToken : null;
+  // Prototype `mfr-agar-request`: the request goes at once, with the toast «Запрос AGAR отправлен» (no confirmation
+  // window). A failed attempt keeps its idempotency key, so pressing again retries the same request.
   async function send() {
-    if (!show || ctl.current || !currentAgarScope(client, owner, "manufacturer")) return;
+    if (!cap || ctl.current || !currentAgarScope(client, owner, "manufacturer")) return;
+    const request: RequestAttempt =
+      attempt && attempt.eligibilityToken === cap
+        ? attempt
+        : {
+            scope: owner,
+            profileId: v.profileId,
+            productLineIdentityId: line.productLineIdentityId,
+            eligibilityToken: cap,
+            key: crypto.randomUUID(),
+          };
+    setAttempt(request);
     const c = new AbortController();
     ctl.current = c;
     setBusy(true);
-    setError(false);
     try {
       await fresh(v, c.signal);
       if (!currentAgarScope(client, owner, "manufacturer") || c.signal.aborted) return;
-      await requestAgar(show, c.signal);
+      await requestAgar(request, c.signal);
       if (!c.signal.aborted) {
         setAttempt(null);
+        toast(t("development.agarNotice"));
         await Promise.all([changed(), eligibility.refetch()]);
       }
     } catch {
-      if (!c.signal.aborted) setError(true);
+      if (!c.signal.aborted) toast(agar("cannotSend"), { type: "error" });
     } finally {
       ctl.current = null;
       if (!c.signal.aborted) setBusy(false);
@@ -531,41 +548,13 @@ function Product({
       ) : (
         <Button
           small
-          disabled={!cap || eligibility.isFetching}
+          disabled={!cap || eligibility.isFetching || busy}
+          aria-busy={busy || undefined}
           label={t("development.agarRequest")}
           aria-describedby={!cap ? "agar-" + line.productLineIdentityId : undefined}
-          onClick={() => {
-            if (cap) {
-              setAttempt({
-                scope: owner,
-                profileId: v.profileId,
-                productLineIdentityId: line.productLineIdentityId,
-                eligibilityToken: cap,
-                key: crypto.randomUUID(),
-              });
-              setError(false);
-            }
-          }}
+          onClick={() => void send()}
         />
       )}
-      <Panel
-        open={!!show}
-        simple
-        title={agar("confirmTitle")}
-        onClose={() => {
-          if (!busy) setAttempt(null);
-        }}
-        footer={
-          <>
-            {/* B-32: единый подвал простого окна — «Отмена» слева, подтверждение справа. */}
-            <Button data-fa="panel-close" disabled={busy} label={ui("cancel")} />
-            <Button primary disabled={busy} label={agar("confirm")} onClick={() => void send()} />
-          </>
-        }
-      >
-        <p>{agar("confirmDesc", { product: productName(line, locale) ?? agar("unnamedProduct") })}</p>
-        {error && <p role="alert">{agar("cannotSend")}</p>}
-      </Panel>
     </div>
   );
 }
@@ -574,6 +563,7 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
     labels = useTranslations("profileEditor.sections"),
     s = useFreshnessConfirmation(v.profileId),
     f = usePortalFormat(),
+    format = useFormat(),
     [page, setPage] = useState(0),
     general = useTranslations("profileFreshness");
   const hist = useQuery({
@@ -603,6 +593,13 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
   // (the manufacturer's act) and `profile.freshness.confirmed` (the quarter restarting as its consequence,
   // quarterly_confirm → quarterly_reset). The list shows the act only: one action, one line.
   const histNames = (hist.isSuccess ? hist.data.items : []).filter((h) => h.action === "profile.update.confirmation");
+  // SYS-07: принятое подтверждение — тост общего ToastStack (не абзац под карточкой); дата в карточке берётся из ответа
+  // сразу, статус и «История подтверждений» перечитываются тем же нажатием.
+  const confirm = () =>
+    void s.confirm(null).then(async (done) => {
+      if (done) toast(t("development.confirmed"));
+      await hist.refetch();
+    });
   const last = s.confirmedAt ?? v.lastConfirmedAt,
     view = s.view,
     stale = view && view.state !== "active";
@@ -627,7 +624,7 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
                   icon="check"
                   label={t("development.freshConfirm")}
                   disabled={!s.canConfirm}
-                  onClick={() => void s.confirm(null).then(() => hist.refetch())}
+                  onClick={confirm}
                 />
               )}
             </>
@@ -637,9 +634,9 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
             <p role="status">{t("load")}</p>
           )}
         </div>
+        {/* Причина отказа остаётся в карточке, пока её не снимет новое чтение: кнопка при ней может быть выключена. */}
+        {s.failure && <p role="alert" className="mfr-dev-status-error">{general(s.failure)}</p>}
       </section>
-      {s.failure && <p role="alert">{general(s.failure)}</p>}
-      {s.confirmedAt && <p role="status">{t("development.confirmed")}</p>}
       <FreshnessBanner profile={v} />
       {stale && (
         <section className="imbc-card">
@@ -651,21 +648,27 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
               (kind) => (
                 <Link key={kind} to={sectionPath(kind)}>
                   <Icon name={kind === "products" ? "package" : "buildings"} />
-                  {labels(kind)}
+                  {/* Prototype `freshnessPage`: «Сведения о компании и контакты», «Продукция, сертификаты и документы». */}
+                  <span>
+                    {view.state === "unresponsive"
+                      ? labels(kind)
+                      : t(kind === "products" ? "development.checkProducts" : "development.checkGeneral")}
+                  </span>
                   <Icon name="caret-right" />
                 </Link>
               ),
             )}
           </div>
           <footer className="mfr-dev-footer">
-            <p>{t("development.freshAudit")}</p>
+            {/* Prototype `muted(t("freshAudit"))`: small grey text, not the body size. */}
+            <span className="text-sm text-slate-500">{t("development.freshAudit")}</span>
             {view.state !== "unresponsive" && view.canConfirm && (
               <Button
                 primary
                 icon="check"
                 disabled={!s.canConfirm}
                 label={t("development.freshConfirm")}
-                onClick={() => void s.confirm(null).then(() => hist.refetch())}
+                onClick={confirm}
               />
             )}
           </footer>
@@ -687,8 +690,9 @@ function Freshness({ view: v }: { view: ManufacturerPortal }) {
                 <li className="mfr-dev-record" key={h.id}>
                   <Icon name="check-circle" />
                   <span>{t("development.confirmed")}</span>
+                  {/* Подтверждений за день может быть несколько (каждое — новая версия профиля): время различает строки. */}
                   <time className="tabular-nums" dateTime={h.at}>
-                    {f.date(h.at)}
+                    {h.id === "last" ? f.date(h.at) : `${f.date(h.at)}, ${format.time(h.at)}`}
                   </time>
                 </li>
               ))}

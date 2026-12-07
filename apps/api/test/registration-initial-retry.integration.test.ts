@@ -83,7 +83,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
     const body = (input?: { bin: string; email: string }) => ({
       bin: input?.bin ?? bin(),
       email: input?.email ?? `${randomUUID()}@retry.local`,
-      companyName: 'Synthetic manufacturer',
+      // MAN-01 (06.12.2026): телефон вместо названия.
+      phone: '+7 (700) 123-45-67',
       heardAboutUs: 'Original answer',
       locale: 'en',
       acceptPlatformTerms: true,
@@ -211,7 +212,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         const retry = {
           ...input,
           email: input.email.toUpperCase(),
+          // Повтор из старой сборки (NFR-06) с названием и с другим телефоном ничего не меняет.
           companyName: 'Different submitted name',
+          phone: '+7 (701) 000-00-00',
           heardAboutUs: 'Different answer',
           locale: 'kk',
         };

@@ -1,6 +1,6 @@
 import { useTranslations } from "use-intl";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { ErrorState } from "@/portal/ui/error-state";
 import { ApiError } from "@/lib/api";
 
 const problems: Record<string, string> = {
@@ -27,22 +27,19 @@ const problems: Record<string, string> = {
   diligence_report_invalid: "fileInvalid",
 };
 export function DiligenceFailure({ error, retry }: { error: unknown; retry?: () => void }) {
-  const t = useTranslations("diligence"),
-    common = useTranslations("common");
+  const t = useTranslations("diligence");
   const code =
     error instanceof ApiError
       ? (problems[error.code] ?? "internal")
       : error === "validation"
         ? "validation"
         : "internal";
-  return (
-    <Alert variant="destructive">
-      <AlertDescription>{t(`errors.${code}`)}</AlertDescription>
-      {retry && (
-        <Button type="button" className="mt-2" size="sm" variant="outline" onClick={retry}>
-          {common("retry")}
-        </Button>
-      )}
-    </Alert>
+  // Ошибка — `F.errorState` прототипа (ui.js): значок, сообщение и «Повторить», если повтор возможен.
+  return retry ? (
+    <ErrorState title={t(`errors.${code}`)} onRetry={retry} />
+  ) : (
+    <div className="error-retry" role="alert">
+      <EmptyState icon="warning-circle" title={t(`errors.${code}`)} />
+    </div>
   );
 }

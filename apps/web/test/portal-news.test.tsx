@@ -110,6 +110,8 @@ describe("OP-07 portal route and editorial UI", () => {
     await screen.findByText(en.portalNews.empty);
     expect(router.state.location.search).toContain("q=absent");
     expect(screen.queryByText(article.title)).toBeNull();
+    // SYS-05: an empty result has no card of the hidden pagination under the empty state (no empty strip).
+    expect(document.querySelectorAll('[data-screen="OP-07"] > .imbc-card.overflow-hidden')).toHaveLength(0);
     await user.click(document.querySelector('[data-fa="reset-filters"]')!);
     await screen.findByRole("heading", { name: article.title });
     expect(router.state.location.search).toBe("");

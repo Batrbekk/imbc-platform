@@ -281,7 +281,8 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
             </div>
           )}
           {/* У наблюдателя и ГД прототип выводит ленту без пагинации; она появляется, только если записей больше страницы. */}
-          {(role === "operator" || value.total > limit || offset > 0) && (
+          {/* SYS-05: no records — only the empty state; the card of a hidden pagination would leave an empty strip. */}
+          {value.total > 0 && (role === "operator" || value.total > limit || offset > 0) && (
             <div className="imbc-card overflow-hidden">
               <Pagination
                 scope="news"

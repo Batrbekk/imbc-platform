@@ -19,6 +19,7 @@ import { compareSection } from "./comparison";
 import { ReviewDiffCards } from "./diff-cards";
 import { ReviewFailure } from "./feedback";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
+import { ReviewRegistrationContact } from "./registration-contact";
 
 const PROTOTYPE_ORDER: readonly SectionKind[] = ["main_information", "contacts", "personnel", "certificates", "documents", "products", "production"];
 const never = () => Promise.reject(new ApiError(403, "forbidden", ""));
@@ -101,6 +102,7 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                     {msg("profile.bin")} <b className="tabular-nums">{bin}</b>
                   </span>
                 )}
+                <ReviewRegistrationContact registration={exact.registration} />
                 <Badge
                   tone={exact.assignment.closedAt ? "neutral" : "info"}
                   label={exact.assignment.closedAt ? r("viewClosed") : profile(`statusValue.${exact.profileStatus}`)}

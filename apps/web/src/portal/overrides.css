@@ -449,16 +449,6 @@ input[type="file"].form-input:hover::file-selector-button { background: var(--mu
 /* Catalogue "more filters": the checkbox row sits on the control line of its neighbours (caption 11.5 px + 4 px). */
 .catalogue-advanced-check { display: flex; align-items: center; min-height: 36px; margin-top: 21px; }
 @media (max-width: 768px) { .catalogue-advanced-check { margin-top: 0; min-height: var(--control-mobile-height); } }
-/* Registry summary on the overviews (shadcn Collapsible instead of a bare <details> with the browser's marker). */
-.registry-summary-trigger {
-  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px;
-  font-size: 14px; font-weight: 600; color: var(--foreground); text-align: start; cursor: pointer;
-}
-.registry-summary-trigger .ph { color: var(--muted-foreground); transition: transform .15s ease; }
-.registry-summary-trigger[data-panel-open] .ph { transform: rotate(180deg); }
-.registry-summary-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
-.registry-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-@media (min-width: 768px) { .registry-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* SME-REVIEW section pager: the counter reads as a caption between the buttons; on a phone it takes its own row and
  * the two buttons share the next one instead of wrapping unevenly ("previous + counter", then "next" alone). */
 .review-section-actions > span { color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -529,13 +519,6 @@ a:where([data-slot], .group\/button) {
   color: var(--foreground);
 }
 [data-fa="profile-request"] + div > .profile-primary[data-fa="profile-pdf-download"]:hover { background: var(--muted); }
-/* «Показать все результаты» of the DD report is a Collapsible trigger, not `<details>`: the prototype's
- * `.adata-more > summary` look (primary link, label swap) moved to the trigger, with a turning caret. */
-.adata-more-trigger { display: inline-flex; align-items: center; gap: 6px; padding-block: var(--space-2); color: var(--primary); font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
-.adata-more-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
-.adata-more-trigger > .ph { transition: transform .15s ease; }
-.adata-more-trigger[data-panel-open] > .ph { transform: rotate(180deg); }
-.adata-more-trigger:not([data-panel-open]) > span:nth-child(2), .adata-more-trigger[data-panel-open] > span:first-child { display: none; }
 /* OP-04 on a phone: the amount «$147,8 млн» is longer than the prototype's «$59M+» and broke over two lines, so the
  * investment tile stood taller than its row neighbour. A smaller figure keeps it on one line in a 2-column grid. */
 @media (max-width: 768px) {
@@ -549,49 +532,19 @@ a:where([data-slot], .group\/button) {
   justify-content: space-between;
   text-align: left;
 }
+/* 06.12.2026 (SYS-01, Widths and grids): площадка обследования в окне запроса — адрес, поле во всю ширину окна, как
+ * у SME (`.field-review .filter-btn`); список под ним той же ширины и не уходит вверх на заголовок окна. */
+.form-field > .filter-btn#inspection-request-site {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
 
 /* 01.12.2026: подложка диалога справочника (shadcn Dialog в AdminDialog) — как у шторки портала, без размытия. */
 body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
   background: var(--modal-backdrop);
   backdrop-filter: none;
 }
-
-/* 01.12.2026: «Показатели реестра» на обзоре — Collapsible вместо нативного <details>; сетка своими классами,
- * потому что `grid-cols-2` прототипа вне слоя перебивает `md:grid-cols-3` Tailwind. */
-.registry-summary { padding: 0; }
-.registry-summary-trigger {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-  border-radius: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--foreground);
-  cursor: pointer;
-}
-.registry-summary-trigger:hover { background: var(--surface-muted); }
-.registry-summary-trigger:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.registry-summary-caret { color: var(--muted-foreground); transition: transform 150ms ease; }
-.registry-summary-trigger[data-panel-open] .registry-summary-caret { transform: rotate(180deg); }
-.registry-summary-body { padding: 0 18px 16px; }
-.registry-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
-@media (min-width: 769px) { .registry-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.registry-summary-metric {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow-wrap: anywhere;
-}
-.registry-summary-metric:hover { border-color: var(--primary); }
-.registry-summary-metric > span { font-size: 12px; color: var(--muted-foreground); }
-.registry-summary-metric > strong { font-size: 18px; color: var(--foreground); }
 
 /* Импорт прогноза, шаг 2 (FC-05, FC-10, решение IMBC 01.12.2026): в прототипе нет предупреждения о названиях
    операторов и сводки справочников книги. Тон — как у предупреждений портала (manufacturer-development.css);
@@ -614,6 +567,125 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 /* B-32 (SYS-06): простое окно (`Panel simple`: одно-два поля или подтверждение) — та же ширина 520 px из 480–560,
    одна колонка и единый подвал «Отмена» слева, первичное действие справа. */
 .final-dialog.final-dialog-simple { max-width: 520px; }
+
+/* Замечания владельца 06.12.2026, внутренние страницы компании Специалиста IMBC и ГД (records, site-surveys,
+   due-diligence): шапка — заголовок, компания, возврат и переход между страницами компании ссылками
+   (`aria-current="page"`), подписи не переносятся. */
+.company-work-header { display: grid; gap: 12px; min-width: 0; }
+.company-work-header .page-header > div:first-child { min-width: 0; }
+.company-work-header .section-subtitle { font-size: 14px; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; }
+/* Переходы между страницами компании — строка ссылок с подчёркиванием, чтобы не путать с вкладками страницы (`final-tabs`). */
+.company-work-nav { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 24px; width: 100%; box-shadow: inset 0 -1px 0 var(--border); font-size: 13px; font-weight: 500; }
+.company-work-nav a { flex: 0 0 auto; padding: 10px 0; border-bottom: 2px solid transparent; color: var(--muted-foreground); white-space: nowrap; }
+.company-work-nav a:hover { color: var(--foreground); }
+.company-work-nav a[aria-current="page"] { color: var(--primary); border-bottom-color: var(--primary); }
+@media (max-width: 768px) {
+  .company-work-nav { gap: 20px; }
+  .company-work-nav a { min-height: 44px; display: inline-flex; align-items: center; }
+}
+
+/* Due Diligence компании: карточки `profile-card` / `sme-block`, проверки одного вида (название, группа и субъект,
+   значение, отметка), группы «Все проверки» — общий `Disclosure` (Collapsible) со счётчиком вместо `<details>` ▼. */
+.dd-run { display: flex; align-items: flex-start; gap: 10px; padding: 12px 16px; border: 1px solid var(--palette-blue-200, #bfdbfe); border-radius: var(--radius-card); background: var(--primary-soft); color: var(--foreground); font-size: 13px; }
+.dd-run > i { font-size: 20px; color: var(--primary); flex: none; }
+.dd-run--problem { border-color: #fecaca; background: var(--destructive-soft); }
+.dd-run--problem > i { color: var(--destructive-foreground, #b91c1c); }
+.dd-run-title { font-weight: 600; }
+.dd-run-meta { margin-top: 2px; font-size: 12px; color: var(--muted-foreground); }
+.dd-record-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.dd-source > .kv-row { border-bottom: 1px solid var(--surface-muted); }
+.dd-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.dd-actions { padding: 14px 20px; }
+.dd-count { display: inline-flex; align-items: center; min-width: 24px; height: 22px; padding: 0 8px; justify-content: center; border-radius: var(--radius-pill); background: var(--muted); color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
+.dd-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; padding: 16px 20px; }
+.dd-group { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); }
+.dd-group dt { font-size: 13px; font-weight: 600; color: var(--foreground); }
+.dd-group dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.dd-group[data-findings] { border-color: #fecaca; }
+.dd-checks > li.dd-check { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 260px) auto; align-items: center; gap: 16px; }
+.dd-check-value { display: grid; gap: 2px; min-width: 0; }
+.dd-check-value dt { font-size: 11px; color: var(--muted-foreground); }
+.dd-check-value dd { font-size: 13px; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.dd-check-mark { justify-self: end; }
+.dd-all.adata-groups summary { padding-inline: 20px; }
+.dd-all.adata-groups .adata-group-status { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.dd-all.adata-groups details > .dd-checks { border-top: 1px solid var(--surface-muted); }
+@media (max-width: 1024px) { .dd-record-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 768px) {
+  .dd-checks > li.dd-check { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px 16px; }
+  .dd-check-value { grid-column: 1 / -1; grid-row: 2; }
+  .dd-check-mark { grid-column: 2; grid-row: 1; align-self: start; }
+  .dd-groups { grid-template-columns: minmax(0, 1fr); padding: 12px 16px; }
+}
+
+/* Замечания владельца 06.12.2026 — «Обследования производства»: карточка статуса и записи карточками портала
+   (profileCard + kv-row). Поля записи в две колонки, когда хватает ширины (в окне истории и редактора — одна). */
+.survey-records { display: grid; gap: 16px; min-width: 0; }
+.survey-record-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.profile-card-body > .survey-record-badges { padding: 12px 20px; border-bottom: 1px solid var(--surface-muted); }
+.survey-record-badges .badge { white-space: normal; max-width: 100%; }
+.survey-record-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.survey-record-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
+.survey-record-grid > div { min-width: 0; }
+.survey-record-grid .kv-row { grid-template-columns: 170px minmax(0, 1fr); }
+.survey-record-grid + .survey-record-extra { border-top: 1px solid var(--surface-muted); }
+.survey-record-extra .kv-row { grid-template-columns: 170px minmax(0, 1fr); }
+.survey-record-report { padding: 12px 20px; min-width: 0; }
+.survey-status-hint { padding: 10px 20px 14px; font-size: 12.5px; line-height: 1.5; color: var(--muted-foreground); }
+@media (max-width: 768px) {
+  .profile-card:has(.survey-record-grid) > .profile-card-header,
+  .profile-card[data-section-kind="survey-status"] > .profile-card-header { flex-wrap: wrap; }
+  .survey-record-actions { justify-content: flex-start; }
+  .survey-record-actions .button { min-height: 44px; }
+  .survey-record-grid .kv-row, .survey-record-extra .kv-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
+/* Замечания владельца 06.12.2026 — «Внутренние записи IMBC»: вкладки портала без переноса, заметки карточками
+   (тип, происхождение, автор, дата и действия в шапке), контекст взаимодействия и продукции — profileCard + kv-row. */
+.records-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.records-tabs > [role="tab"] { flex: 0 0 auto; white-space: nowrap; }
+.records-toolbar { display: flex; justify-content: flex-end; }
+.records-notes { display: grid; gap: 12px; min-width: 0; }
+.record-note { padding: 14px 20px 16px; min-width: 0; }
+.record-note-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.record-note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; font-size: 12.5px; color: var(--muted-foreground); }
+.record-note-meta > span + span::before, .record-note-meta > span + time::before { content: "·"; margin-right: 10px; color: var(--border); }
+.record-note-meta .badge { white-space: normal; }
+.record-note-text { font-size: 13.5px; line-height: 1.55; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.record-note-text--clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.record-note-origin, .record-note-updated { display: block; margin-top: 6px; font-size: 12px; color: var(--muted-foreground); }
+.records-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
+.records-snapshot .kv-row { grid-template-columns: 220px minmax(0, 1fr); }
+.records-eoi { border-top: 1px solid var(--surface-muted); padding: 12px 20px 4px; }
+.records-eoi > h3 { font-size: 13px; font-weight: 600; color: var(--foreground); margin-bottom: 6px; }
+.records-eoi .sme-list > li.records-eoi-row { display: grid; gap: 2px; padding: 8px 0; }
+.records-eoi-row small { font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.records-eoi .sme-empty { padding: 4px 0 12px; }
+.records-products { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 8px; padding: 14px 20px 16px; }
+.record-product { display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); text-align: left; font-size: 13px; font-weight: 500; color: var(--foreground); overflow-wrap: anywhere; cursor: pointer; transition: border-color .15s, background-color .15s; }
+.record-product:hover:not(:disabled) { border-color: var(--primary); }
+.record-product[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.record-product:disabled { opacity: .6; cursor: not-allowed; }
+.record-product small { font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+.record-product .record-product-removed { color: #92400e; }
+.records-context-note { padding: 12px 20px; border-bottom: 1px solid var(--surface-muted); }
+.records-context-note .badge { white-space: normal; }
+[data-records-view="products"] .sme-block > nav { padding: 0 20px 14px; color: var(--muted-foreground); }
+@media (max-width: 768px) {
+  /* На телефоне: шапка заметки, затем текст, затем действия. */
+  .record-note { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; }
+  .record-note-header { display: contents; }
+  .record-note-meta { order: 1; }
+  .record-note > :not(.record-note-header) { order: 2; }
+  .record-note .records-card-actions { order: 3; }
+  .record-note-meta > span + span::before, .record-note-meta > span + time::before { content: none; }
+  .record-note-meta { flex-direction: column; align-items: flex-start; }
+  .records-card-actions { justify-content: flex-start; }
+  .records-card-actions .button, .records-toolbar .button { min-height: 44px; }
+  .profile-card:has(.records-card-actions) > .profile-card-header { flex-wrap: wrap; }
+  .records-snapshot .kv-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .records-products { padding: 12px 16px 14px; }
+}
 
 /* P2-17 (QA 02.12.2026): подсказка поиска журнала аудита (администратор и директор) видна целиком на трёх языках
    (самая длинная — kk, 364 px при 13 px Inter). На телефоне поле во всю ширину шторки. */
@@ -730,13 +802,12 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 [data-screen="AGAR-REG"] :is(.data-table tbody, .mobile-row-card) .sme-link::after { content: ""; position: absolute; inset: 0; }
 [data-screen="AGAR-REG"] .data-table tbody tr:has(.sme-link:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; }
 
-/* B-41 (пакет №2): страница компании AGAR/CDP — на оси реестра (без `max-w-5xl mx-auto`), блоки — белые карточки
- * `.imbc-card` с теми же внутренними отступами, что у карточек реестра; ссылки возврата на телефоне ≥ 44 px. */
-[data-screen="AGAR-CO"] .agar-co-card { padding: 20px; }
-@media (max-width: 768px) {
-  [data-screen="AGAR-CO"] .agar-co-card { padding: 16px; }
-  [data-screen="AGAR-CO"] .agar-co-link { min-height: 44px; }
-}
+/* B-41 (пакет №2), решение владельца 06.12.2026: страница компании AGAR/CDP (её нет в прототипе) — как соседние
+ * внутренние страницы компании: шапка `CompanyWorkHeader`, записи и продукты — карточки `.record-note`. */
+[data-screen="AGAR-CO"] .agar-co-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+[data-screen="AGAR-CO"] .agar-co-name { font-size: 14px; font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
+[data-screen="AGAR-CO"] .agar-co-product .record-note-header { align-items: center; margin-bottom: 0; }
+[data-screen="AGAR-CO"] .agar-co-product > :not(.record-note-header) { margin-top: 12px; }
 
 /* B-19 (пакет №2): на 1280 px якоря липкой панели профиля не помещались, а `justify-content: center` срезал края
  * без возможности дотянуться до первого. `safe center` при нехватке места прижимает ряд к началу (край виден и
@@ -791,3 +862,91 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 /* C-32 (SYS-05): у кнопки фильтра в тулбаре списка нет своего крестика (снимается чипом или «Сбросить»), поэтому
  * место под крестик справа не резервируется; выбранное состояние (рамка, фон) остаётся. */
 .filter-control[data-filter-active="true"]:not(:has(> .filter-clear)) > .filter-selection-trigger { padding-right: 12px; }
+/* SYS-03 (замечание владельца 06.12.2026): стопка тостов не закрывает открытую всплывающую панель — уходит под неё по
+ * z-index, а не сдвигается (сдвинуть ниже края окна некуда, а подъём только увеличил бы пересечение с панелью у шапки).
+ * Слои tokens.css: тост 1200 ниже всплывающих 1210. Колокольчик и меню языка и аккаунта лежат в шапке (слой 40), поэтому,
+ * пока одно из них открыто, шапка поднимается на слой всплывающих; списки Base UI Select и меню — тоже на этот слой. */
+#portal-header:has(#notifications-popover:not([hidden]), .shell-menu:not([hidden]), .shell-mobile-menu:not([hidden])) { z-index: var(--layer-popover); }
+:has(> [data-slot="select-content"]), :has(> [data-slot="dropdown-menu-content"]) { z-index: var(--layer-popover); }
+/* Общий тулбар реестров `ListToolbar` (src/portal/ui/list-toolbar.tsx; контракт «List toolbar», замечания владельца
+ * 06.12.2026 по прогнозу и LPS): одна строка с переносом целого контрола. Поиск эластичный (уступает место первым,
+ * растёт до своей ширины по дизайну), кнопки фильтров и сортировки — по ширине подписи, многоточие только при реальной
+ * нехватке места; сортировка и вид прижаты вправо. Не помещается — поиск отдельной строкой, остальное ниже. */
+.list-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.list-toolbar-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); margin-inline-start: auto; }
+/* Ширины — только на компьютере: на телефоне (≤768 px) экраны раскладывают тулбар своей сеткой в одну колонку. */
+@media (min-width: 769px) {
+  .list-toolbar > * { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+  .list-toolbar > .list-toolbar-search { flex: 1 1 180px; max-width: 320px; }
+  .list-toolbar > .list-toolbar-search > * { width: 100%; max-width: none; }
+  .list-toolbar[data-stacked="true"] > .list-toolbar-search { flex-basis: 100%; max-width: none; }
+  .list-toolbar > .filter-control { width: auto; max-width: 280px; }
+  .list-toolbar > .filter-control > .filter-selection-trigger { width: auto; max-width: 100%; }
+  .list-toolbar > .filter-control .filter-selection-label { max-width: 240px; }
+  .list-toolbar-end .filter-btn { max-width: 320px; }
+  /* Прежние 210 px минимальной ширины у сортировки — «фиксированная ширина»: здесь кнопка по своей подписи. */
+  .list-toolbar-end :is(#op04-sort-select, #requests-sort, #catalogue-sort-select, #forecast-order) { min-width: 0; width: max-content; }
+  .list-toolbar-end .filter-btn > [data-choice-label] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* Прогноз: сортировка в конце общего тулбара — по ширине поля сортировки (прежний предел 220 px резал подпись). */
+.list-toolbar-end #forecast-order { max-width: 320px; }
+/* Прогноз, «Классификация IMBC и префиксы кодов» (замечание владельца 06.12.2026): строка пояснения под заголовком;
+ * кнопки выбора — во всю ячейку сетки FormGrid, той же высоты 36 px, что и поля префиксов. */
+.forecast-detail-filters .form-grid .filter-control,
+.forecast-detail-filters .form-grid .filter-control > .filter-selection-trigger { width: 100%; max-width: none; }
+.forecast-detail-filters .form-grid .filter-selection-label { max-width: none; }
+/* LPS (OP-04 и реестр сотрудников): CSS прототипа раскладывает `#op04-filter-toolbar` сеткой в две строки (фильтры
+ * равными долями, сортировка и вид отдельной строкой справа). Владелец 06.12.2026 — одна строка общего тулбара. */
+@media (min-width: 769px) {
+  #op04-filter-toolbar.list-toolbar { display: flex; flex-direction: row; min-height: 0; gap: var(--space-2); }
+  #op04-filter-toolbar.list-toolbar > .list-toolbar-search { display: block; width: auto; }
+  #op04-filter-toolbar.list-toolbar > .list-toolbar-end { margin-inline-start: auto; justify-self: auto; }
+  #op04-filter-toolbar.list-toolbar .filter-control > .filter-selection-trigger { width: auto; max-width: 100%; }
+}
+/* SYS-07 (подтверждение актуальности, 06.12.2026): причина отказа — отдельной строкой внутри карточки «Актуальность
+ * профиля», не под ней. Здесь, а не в styles/manufacturer-development.css: CSS прототипа не правится. */
+.mfr-dev-status:has(> .mfr-dev-status-error) { flex-wrap: wrap; }
+.mfr-dev-status-error { flex-basis: 100%; font-size: var(--text-sm); color: var(--destructive); }
+/* ADM-14, «Контент → Прогноз спроса»: в окнах «PDF по направлениям», версии из истории и шаге 3 импорта список PDF
+ * стоит по полям окна, как `pub-pdf-list` прототипа прямо в теле панели; 20 px `.pub-section` — только у карточки. */
+[data-panel-kind] .pub-section:not(.imbc-card) { padding: 0; }
+/* ListToolbar, ≤ 768 px: контролы стоят по одному в строке, поэтому место под скрытые «Сбросить» и «Применить» не
+ * держится — иначе между фильтрами остаются пустые строки (прогноз на 390 px, 06.12.2026). На компьютере резерв
+ * остаётся, чтобы строка не прыгала (SYS-05). */
+@media (max-width: 768px) {
+  .list-toolbar .filter-reset-slot[data-reset-visible="false"],
+  .list-toolbar .forecast-apply-slot[data-apply-visible="false"] { display: none; }
+}
+
+/* ADM-01 (обзор администратора, 06.12.2026): подпись KPI-плитки — текст Inter 500, как у плиток оператора, а не
+ * заголовок Roboto (семантика h2 остаётся); значение-статус словами («Работает частично») — кеглем раздела, не KPI;
+ * заголовок карточки — 16 px, как «Ход работ по стадиям». Здесь, а не в styles/admin.css: CSS прототипа не правится. */
+.admin-kpi-label h2 { font-family: var(--font-body); font-weight: 500; letter-spacing: 0; }
+.admin-kpi .kpi-value[data-kpi-text] { font-size: 20px; line-height: 1.3; font-weight: 600; }
+.admin-card-title .section-title { font-size: 16px; line-height: 1.35; font-weight: 700; }
+
+/* Решение владельца 06.12.2026: «Компании проектов по локализации» (экрана нет в прототипе) — как реестр
+ * «Локализация»: «Изменить» и «Удалить» в ячейке действий по ширине подписей, без переноса строки таблицы. */
+[data-screen="LPS-CO"] .lps-company-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* На телефоне у общего тулбара нет правил ширины (реестры там открывают шторку фильтров): здесь фильтров нет, и поиск
+ * занимает строку целиком. */
+@media (max-width: 768px) { [data-screen="LPS-CO"] .list-toolbar-search { flex: 1 1 100%; } }
+
+/* Сверка 06.12.2026, проверка анкеты: ошибка без повтора — строка под действием (`field-review-error` прототипа). */
+.review-failure { margin: 0; font-size: 13px; color: var(--destructive-foreground); overflow-wrap: anywhere; }
+
+/* Отчёт Due Diligence (Adata), решение владельца 06.12.2026 «если чего-то нет в отчёте, скипай»: блок без данных не
+ * выводится. Без индекса благонадёжности «Результаты проверки» занимают всю ширину, а счётчики — один ряд по их
+ * числу (4–6). С индексом — сетка прототипа: 6 счётчиков в 3 колонки, 4 — в 2 (без одиночного во втором ряду). */
+.adata-overview-grid:not([data-index]) { grid-template-columns: minmax(0, 1fr); }
+.adata-overview-grid:not([data-index]) .adata-counts { grid-template-columns: repeat(var(--adata-count, 6), minmax(0, 1fr)); }
+.adata-overview-grid:not([data-index]) .adata-counts[data-count="4"] { --adata-count: 4; }
+.adata-overview-grid:not([data-index]) .adata-counts[data-count="5"] { --adata-count: 5; }
+.adata-overview-grid[data-index] .adata-counts[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Окно без переключателя вкладок (есть только «Обзор»): полоса — только строка результата и даты. */
+.adata-rail:not([data-tabs]) .adata-meta { margin-bottom: 0; }
+/* «Договоры»: Adata вернула только количество или только сумму — одна карточка по ширине содержимого. */
+.adata-contract-totals[data-cells="1"] { grid-template-columns: minmax(200px, max-content); }
+@media (max-width: 768px) {
+  .adata-overview-grid:not([data-index]) .adata-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

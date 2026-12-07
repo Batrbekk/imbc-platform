@@ -1,6 +1,7 @@
 import { type ButtonHTMLAttributes, type Ref, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
+import { syncClippedTitle } from "./clipped-title";
 import { Icon } from "./icon";
 
 /** `F.chevronSvg`. */
@@ -72,8 +73,11 @@ export function FilterControl({
         className="filter-btn filter-selection-trigger"
         data-fa={fa}
         data-fv={fv}
-        title={summary}
         aria-label={summary}
+        onPointerEnter={(event) => {
+          syncClippedTitle(event.currentTarget, summary);
+          trigger.onPointerEnter?.(event);
+        }}
       >
         <span data-choice-label="" className="filter-selection-label">
           {text}

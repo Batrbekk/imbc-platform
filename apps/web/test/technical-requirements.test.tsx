@@ -185,7 +185,10 @@ describe("manufacturer technical requirements", () => {
   it("shows a verification gate in Kazakh without requesting an image", async () => {
     const fetch = stubApi({ "GET /api/auth/me": { body: me }, [`GET ${api}`]: problem(403, "profile_verification_required") });
     renderRoute(route, { locale: "kk" });
-    await screen.findByText(kk.technicalRequirements.verificationTitle);
+    const title = await screen.findByText(kk.technicalRequirements.verificationTitle);
+    // The prototype's empty card (`F.empty`), as on the forecast: no shadcn Alert.
+    expect(title.closest(".imbc-card .empty-state")).toBeTruthy();
+    expect(document.querySelector('[data-slot="alert"]')).toBeNull();
     expect(screen.getByRole("link", { name: kk.technicalRequirements.openProfile }).getAttribute("href")).toBe("/profile");
     expect(fetch.mock.calls.some(([request]) => String(request).includes("/documents/"))).toBe(false);
   });

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type pg from 'pg';
 import { AuditService } from '../../common/audit.service.js';
@@ -7,6 +7,7 @@ import { boundLockWaits } from '../../database/lock-waits.js';
 import { manufacturerProfiles, organizations, userAccounts } from '../../database/schema/index.js';
 import { withQueueTransaction } from '../../database/transaction.js';
 import { AdataScheduler, type AdataReadOrigin } from '../adata/adata.scheduler.js';
+import { EOndirisReadScheduler } from '../e-ondiris/read-scheduler.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { accountNdaLinksInsert } from './nda-evidence.js';
 
@@ -40,6 +41,8 @@ export class ManufacturerOnboardingService {
     private readonly profiles: ProfilesService,
     private readonly adata: AdataScheduler,
     private readonly audit: AuditService,
+    // MAN-25: read e-Ondiris for the new profile's BIN. Optional only for callers that build the service by hand.
+    @Optional() private readonly eOndiris?: EOndirisReadScheduler,
   ) {}
 
   async onPasswordSet(accountId: string, origin: AdataReadOrigin, at: Date): Promise<OnboardingResult> {
@@ -119,6 +122,8 @@ export class ManufacturerOnboardingService {
         .where(eq(userAccounts.id, accountId));
       // Регистрации до этапа 1 уже имеют Draft: им — только чтение, принятия NDA у них нет.
       const adata = await this.adata.requestInTransaction(tx, queueDb, accountId, origin);
+      // MAN-25: e-Ondiris is read when the profile is created, in the same transaction as the profile.
+      if (profile === 'created') await this.eOndiris?.requestInTransaction(queueDb, profileId!);
       return { profile, adata };
     });
   }

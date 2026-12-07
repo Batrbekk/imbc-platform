@@ -1,7 +1,7 @@
 import { useTranslations } from "use-intl";
 import { ApiError } from "@/lib/api";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/portal/ui/empty-state";
+import { ErrorState } from "@/portal/ui/error-state";
 export function RecordsFailure({ error, retry }: { error: unknown; retry?: () => void }) {
   const t = useTranslations("imbcRecords");
   const known = {
@@ -20,14 +20,12 @@ export function RecordsFailure({ error, retry }: { error: unknown; retry?: () =>
       : error === "validation"
         ? "validation"
         : "internal";
-  return (
-    <Alert variant="destructive">
-      <AlertDescription>{t(`errors.${key}`)}</AlertDescription>
-      {retry && (
-        <Button type="button" className="mt-2" variant="outline" onClick={retry}>
-          {t("retry")}
-        </Button>
-      )}
-    </Alert>
+  // Ошибка — `F.errorState` прототипа (ui.js): значок, сообщение и «Повторить», если повтор возможен.
+  return retry ? (
+    <ErrorState title={t(`errors.${key}`)} onRetry={retry} />
+  ) : (
+    <div className="error-retry" role="alert">
+      <EmptyState icon="warning-circle" title={t(`errors.${key}`)} />
+    </div>
   );
 }

@@ -2,13 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button, buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
+import { Panel } from "@/portal/ui/panel";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 import { SurveyPaging } from "@/features/site-survey/paging";
-import { SurveyRecord } from "@/features/site-survey/record";
+import { InspectionDetails } from "./inspection-details";
 import { WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import type { Me } from "@/lib/session";
 import { useSmeClient } from "./client";
@@ -110,28 +110,22 @@ export function InspectionHistory({ me, profileId, active }: { me: Me; profileId
           )}
         </>
       )}
-      {active && row && (
-        <Dialog
-          open
-          onOpenChange={(v) => {
-            if (!v) inspect(null);
-          }}
-        >
-          <DialogContent className="max-h-[90dvh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>{t("heading")}</DialogTitle>
-            </DialogHeader>
-            {row.site && <p>{[row.site.address, row.site.city].filter(Boolean).join(", ") || t("unknown")}</p>}
-            {record.isError ? (
-              <p role="alert">{t("historyError")}</p>
-            ) : record.data ? (
-              <SurveyRecord record={record.data} />
-            ) : (
-              <p role="status">{common("loading")}</p>
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
+      {/* js/sme-field-review.js `showRecord`: окно «Обследование площадки» (`field-review-detail`) с «Закрыть». */}
+      <Panel
+        open={active && !!row}
+        title={t("inspection")}
+        icon="clipboard-text"
+        kind="field-review-detail"
+        onClose={() => inspect(null)}
+      >
+        {record.isError ? (
+          <p role="alert">{t("historyError")}</p>
+        ) : record.data ? (
+          <InspectionDetails record={record.data} site={row?.site} />
+        ) : (
+          <p role="status">{common("loading")}</p>
+        )}
+      </Panel>
     </section>
   );
 }

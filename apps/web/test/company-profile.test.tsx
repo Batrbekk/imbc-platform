@@ -613,7 +613,7 @@ describe("IMBC-16: actual SME profile inspection history",()=>{
   await screen.findByText(/First accepted address/);
   const host=within(document.querySelector('[data-module="inspection-history"]') as HTMLElement);
   expect(host.getByRole('link',{name:en.smeField.recordAction}).getAttribute('href')).toBe('/imbc/profiles/'+ID+'/inspections/new');
-  await user.click(host.getByRole('button',{name:en.smeField.details}));expect(await within(await screen.findByRole('dialog')).findByText(note)).toBeTruthy();await user.keyboard('{Escape}');
+  await user.click(host.getByRole('button',{name:en.smeField.details}));expect(await within(await screen.findByRole('dialog',{name:en.smeField.inspection})).findByText(note)).toBeTruthy();await user.keyboard('{Escape}');
   await user.click(host.getByRole('button',{name:en.siteSurvey.next}));await host.findByText(en.smeField.unspecifiedOrigin);expect(calls).toContain(10);
   cleanup();mockSmallScreen(true);renderRoute('/companies/'+ID+'?tab=history',{locale:'en'});await screen.findByText(/First accepted address/);expect(screen.queryByRole('link',{name:en.smeField.recordAction})).toBeNull();
  });

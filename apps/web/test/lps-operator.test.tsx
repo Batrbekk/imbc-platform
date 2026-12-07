@@ -159,6 +159,32 @@ describe('Human-approved LPS7 operator route',()=>{
     await user.click(await screen.findByRole("button",{name:en.portal.ui.resetFilters}));
     await waitFor(()=>expect(router.state.location.search).toBe(""));
   });
+  it("one toolbar row: sort and view next to the filters; one «Reset» returns filters and a non-default sort, keeps the view",async()=>{
+    mockSmallScreen(false);
+    stub("operator",projectEndpoints);
+    const {user,router}=renderRoute(`/lps/operator?view=cards&regionIds=${r}&sort=regions&direction=desc`,{locale:"en"});
+    await screen.findByRole("heading",{name:en.lpsProjects.title});
+    await waitFor(()=>expect(document.getElementById("op04-filter-chips")).toBeTruthy());
+    const toolbar=document.getElementById("op04-filter-toolbar")!;
+    // Owner 06.12.2026: search, filters, the reserved «Reset», then sort and view — one ListToolbar, not two rows.
+    expect(toolbar.matches(".list-toolbar")).toBe(true);
+    expect(toolbar.querySelector(".list-toolbar-end #op04-sort-select")).toBeTruthy();
+    expect(toolbar.querySelector(".list-toolbar-end .view-toggle")).toBeTruthy();
+    // The chips row holds chips only: no second «Clear filters» button there.
+    const chips=document.getElementById("op04-filter-chips")!;
+    expect(within(chips).queryByRole("button",{name:en.portal.ui.reset})).toBeNull();
+    expect(chips.querySelector("#op04-reset-btn")).toBeNull();
+    const slot=toolbar.querySelector(".filter-reset-slot")!;
+    expect(slot.getAttribute("data-reset-visible")).toBe("true");
+    await user.click(within(toolbar).getByRole("button",{name:en.portal.ui.reset}));
+    await waitFor(()=>expect(router.state.location.search).toBe("?view=cards"));
+    // A non-default sort alone still shows the reset, and it returns the sort.
+    await act(()=>router.navigate("/lps/operator?sort=regions"));
+    await waitFor(()=>expect(document.querySelector("#op04-filter-toolbar .filter-reset-slot")?.getAttribute("data-reset-visible")).toBe("true"));
+    await user.click(within(document.getElementById("op04-filter-toolbar")!).getByRole("button",{name:en.portal.ui.reset}));
+    await waitFor(()=>expect(router.state.location.search).toBe(""));
+    expect(document.querySelector("#op04-filter-toolbar .filter-reset-slot")?.getAttribute("data-reset-visible")).toBe("false");
+  });
   it("uses the localization object to open a phone card while keeping company navigation independent",async()=>{
     mockSmallScreen(true);
     const linked={...project,manufacturerProfileId:id};

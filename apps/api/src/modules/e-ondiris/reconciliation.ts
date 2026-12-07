@@ -1,4 +1,5 @@
 import type { EOndirisSnapshot } from './ingestion.js';
+import { compareEOndirisRecords, eOndirisRecordKey } from './normalization.js';
 
 export interface ExistingProductIdentity {
   identityId: string;
@@ -50,23 +51,36 @@ export function planEOndirisProducts(
       issues.push({ code: 'duplicate_identity', registrationNumber: null, identityIds: [row.identityId] });
     seenIdentity.add(row.identityId);
   }
+  // Owner decision 06.12.2026: a registry record is registration + TN VED + product name, not the registration
+  // number alone (one registration covers several products). A registry line keeps its source name and TN VED.
   const registrations = new Map<string, EOndirisSnapshot[]>();
   for (const snapshot of snapshots) {
     if (snapshot.facts.bin !== bin)
       issues.push({ code: 'scope_mismatch', registrationNumber: snapshot.facts.registrationNumber, identityIds: [] });
-    const bucket = registrations.get(snapshot.facts.registrationNumber) ?? [];
+    const key = eOndirisRecordKey(snapshot.facts);
+    const bucket = registrations.get(key) ?? [];
     bucket.push(snapshot);
-    registrations.set(snapshot.facts.registrationNumber, bucket);
+    registrations.set(key, bucket);
   }
-  for (const [registrationNumber, rows] of registrations)
-    if (rows.length > 1) issues.push({ code: 'duplicate_registration', registrationNumber, identityIds: [] });
+  for (const rows of registrations.values())
+    if (rows.length > 1)
+      issues.push({
+        code: 'duplicate_registration',
+        registrationNumber: rows[0]!.facts.registrationNumber,
+        identityIds: [],
+      });
   const registry = new Map<string, ExistingProductIdentity[]>();
   const manualKeys = new Map<string, ExistingProductIdentity[]>();
   for (const row of existing) {
     if (row.source === 'e_ondiris' && row.registrationNumber !== null) {
-      const bucket = registry.get(row.registrationNumber) ?? [];
+      const key = eOndirisRecordKey({
+        registrationNumber: row.registrationNumber,
+        tnVedCode: row.tnVedCode,
+        productName: row.nameRu,
+      });
+      const bucket = registry.get(key) ?? [];
       bucket.push(row);
-      registry.set(row.registrationNumber, bucket);
+      registry.set(key, bucket);
     } else if (row.source === 'manual' && row.tnVedCode !== null) {
       for (const alias of aliases(row)) {
         const key = JSON.stringify([row.tnVedCode, alias]);
@@ -76,14 +90,19 @@ export function planEOndirisProducts(
       }
     }
   }
-  for (const [registrationNumber, rows] of registry)
+  for (const rows of registry.values())
     if (rows.length > 1)
-      issues.push({ code: 'duplicate_registration', registrationNumber, identityIds: rows.map((r) => r.identityId) });
+      issues.push({
+        code: 'duplicate_registration',
+        registrationNumber: rows[0]!.registrationNumber,
+        identityIds: rows.map((r) => r.identityId),
+      });
   const matches = new Map<string, ExistingProductIdentity | null>();
   const manualClaims = new Map<string, string[]>();
   for (const snapshot of snapshots) {
     const registration = snapshot.facts.registrationNumber;
-    const byRegistration = registry.get(registration);
+    const key = eOndirisRecordKey(snapshot.facts);
+    const byRegistration = registry.get(key);
     const candidates =
       snapshot.facts.tnVedCode !== null && snapshot.facts.productName !== null
         ? (manualKeys.get(JSON.stringify([snapshot.facts.tnVedCode, nameAlias(snapshot.facts.productName)])) ?? [])
@@ -97,7 +116,7 @@ export function planEOndirisProducts(
           registrationNumber: registration,
           identityIds: [byRegistration[0]!.identityId, ...candidates.map((row) => row.identityId)],
         });
-      matches.set(registration, byRegistration[0]!);
+      matches.set(key, byRegistration[0]!);
       continue;
     }
     if (candidates.length > 1)
@@ -107,7 +126,7 @@ export function planEOndirisProducts(
         identityIds: candidates.map((r) => r.identityId),
       });
     const candidate = candidates.length === 1 ? candidates[0]! : null;
-    matches.set(registration, candidate);
+    matches.set(key, candidate);
     if (candidate) {
       const claims = manualClaims.get(candidate.identityId) ?? [];
       claims.push(registration);
@@ -121,21 +140,19 @@ export function planEOndirisProducts(
   if (issues.length > 0) return { kind: 'ambiguous', issues };
   const used = new Set<string>();
   let nextPosition = existing.reduce((max, r) => Math.max(max, r.positionInList), -1) + 1;
-  const candidates = [...snapshots]
-    .sort((a, b) => a.facts.registrationNumber.localeCompare(b.facts.registrationNumber, 'en'))
-    .map((snapshot) => {
-      const previous = matches.get(snapshot.facts.registrationNumber);
-      if (previous) used.add(previous.identityId);
-      return {
-        identityId: previous?.identityId ?? null,
-        replacedManual: previous?.source === 'manual',
-        snapshot,
-        productionSiteIdentityId: previous?.productionSiteIdentityId ?? null,
-        certificateIdentityIds: [...(previous?.certificateIdentityIds ?? [])],
-        manufacturerNote: previous?.manufacturerNote ?? null,
-        positionInList: previous?.positionInList ?? nextPosition++,
-      };
-    });
+  const candidates = [...snapshots].sort(compareEOndirisRecords).map((snapshot) => {
+    const previous = matches.get(eOndirisRecordKey(snapshot.facts));
+    if (previous) used.add(previous.identityId);
+    return {
+      identityId: previous?.identityId ?? null,
+      replacedManual: previous?.source === 'manual',
+      snapshot,
+      productionSiteIdentityId: previous?.productionSiteIdentityId ?? null,
+      certificateIdentityIds: [...(previous?.certificateIdentityIds ?? [])],
+      manufacturerNote: previous?.manufacturerNote ?? null,
+      positionInList: previous?.positionInList ?? nextPosition++,
+    };
+  });
   // An absent upstream row never deletes a local/registry product, its identity, or certificate links.
   return {
     kind: 'ready',

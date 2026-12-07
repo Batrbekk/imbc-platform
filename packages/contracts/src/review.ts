@@ -146,9 +146,18 @@ const sectionMetadata = {
   decision: profileOwnReviewDecisionSchema.nullable(),
   items: z.array(evidenceSchema),
 };
+/**
+ * MAN-01 (06.12.2026): the application's phone (E.164) and «How did you hear about us?» answer, for IMBC to call
+ * the applicant. Optional: an older API build does not send it (NFR-06).
+ */
+export const reviewRegistrationContactSchema = z.strictObject({
+  phone: z.string().nullable(),
+  heardAboutUs: z.string().nullable(),
+});
 const workbenchFields = {
   profileId: uuid,
   organizationName: text(10_000),
+  registration: reviewRegistrationContactSchema.optional(),
   profileStatus: z.enum(PROFILE_STATUSES),
   hasPendingChanges: z.boolean(),
   sections: z.array(z.strictObject(sectionMetadata)).length(SECTION_KINDS.length),

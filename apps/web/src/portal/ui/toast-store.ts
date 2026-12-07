@@ -58,14 +58,25 @@ const KEEP_CLEAR = '.pagination :is(button, select, input, a, [role="combobox"])
 const CLEARANCE = 8;
 
 /**
- * SYS-03 (A-08): на сколько поднять стопку над её местом по CSS, чтобы ни карточка, ни её кнопки не закрывали видимую
- * пагинацию у правого нижнего угла. `lift` — текущий подъём (прямоугольник стопки уже сдвинут на него).
+ * SYS-03 (замечание владельца 06.12.2026): стопка уступает только активной пагинации — нажимаемой и видимой. Выключенная
+ * стрелка («Предыдущая» на первой странице), элемент под модальным окном (`inert`) или скрытый не поднимают стопку.
+ */
+function activeControl(element: Element) {
+  if (element.matches(':disabled, [aria-disabled="true"]') || element.closest('[inert], [aria-hidden="true"], [hidden]')) return false;
+  return typeof element.checkVisibility !== "function" || element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+}
+
+/**
+ * SYS-03 (A-08): на сколько поднять стопку над её местом по CSS (внизу справа), чтобы ни карточка, ни её кнопки не
+ * закрывали видимую активную пагинацию у правого нижнего угла. Без пересечения подъёма нет; с пересечением — ровно до
+ * верхнего края пересечённой кнопки плюс зазор. `lift` — текущий подъём (прямоугольник стопки уже сдвинут на него).
  */
 export function toastLift(stack: HTMLElement, lift: number): number {
   const rect = stack.getBoundingClientRect();
   if (!rect.height) return 0;
   const base = { top: rect.top + lift, bottom: rect.bottom + lift, left: rect.left, right: rect.right };
   const boxes = [...document.querySelectorAll(KEEP_CLEAR)]
+    .filter(activeControl)
     .map((element) => element.getBoundingClientRect())
     .filter((box) => box.width && box.height && box.bottom > 0 && box.top < window.innerHeight && box.right > base.left && box.left < base.right);
   // Подъём над одним элементом может упереть стопку в другой (стрелки над селектором размера): до устойчивого значения.

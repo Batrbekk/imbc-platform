@@ -2,6 +2,7 @@ import {
   checkBin,
   DEFAULT_LOCALE,
   isIdentityLoginAllowed,
+  normalizeRegistrationPhone,
   type RegistrationRequest,
   registrationTermsReadSchema,
 } from "@imbc/contracts";
@@ -10,6 +11,7 @@ import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "r
 import { useLocale, useTranslations } from "use-intl";
 import { z } from "zod";
 
+import { maskPhone, PHONE_MASK_PLACEHOLDER } from "@/features/profile/phone-mask";
 import { useFormat } from "@/i18n/format";
 import { isLocale } from "@/i18n/locale";
 import { api, ApiError, passwordResetUrl } from "@/lib/api";
@@ -21,13 +23,14 @@ import { AuthError, AuthLink, AuthSubmit } from "@/portal/auth/auth-parts";
 import { Consent } from "./register-consents";
 import { RegisterSent } from "./register-sent";
 
-type TextField = "companyName" | "bin" | "email" | "heardAboutUs";
+type TextField = "bin" | "phone" | "email" | "heardAboutUs";
 type FieldName = TextField | "acceptPlatformTerms" | "acceptPersonalData" | "acceptNda";
 type ErrorCode =
-  | "company_name"
   | "bin_format"
   | "bin_check_digit"
   | "bin_exists"
+  | "phone_required"
+  | "phone_format"
   | "email_invalid"
   | "email_characters"
   | "email_rejected"
@@ -52,9 +55,11 @@ const FOCUS_CODES = new Set(["bin_format", "bin_check_digit", "bin_exists", "ema
 const TERMS_STATUS = "registration-terms-status";
 
 /**
- * Заявка производителя (MAN-01): название, БИН с контрольной цифрой (MAN-02), почта, ответ «Как вы узнали
- * о нас», согласие с условиями платформы и политикой персональных данных, принятие текущей версии NDA
- * (FC-02). Пароля в форме нет: письмо для пароля уходит с сервера (AUTH-01).
+ * Заявка производителя (MAN-01, решение владельца 06.12.2026): БИН с контрольной цифрой (MAN-02), телефон, почта,
+ * ответ «Как вы узнали о нас», согласие с условиями платформы и политикой персональных данных, принятие текущей
+ * версии NDA (FC-02). Пароля в форме нет: письмо для пароля уходит с сервера (AUTH-01). Юридического названия в
+ * форме нет: его приносят e-Ondiris и Adata, когда создаётся профиль (MAN-06, MAN-07, MAN-09); во время заявки
+ * Adata не вызывается (IMBC-07). Телефон — по маске телефона профиля, `+7` и 10 цифр, отправляется в E.164.
  */
 export function RegisterForm() {
   const t = useTranslations("register");
@@ -64,8 +69,8 @@ export function RegisterForm() {
   const portal = useTranslations("portal.auth");
   const locale = useLocale();
   const [form, setForm] = useState({
-    companyName: "",
     bin: "",
+    phone: "",
     email: "",
     heardAboutUs: "",
     acceptPlatformTerms: false,
@@ -128,12 +133,14 @@ export function RegisterForm() {
     // Недоступность кнопки доходит до DOM на такт позже: второй Enter не шлёт заявку дважды.
     if (submit.isPending) return;
     const next: Partial<Record<FieldName, ErrorCode>> = {};
-    const companyName = form.companyName.trim();
+    const phone = normalizeRegistrationPhone(form.phone);
     const email = form.email.trim();
     const heardAboutUs = form.heardAboutUs.trim();
     const bin = checkBin(form.bin.trim());
-    if (companyName.length < 2 || companyName.length > 300) next.companyName = "company_name";
     if (!bin.valid) next.bin = bin.reason === "format" ? "bin_format" : "bin_check_digit";
+    // Та же запись, что у телефона профиля (MAN-11): маска `+7 (___) ___-__-__`, ровно 10 цифр после +7.
+    if (!form.phone.trim()) next.phone = "phone_required";
+    else if (!phone) next.phone = "phone_format";
     if (!z.email().max(254).safeParse(email).success) next.email = "email_invalid";
     // Почта — имя пользователя службы входа: её символы проверяются до отправки, как на сервере (AUTH-01).
     else if (!isIdentityLoginAllowed(email)) next.email = "email_characters";
@@ -144,11 +151,11 @@ export function RegisterForm() {
     if (!ndaAccepted) next.acceptNda = ndaOutdated ? "nda_version_changed" : "nda_required";
     setErrors(next);
     if (Object.keys(next).length) setFocusRequest((n) => n + 1);
-    if (Object.keys(next).length || !bin.valid || !ndaAccepted) return;
+    if (Object.keys(next).length || !bin.valid || !phone || !ndaAccepted) return;
     // Ровно поля registrationRequestSchema: принятие NDA — номер отмеченной версии (FC-02).
     submit.mutate({
-      companyName,
       bin: bin.bin,
+      phone,
       email,
       heardAboutUs,
       acceptPlatformTerms: true,
@@ -173,7 +180,8 @@ export function RegisterForm() {
     return undefined;
   };
   const change = (field: TextField) => (event: ChangeEvent<HTMLInputElement>) => {
-    setForm((current) => ({ ...current, [field]: event.target.value }));
+    const value = field === "phone" ? maskPhone(event.target.value) : event.target.value;
+    setForm((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
     if (submit.isError) submit.reset();
   };
@@ -223,7 +231,15 @@ export function RegisterForm() {
 
   const textField = (
     field: TextField,
-    props: { label: string; type?: string; autoComplete?: string; hint?: string; max: number; numeric?: boolean },
+    props: {
+      label: string;
+      type?: string;
+      autoComplete?: string;
+      hint?: string;
+      max: number;
+      inputMode?: "numeric" | "tel";
+      placeholder?: string;
+    },
   ) => (
     <AuthField
       name={field}
@@ -234,7 +250,11 @@ export function RegisterForm() {
       onChange={change(field)}
       hint={props.hint}
       error={fieldError(field) && t(`errors.${fieldError(field)}`)}
-      inputProps={{ maxLength: props.max, inputMode: props.numeric ? "numeric" : undefined }}
+      inputProps={{
+        maxLength: props.max,
+        inputMode: props.inputMode,
+        ...(props.placeholder ? { placeholder: props.placeholder } : {}),
+      }}
     />
   );
 
@@ -243,11 +263,20 @@ export function RegisterForm() {
       <form id="auth-register-form" ref={formRef} onSubmit={onSubmit} noValidate>
         <section className="auth-form-section">
           <h2>{t("sectionCompany")}</h2>
-          {/* Название и БИН — короткая пара: на широком экране в две колонки (auth-layout.css). */}
+          {/* БИН и телефон — короткая пара: на широком экране в две колонки (auth-layout.css). */}
           <div className="auth-form-pair">
-            {textField("companyName", { label: t("companyName"), autoComplete: "organization", max: 300 })}
             {/* Wave 2: подпись «БИН (12 цифр)» прототипа уже называет формат — подсказки «12 цифр» под полем нет. */}
-            {textField("bin", { label: t("bin"), max: 12, numeric: true })}
+            {textField("bin", { label: t("bin"), max: 12, inputMode: "numeric" })}
+            {/* MAN-01 (06.12.2026): маска и запись — как у телефона компании в профиле (phone-mask.ts, MAN-11). */}
+            {textField("phone", {
+              label: t("phone"),
+              type: "tel",
+              autoComplete: "tel",
+              hint: t("phoneHint"),
+              max: 30,
+              inputMode: "tel",
+              placeholder: PHONE_MASK_PLACEHOLDER,
+            })}
           </div>
         </section>
         <section className="auth-form-section">

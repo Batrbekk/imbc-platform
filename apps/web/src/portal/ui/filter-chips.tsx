@@ -33,11 +33,26 @@ export function ResetButton({
   );
 }
 
-/** `F.inlineReset`: слот под кнопку «Сбросить»; без активных фильтров кнопка отключена и скрыта от вспомогательных технологий. */
-export function InlineReset({ scope, active, onReset }: { scope: string; active: boolean; onReset: () => void }) {
+/**
+ * `F.inlineReset`: слот под кнопку «Сбросить»; без активных фильтров кнопка отключена и скрыта от вспомогательных технологий.
+ * `sortChanged` (замечания владельца 06.12.2026): сортировка не по умолчанию тоже показывает общий «Сбросить» — он
+ * возвращает в исходное и условия, и сортировку (`onReset` реестра).
+ */
+export function InlineReset({
+  scope,
+  active,
+  sortChanged = false,
+  onReset,
+}: {
+  scope: string;
+  active: boolean;
+  sortChanged?: boolean;
+  onReset: () => void;
+}) {
+  const shown = active || sortChanged;
   return (
-    <span className="filter-reset-slot" data-reset-visible={String(active)}>
-      <ResetButton scope={scope} onReset={onReset} inactive={!active} />
+    <span className="filter-reset-slot" data-reset-visible={String(shown)}>
+      <ResetButton scope={scope} onReset={onReset} inactive={!shown} />
     </span>
   );
 }

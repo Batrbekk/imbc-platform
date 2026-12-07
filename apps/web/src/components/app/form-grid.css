@@ -17,6 +17,15 @@
 .form-grid--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+/* Четыре коротких поля фильтра в ряд (блок «Классификация IMBC и префиксы кодов» прогноза); уже — по два. */
+.form-grid--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 1180px) {
+  .form-grid--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 /* Правило 5: узкий вертикальный набор полей не растягивается на всю карточку. */
 .form-grid--narrow {
   max-width: 640px;
@@ -30,7 +39,8 @@
 }
 @media (max-width: 768px) {
   .form-grid--2,
-  .form-grid--3 {
+  .form-grid--3,
+  .form-grid--4 {
     grid-template-columns: minmax(0, 1fr);
   }
   .form-grid {

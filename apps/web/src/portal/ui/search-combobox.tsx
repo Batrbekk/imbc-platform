@@ -27,6 +27,7 @@ export function SearchCombobox<T>({
   itemKey,
   itemLabel,
   itemDescription,
+  itemDisabled,
   placeholder,
   empty,
   disabled,
@@ -42,6 +43,8 @@ export function SearchCombobox<T>({
   itemKey: (item: T) => string;
   itemLabel: (item: T) => string;
   itemDescription?: (item: T) => ReactNode;
+  /** Вариант виден, но недоступен для выбора (вторая строка объясняет почему). */
+  itemDisabled?: (item: T) => boolean;
   placeholder: string;
   /** Текст пустой выдачи; по умолчанию общее «Ничего не найдено» (SYS-02). `null` — без текста. */
   empty?: ReactNode;
@@ -78,7 +81,7 @@ export function SearchCombobox<T>({
           {(item: T) => {
             const description = itemDescription?.(item);
             return (
-              <ComboboxItem key={itemKey(item)} value={item} className="portal-combobox-item">
+              <ComboboxItem key={itemKey(item)} value={item} disabled={itemDisabled?.(item)} className="portal-combobox-item">
                 <span className="grid min-w-0 gap-0.5">
                   <span className="whitespace-normal break-words font-medium text-slate-900">{itemLabel(item)}</span>
                   {description ? <span className="text-xs text-slate-500 tabular-nums">{description}</span> : null}

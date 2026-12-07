@@ -1,7 +1,11 @@
 import type { ImbcRecordRead } from "@imbc/contracts";
 import { useTranslations } from "use-intl";
+import { Kv } from "@/features/company-profile/profile-card";
 import { useFormat } from "@/i18n/format";
+import { NoteText } from "./migration-text";
 import { ReferenceLabels } from "./references";
+
+/** Замечания владельца 06.12.2026: поля записи — строки `profileKv`, как в карточке компании. */
 export function RecordSnapshot({
   row,
   profileId,
@@ -16,15 +20,14 @@ export function RecordSnapshot({
   const t = useTranslations("imbcRecords"),
     f = useFormat();
   const pair = (key: string, value: React.ReactNode) => (
-    <div key={key} className="min-w-0">
-      <dt className="text-sm text-muted-foreground">{t(key)}</dt>
-      <dd className="whitespace-pre-wrap wrap-anywhere text-sm">{value}</dd>
-    </div>
+    <Kv key={key} label={t(key)}>
+      <span className="whitespace-pre-wrap wrap-anywhere">{value}</span>
+    </Kv>
   );
   const truth = (value: boolean | null) => t(value === null ? "unknown" : value ? "yes" : "no");
   return (
-    <div className="min-w-0 space-y-4">
-      <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
+    <div className="min-w-0 records-snapshot">
+      <div className="records-kv">
         {pair("source", t(`sources.${row.source}`))}
         {pair("originalAuthor", ("authorName" in row ? row.authorName : row.recordedByName) ?? t("unknownAuthor"))}
         {pair("createdAt", f.dateTime(row.createdAt))}
@@ -32,7 +35,7 @@ export function RecordSnapshot({
         {"id" in row ? (
           <>
             {pair("noteKind", t(`noteKinds.${row.kind}`))}
-            {pair("noteBody", row.body)}
+            {pair("noteBody", <NoteText body={row.body} migrated={row.source === "migration"} />)}
           </>
         ) : "productLineIdentityId" in row ? (
           <>
@@ -91,22 +94,22 @@ export function RecordSnapshot({
             )}
           </>
         )}
-      </dl>
+      </div>
       {!("id" in row) && !("productLineIdentityId" in row) && (
-        <section className="min-w-0 space-y-2">
-          <h3 className="text-sm font-medium">{t("historicalEoiDates")}</h3>
+        <section className="min-w-0 records-eoi" aria-label={t("historicalEoiDates")}>
+          <h3>{t("historicalEoiDates")}</h3>
           {!row.eoiEvents.length ? (
-            <p className="text-sm">{t("noHistoricalDates")}</p>
+            <p className="sme-empty">{t("noHistoricalDates")}</p>
           ) : (
-            <ul className="space-y-3">
+            <ul className="sme-list">
               {row.eoiEvents.map((event) => (
-                <li key={event.id} className="rounded-lg border p-3 text-sm">
-                  <p>{f.date(event.sentOn)}</p>
-                  <p className="text-muted-foreground">
+                <li key={event.id} className="records-eoi-row">
+                  <strong className="tabular-nums">{f.dateNumeric(event.sentOn)}</strong>
+                  <small>
                     {t("originalAuthor")}: {event.recordedByName ?? t("unknownAuthor")} · {t("createdAt")}:{" "}
                     {f.dateTime(event.createdAt)} · {t("updatedAt")}: {f.dateTime(event.updatedAt)} ·{" "}
                     {t("sources." + event.source)}
-                  </p>
+                  </small>
                 </li>
               ))}
             </ul>

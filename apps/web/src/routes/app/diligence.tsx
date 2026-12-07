@@ -1,14 +1,13 @@
 import { isReviewQueueOrigin } from "@/features/reviews/params";
 import { can } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { cn } from "cn";
-import { ArrowLeftIcon } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { z } from "zod";
-import { PageTitle } from "@/components/app/page-title";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { CompanyWorkHeader } from "@/features/company-work/header";
+import { buttonClass } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 import { DiligenceActions } from "@/features/diligence/actions";
 import { readDiligence } from "@/features/diligence/api";
 import { DiligenceChecks } from "@/features/diligence/checks";
@@ -27,6 +26,7 @@ export function DiligencePage() {
 }
 function ScopedDiligencePage() {
   const t = useTranslations("diligence"),
+    records = useTranslations("imbcRecords"),
     me = useMe(),
     { profileId = "" } = useParams(),
     cache = useQueryClient();
@@ -75,16 +75,37 @@ function ScopedDiligencePage() {
       : role === "expert"
         ? "/reviews"
         : "/catalog";
+  const expertActions = query.data && role === "expert" && can(role, "imbc_records.edit") !== null && actorId && (
+    <DiligenceActions
+      data={query.data}
+      actorId={actorId}
+      canRun={can(role, "external_checks.run") !== null}
+      blocked={authorityFailure !== null}
+      authorityLost={authorityLost}
+      editorOpen={setEditing}
+      changed={(data) => {
+        cache.setQueryData(queryKey, data);
+        void cache.invalidateQueries({ queryKey: ["diligence", actorId, profileId, "history"] });
+      }}
+    />
+  );
+  const backLabel = back === `/companies/${profileId}` ? records("backToCompany") : back === "/catalog" ? records("backToCatalog") : records("backToQueue");
+  const showHistory = allowed && valid && !!query.data && authorityFailure === null;
   return (
-    <div className="mx-auto flex min-w-0 max-w-5xl flex-col gap-5">
-      <PageTitle title={t("title")} />
-      <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
-      <div>
-        <Link to={back} className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>
-          <ArrowLeftIcon />
-          {t("back")}
-        </Link>
-      </div>
+    <section className="min-w-0 space-y-5" data-screen="SME-DD-COMPANY">
+      <CompanyWorkHeader
+        profileId={profileId}
+        page="diligence"
+        title={t("title")}
+        back={{ to: back, label: backLabel }}
+        from={back}
+        actions={showHistory ? (
+          <button ref={historyRef} type="button" className={buttonClass()} onClick={() => setHistory(true)}>
+            <Icon name="clock-counter-clockwise" />
+            <span>{t("history")}</span>
+          </button>
+        ) : null}
+      />
       {me.isPending ? (
         <p role="status">{t("loading")}</p>
       ) : !allowed ? (
@@ -104,30 +125,13 @@ function ScopedDiligencePage() {
               <>
                 {query.isError && <DiligenceFailure error={query.error} retry={() => void query.refetch()} />}
                 <DiligenceRecord data={query.data} />
-                <div className="flex flex-wrap gap-3">
-                  <Button ref={historyRef} type="button" variant="outline" onClick={() => setHistory(true)}>
-                    {t("history")}
-                  </Button>
-                </div>
-                <DiligenceChecks checks={query.data.checks} />
               </>
             ) : (
               <DiligenceFailure error={authorityFailure} />
             )}
-            {role === "expert" && can(role, "imbc_records.edit") !== null && actorId && (
-              <DiligenceActions
-                data={query.data}
-                actorId={actorId}
-                canRun={can(role, "external_checks.run") !== null}
-                blocked={authorityFailure !== null}
-                authorityLost={authorityLost}
-                editorOpen={setEditing}
-                changed={(data) => {
-                  cache.setQueryData(queryKey, data);
-                  void cache.invalidateQueries({ queryKey: ["diligence", actorId, profileId, "history"] });
-                }}
-              />
-            )}
+            {/* The SME editor stays mounted in one place when access is lost, so a draft is not dropped. */}
+            {expertActions}
+            {authorityFailure === null && <DiligenceChecks checks={query.data.checks} />}
             {history && authorityFailure === null && actorId && (
               <DiligenceHistory
                 profileId={profileId}
@@ -140,6 +144,6 @@ function ScopedDiligencePage() {
           </>
         )
       )}
-    </div>
+    </section>
   );
 }
