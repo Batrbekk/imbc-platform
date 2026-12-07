@@ -14,6 +14,7 @@ import {
   type AdminCompanySync,
   type AdminIntegrations,
 } from '@imbc/contracts';
+import { createHash, createHmac } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
 import type pg from 'pg';
@@ -29,19 +30,19 @@ import { DB, PG_POOL, type Database } from '../../database/database.module.js';
 import { QUEUE } from '../../infra/infra.module.js';
 import { QUEUES, type AdataPrefillJob } from '../../jobs/queues.js';
 import { lastAdataObservation } from './attempt-status.js';
-import { allowancePeriodStart } from './allowance.js';
-import { ADATA_DISPATCH_LOCK, checksumValid, quarterStart } from './adata-dispatcher.js';
+import { lockAdataBudget, adataQueueUsage, lockAdataAdmission, allowancePeriodStart } from './allowance.js';
+import { checksumValid, quarterStart } from './adata-dispatcher.js';
 import type { AuthUser } from '../auth/auth.types.js';
 
 export const ADMIN_SYNC_ROUTE = '/api/v1/admin/portal/manufacturers/:profileId/sync';
 export const ADMIN_SYNC_AUDIT_ACTION = 'external_sync.requested';
 export const ADMIN_BULK_SYNC_ROUTE = '/api/v1/admin/portal/integrations/adata/sync';
-/** One audit event per bulk run: the object is the Idempotency-Key, the diff holds numbers only (never a BIN). */
+/** One numbers-only audit event per accepted bulk run; private replay and queue priority are stored separately. */
 export const ADMIN_BULK_SYNC_AUDIT_ACTION = 'external_sync.bulk_requested';
 export const ADMIN_BULK_SYNC_AUDIT_OBJECT = 'adata_bulk_sync';
 
 const countChanged = (preview: AdminAdataBulkSyncPreview) =>
-  new ProblemException(409, 'adata_bulk_count_changed', 'Число компаний для проверки изменилось. Проверьте новое число.',
+  new ProblemException(409, 'adata_bulk_count_changed', 'Состав компаний, квота или срок подтверждения изменились. Проверьте новый предпросмотр.',
     undefined, { preview });
 const keyReused = () =>
   new ProblemException(409, 'idempotency_conflict', 'Этот ключ запроса уже использован для другого запуска.');
@@ -57,7 +58,7 @@ const anyId = (column: SQL, ids: string[]) => sql`${column} = any(string_to_arra
  * worker has not applied yet, no test-data latest attempt. Oldest last request first: a partial run (quota) reaches the
  * companies that waited longest.
  */
-function bulkScope(only?: string[]): SQL {
+function bulkScope(): SQL {
   return sql`
     select p.id as "profileId",p.organization_id as "organizationId",o.bin
     from manufacturer_profile p
@@ -76,7 +77,6 @@ function bulkScope(only?: string[]): SQL {
           and s.profile_id=ob.profile_id and s.organization_id=ob.organization_id
         where ob.profile_id=p.id and ob.organization_id=p.organization_id and ob.state='pending'
           and ob.applied_snapshot_id is distinct from ob.requested_snapshot_id and s.normalized_state='received')
-      ${only ? sql`and ${anyId(sql`p.id`, only)}` : sql``}
     order by l.requested_at nulls first,p.id`;
 }
 
@@ -182,6 +182,7 @@ export class AdminCompanySyncService {
       { route: ADMIN_SYNC_ROUTE, ip, action: 'external_sync.run', dataClass: 'e_administration' },
       async (tx, queueDb) => {
         AdminCompanySyncService.administrator(actor);
+        await lockAdataAdmission(tx);
         // Lock order of every Adata writer: profile, organization, external check, attempt (adata.scheduler.ts).
         const target = (
           await tx.execute<{ organizationId: string }>(sql`
@@ -246,13 +247,9 @@ export class AdminCompanySyncService {
 
         // The worker still reserves the allowance atomically; reject here when the period is already taken.
         const period = allowancePeriodStart(now);
-        const occupied = (
-          await tx.execute<{ occupied: number }>(sql`
-          select (coalesce((select used from adata_allowance where period_start=${period}::date),0)
-            + (select count(*) from external_check_attempt a join external_check c on c.id=a.external_check_id
-               where c.connector='adata' and a.state='queued' and a.request_sent_at is null))::int occupied`)
-        ).rows[0]!.occupied;
-        if (this.env.ADATA_MONTHLY_LIMIT <= 0 || occupied >= this.env.ADATA_MONTHLY_LIMIT) throw quotaExhausted();
+        await lockAdataBudget(tx);
+        const usage = await adataQueueUsage(tx, period);
+        if (usage.used + usage.queued >= this.env.ADATA_MONTHLY_LIMIT) throw quotaExhausted();
 
         const attemptId = (
           await tx.execute<{ id: string }>(sql`insert into external_check_attempt(external_check_id,trigger,state,bin)
@@ -285,35 +282,38 @@ export class AdminCompanySyncService {
     );
   }
 
-  /** The bulk numbers inside `tx`: candidates after the shared TS BIN check, and the free room of the Adata queue. */
-  private async bulkState(tx: Database, now: Date, only?: string[]) {
-    const candidates = (await tx.execute<BulkCandidate>(bulkScope(only))).rows.filter((c) => isValidBin(c.bin));
+  private async bulkActor(tx: Database, actor: AuthUser, writing = false) {
+    AdminCompanySyncService.administrator(actor);
+    const ok = (await tx.execute(sql`select 1 from user_accounts u join organizations o on o.id=u.organization_id
+      where u.id=${actor.id} and u.state='active' and u.role='administrator'
+      and o.id=${actor.organizationId} and o.type='imbc' ${writing ? sql`for share of o`:sql``}`)).rows.length;
+    if (!ok || (await policyForTransaction(tx)).can('administrator','external_sync.run','e_administration') === null)
+      throw new ActorDenied();
+  }
+
+  private async bulkState(tx: Database, actor: AuthUser, now: Date, issued = now.getTime()) {
+    const candidates = (await tx.execute<BulkCandidate>(bulkScope())).rows.filter((c) => isValidBin(c.bin));
     const period = allowancePeriodStart(now), limit = Math.max(0, this.env.ADATA_MONTHLY_LIMIT);
-    // The room of the one-company run and the dispatcher: the period counter plus requests queued but not yet sent.
-    const usage = (
-      await tx.execute<{ used: number; queued: number }>(sql`
-      select coalesce((select used from adata_allowance where period_start=${period}::date),0)::int used,
-        (select count(*) from external_check_attempt a join external_check c on c.id=a.external_check_id
-         where c.connector='adata' and a.state='queued' and a.request_sent_at is null)::int queued`)
-    ).rows[0]!;
-    const remaining = Math.max(0, limit - usage.used - usage.queued);
+    const { used, queued } = await adataQueueUsage(tx, period);
+    const remaining = Math.max(0, limit - used - queued);
+    const willQueue = Math.min(candidates.length, remaining);
+    // A count cannot bind consent to a specific ordered set. Never expose BINs or use them as an unsalted public digest.
+    const digest = createHmac('sha256', this.env.SESSION_SECRET).update(JSON.stringify([
+      'adata/bulk/v1', actor.id, actor.organizationId, issued, period, limit, used, remaining,
+      candidates.map(c=>[c.profileId,c.organizationId,c.bin]),
+    ])).digest('hex');
     const preview: AdminAdataBulkSyncPreview = {
-      eligible: candidates.length,
-      willQueue: Math.min(candidates.length, remaining),
-      remaining,
-      limit,
-      used: usage.used,
+      eligible: candidates.length, willQueue, remaining, limit, used, confirmation: issued+'.'+digest,
     };
     return { candidates, preview };
   }
 
-  /** Предпросмотр кнопки «Запустить синхронизацию» Adata: сколько компаний пойдёт в проверку (IMBC-07, GEN-08). */
+  /** A single consistent, read-only snapshot. No ticket registration, connector or queue write. */
   async bulkPreview(actor: AuthUser, now = new Date()): Promise<AdminAdataBulkSyncPreview> {
-    AdminCompanySyncService.administrator(actor);
     return this.db.transaction(async (tx) => {
-      if (!(await policyForTransaction(tx)).can(actor.role, 'external_sync.run', 'e_administration')) throw new ActorDenied();
-      return parseResponse(adminAdataBulkSyncPreviewSchema, (await this.bulkState(tx, now)).preview, 'синхронизация Adata');
-    });
+      await this.bulkActor(tx, actor);
+      return parseResponse(adminAdataBulkSyncPreviewSchema, (await this.bulkState(tx, actor, now)).preview, 'синхронизация Adata');
+    }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
   }
 
   /**
@@ -330,7 +330,7 @@ export class AdminCompanySyncService {
     ip: string | null,
     now = new Date(),
   ): Promise<AdminAdataBulkSyncResult> {
-    const { expectedCount } = parseOrThrow(adminAdataBulkSyncInputSchema, input);
+    const { expectedCount, confirmation } = parseOrThrow(adminAdataBulkSyncInputSchema, input);
     const key = parseOrThrow(z.uuid(), idempotencyKey);
     return actorTransaction(
       this.pool,
@@ -338,24 +338,26 @@ export class AdminCompanySyncService {
       actor,
       { route: ADMIN_BULK_SYNC_ROUTE, ip, action: 'external_sync.run', dataClass: 'e_administration' },
       async (tx, queueDb) => {
-        AdminCompanySyncService.administrator(actor);
+        await this.bulkActor(tx, actor, true);
+        const hash = createHash('sha256').update(confirmation).digest('hex');
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('adata-bulk-key:' || ${key}::text,0))`);
-        type Recorded = Partial<Record<'queued' | 'remaining' | 'limit' | 'used', number>>;
-        const prior = (
-          await tx.execute<{ userId: string | null; diff: Recorded | null }>(sql`
-          select user_id as "userId",diff from audit_entries
-          where object_type=${ADMIN_BULK_SYNC_AUDIT_OBJECT} and object_id=${key} and action=${ADMIN_BULK_SYNC_AUDIT_ACTION}
-            and outcome='ok' order by at limit 1`)
-        ).rows[0];
+        const prior = (await tx.execute<{actor: string; org: string; hash: string; queued:number;
+          remaining:number; limit:number; used:number}>(sql`
+          select actor_id actor, organization_id org, confirmation_hash hash, queued, remaining, quota_limit "limit", used
+          from adata_bulk_receipt where request_key=${key}`)).rows[0];
         if (prior) {
-          if (prior.userId !== actor.id || prior.diff?.queued !== expectedCount) throw keyReused();
-          const { queued, remaining, limit, used } = prior.diff;
+          if (prior.actor!==actor.id || prior.org!==actor.organizationId || prior.queued!==expectedCount || prior.hash!==hash)
+            throw keyReused();
+          const { queued, remaining, limit, used } = prior;
           return parseResponse(adminAdataBulkSyncResultSchema, { queued, remaining, limit, used, replayed: true }, 'синхронизация Adata');
         }
-        // The dispatcher tick tries the same lock: while the bulk run counts, nothing else takes room in the queue.
-        await tx.execute(sql`select pg_advisory_xact_lock(${sql.raw(String(ADATA_DISPATCH_LOCK))},0)`);
-        const first = await this.bulkState(tx, now);
-        if (first.preview.willQueue !== expectedCount) throw countChanged(first.preview);
+        await lockAdataAdmission(tx);
+        const issued = Number(confirmation.split('.')[0]);
+        const current = () => this.bulkState(tx, actor, now, issued);
+        const changed = async () => countChanged((await this.bulkState(tx,actor,now)).preview);
+        const first = await current();
+        if (issued > now.getTime() || now.getTime()-issued >= 10*60*1000 ||
+            first.preview.willQueue !== expectedCount || first.preview.confirmation !== confirmation) throw await changed();
         const chosen = first.candidates.slice(0, expectedCount).map((c) => c.profileId);
 
         // Lock order of every Adata writer: profile, organization, external check, attempt (adata.scheduler.ts).
@@ -372,9 +374,9 @@ export class AdminCompanySyncService {
           where c.connector='adata' and ${anyId(sql`c.profile_id`, chosen)} order by a.id for update of a`);
 
         // Fresh statements after the locks see work committed meanwhile (a one-company run, an SME journal run).
-        const locked = await this.bulkState(tx, now, chosen);
-        if (locked.candidates.length !== expectedCount || locked.preview.remaining < expectedCount)
-          throw countChanged((await this.bulkState(tx, now)).preview);
+        await lockAdataBudget(tx);
+        const locked = await current();
+        if (locked.preview.confirmation !== confirmation) throw await changed();
 
         const attempts = (
           await tx.execute<{ id: string; checkId: string }>(sql`
@@ -401,6 +403,17 @@ export class AdminCompanySyncService {
           limit: locked.preview.limit,
           used: locked.preview.used,
         };
+        await tx.execute(sql`insert into adata_bulk_receipt(request_key,actor_id,organization_id,confirmation_hash,
+          queued,remaining,quota_limit,used) values(${key},${actor.id},${actor.organizationId},${hash},
+          ${result.queued},${result.remaining},${result.limit},${result.used})`);
+        // Protect this batch AND unpaid work already waiting. Workers ignore terminal, recycled and old-period claims.
+        await tx.execute(sql`insert into adata_bulk_priority(request_key,period_start,attempt_id,journal_id,requested_at)
+          select ${key}::uuid,${allowancePeriodStart(now)}::date,a.id,null::uuid,a.requested_at
+            from external_check_attempt a join external_check c on c.id=a.external_check_id
+            where c.connector='adata' and a.state='queued' and a.request_sent_at is null
+          union all select ${key}::uuid,${allowancePeriodStart(now)}::date,null::uuid,j.id,null::timestamptz
+            from sme_diligence_run j where j.profile_id is null and j.attempt_id is null and j.state='queued' and j.sent_at is null
+          on conflict do nothing`);
         await this.audit.record(
           {
             userId: actor.id,

@@ -225,7 +225,7 @@ export class SmeJournalWorker {
         return null;
       }
       if (r.state === 'queued') {
-        if (!(await reserveAllowance(tx, allowancePeriodStart(new Date()), this.env.ADATA_MONTHLY_LIMIT))) {
+        if (!(await reserveAllowance(tx, allowancePeriodStart(new Date()), this.env.ADATA_MONTHLY_LIMIT,{journalId:r.id}))) {
           await this.fail(tx, id, 'quota_exhausted');
           return null;
         }

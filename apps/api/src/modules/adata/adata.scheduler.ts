@@ -5,6 +5,7 @@ import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { AuditService } from '../../common/audit.service.js';
+import { lockAdataBudget } from './allowance.js';
 import { PG_POOL, type Database } from '../../database/database.module.js';
 import { boundLockWaits, sqlState } from '../../database/lock-waits.js';
 import {
@@ -149,6 +150,7 @@ export class AdataScheduler {
     }
     if (await hasActiveOrVerifiedAdataRun(tx, target)) return 'skipped';
 
+    await lockAdataBudget(tx);
     if (!existing) {
       const checkId = check?.id ?? (await tx.insert(externalCheck)
         .values({ profileId: target.profileId, organizationId: target.organizationId, connector: 'adata' })

@@ -74,6 +74,9 @@ export function AdminIntegrations() {
                     })}
                   </p>
                 )}
+                {r.provider === "adata" && !small && preview.isError && !preview.data && (
+                  <div className="admin-secondary"><ErrorState onRetry={() => void preview.refetch()} /></div>
+                )}
                 {r.provider === "adata" && !small && blocked && (
                   <p className="admin-secondary" id={hintId} data-adata-bulk-hint={blocked}>
                     {t(`bulk.hint.${blocked}`)}
