@@ -196,7 +196,7 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
         ) : company.siteSurveyed ? (
           t("kv.surveyDone")
         ) : (
-          <span className="profile-unconfirmed">{t("kv.surveyUnconfirmed")}</span>
+          <span className="profile-unconfirmed">{t(company.siteSurveyRecorded === false ? "surveyNever" : "surveyUnconfirmed")}</span>
         )}
       </Kv>
       {assessment}
