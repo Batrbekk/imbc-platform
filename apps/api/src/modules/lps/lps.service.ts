@@ -217,10 +217,12 @@ export class LpsService {
       });
     });
   }
-  readEntry(context: Context, rawId: unknown, locale = 'kk') {
+  readEntry(context: Context, rawId: unknown, locale = 'kk', includeAttachment = false) {
     const id = lpsUuidSchema.parse(rawId);
     return this.run(context, 'lps.read', LPS_AUDIT_ROUTES.entry, async (tx, policy) => {
       const row = projectLpsStaffEntry(await this.entry(tx,id,locale),canReadInternalProfileLink(policy,context.actor.role));
+      // Older clients use a strict entry schema. Do not query or expose the private pin without explicit opt-in.
+      if (!includeAttachment) return row;
       // Historical installations and immutable import replays can predate the private attachment relation.
       const installed=(await tx.execute<{ok:boolean}>(sql`select to_regclass('public.lps_project_attachment') is not null ok`)).rows[0]?.ok;
       return installed ? {...row,attachment:await readLpsAttachment(tx,id,context.actor.organizationId)} : row;
