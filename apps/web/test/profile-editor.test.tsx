@@ -10,6 +10,7 @@ import { problem, stubApi, type ApiReply } from "./support/api";
 import {
   contact,
   contactsSection,
+  draftSectionMeta,
   mainSection,
   MANUFACTURER,
   overview,
@@ -424,14 +425,53 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     const phone = await screen.findByRole("textbox", { name: t.companyPhone });
     await user.type(phone, "+442079460958");
-    await siteAction(user, 0, t.remove);
-    await user.click(siteDialog().getByRole("button", { name: t.remove }));
+    await siteAction(user, 0, en.manufacturerProfileWorkspace.rowDelete);
+    expect(screen.getByRole("alertdialog", { name: en.manufacturerProfileWorkspace.deleteTitle })).toBeTruthy();
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: en.manufacturerProfileWorkspace.rowDelete }));
     await user.click(screen.getByRole("button", { name: t.save }));
     expect(await screen.findByText(t.errors.site_in_use)).toBeTruthy();
     expect(valueOf(phone)).toBe("+442079460958");
     expect(screen.queryByRole("table", { name: en.profileView.sites })).toBeNull();
     expect((api.writes[0].data as MainInformationRead["editable"]).sites).toEqual([]);
     expect(disabled(screen.getByRole("button", { name: t.save }))).toBe(false);
+  });
+
+  // PP:1087, PP:807 (live parity 07.12.2026, item 3): a site row offers «Edit» and «Delete» only; a site named by a
+  // product line opens «Site is linked to a product» with one «Close» and writes nothing (MAN-11).
+  it("site menu has no View, and a site used by a product cannot be deleted", async () => {
+    const initial = mainSection();
+    initial.data.editable.sites = [
+      { identityId: SITE_ID, address: "Used site", city: null, regionId: REGION_ID },
+      { identityId: SECOND_SITE_ID, address: "Free site", city: null, regionId: REGION_ID },
+    ];
+    const api = sectionApi("main_information", initial);
+    // Only the product links matter here: the main form reads which saved sites the products section names.
+    const products = { ...draftSectionMeta("products"), data: { editable: { products: [{ kind: "manual", productionSiteIdentityId: SITE_ID }] } } };
+    const handlers = api.requests.getMockImplementation()!;
+    api.requests.mockImplementation(async (input, init) =>
+      String(input).endsWith("/api/v1/profiles/own/sections/products") ? Response.json(products) : handlers(input, init),
+    );
+    const { user } = renderRoute("/profile/main-information", { locale: "en" });
+    await screen.findByRole("textbox", { name: t.companyPhone });
+    const w = en.manufacturerProfileWorkspace;
+    const table = await screen.findByRole("table", { name: en.profileView.sites });
+    await user.click(within(table).getAllByRole("button")[0]!);
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual([w.rowEdit, w.rowDelete]);
+    await waitFor(() =>
+      expect(api.requests.mock.calls.some(([url]) => String(url).endsWith("/sections/products"))).toBe(true),
+    );
+    await user.click(screen.getByRole("menuitem", { name: w.rowDelete }));
+    const blocked = within(await screen.findByRole("alertdialog", { name: t.siteInUse }));
+    expect(blocked.getByText(t.siteInUseDetail)).toBeTruthy();
+    expect(blocked.getAllByRole("button").map((button) => button.textContent)).toEqual(
+      expect.not.arrayContaining([w.rowDelete]),
+    );
+    await user.click(blocked.getByRole("button", { name: en.portal.ui.close }));
+    expect(within(table).getByText("Used site")).toBeTruthy();
+    await siteAction(user, 1, w.rowDelete);
+    await user.click(within(screen.getByRole("alertdialog", { name: w.deleteTitle })).getByRole("button", { name: w.rowDelete }));
+    expect(within(table).queryByText("Free site")).toBeNull();
+    expect(api.writes).toHaveLength(0);
   });
 
   it("links the missing sites group and phone to existing editable elements", async () => {
@@ -470,20 +510,32 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
   const apply=async(user:User)=>user.click(within(screen.getByRole("dialog")).getByRole("button",{name:w.rowApply}));
   const save=async(user:User)=>user.click(screen.getByRole("button",{name:t.save}));
   const input=(name:string)=>screen.getByRole("textbox",{name});
-  it("adds incomplete contacts, reorders entered rows, cancels a deletion and confirms the selected row", async()=>{
+  // PP:1084, PP:807 (live parity 07.12.2026, item 2): the row menu is «View», «Edit», «Delete» (no reordering); delete
+  // asks «Delete this entry?» with «Cancel» and «Delete».
+  it("adds a complete contact, offers View/Edit/Delete only, cancels a deletion and confirms the selected row", async()=>{
     const api=sectionApi("contacts",contactsSection({contacts:[contact(1,{fullName:"Existing"})]}));
     const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user);
+    expect(screen.getByRole("dialog",{name:t.editContact})).toBeTruthy();
     // B-30: «Должность» — поле с подсказками (combobox), своё значение по-прежнему принимается.
     const position=()=>screen.getByRole("combobox",{name:t.position});
     await user.clear(position());await user.type(position(),"Инженер");await apply(user);
-    await user.click(screen.getByRole("button",{name:t.addContact}));await user.type(input(t.fullName),"Second");await user.type(input(t.email),"second@demo.local");await apply(user);
-    await action(user,0,t.moveDown);
-    const table=screen.getByRole("table");expect(within(table).getAllByRole("row").slice(1).map((row)=>row.firstElementChild?.textContent)).toEqual(["Second","Existing"]);
-    await action(user,0,t.remove);await user.click(within(screen.getByRole("dialog")).getByRole("button",{name:en.portal.ui.cancel}));
-    expect(within(table).getByText("Second")).toBeTruthy(); await action(user,0,t.remove);
-    await user.click(within(screen.getByRole("dialog")).getByRole("button",{name:t.remove}));
+    await user.click(screen.getByRole("button",{name:t.addContact}));await user.type(input(t.fullName),"Second");
+    await user.click(screen.getByRole("radio",{name:"Technical"}));await user.type(position(),"Buyer");
+    await user.type(input(t.email),"second@demo.local");await user.type(input(t.phone),"87001112233");await apply(user);
+    const group=await screen.findByRole("group",{name:"Contact 2"});await user.click(within(group).getByRole("button"));
+    expect((await screen.findAllByRole("menuitem")).map((item)=>item.textContent)).toEqual([w.rowView,w.rowEdit,w.rowDelete]);
+    await user.keyboard("{Escape}");
+    const table=screen.getByRole("table");expect(within(table).getAllByRole("row").slice(1).map((row)=>row.firstElementChild?.textContent)).toEqual(["Existing","Second"]);
+    await action(user,0,w.rowDelete);
+    const confirm=within(screen.getByRole("alertdialog",{name:w.deleteTitle}));
+    expect(confirm.getByText(w.deleteDetail.replace("{name}","Existing"))).toBeTruthy();
+    await user.click(confirm.getByRole("button",{name:en.portal.ui.cancel}));
+    expect(within(table).getByText("Existing")).toBeTruthy(); await action(user,0,w.rowDelete);
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button",{name:w.rowDelete}));
     expect(api.writes).toHaveLength(0);await save(user);await screen.findByText(t.saved);
-    expect((api.writes[0].data as ContactsRead).contacts).toEqual([contact(1,{fullName:"Existing",position:"Инженер"})]);
+    expect((api.writes[0].data as ContactsRead).contacts).toEqual([
+      {fullName:"Second",position:"Buyer",email:"second@demo.local",phone:"+77001112233",roleId:ROLE_ID,isFocalPoint:false},
+    ]);
   });
   it.each([
     ["email", " PERSON1@DEMO.LOCAL ", "duplicate_email"],
@@ -500,7 +552,8 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
   // mark reads «Primary contact for communication»; a Cyrillic email is still refused next to the field.
   it("masks 87001234567 and a pasted 77001234567, saves E.164 and keeps the Cyrillic email refusal",async()=>{
     const api=sectionApi("contacts",contactsSection());const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user,1);
-    expect(within(screen.getByRole("dialog")).getByRole("checkbox",{name:t.focalPoint})).toBeTruthy();
+    const focalBox=within(screen.getByRole("dialog")).getByRole("checkbox",{name:t.focalPoint});
+    expect(document.getElementById(focalBox.getAttribute("aria-describedby")!)?.textContent).toBe(t.focalPointHint);
     expect(t.focalPoint).toBe("Primary contact for communication");
     expect(ru.profileEditor.focalPoint).toBe("Основной контакт для связи");
     const phone=input(t.phone);expect(phone.getAttribute("placeholder")).toBe("+7 (___) ___-__-__");
@@ -517,20 +570,22 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     const api=sectionApi("contacts",contactsSection());const {user}=renderRoute("/profile/contacts",{locale:"en"});await edit(user,1);
     const focal=()=>screen.getByRole("checkbox",{name:t.focalPoint});await user.click(focal());
     const msg=await screen.findByText(t.errors.multiple_focal_points);expect(focal().getAttribute("aria-describedby")).toContain(msg.id);
-    expect(focal().getAttribute("aria-checked")).toBe("false");await user.keyboard("{Escape}");
-    await edit(user,0);expect(focal().getAttribute("aria-checked")).toBe("true");await user.click(focal());await apply(user);
+    expect((focal() as HTMLInputElement).checked).toBe(false);await user.keyboard("{Escape}");
+    await edit(user,0);expect((focal() as HTMLInputElement).checked).toBe(true);await user.click(focal());await apply(user);
     await edit(user,1);await user.click(focal());await apply(user);await save(user);await screen.findByText(t.saved);
     expect((api.writes[0].data as ContactsRead).contacts.map(row=>row.isFocalPoint)).toEqual([false,true,false]);
   });
-  it("supports more than fifty contacts and another partial row",async()=>{
+  it("supports more than fifty contacts and another row",async()=>{
     const api=sectionApi("contacts",contactsSection({contacts:Array.from({length:51},(_,i)=>contact(i+1))}));const {user}=renderRoute("/profile/contacts",{locale:"en"});
     await screen.findByRole("table");expect(contactGroups()).toHaveLength(51);await user.click(screen.getByRole("button",{name:t.addContact}));await user.type(input(t.fullName),"New contact");
-    await user.type(input(t.email),"new@demo.local");
+    await user.click(screen.getByRole("radio",{name:"Technical"}));await user.type(screen.getByRole("combobox",{name:t.position}),"Buyer");
+    await user.type(input(t.email),"new@demo.local");await user.type(input(t.phone),"87009998877");
     await apply(user);await save(user);await screen.findByText(t.saved);
-    expect((api.writes[0].data as ContactsRead).contacts[51]).toEqual({fullName:"New contact",position:null,email:"new@demo.local",phone:null,roleId:null,isFocalPoint:false});
+    expect((api.writes[0].data as ContactsRead).contacts[51]).toEqual({fullName:"New contact",position:"Buyer",email:"new@demo.local",phone:"+77009998877",roleId:ROLE_ID,isFocalPoint:false});
   });
-  // A-17, SYS-06: an empty «Add contact» is not added; the full name and one way to reach the contact are required,
-  // each cause is under its field, the first invalid field is focused and the window stays open with the typed values.
+  // A-17, SYS-06, PP:155 (live parity 07.12.2026, item 1): «Add contact» asks for the full name, role, job title, email and
+  // phone in the prototype's order; each cause is under its field, the first invalid field is focused and the window stays
+  // open with the typed values. The role is one of the dictionary values — no «Select a value» option.
   it("A-17: refuses an empty contact with errors under the fields and keeps the dialog and typed values",async()=>{
     for(const locale of ["en","ru","kk"] as const){
       const m={en,ru,kk}[locale].profileEditor;
@@ -542,9 +597,17 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
       await user.click(dialog.getByRole("button",{name:{en,ru,kk}[locale].manufacturerProfileWorkspace.rowApply}));
       expect(screen.getByRole("dialog")).toBeTruthy();
       expect(name.getAttribute("aria-invalid")).toBe("true");
-      expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe(m.errors.contact_name_required);
-      const mail=dialog.getByRole("textbox",{name:m.email});
-      expect(document.getElementById(mail.getAttribute("aria-describedby")!)?.textContent).toBe(m.errors.contact_method_required);
+      expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe(m.errors.field_required);
+      expect(name.getAttribute("placeholder")).toBe(m.fullNameExample);
+      const mail=dialog.getByRole("textbox",{name:m.email}),phone=dialog.getByRole("textbox",{name:m.phone});
+      for(const field of [mail,phone,dialog.getByRole("radiogroup",{name:m.role}),dialog.getByRole("combobox",{name:m.position})]){
+        expect(field.getAttribute("aria-invalid")).toBe("true");
+        expect(document.getElementById(field.getAttribute("aria-describedby")!)?.textContent).toBe(m.errors.field_required);
+      }
+      expect(dialog.getAllByRole("radio").map((radio)=>radio.closest("label")?.textContent)).toEqual(["Technical"]);
+      // PP:155: ФИО, Роль, Должность, Email, Телефон, Основной контакт — в этом порядке, одной колонкой.
+      expect([...screen.getByRole("dialog").querySelectorAll("form > .form-field > label, form > fieldset > legend, form label.mfr-primary-contact strong")]
+        .map((node)=>node.textContent)).toEqual([m.fullName+" *",m.role+" *",m.position+" *",m.email+" *",m.phone+" *",m.focalPoint]);
       await waitFor(()=>expect(document.activeElement).toBe(name));
       await user.type(dialog.getByRole("combobox",{name:m.position}),"Zeta QA");
       await user.click(dialog.getByRole("button",{name:{en,ru,kk}[locale].manufacturerProfileWorkspace.rowApply}));

@@ -108,6 +108,7 @@ export function SuggestInput({
   invalid,
   describedBy,
   maxLength,
+  required,
 }: {
   id: string;
   value: string;
@@ -116,6 +117,8 @@ export function SuggestInput({
   invalid?: boolean;
   describedBy?: string;
   maxLength?: number;
+  /** SYS-06: обязательное поле — `aria-required`. */
+  required?: boolean;
 }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
@@ -139,6 +142,7 @@ export function SuggestInput({
         maxLength={maxLength}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
+        aria-required={required || undefined}
       />
       <ComboboxContent className="portal-combobox-content">
         <ComboboxList>

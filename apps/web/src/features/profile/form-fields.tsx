@@ -83,6 +83,7 @@ export function ProfileTextField({
   className,
   suggestions,
   required = false,
+  placeholder,
 }: {
   path: string;
   label: string;
@@ -90,6 +91,8 @@ export function ProfileTextField({
   onChange: (value: string) => void;
   disabled: boolean;
   errors: SectionFieldErrors;
+  /** Пример значения (`placeholder` прототипа, например «Например: Касымов Ерлан Серикович»). */
+  placeholder?: string;
   type?: "text" | "email" | "tel" | "url" | "date";
   hint?: string;
   /** B-30: подсказки при вводе (должность); своё значение тоже принимается. */
@@ -126,6 +129,7 @@ export function ProfileTextField({
           suggestions={suggestions}
           invalid={Boolean(error)}
           describedBy={error ? `${id}-error` : undefined}
+          required={required}
         />
       ) : (
         <input
@@ -134,7 +138,7 @@ export function ProfileTextField({
           type={type === "url" ? "text" : type}
           inputMode={type === "url" ? "url" : undefined}
           value={type === "tel" ? maskPhone(value ?? "") : (value ?? "")}
-          placeholder={type === "tel" ? PHONE_MASK_PLACEHOLDER : undefined}
+          placeholder={type === "tel" ? PHONE_MASK_PLACEHOLDER : placeholder}
           autoComplete={type === "tel" ? "tel" : undefined}
           onChange={(event) => onChange(type === "tel" ? maskPhone(event.target.value) : event.target.value)}
           {...fieldInvalidProps(id, error, required)}
@@ -349,5 +353,64 @@ export function ProfileCheck({
         {hint ? <small className="block text-xs text-slate-500">{hint}</small> : null}
       </span>
     </label>
+  );
+}
+
+/**
+ * Выбор из 2–4 значений (PP:290 `radioFields`): `fieldset.form-field` с подписью-легендой и рядом `label.subscription-radio`
+ * с нативными переключателями. У обязательного поля нет варианта «не выбрано».
+ */
+export function ProfileRadioGroup({
+  path,
+  label,
+  value,
+  choices,
+  onChange,
+  errors,
+  required = false,
+  disabled = false,
+}: {
+  path: string;
+  label: string;
+  value: string | null;
+  choices: readonly Option[];
+  onChange: (value: string) => void;
+  errors: SectionFieldErrors;
+  required?: boolean;
+  disabled?: boolean;
+}) {
+  const fieldId = useProfileFieldId();
+  const id = fieldId(path);
+  const error = useFieldMessage(errors[path]);
+  return (
+    <fieldset className="form-field space-y-2" data-invalid={error ? "" : undefined}>
+      <legend id={id + "-label"} className="block text-[13px] font-medium text-slate-800">
+        {label}
+        {required ? <RequiredMark /> : null}
+      </legend>
+      <div
+        id={id}
+        className="radio-group"
+        role="radiogroup"
+        aria-labelledby={id + "-label"}
+        {...fieldInvalidProps(id, error, required)}
+      >
+        {choices.map((choice) => (
+          <label key={choice.value} className="subscription-radio">
+            <input
+              type="radio"
+              name={id}
+              value={choice.value}
+              checked={value === choice.value}
+              disabled={disabled || choice.disabled}
+              onChange={() => onChange(choice.value)}
+            />
+            {choice.label}
+          </label>
+        ))}
+      </div>
+      <ProfileFieldRemark path={path} />
+      <FieldErrorText id={id}>{error}</FieldErrorText>
+    </fieldset>
   );
 }
