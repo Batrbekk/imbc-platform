@@ -4,6 +4,7 @@ import {
   lpsContactPhoneSchema,
   lpsContactWriteSchema,
   lpsEntryWriteSchema,
+  lpsEntrySubmissionSchema,
   lpsInvestmentSchema,
   lpsObserverProjectOverviewSchema,
   lpsObserverProjectSchema,
@@ -59,6 +60,13 @@ describe('LPS nullable business facts', () => {
         phones: [],
       }).success,
     ).toBe(false);
+  });
+  it('accepts exactly one company source and rejects attempts to link an outside company to a catalogue profile', () => {
+    const base = { scopeDescription: 'Maintenance', statusId: id };
+    expect(lpsEntrySubmissionSchema.parse({ ...base, outsideCompanyName: ' External Works ' })).toMatchObject({ outsideCompanyName: 'External Works' });
+    for (const fields of [{}, { outsideCompanyName: ' ' }, { outsideCompanyName: 'Outside', companyId: id },
+      { outsideCompanyName: 'Outside', manufacturerProfileId: id }])
+      expect(lpsEntrySubmissionSchema.safeParse({ ...base, ...fields }).success).toBe(false);
   });
   it('requires only company, scope, status and preserves optional nulls', () => {
     const parsed = lpsEntryWriteSchema.parse({ companyId: id, scopeDescription: '  maintenance  ', statusId: id });

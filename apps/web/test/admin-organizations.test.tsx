@@ -190,6 +190,33 @@ describe("Users → Organizations (ADM-03, prototype admin-access.js)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("opens KPO's editor even while its permissions are loading; its canonical name stays read-only when saving the note", async () => {
+    const kpo = org(10, "KPO", "operator", true, [account(2, "operator")]);
+    const uri = "/api/v1/admin/organizations/" + kpo.id;
+    const record = { id: kpo.id, name: "KPO", type: "operator", isMajorOperator: true, members: 1, note: "before", canEdit: true, canRename: false };
+    let reply!: (value: Response) => void;
+    const delayed = new Promise<Response>((resolve) => { reply = resolve; });
+    const api = stub({
+      [`GET ${uri}`]: () => delayed,
+      [`PUT ${uri}`]: () => Response.json({ ...record, note: "after" }),
+    }, { ...ACCOUNTS, organizations: [kpo] });
+    const { user } = renderRoute("/admin/accounts?tab=organizations", { locale: "en" });
+    await user.click(await screen.findByRole("button", { name: "Actions for KPO" }));
+    await user.click(screen.getByRole("menuitem", { name: t.edit }));
+    const loading = within(await screen.findByRole("dialog", { name: t.editTitle }));
+    expect(loading.getByRole("status").textContent).toContain(en.adminOrganizationDetail.loading);
+    expect(loading.queryByRole("button", { name: t.save })).toBeNull();
+    reply(Response.json(record));
+    const note = await screen.findByLabelText(t.domain);
+    expect((screen.getByLabelText(t.orgName + " *") as HTMLInputElement).readOnly).toBe(true);
+    await user.clear(note);
+    await user.type(note, "after");
+    await user.click(screen.getByRole("button", { name: t.save }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent(api, "PUT", uri)).toEqual([{ name: "KPO", note: "after", expected: { name: "KPO", note: "before" } }]);
+    expect(sent(api, "PUT", uri + "/major-operator")).toEqual([]);
+  });
+
   it("deletes an organisation without active accounts after the portal alert; refusals close the panel (ADM-03, DBML 28.11)", async () => {
     const remove = (n: number) => "/api/v1/admin/organizations/" + id(n);
     let refuse = false;

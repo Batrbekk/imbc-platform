@@ -248,7 +248,7 @@ export function AccountDirectory({
                   <Filter
                     id="admin-users-state"
                     label={t("status")}
-                    options={ACCOUNT_STATES.map((value) => ({ value, label: a(`stateValue.${value}`) }))}
+                    options={ACCOUNT_STATES.filter(value => value !== "inactive" || state.includes(value) || all.some(({account}) => account.state === value)).map((value) => ({ value, label: a(`stateValue.${value}`) }))}
                     value={state}
                     onChange={(v) => {
                       states(v.map(String));

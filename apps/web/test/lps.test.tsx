@@ -46,7 +46,7 @@ describe("LPS producer-independent register", () => {
   });
   // P1-01: only the LPS editors (SME, administrator) save; the director has no editor (before: all three staff roles).
   it.each(LPS_STAFF_ROLES.filter(role => role !== "director").flatMap(role => (["en", "ru", "kk"] as const).map(locale => ({role,locale}))))("$role saves full staff business fields in $locale without replacing business date", async ({role,locale}) => {
-    const t={en,ru,kk}[locale].lps;
+    const t={en,ru,kk}[locale].lps, f={en,ru,kk}[locale].lpsProjects.form;
     let current={...LPS_ENTRY};
     const calls=stubLps(role,{
       "GET /api/v1/lps/entries":()=>new Response(JSON.stringify(lpsList([current])),{headers:{"content-type":"application/json"}}),
@@ -61,10 +61,10 @@ describe("LPS producer-independent register", () => {
     const {user}=renderRoute("/lps",{routes,locale});
     await user.click(await screen.findByRole("button",{name:t.edit}));
     const dialog=screen.getByRole("dialog");
-    expect(within(dialog).getByRole("combobox",{name:t.companyRequired})).toBeTruthy();
+    expect(within(dialog).getByRole("combobox",{name:f.company})).toBeTruthy();
     expect(within(dialog).getByRole("button",{name:t.addContact})).toBeTruthy();
     expect(within(dialog).getByRole("button",{name:t.addLocation})).toBeTruthy();
-    const scope=within(dialog).getByRole("textbox",{name:t.scopeRequired});await user.clear(scope);await user.type(scope,`Staff revised ${role} ${locale}`);
+    const scope=within(dialog).getByRole("textbox",{name:f.scope});await user.clear(scope);await user.type(scope,`Staff revised ${role} ${locale}`);
     const money=within(dialog).getByRole("textbox",{name:t.columns.investmentUsd});await user.clear(money);await user.type(money,"9007199254740993.0001200");
     const launch=within(dialog).getByRole("textbox",{name:t.columns.plannedLaunch});await user.clear(launch);await user.type(launch,"Q4 2028 / Q1 2029");
     await user.click(within(dialog).getByRole("button",{name:t.save}));
@@ -134,7 +134,7 @@ describe("LPS producer-independent register", () => {
     });
     const { user } = renderRoute("/lps", { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.edit }));
-    const dialog = screen.getByRole("dialog"), scope = within(dialog).getByRole("textbox", { name: en.lps.scopeRequired });
+    const dialog = screen.getByRole("dialog"), scope = within(dialog).getByRole("textbox", { name: en.lpsProjects.form.scope });
     await user.clear(scope); await user.type(scope, "Demo updated scope");
     expect(within(dialog).getByRole("textbox", { name: en.lps.columns.investmentUsd }).getAttribute("value")).toBe("9007199254740993.12500");
     await user.click(within(dialog).getByRole("button", { name: en.lps.save }));
@@ -153,17 +153,17 @@ describe("LPS producer-independent register", () => {
   it("cancel keeps dirty edits; confirmed close clears the latch for a fresh editor", async () => {
     const calls = stubLps("expert"), { user } = renderRoute("/lps", { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.edit }));
-    await user.type(screen.getByRole("textbox", { name: en.lps.scopeRequired }), " changed");
+    await user.type(screen.getByRole("textbox", { name: en.lpsProjects.form.scope }), " changed");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lpsProjects.form.cancel }));
     await user.click(screen.getByRole("button", { name: en.portal.ui.keepEditing }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByRole("textbox", { name: en.lps.scopeRequired })).toHaveProperty("value", "Demo equipment manufacture changed");
+    expect(screen.getByRole("textbox", { name: en.lpsProjects.form.scope })).toHaveProperty("value", "Demo equipment manufacture changed");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lpsProjects.form.cancel }));
     await user.click(screen.getByRole("button", { name: en.portal.ui.discardChanges }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(screen.getByRole("button", { name: en.lps.edit }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByRole("textbox", { name: en.lps.scopeRequired })).toHaveProperty("value", LPS_ENTRY.scopeDescription);
+    expect(screen.getByRole("textbox", { name: en.lpsProjects.form.scope })).toHaveProperty("value", LPS_ENTRY.scopeDescription);
     expect(responses(calls, "PUT", "entries")).toHaveLength(0);
   });
   it("navigation while save is in flight cannot discard a write whose outcome is unknown", async () => {
@@ -171,7 +171,7 @@ describe("LPS producer-independent register", () => {
     stubLps("expert", { [`PUT /api/v1/lps/entries/${LPS_ENTRY.id}`]: () => new Promise((resolve) => { complete = resolve; }) });
     const { user, router } = renderRoute("/lps", { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.edit }));
-    await user.type(screen.getByRole("textbox", { name: en.lps.scopeRequired }), " changed");
+    await user.type(screen.getByRole("textbox", { name: en.lpsProjects.form.scope }), " changed");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.save }));
     await act(async () => { void router.navigate("/away"); });
     expect(await screen.findByText(en.lps.savingDescription)).toBeTruthy();
@@ -212,7 +212,7 @@ describe("LPS producer-independent register", () => {
     const {user}=renderRoute("/lps",{routes,locale:"en"});await user.click(await screen.findByRole("button",{name:en.lps.edit}));
     const dialog=await screen.findByRole("dialog");
     expect(within(dialog).queryByText("Only an SME or the general director can change the project company or its manufacturer profile link.")).toBeNull();
-    expect(within(dialog).getByRole("button",{name:en.lps.newCompany})).toHaveProperty("disabled",false);
+    expect(within(dialog).getByRole("radio",{name:en.lpsProjects.form.outside})).toHaveProperty("disabled",false);
   });
   it("a new entry reuses the chosen company, uses the LPS default and preserves unknown values", async () => {
     const calls = stubLps("expert", { "POST /api/v1/lps/entries": (_url, init) => {
@@ -224,11 +224,11 @@ describe("LPS producer-independent register", () => {
     const { user } = renderRoute("/lps", { routes, locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
     const dialog = screen.getByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: en.lps.companyRequired }).hasAttribute("disabled")).toBe(false));
-    await user.click(within(dialog).getByRole("combobox", { name: en.lps.companyRequired }));
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: en.lpsProjects.form.company }).hasAttribute("disabled")).toBe(false));
+    await user.click(within(dialog).getByRole("combobox", { name: en.lpsProjects.form.company }));
     await user.click(await screen.findByRole("option", { name: /Demo LPS company/ }));
     await user.click(await within(dialog).findByRole("radio", { name: /Planning/ }));
-    await user.type(within(dialog).getByRole("textbox", { name: en.lps.scopeRequired }), "Demo second entry");
+    await user.type(within(dialog).getByRole("textbox", { name: en.lpsProjects.form.scope }), "Demo second entry");
     await user.click(within(dialog).getByRole("button", { name: en.lps.save }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const input = JSON.parse(String(responses(calls, "POST", "entries")[0][1]?.body));
@@ -260,20 +260,24 @@ describe("LPS producer-independent register", () => {
     expect(await screen.findByRole("heading", { name: en.lps.title })).toBeTruthy();
     expect(screen.queryByText(en.lps.savingDescription)).toBeNull();
   });
-  it("saving a nested company resumes its parent entry draft and releases the pending latch", async () => {
-    const company = { ...LPS_COMPANY, id: lpsId(12), name: "Demo nested company", countries: [] };
-    stubLps("expert", { "POST /api/v1/lps/companies": { body: company } });
-    const { user } = renderRoute("/lps", { routes, locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.lps.newEntry }));
-    await user.type(screen.getByRole("textbox", { name: en.lps.scopeRequired }), "Demo draft preserved");
-    await user.click(screen.getByRole("button", { name: en.lps.newCompany }));
-    const nested = screen.getAllByRole("dialog").at(-1)!;
-    await user.type(within(nested).getByRole("textbox", { name: en.lps.companyNameRequired }), company.name);
-    await user.click(within(nested).getByRole("button", { name: en.lps.save }));
-    await waitFor(() => expect(screen.queryByRole("textbox", { name: en.lps.companyNameRequired })).toBeNull());
-    expect(screen.getByRole("textbox", { name: en.lps.scopeRequired })).toHaveProperty("value", "Demo draft preserved");
-    await waitFor(() => expect(screen.getByRole("button", { name: en.lps.save }).hasAttribute("disabled")).toBe(false));
-    expect((screen.getByRole("combobox", { name: en.lps.companyRequired }) as HTMLInputElement).value).toContain(company.name);
+  it("saves an outside company and its project in a single request; changing mode keeps the draft", async () => {
+    const calls=stubLps("expert", { "POST /api/v1/lps/entries": {body:LPS_ENTRY} });
+    const {user}=renderRoute("/lps",{routes,locale:"en"});
+    await user.click(await screen.findByRole("button",{name:en.lps.newEntry}));
+    const form=en.lpsProjects.form;
+    await user.type(screen.getByRole("textbox",{name:form.scope}),"Demo draft preserved");
+    await user.click(screen.getByRole("radio",{name:form.outside}));
+    await user.type(screen.getByRole("textbox",{name:form.companyName}),"Demo outside company");
+    await user.click(await screen.findByRole("radio",{name:/Planning/}));
+    await user.click(screen.getByRole("radio",{name:form.pick}));
+    await user.click(screen.getByRole("radio",{name:form.outside}));
+    expect(screen.getByRole("textbox",{name:form.scope})).toHaveProperty("value","Demo draft preserved");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button",{name:en.lps.save}));
+    await waitFor(()=>expect(responses(calls,"POST","entries")).toHaveLength(1));
+    const payload=JSON.parse(String(responses(calls,"POST","entries")[0][1]?.body));
+    expect(payload).toMatchObject({outsideCompanyName:"Demo outside company",scopeDescription:"Demo draft preserved"});
+    expect(payload).not.toHaveProperty("companyId");
+    expect(responses(calls,"POST","companies")).toHaveLength(0);
   });
   it("table paging, sort and Back retain the same repeated filters; errors have a separate retry", async () => {
     let requests = 0;

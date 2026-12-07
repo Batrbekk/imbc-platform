@@ -1,6 +1,6 @@
 import { ManufacturerProfilePicker } from "./manufacturer-profile-picker";
 import { LPS_POTENTIALS, entryDisplayName, type DictionaryChoicesPage, type DictionaryCode } from "@imbc/contracts";
-import { lpsEntryWriteSchema, type LpsCompanyRead, type LpsEntryRead } from "@imbc/contracts";
+import { lpsOutsideEntrySchema, lpsEntryWriteSchema, type LpsCompanyRead, type LpsEntryRead } from "@imbc/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
@@ -8,17 +8,20 @@ import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
 import { Panel } from "@/portal/ui/panel";
 import { Field, inputClass } from "@/portal/ui/field";
+import { fieldInvalidProps, useFocusFirstInvalid } from "@/portal/ui/field-a11y";
+import { FormGrid } from "@/portal/ui/form-grid";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { Button } from "@/portal/ui/button";
 import { lpsApi } from "./api";
 import { useLpsAuthority, mayLinkProfile } from "./authority";
-import { LpsCompanyEditor } from "./company-editor";
 import type { LpsChoice } from "./controls";
 import { lpsDraftInput, lpsEntryDraft, reorderLps } from "./data";
 import { LpsError } from "./feedback";
+import { useStageName } from "@/features/lps-operator/name";
 
 /*
- * Форма проекта LPS в вёрстке прототипа (`js/roles/sme.js`, `projects()`): компания, объект локализации,
+ * Форма проекта LPS в вёрстке прототипа (`js/roles/sme.js`, `projects()`): «Выбрать из списка производителей /
+ * Вне каталога», компания или её название, объект локализации,
  * регион, товарный вид, стадия и потенциал радиокнопками, план запуска — в боковой панели. Поля реестра из ТЗ,
  * которых в макете нет (LPS-03…06: тип записи, места, контакты, инвестиции, рабочие места, дата, комментарий,
  * связь с профилем производителя, другие товарные виды), сохранены в раскрывающемся блоке под основными полями.
@@ -166,20 +169,19 @@ function Radios<T extends string>({ name, label, items, value, disabled, onChang
   );
 }
 
-function Text({ id, label, value, onChange, disabled, multiline, type = "text", hint, error, inputMode }: {
+function Text({ id, label, value, onChange, disabled, multiline, type = "text", hint, error, inputMode, required }: {
   id: string; label: string; value: string; onChange: (value: string) => void; disabled?: boolean; multiline?: boolean;
-  type?: string; hint?: string; error?: string; inputMode?: "decimal" | "numeric";
+  type?: string; hint?: string; error?: string; inputMode?: "decimal" | "numeric"; required?: boolean;
 }) {
   return (
-    <Field label={label} id={id} hint={hint}>
+    <Field label={label} id={id} hint={hint} required={required} error={error}>
       {multiline ? (
-        <textarea id={id} className="profile-textarea" rows={3} value={value} disabled={disabled} aria-invalid={Boolean(error) || undefined}
+        <textarea id={id} className="profile-textarea" rows={3} value={value} disabled={disabled} {...fieldInvalidProps(id, error, required)}
           onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <input id={id} className={inputClass} type={type} inputMode={inputMode} value={value} disabled={disabled} aria-invalid={Boolean(error) || undefined}
+        <input id={id} className={inputClass} type={type} inputMode={inputMode} value={value} disabled={disabled} {...fieldInvalidProps(id, error, required)}
           onChange={(event) => onChange(event.target.value)} />
       )}
-      {error ? <p className="text-xs text-red-700" role="alert">{error}</p> : null}
     </Field>
   );
 }
@@ -201,30 +203,41 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
   const t = useTranslations("lps"), format = useFormat(), client = useQueryClient(), authority = useLpsAuthority(), uid = useId();
   const locale = useLocale() as "en" | "ru" | "kk";
   const [draft, setDraft] = useState(() => lpsEntryDraft(initial)), [company, setCompany] = useState<LpsCompanyRead | null>(initial?.company ?? null);
-  const [companyEditor, setCompanyEditor] = useState(false), [companyDirty, setCompanyDirty] = useState(false), [companyPending, setCompanyPending] = useState(false), [issues, setIssues] = useState<Set<string>>(new Set());
+  // LPS-03, прототип `mode`: компания из реестра LPS или «Вне каталога» — новая компания реестра по названию (создаётся при сохранении).
+  const [mode, setMode] = useState<"list" | "outside">("list"), [outsideName, setOutsideName] = useState("");
+  const [issues, setIssues] = useState<Set<string>>(new Set());
+  const [formRef, focusInvalid] = useFocusFirstInvalid();
   const [known, setKnown] = useState<LpsChoice[]>(() => [
     ...(initial ? [initial.status, initial.sourceType, ...initial.commodityTypes] : []),
     ...(initial?.locations.flatMap((value) => (value.region ? [value.region] : [])) ?? []),
   ]);
   const remember = (choice?: LpsChoice) => { if (choice) setKnown((previous) => [...previous.filter((item) => item.id !== choice.id), choice]); };
-  const dirty = JSON.stringify(draft) !== JSON.stringify(lpsEntryDraft(initial));
-  useEffect(() => { onDirtyChange(dirty || companyDirty); }, [dirty, companyDirty, onDirtyChange]);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(lpsEntryDraft(initial)) || mode !== "list" || outsideName !== "";
+  useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
+  const stages = useChoices("lps_status", "");
+  // Прототип: новый проект начинается со стадии «Планирование» и потенциала «Средний» (значения по умолчанию, не правка формы).
+  const planning = stages.data?.items.find((item) => item.code === "planning")?.id ?? "";
+  const statusId = draft.statusId || (initial ? "" : planning), potential = draft.potential ?? (initial ? null : "medium");
   const save = useMutation({ mutationFn: async () => {
-    const input = lpsDraftInput(draft, initial);
+    const { companyId, ...input } = lpsDraftInput({ ...draft, statusId, potential }, initial);
     if (!mayLinkProfile(authority)) delete input.manufacturerProfileId;
-    const parsed = lpsEntryWriteSchema.safeParse(input);
-    if (!parsed.success) { setIssues(new Set(parsed.error.issues.map((issue) => issue.path.join(".")))); return null; }
-    setIssues(new Set()); return authority.write(() => lpsApi.saveEntry(initial?.id ?? null, parsed.data));
+    const parsed = mode === 'outside'
+      ? lpsOutsideEntrySchema.safeParse({ ...input, manufacturerProfileId: mayLinkProfile(authority) ? null : undefined, outsideCompanyName: outsideName.trim() })
+      : lpsEntryWriteSchema.safeParse({ ...input, companyId });
+    if (!parsed.success) { setIssues(new Set(parsed.error.issues.map(issue => issue.path.join(".")))); focusInvalid(); return null; }
+    setIssues(new Set());
+    return authority.write(() => lpsApi.saveEntry(initial?.id ?? null, parsed.data));
   }, onSuccess: (entry) => { if (!entry) return; void client.invalidateQueries({ queryKey: ["lps"] }); onSaved(entry); } });
   const error = (path: string) => issues.has(path) ? t("errors.validation") : undefined;
-  const disabled = save.isPending || companyPending;
+  const disabled = save.isPending;
   // GEN-08/LPS-09: the company control never signals whether a hidden profile is linked.
   const companyReadOnly = initial !== null && !mayLinkProfile(authority);
   useEffect(() => { onPendingChange(disabled); }, [disabled, onPendingChange]);
   const patch = (value: Partial<typeof draft>) => setDraft((previous) => ({ ...previous, ...value }));
-  const stages = useChoices("lps_status", "");
-  const stageItems = [...(stages.data?.items ?? []).map((item) => [item.id, item.name] as const)];
-  if (initial && !stageItems.some(([id]) => id === initial.status.id)) stageItems.push([initial.status.id, entryDisplayName(initial.status.names, locale, initial.status.code)]);
+  // P2-02: стадия называется так же, как в фильтрах и сводке («Остановленные», а не «Приостановлено» словаря).
+  const stageName = useStageName();
+  const stageItems = [...(stages.data?.items ?? []).map((item) => [item.id, stageName({ id: item.id, code: item.code, names: { en: null, ru: null, kk: null, [locale]: item.name } })] as const)];
+  if (initial && !stageItems.some(([id]) => id === initial.status.id)) stageItems.push([initial.status.id, stageName(initial.status)]);
   // The prototype's single region and product type are the first location and the first type of the record.
   const firstRegion = draft.locations[0]?.regionId ?? null;
   const setFirstRegion = (regionId: string | null) =>
@@ -240,14 +253,15 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
       dirty={authority.visible && (dirty || disabled)}
       footer={<><Button label={f("cancel")} data-fa="close-panel" disabled={disabled} />
         {authority.visible ? <Button primary type="submit" form={formId} disabled={disabled} label={t(disabled ? "saving" : "save")} /> : null}</>}>
-    {!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <form id={formId} className="sme-form" noValidate onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+    {!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <form ref={formRef} id={formId} className="sme-form" noValidate onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
       <fieldset disabled={disabled} className="contents">
-      <Field label={t("companyRequired")} id={uid + "-company"} hint={companyReadOnly ? t("errors.profileLinkRequiresCatalog") : f("companyHint")}>
+      {!companyReadOnly ? <Radios name={uid + "-mode"} label={f("company")} items={[["list", f("pick")], ["outside", f("outside")]] as const} value={mode} disabled={disabled}
+        onChange={(value) => { setMode(value); setIssues(new Set()); }} /> : null}
+      {mode === "list" ? <Field label={f("company")} id={uid + "-company"} required error={error("companyId")} hint={companyReadOnly ? t("errors.profileLinkRequiresCatalog") : undefined}>
         <CompanyCombo id={uid + "-company"} value={draft.companyId} selected={company} invalid={!!error("companyId")} disabled={disabled || companyReadOnly}
           onChange={(value) => { setCompany(value); patch({ companyId: value?.id ?? "", ...(draft.companyId !== value?.id && { manufacturerProfileId: "" }) }); }} />
-        {!companyReadOnly ? <button type="button" className="sme-link text-[13px]" onClick={() => setCompanyEditor(true)}>{t("newCompany")}</button> : null}
-      </Field>
-      <Text id={uid + "-scope"} label={t("scopeRequired")} error={error("scopeDescription")} value={draft.scopeDescription} disabled={disabled} onChange={(value) => patch({ scopeDescription: value })} />
+      </Field> : <Text id={uid + "-company-name"} label={f("companyName")} required error={error("outsideCompanyName")} value={outsideName} disabled={disabled} onChange={setOutsideName} />}
+      <Text id={uid + "-scope"} label={f("scope")} required error={error("scopeDescription")} value={draft.scopeDescription} disabled={disabled} onChange={(value) => patch({ scopeDescription: value })} />
       <Field label={f("region")} id={uid + "-region"}>
         <RefCombo kind="region" id={uid + "-region"} value={firstRegion} known={known} disabled={disabled} onChange={(value, choice) => { remember(choice); setFirstRegion(value); }} />
       </Field>
@@ -255,23 +269,23 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
         <RefCombo kind="commodity_type" id={uid + "-type"} value={draft.commodityTypeIds[0] ?? null} known={known} disabled={disabled}
           onChange={(value, choice) => { remember(choice); patch({ commodityTypeIds: value ? [value, ...draft.commodityTypeIds.slice(1).filter((x) => x !== value)] : draft.commodityTypeIds.slice(1) }); }} />
       </Field>
-      <Field label={t("statusRequired")}>
+      <Field label={f("stage")} required>
         {stages.isError ? <LpsError error={stages.error} retry={() => void stages.refetch()} />
-          : <Radios name={uid + "-stage"} label={t("statusRequired")} items={stageItems} value={draft.statusId || null} disabled={disabled} onChange={(statusId) => patch({ statusId })} />}
+          : <Radios name={uid + "-stage"} label={f("stage")} items={stageItems} value={statusId || null} disabled={disabled} onChange={(statusId) => patch({ statusId })} />}
         {error("statusId") ? <p className="text-xs text-red-700" role="alert">{error("statusId")}</p> : null}
       </Field>
       <Field label={f("potential")}>
-        <Radios name={uid + "-potential"} label={f("potential")} items={LPS_POTENTIALS.map((value) => [value, p(`levels.${value}`)] as const)} value={draft.potential} disabled={disabled} onChange={(potential) => patch({ potential })} />
+        <Radios name={uid + "-potential"} label={f("potential")} items={LPS_POTENTIALS.map((value) => [value, p(`levels.${value}`)] as const)} value={potential} disabled={disabled} onChange={(potential) => patch({ potential })} />
       </Field>
       <Text id={uid + "-launch"} label={t("columns.plannedLaunch")} error={error("plannedLaunch")} value={draft.plannedLaunch} hint={t("launchHint")} disabled={disabled} onChange={(value) => patch({ plannedLaunch: value })} />
-      <details className="space-y-4" open={[...issues].some((path) => !["companyId", "scopeDescription", "statusId", "plannedLaunch"].includes(path)) || undefined}>
+      <details className="space-y-4" open={[...issues].some((path) => !["companyId", "outsideCompanyName", "scopeDescription", "statusId", "plannedLaunch"].includes(path)) || undefined}>
         <summary className="cursor-pointer text-[13px] font-medium text-slate-800">{f("more")}</summary>
         <p className="text-xs text-slate-500">{f("moreHint")}</p>
         <Field label={t("columns.sourceType")} id={uid + "-programme"} hint={initial ? undefined : t("defaultLps")}>
           <RefCombo kind="programme" id={uid + "-programme"} value={draft.sourceTypeId ?? null} known={known} disabled={disabled}
             onChange={(value, choice) => { remember(choice); patch({ sourceTypeId: value ?? initial?.sourceType.id }); }} />
         </Field>
-        {mayLinkProfile(authority) && <ManufacturerProfilePicker value={draft.manufacturerProfileId} disabled={disabled} onChange={(manufacturerProfileId) => patch({ manufacturerProfileId })} />}
+        {mode === "list" && mayLinkProfile(authority) && <ManufacturerProfilePicker value={draft.manufacturerProfileId} disabled={disabled} onChange={(manufacturerProfileId) => patch({ manufacturerProfileId })} />}
         <Group title={f("extraTypes")}>
           <ul className="space-y-2">{draft.commodityTypeIds.slice(1).map((typeId) => {
             const item = known.find((x) => x.id === typeId);
@@ -282,11 +296,11 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
             onChange={(value, choice) => { remember(choice); if (value && !draft.commodityTypeIds.includes(value)) patch({ commodityTypeIds: [...draft.commodityTypeIds, value] }); }} />
           <p className="text-xs text-slate-500">{t("groupsDerived")}</p>
         </Group>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <FormGrid cols={3}>
           <Text id={uid + "-updated"} label={t("columns.lastUpdatedOn")} error={error("lastUpdatedOn")} type="date" value={draft.lastUpdatedOn} hint={t("businessDateHint")} disabled={disabled} onChange={(value) => patch({ lastUpdatedOn: value })} />
           <Text id={uid + "-investment"} label={t("columns.investmentUsd")} error={error("investmentUsd")} value={draft.investmentUsd} inputMode="decimal" hint={t("amountHint")} disabled={disabled} onChange={(value) => patch({ investmentUsd: value })} />
           <Text id={uid + "-jobs"} label={t("columns.newJobs")} error={error("newJobs")} value={draft.newJobs} inputMode="numeric" disabled={disabled} onChange={(value) => patch({ newJobs: value })} />
-        </div>
+        </FormGrid>
         <Text id={uid + "-comment"} label={t("columns.comment")} multiline value={draft.comment} disabled={disabled} onChange={(value) => patch({ comment: value })} />
         <Group title={t("locations")}>
           <p className="text-xs text-slate-500">{t("locationHint")}</p>
@@ -323,6 +337,5 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
       </fieldset>
     </form>}
     </Panel>
-    {companyEditor && <LpsCompanyEditor retry={retry} initial={null} onDirtyChange={setCompanyDirty} onPendingChange={setCompanyPending} onClose={() => { setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} onSaved={(value) => { setCompany(value); patch({ companyId: value.id, manufacturerProfileId: "" }); setCompanyEditor(false); setCompanyDirty(false); setCompanyPending(false); }} />}
   </>;
 }
