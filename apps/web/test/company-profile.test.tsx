@@ -254,6 +254,7 @@ describe("профиль компании: рамка по прототипу (O
     const statuses = document.querySelector(".profile-meta .profile-statuses") as HTMLElement;
     const texts = Array.from(statuses.children).map((badge) => badge.textContent);
     expect(texts).toContain(label);
+    expect(document.querySelector(".profile-unconfirmed")?.textContent).toBe(label);
     expect(texts).not.toContain(label === en.portal.company.surveyNever ? en.portal.company.surveyUnconfirmed : en.portal.company.surveyNever);
   });
 

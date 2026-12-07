@@ -343,14 +343,14 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       [`GET ${companyApi()}`]: { body: company() },
       [`GET ${pdfApi()}`]: (_url, init) => {
         boundTo(init, role, role);
-        return attachment("company-240100000001.pdf", pdf);
+        return attachment("IMBC-240100000001-ru.pdf", pdf);
       },
     });
     const { user } = renderRoute(companyPath(), { locale: "en" });
     const button = await screen.findByRole("button", { name: pdfLabel });
     await waitFor(() => expect(isDisabled(button)).toBe(false));
     await user.click(button);
-    await waitFor(() => expect(saved).toEqual(["company-240100000001.pdf"]));
+    await waitFor(() => expect(saved).toEqual(["IMBC-240100000001-ru.pdf"]));
     expect(api.mock.calls.filter(([url]) => url === pdfApi())).toHaveLength(1);
     expect(screen.queryByRole("button", { name: exportLabel })).toBeNull();
   });
