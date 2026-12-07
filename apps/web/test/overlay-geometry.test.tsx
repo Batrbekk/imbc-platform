@@ -220,6 +220,28 @@ describe("тост и пагинация (SYS-03)", () => {
     expect(toastLift(stack, 0)).toBe(0);
   });
 
+  it("стопка остаётся внизу справа, если пагинация выше неё или неактивна; подъём — ровно до пересечённой кнопки", () => {
+    document.body.innerHTML = `<div class="pagination"><button id="prev" disabled></button><button id="next"></button></div>
+      <div inert><div class="pagination"><button id="behind"></button></div></div><div id="stack"></div>`;
+    const stack = document.getElementById("stack")!;
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(900);
+    // Три уведомления на 1440×900: стопка 599–876.
+    box(stack, 599, 1036, 380, 277);
+    box(document.getElementById("next")!, 877, 1370, 28, 28);
+    box(document.getElementById("prev")!, 877, 1330, 28, 28);
+    box(document.getElementById("behind")!, 700, 1300, 28, 28);
+    // Стрелки ниже стопки (не пересекаются), выключенная «Предыдущая» и кнопка под модальным окном не поднимают стопку.
+    expect(toastLift(stack, 0)).toBe(0);
+    box(document.getElementById("prev")!, 600, 1330, 28, 28);
+    expect(toastLift(stack, 0)).toBe(0);
+    // Активная стрелка в нижних 40 px стопки: подъём ровно на пересечение и зазор 8 px, не на всю высоту окна.
+    box(document.getElementById("next")!, 836, 1370, 28, 28);
+    expect(toastLift(stack, 0)).toBe(876 - 836 + 8);
+    // Пересчёт при уже применённом подъёме даёт то же значение (прямоугольник стопки сдвинут на него).
+    box(stack, 599 - 48, 1036, 380, 277);
+    expect(toastLift(stack, 48)).toBe(48);
+  });
+
   it("контейнер не перехватывает клики, кнопка закрытия — своя область", () => {
     render(intl(<ToastStack />));
     act(() => toast("Значение скопировано"));

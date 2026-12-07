@@ -15,6 +15,7 @@ import { Filter } from "@/portal/ui/filter";
 import { Icon } from "@/portal/ui/icon";
 import { MobileCardList, MobileCardSkeleton, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
+import { ListToolbar } from "@/portal/ui/list-toolbar";
 import { PAGE_SIZES } from "@/portal/ui/table-layout";
 import { SortGlyph } from "@/portal/ui/data-table";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -134,9 +135,9 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
   </div></div>;
 }
 
-function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusinessDate }: {
+function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate }: {
   query: LpsProjectQuery; facets: ProjectFigures | null; change:(patch:Patch, reset?:boolean)=>void;
-  clear:()=>void; cards:boolean; mobile:boolean; hideBusinessDate:boolean;
+  cards:boolean; mobile:boolean; hideBusinessDate:boolean;
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), locale=useLocale(), format=useFormat();
   const [draft,setDraft]=useState(query.q??"");
@@ -162,6 +163,10 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusin
     {key:"potentials",id:"potential",label:t("potential"),options:LPS_POTENTIALS.map(value=>({value,label:t(`levels.${value}`)}))},
   ] as const;
   const hasFilters=!!query.q||filters.some(filter=>query[filter.key].length)||query.commodityGroupIds.length>0||!!query.lastUpdatedFrom||!!query.lastUpdatedTo;
+  // Исходная сортировка реестра — «Компания» по возрастанию (как «Сбросить» шторки ниже).
+  const sortChanged=query.sort!=="company"||query.direction!=="asc";
+  // Вид (таблица / карточки) — не условие выборки: «Сбросить» его не меняет.
+  const reset=()=>{setDraft("");change({q:null,commodityTypeIds:null,regionIds:null,statusIds:null,potentials:null,commodityGroupIds:null,lastUpdatedFrom:null,lastUpdatedTo:null,sort:null,direction:null});};
   const currentSort=sortDraft??query;
   const sort = (column: string) => {
     const value={sort:column,direction:currentSort.sort===column&&currentSort.direction==="asc"?"desc":"asc"};
@@ -184,27 +189,26 @@ function ProjectFilters({ query, facets, change, clear, cards, mobile, hideBusin
     onCancel={cancel}
     onReset={()=>{setFacetDraft({commodityTypeIds:[],regionIds:[],statusIds:[],potentials:[]});setSortDraft({sort:"company",direction:"asc"});}}
   >{field=><>
-    <div id="op04-filter-toolbar" className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-1 min-w-0 items-center gap-2">
-        {field}
+    {/* Общий тулбар реестров (замечания владельца 06.12.2026): поиск, фильтры по ширине подписи, один «Сбросить»,
+        сортировка и вид в той же строке справа; «Сбросить» снимает и фильтры, и сортировку не по умолчанию. */}
+    <ListToolbar id="op04-filter-toolbar" search={field}
+      reset={mobile?undefined:{scope:"op04",filtersActive:hasFilters,sortChanged,onReset:reset}}
+      end={<>
+        <Choice id="op04-sort-select" value={currentSort.sort} prefix={t("sort")} options={columns.filter(value=>!hideBusinessDate||value!=="lastUpdatedOn").map(value=>({value,label:t(value)}))} onChange={value=>sort(String(value))}/>
+        {!mobile&&<div className="view-toggle" role="group" aria-label={t("view")}>{pageButtons.map(view=><button key={view} type="button" className="lps-view-btn" aria-pressed={cards===(view==="cards")} onClick={()=>change({view},false)}><Icon name={view==="table"?"table":"squares-four"}/><span>{t(view)}</span></button>)}</div>}
+      </>}>
         {filters.map(filter=><Filter key={filter.id} id={`op04-${filter.id}`} label={filter.label} options={filter.options}
           value={(mobile&&facetDraft?facetDraft:query)[filter.key]} onChange={values=>{
             const next=values.map(String);
             if(mobile&&facetDraft)setFacetDraft({...facetDraft,[filter.key]:next});else change({[filter.key]:next});
           }}/>)}
-
-      </div>
-      <div className="flex items-center gap-2">
-        <Choice id="op04-sort-select" value={currentSort.sort} prefix={t("sort")} options={columns.filter(value=>!hideBusinessDate||value!=="lastUpdatedOn").map(value=>({value,label:t(value)}))} onChange={value=>sort(String(value))}/>
-        {!mobile&&<div className="view-toggle" role="group" aria-label={t("view")}>{pageButtons.map(view=><button key={view} type="button" className="lps-view-btn" aria-pressed={cards===(view==="cards")} onClick={()=>change({view},false)}><Icon name={view==="table"?"table":"squares-four"}/><span>{t(view)}</span></button>)}</div>}
-      </div>
-    </div>
+    </ListToolbar>
+    {/* Строка чипов — только чипы: общий «Сбросить» — в тулбаре. */}
     {!mobile&&hasFilters&&<div id="op04-filter-chips" className="flex flex-wrap items-center gap-2">
       {filters.flatMap(filter=>query[filter.key].map(value=>{
         const label=filter.options.find(option=>option.value===value)?.label??legacy("unknown");
         return <button key={`${filter.key}:${value}`} type="button" className="catalogue-extra-condition" onClick={()=>change({[filter.key]:query[filter.key].filter(item=>item!==value)})} aria-label={legacy("removeFilter",{label:filter.label,value:label})}>{label}<Icon name="x"/></button>;
       }))}
-      <button type="button" id="op04-reset-btn" className="filter-btn" onClick={()=>{setDraft("");clear();}}>{legacy("clear")}</button>
       {query.q&&<span className="text-slate-500 text-xs">{t("searchFor",{term:query.q})}</span>}
       {query.lastUpdatedFrom&&<span className="text-slate-500 text-xs">{legacy("from")}: {format.date(query.lastUpdatedFrom)}</span>}
       {query.lastUpdatedTo&&<span className="text-slate-500 text-xs">{legacy("to")}: {format.date(query.lastUpdatedTo)}</span>}
@@ -259,7 +263,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
     {navigation}
     {error}
     {overviewError?<div data-lps-summary-error="">{overviewError}</div>:overview&&facets&&total!==undefined&&<ProjectOverview overview={overview} facets={facets} total={total} query={query} change={change} clear={clear}/>}
-    <ProjectFilters query={query} facets={facets} change={change} clear={clear} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>
+    <ProjectFilters query={query} facets={facets} change={change} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>
     <Refreshing busy={busy} dim className="imbc-card overflow-hidden"><div id="op04-data-container">
       {pending&&(isMobile?<MobileCardSkeleton cards={3}/>:<SkeletonTable rows={6} columns={visibleColumns.length}/>)}
       {!pending&&!error&&!items.length&&<EmptyFiltered scope="op04" title={legacy("empty")} onReset={clear}/>}

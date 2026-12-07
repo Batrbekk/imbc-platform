@@ -11,7 +11,6 @@ import {
   type ForecastWorkspacePage,
 } from "@imbc/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { cn } from "cn";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -21,11 +20,9 @@ import { Disclosure } from "@/portal/ui/disclosure";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { PortalPageTitle } from "@/portal/ui/page-title";
 import { PageTitle } from "@/components/app/page-title";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { InlineReset } from "@/portal/ui/filter-chips";
+import { ListToolbar } from "@/portal/ui/list-toolbar";
+import { Field as PortalField, inputClass } from "@/portal/ui/field";
+import { FormGrid } from "@/portal/ui/form-grid";
 import { SearchInput } from "@/portal/ui/search-input";
 import { FilterControl } from "@/portal/ui/filter-control";
 import {
@@ -39,7 +36,7 @@ import {
 import { ForecastFacet } from "@/features/forecast/facets";
 import { ForecastGrid, ForecastOrder, type GridSort } from "@/features/forecast/grid";
 import { Icon } from "@/portal/ui/icon";
-import { Button as PortalButton } from "@/portal/ui/button";
+import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 import { api, ApiError } from "@/lib/api";
@@ -67,6 +64,8 @@ const privateRead = {
 type Expectation = { expectedAccountId: string; expectedOrganizationId: string };
 type TextFilters = { q: string; tnVedPrefix: string; kpvedPrefix: string };
 const emptyFilters: TextFilters = { q: "", tnVedPrefix: "", kpvedPrefix: "" };
+/** Исходный порядок — строки файла; другая сортировка показывает общий «Сбросить». */
+const DEFAULT_SORT: { key: GridSort; dir: "asc" | "desc" } = { key: "row", dir: "asc" };
 type BoundChoices = { editionId: string; items: Choices };
 const emptyChoices: Choices = {};
 
@@ -162,7 +161,7 @@ function ForecastContent({
   const gridT = useTranslations("forecastGrid"),
     small = useSmallScreen();
   const [window, setWindow] = useState({ offset: 0, size: 10, editionId: "" }),
-    [sort, setSort] = useState<{ key: GridSort; dir: "asc" | "desc" }>({ key: "row", dir: "asc" }),
+    [sort, setSort] = useState<{ key: GridSort; dir: "asc" | "desc" }>(DEFAULT_SORT),
     [more, setMore] = useState(false);
   const resetPage = () => setWindow((x) => ({ ...x, offset: 0, editionId: "" }));
   const selectSort = (key: GridSort, dir: "asc" | "desc") => {
@@ -292,7 +291,7 @@ function ForecastContent({
   if (manufacturer && failure === "profile_verification_required")
     return (
       <Status message={t("verification")}>
-        <Link className={cn(buttonVariants({ variant: "outline" }))} to="/profile">
+        <Link className={buttonClass()} to="/profile">
           {t("profile")}
         </Link>
       </Status>
@@ -322,14 +321,14 @@ function ForecastContent({
   if (lostPage || obsoleteChoices)
     return (
       <Status message={t("changed")}>
-        <Button
+        <PortalButton
+          primary
+          label={t("firstPage")}
           onClick={() => {
             resetClassification();
             setChanged(false);
           }}
-        >
-          {t("firstPage")}
-        </Button>
+        />
       </Status>
     );
   if (forecast.isError) return <Status message={t("error")} retry={() => void forecast.refetch()} />;
@@ -360,16 +359,18 @@ function ForecastContent({
   const textDirty = Object.keys(filters).some(
     (key) => filters[key as keyof TextFilters] !== textDraft[key as keyof TextFilters],
   );
-  const facetButton = (d: Dimension) => (
+  const facetButton = (d: Dimension, field?: { id: string; idleText: string }) => (
     <FilterControl
       key={d}
       label={label(d)}
+      idleText={field?.idleText}
       labels={(selected[d] ?? []).map((i) => i.name)}
       fa="forecast-filter"
       fv={d}
       clearFa="forecast-clear"
       onClear={() => choose(d, [])}
       trigger={{
+        id: field?.id,
         "aria-expanded": activeFacet === d,
         onClick: (e) => {
           setAnchor(e.currentTarget);
@@ -396,12 +397,39 @@ function ForecastContent({
         onSubmit={apply}
         id="forecast-filters"
       >
-        <div className="forecast-filter-bar">
-          <SearchInput
-            value={textDraft.q}
-            placeholder={gridT("search")}
-            onChange={(q) => setTextDraft({ ...textDraft, q: q.slice(0, 160) })}
-          />
+        {/* Общий тулбар реестров (ListToolbar): кнопки по ширине подписи, сортировка справа в той же строке, если
+            помещается; «Сбросить» снимает и условия, и сортировку не по умолчанию (замечания владельца 06.12.2026). */}
+        <ListToolbar
+          className="forecast-filter-bar"
+          search={
+            <SearchInput
+              value={textDraft.q}
+              placeholder={gridT("search")}
+              onChange={(q) => setTextDraft({ ...textDraft, q: q.slice(0, 160) })}
+            />
+          }
+          reset={{
+            scope: "forecast",
+            filtersActive: Object.values(textDraft).some(Boolean) || Object.values(filters).some(Boolean) || !!classification,
+            sortChanged: sort.key !== DEFAULT_SORT.key || sort.dir !== DEFAULT_SORT.dir,
+            onReset: () => {
+              setTextDraft(emptyFilters);
+              setFilters(emptyFilters);
+              setSort(DEFAULT_SORT);
+              resetClassification();
+              setFacetBlocked(false);
+              setInvalid(false);
+              setChanged(false);
+            },
+          }}
+          end={
+            !small && (
+              <div className="forecast-order">
+                <ForecastOrder sort={sort.key} direction={sort.dir} onSort={selectSort} />
+              </div>
+            )
+          }
+        >
           {facetButton("source")}
           {facetButton("commodity")}
           {!small && (
@@ -431,26 +459,9 @@ function ForecastContent({
               {...(textDirty ? {} : ({ disabled: true, tabIndex: -1, "aria-hidden": true } as const))}
             />
           </span>
-          <InlineReset
-            scope="forecast"
-            active={Object.values(textDraft).some(Boolean) || Object.values(filters).some(Boolean) || !!classification}
-            onReset={() => {
-              setTextDraft(emptyFilters);
-              setFilters(emptyFilters);
-              resetClassification();
-              setFacetBlocked(false);
-              setInvalid(false);
-              setChanged(false);
-            }}
-          />
-          {!small && (
-            <div className="forecast-order">
-              <ForecastOrder sort={sort.key} direction={sort.dir} onSort={selectSort} />
-            </div>
-          )}
-        </div>
+        </ListToolbar>
         <div id="forecast-extra" className="forecast-extra" hidden={!small && !more}>
-          {dimensions.slice(2, 6).map(facetButton)}
+          {dimensions.slice(2, 6).map((d) => facetButton(d))}
         </div>
         {dimensions.some((d) => selected[d]?.length) ? (
           <div className="mfr-dev-chips">
@@ -509,14 +520,21 @@ function ForecastContent({
         }
         onSize={(size) => setWindow({ size, offset: 0, editionId: "" })}
       />
-      {/* shadcn Collapsible вместо нативного <details> («▶ …» без стилей в отчёте аналитика 01.12.2026). */}
+      {/* shadcn Collapsible вместо нативного <details> («▶ …» без стилей в отчёте аналитика 01.12.2026).
+          Замечание владельца 06.12.2026: у всех четырёх полей видимая подпись, контролы одной высоты на одной линии,
+          сетка форм дизайнера (4 колонки, уже — 2, ≤ 768 px — одна), строка пояснения под заголовком. */}
       <Disclosure title={gridT("advanced")} keepMounted className="forecast-detail-filters">
-        <div className="filter-panel forecast-extra">
-          {" "}
-          {dimensions.slice(6).map(facetButton)}
+        <p className="text-xs text-slate-500 leading-relaxed mb-3">{gridT(manufacturer ? "advancedHint" : "advancedHintStaff")}</p>
+        <FormGrid cols={4}>
+          {dimensions.slice(6).map((d) => (
+            <PortalField key={d} id={`forecast-facet-${d}`} label={label(d)}>
+              {facetButton(d, { id: `forecast-facet-${d}`, idleText: gridT("anyValue") })}
+            </PortalField>
+          ))}
           <TextFilter
             name="tnVedPrefix"
             label={t("tnVedPrefix")}
+            placeholder={gridT("tnVedPlaceholder")}
             value={textDraft.tnVedPrefix}
             onChange={(value) => setTextDraft({ ...textDraft, tnVedPrefix: value })}
             maxLength={10}
@@ -525,11 +543,12 @@ function ForecastContent({
           <TextFilter
             name="kpvedPrefix"
             label={t("kpvedPrefix")}
+            placeholder={gridT("kpvedPlaceholder")}
             value={textDraft.kpvedPrefix}
             onChange={(value) => setTextDraft({ ...textDraft, kpvedPrefix: value })}
             maxLength={64}
           />
-        </div>
+        </FormGrid>
       </Disclosure>
     </>
   );
@@ -538,6 +557,7 @@ function ForecastContent({
 function TextFilter({
   name,
   label,
+  placeholder,
   value,
   onChange,
   maxLength,
@@ -545,6 +565,7 @@ function TextFilter({
 }: {
   name: string;
   label: string;
+  placeholder: string;
   value: string;
   onChange: (value: string) => void;
   maxLength: number;
@@ -552,19 +573,22 @@ function TextFilter({
 }) {
   const id = useId();
   return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
+    <PortalField id={id} label={label}>
+      {/* Поле вне <form> тулбара (блок под таблицей), но Enter отправляет ту же форму, что и «Применить». */}
+      <input
         id={id}
         name={name}
+        form="forecast-filters"
+        className={inputClass}
         value={value}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         maxLength={maxLength}
         autoComplete="off"
         inputMode={digits ? "numeric" : undefined}
         pattern={digits ? "[0-9]{1,10}" : undefined}
       />
-    </div>
+    </PortalField>
   );
 }
 
@@ -646,16 +670,20 @@ function ForecastNda({
 function Status({ message, retry, children }: { message: string; retry?: () => void; children?: React.ReactNode }) {
   const t = useTranslations("manufacturerForecast");
   return (
-    <Alert>
-      <AlertDescription className="space-y-2">
-        <p>{message}</p>
-        {retry && (
-          <Button variant="outline" onClick={retry}>
-            {t("retry")}
-          </Button>
-        )}
-        {children}
-      </AlertDescription>
-    </Alert>
+    // Состояние прогноза — карточка с `F.empty` прототипа (без shadcn Alert, решение владельца 06.12.2026).
+    <div className="imbc-card" role="status">
+      <EmptyState
+        icon="chart-bar"
+        title={message}
+        action={
+          retry || children ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              {retry && <PortalButton label={t("retry")} icon="arrow-clockwise" onClick={retry} />}
+              {children}
+            </div>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }

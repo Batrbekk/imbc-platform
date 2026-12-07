@@ -4,8 +4,8 @@
 // их список с «Восстановить компанию» идёт после выдачи (АД-10).
 import {adminRegistryPage,adminRegistryReceipt,CATALOG_DOWNLOAD_CONTEXT_HEADER,can,catalogDownloadContext,type AdminRegistryRow} from '@imbc/contracts';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {useEffect,useEffectEvent,useState} from 'react';
-import {Navigate,useSearchParams} from 'react-router';
+import {lazy,Suspense,useEffect,useEffectEvent,useState} from 'react';
+import {Navigate,useLocation,useNavigate,useSearchParams} from 'react-router';
 import {useTranslations} from 'use-intl';
 import {PageTitle} from '@/components/app/page-title';
 import {SessionStatus} from '@/components/auth/session-status';
@@ -23,7 +23,11 @@ import {Pagination} from '@/portal/ui/pagination';
 import {Panel} from '@/portal/ui/panel';
 import {RowMenu} from '@/portal/ui/row-menu';
 import {useSmallScreen} from '@/portal/ui/use-small-screen';
+import {Tabs} from '@/portal/ui/tabs';
 import {CompanySyncPanel,type CompanySyncTarget} from './company-sync';
+
+// Вкладка «Локализация» грузит реестр проектов отдельным куском: каталог не ждёт его кода.
+const AdministratorProjects=lazy(()=>import('@/features/role-projects/page').then(m=>({default:m.AdministratorProjects})));
 
 export function AdminRegistry(){
  // The embedded catalogue revalidates the session itself; waiting for each refetch here would remount it in a loop.
@@ -39,23 +43,34 @@ export function AdminRegistry(){
 type Intent={row:AdminRegistryRow;key:string};
 
 function Registry({authority,catalogue}:{authority:CatalogAuthority;catalogue:boolean}){
- const t=useTranslations('adminRegistry'),client=useQueryClient(),[search]=useSearchParams(),small=useSmallScreen();
+ const t=useTranslations('adminRegistry'),client=useQueryClient(),[search]=useSearchParams(),small=useSmallScreen(),localization=useLocation().pathname.startsWith('/admin/catalog/localization');
  const [intent,setIntent]=useState<Intent|null>(null),[lookup,setLookup]=useState<{profileId:string;bin:string|null;name:string}|null>(null),[sync,setSync]=useState<CompanySyncTarget|null>(null);
  const [wasSmall,setWasSmall]=useState(small);if(wasSmall!==small){setWasSmall(small);setIntent(null);setLookup(null);setSync(null);}
  const canSync=can('administrator','external_sync.run')!==null;
  const refresh=()=>client.invalidateQueries({predicate:q=>q.queryKey[0]==='catalog'});
- // Замечание IMBC 03.12.2026: проекты по локализации — свой пункт меню «Локализация» (/lps); прежняя вкладка ведёт туда.
- if(search.get('tab')==='localization')return <Navigate to="/lps" replace/>;
+ // ADM-03, прототип `#admin/catalog`: вкладки «Производители / Локализация» под заголовком (решение владельца 06.12.2026).
+ // Пункт меню «Локализация» (/lps, замечание IMBC 03.12.2026) остаётся: вкладка показывает тот же реестр проектов.
+ if(search.get('tab')==='localization')return <Navigate to="/admin/catalog/localization" replace/>;
+ const tabs=<CatalogTabs current={localization?'localization':'manufacturers'}/>;
+ if(localization)return <Suspense fallback={<SessionStatus/>}><AdministratorProjects navigation={tabs}/></Suspense>;
  const confirm=!small&&intent?<Confirm key={intent.key} intent={intent} authority={authority} dismiss={()=>setIntent(null)} refresh={refresh}/>:null;
  const resolving=lookup&&!intent?<ResolveRow key={lookup.profileId} target={lookup} authority={authority} found={row=>{setLookup(null);setIntent({row,key:crypto.randomUUID()});}} cancel={()=>setLookup(null)}/>:null;
  if(!catalogue)return <section data-screen="ADM-03" className="space-y-5"><PageTitle title={t('title')}/><Archived authority={authority} restore={row=>setIntent({row,key:crypto.randomUUID()})}/>{confirm}</section>;
  return <>
   <EmbeddedCataloguePage
+   tabs={tabs}
    menuExtras={(row,isSmall)=>isSmall?[]:[...(canSync?[{id:'company-sync',label:t('syncCompany'),icon:'arrows-clockwise',onSelect:()=>setSync({profileId:row.profileId,name:row.nameRu})}]:[]),{id:'company-toggle',label:t('archiveCompany'),icon:'power',danger:true,onSelect:()=>setLookup({profileId:row.profileId,bin:row.bin??null,name:row.nameRu})}]}
    after={<Archived authority={authority} restore={row=>setIntent({row,key:crypto.randomUUID()})}/>}/>
   {resolving}{confirm}
   {!small&&sync&&<CompanySyncPanel key={sync.profileId} target={sync} onClose={()=>setSync(null)}/>}
  </>;
+}
+
+/** Вкладки «Каталога» администратора, как `#admin/catalog` прототипа: «Производители» и «Локализация». */
+function CatalogTabs({current}:{current:'manufacturers'|'localization'}){
+ const t=useTranslations('adminRegistry'),shell=useTranslations('portal.shell'),navigate=useNavigate();
+ return <Tabs scope={shell('catalog')} items={[['manufacturers',t('manufacturers')],['localization',t('localization')]]} current={current}
+  onChange={value=>void navigate(value==='localization'?'/admin/catalog/localization':'/admin/catalog')}/>;
 }
 
 /** Строка реестра (версия и состояние) для компании из каталога: подтверждение меняет именно её (OCC, ADM-03). */

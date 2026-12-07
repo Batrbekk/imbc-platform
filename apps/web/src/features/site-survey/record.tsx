@@ -1,29 +1,58 @@
 import type { SiteSurveyRecordView } from "@imbc/contracts";
+import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Kv, ProfileCard } from "@/features/company-profile/profile-card";
 import { useFormat } from "@/i18n/format";
+import { Badge } from "@/portal/ui/badge";
 import { SurveyReport } from "./report";
 
-/** Full Class C record supplied by the guarded record/history API, never the company projection. */
-export function SurveyRecord({ record, selected = false }: { record: SiteSurveyRecordView; selected?: boolean }) {
+/**
+ * Full Class C record supplied by the guarded record/history API, never the company projection.
+ * Замечания владельца 06.12.2026: запись — карточка портала (`profileCard` + `profileKv`, как в карточке компании),
+ * результат и признаки — бейджи над полями, действия записи («История», «Изменить обследование») — в шапке карточки (`actions`).
+ */
+export function SurveyRecord({ record, selected = false, actions }: { record: SiteSurveyRecordView; selected?: boolean; actions?: ReactNode }) {
   const t = useTranslations("siteSurvey"), common = useTranslations("common"), format = useFormat();
-  return <Card className="min-w-0"><CardHeader><CardTitle>{t("visitOn", { date: format.date(record.visitStartedOn) })}</CardTitle>
-    <div className="flex flex-wrap gap-2"><Badge variant="secondary">{t("result")}: {common(record.result === "yes" ? "yes" : "no")}</Badge>
-      {selected && <Badge variant="outline">{t("selectedCurrentReport")}</Badge>}{record.needsReconciliation && <Badge variant="outline" className="whitespace-normal">{t("needsReconciliation")}</Badge>}
-    </div></CardHeader><CardContent className="min-w-0 space-y-4">
-    <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
-      <div><dt className="text-muted-foreground">{t("visitStartedOn")}</dt><dd>{record.visitStartedOn === null ? t("unknownVisitDate") : format.date(record.visitStartedOn)}</dd></div>
-      <div><dt className="text-muted-foreground">{t("visitEndedOn")}</dt><dd>{record.visitEndedOn === null ? t("notProvided") : format.date(record.visitEndedOn)}</dd></div>
-      <div><dt className="text-muted-foreground">{t("expiresOn")}</dt><dd>{record.expiresOn === null ? t("noExpiry") : format.date(record.expiresOn)}</dd></div>
-      {record.assessmentPercent !== undefined && <div><dt className="text-muted-foreground">{t("assessment")}</dt><dd className="tabular-nums" data-survey-assessment="">
-        {record.assessmentPercent === null ? t("assessmentNone") : t("assessmentValue", { value: format.decimal(String(record.assessmentPercent)) })}</dd></div>}
-      <div><dt className="text-muted-foreground">{t("source")}</dt><dd>{t(`sources.${record.source}`)}</dd></div>
-      <div><dt className="text-muted-foreground">{t("recordedBy")}</dt><dd className="whitespace-pre-wrap wrap-anywhere">{record.recordedByName ?? t("unknownActor")}</dd></div>
-      <div><dt className="text-muted-foreground">{t("recordedAt")}</dt><dd>{format.dateTime(record.recordedAt)}</dd></div>
-      <div><dt className="text-muted-foreground">{t("updatedAt")}</dt><dd>{format.dateTime(record.updatedAt)}</dd></div>
-    </dl>
-    <div className="min-w-0"><h3 className="text-sm font-medium">{t("comment")}</h3><p className="whitespace-pre-wrap wrap-anywhere text-sm">{record.comment ?? t("notProvided")}</p></div>
-    <SurveyReport file={record.report} label={t("report")} />
-  </CardContent></Card>;
+  const date = (value: string | null, empty: string) => (value === null ? empty : format.dateNumeric(value));
+  return (
+    <ProfileCard
+      title={record.visitStartedOn === null ? t("unknownVisitDate") : t("visitOn", { date: format.dateNumeric(record.visitStartedOn) })}
+      action={actions ? <div className="survey-record-actions">{actions}</div> : undefined}
+    >
+      <div className="survey-record-badges">
+        <Badge label={`${t("result")}: ${common(record.result === "yes" ? "yes" : "no")}`} tone={record.result === "yes" ? "success" : "neutral"} />
+        {selected && <Badge label={t("selectedCurrentReport")} tone="info" />}
+        {record.needsReconciliation && <Badge label={t("needsReconciliation")} tone="warning" />}
+      </div>
+      <div className="survey-record-grid">
+        <div>
+          {/* Неизвестная дата уже названа в заголовке карточки; в строке — прочерк. */}
+          <Kv label={t("visitStartedOn")}>{record.visitStartedOn === null ? null : format.dateNumeric(record.visitStartedOn)}</Kv>
+          <Kv label={t("visitEndedOn")}>{date(record.visitEndedOn, t("notProvided"))}</Kv>
+          <Kv label={t("expiresOn")}>{date(record.expiresOn, t("noExpiry"))}</Kv>
+          {record.assessmentPercent !== undefined && (
+            <Kv label={t("assessment")}>
+              <span className="tabular-nums" data-survey-assessment="">
+                {record.assessmentPercent === null ? t("assessmentNone") : t("assessmentValue", { value: format.decimal(String(record.assessmentPercent)) })}
+              </span>
+            </Kv>
+          )}
+        </div>
+        <div>
+          <Kv label={t("source")}>{t(`sources.${record.source}`)}</Kv>
+          <Kv label={t("recordedBy")}>{record.recordedByName ?? t("unknownActor")}</Kv>
+          <Kv label={t("recordedAt")}>{format.dateTime(record.recordedAt)}</Kv>
+          <Kv label={t("updatedAt")}>{format.dateTime(record.updatedAt)}</Kv>
+        </div>
+      </div>
+      <div className="survey-record-extra">
+        <Kv label={t("comment")}>
+          <span className="whitespace-pre-wrap">{record.comment ?? t("notProvided")}</span>
+        </Kv>
+        <div className="survey-record-report">
+          <SurveyReport file={record.report} label={t("report")} />
+        </div>
+      </div>
+    </ProfileCard>
+  );
 }

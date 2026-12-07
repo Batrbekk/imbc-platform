@@ -11,9 +11,11 @@ import { ApiError } from "@/lib/api";
 import { reviewsApi } from "./api";
 import { SMALL_SCREEN_QUERY } from "@/portal/ui/use-small-screen";
 import { ReviewFailure } from "./feedback";
-import { reviewAuthorityLost, reviewItemTitle, reviewSubjectKey } from "./data";
+import { reviewAuthorityLost, reviewItemTitle, reviewSubjectKey, WHOLE_SECTION } from "./data";
 
 import { FieldRemarkEditor, FieldRemarkList } from "./field-remark-editor";
+import { Button as PortalButton } from "@/portal/ui/button";
+import { Panel } from "@/portal/ui/panel";
 
 type Section = ReviewWorkbench["sections"][number];
 type Outcome = "verified" | "rejected";
@@ -57,12 +59,15 @@ export function ReviewDecisionEditor({
   authorityLost: (error: unknown) => void;
 }) {
   const t = useTranslations("reviewWorkflow"),
+    r = useTranslations("smeReview"),
+    editor = useTranslations("profileEditor"),
     format = useFormat(),
     locale = useLocale() as "en" | "ru" | "kk";
   const [draft, setDraft] = useState(() => draftFrom(section)),
     [baseline, setBaseline] = useState(() => draftFrom(section)),
     [token, setToken] = useState(section.decision?.id ?? null);
-  const [notePath,setNotePath]=useState<string|null>(null);
+  const [notePath,setNotePath]=useState<string|null>(null),
+    [removing,setRemoving]=useState<string|null>(null);
   const [failure, setFailure] = useState<unknown>(null),
     [pending, setPending] = useState(false),
     [needsReload, setNeedsReload] = useState(false),
@@ -230,9 +235,9 @@ export function ReviewDecisionEditor({
         window.matchMedia(SMALL_SCREEN_QUERY).matches
       )
         return;
-      const target=field ? targets.find(f=>f.diffKey===field) : targets.find(f=>!draft.fieldRemarks.some(n=>n.path===f.path)) ?? targets[0];
-      if(target)setNotePath(target.path);
-      else { update({outcome:"rejected"});document.getElementById("review-decision-"+section.kind+"-comment")?.focus(); }
+      // js/sme-profile-review.js `chooseNote`: из карточки правки — её поле, из «Замечание к разделу / полю» — «Раздел целиком».
+      const target=field ? targets.find(f=>f.diffKey===field) : undefined;
+      setNotePath(target ? target.path : WHOLE_SECTION);
     },
   }));
   const choices = [
@@ -255,10 +260,17 @@ export function ReviewDecisionEditor({
           {!section.reviewRequired && <Badge variant="outline">{t("retained")}</Badge>}
         </div>
       </div>
-      {notePath && !disabled && !readOnly && !stale && !pending && section.reviewRequired && <FieldRemarkEditor start={notePath} notes={draft.fieldRemarks} options={targets} onClose={()=>setNotePath(null)} onSave={(note,previousPath)=>{
-        update({outcome:"rejected",fieldRemarks:[...draft.fieldRemarks.filter(n=>n.path!==note.path&&n.path!==previousPath),note]});setNotePath(null);
+      {notePath && !disabled && !readOnly && !stale && !pending && section.reviewRequired && <FieldRemarkEditor start={notePath} notes={draft.fieldRemarks} comment={draft.comment} options={targets} onClose={()=>setNotePath(null)} onSave={(note,previousPath)=>{
+        if(note.path===WHOLE_SECTION) update({outcome:"rejected",comment:note.text,fieldRemarks:draft.fieldRemarks.filter(n=>n.path!==previousPath)});
+        else update({outcome:"rejected",fieldRemarks:[...draft.fieldRemarks.filter(n=>n.path!==note.path&&n.path!==previousPath),note]});
+        setNotePath(null);
       }}/>}
-      <FieldRemarkList notes={draft.fieldRemarks} targets={targets} edit={!readOnly&&!disabled&&!stale&&!pending&&section.reviewRequired?setNotePath:undefined} remove={!readOnly&&!disabled&&!stale&&!pending&&section.reviewRequired?path=>update({fieldRemarks:draft.fieldRemarks.filter(n=>n.path!==path)}):undefined}/>
+      {/* js/sme-profile-review.js `sme-review-delete-note`: удаление замечания — с подтверждением. */}
+      <Panel open={removing!==null && draft.fieldRemarks.some(n=>n.path===removing)} alert kind="sme-review-remove" icon="trash" title={r("delete")} onClose={()=>setRemoving(null)}
+        footer={<><PortalButton label={editor("cancel")} data-fa="close-panel"/><PortalButton danger label={r("removeRemark")} onClick={()=>{update({fieldRemarks:draft.fieldRemarks.filter(n=>n.path!==removing)});setRemoving(null);}}/></>}>
+        <p>{r("deleteHint")}</p>
+      </Panel>
+      <FieldRemarkList notes={draft.fieldRemarks} targets={targets} edit={!readOnly&&!disabled&&!stale&&!pending&&section.reviewRequired?setNotePath:undefined} remove={!readOnly&&!disabled&&!stale&&!pending&&section.reviewRequired?setRemoving:undefined}/>
       {section.decision && (
         <div className="space-y-1">
           <p className="text-xs text-muted-foreground">

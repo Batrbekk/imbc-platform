@@ -231,11 +231,13 @@ describe("Phase B localization projects", () => {
     expect(await within(drawer).findByText("Private fixture note")).toBeTruthy();
     expect(within(drawer).getByRole("button", { name: en.lps.edit })).toBeTruthy();
   });
-  it("the former “Catalogue → Localization” address leads the administrator to the register", async () => {
+  // ADM-03, LPS-03: the prototype's Catalogue has its own «Localization» tab; the former address opens it.
+  it("the former “Catalogue → Localization” address opens the catalogue's Localization tab with the register", async () => {
     setup("administrator");
     const { router } = renderRoute("/admin/catalog?tab=localization", { locale: "en" });
     await screen.findByRole("table");
-    expect(router.state.location.pathname).toBe("/lps");
+    expect(router.state.location.pathname).toBe("/admin/catalog/localization");
+    expect(screen.getByRole("tab", { name: en.adminRegistry.localization, selected: true })).toBeTruthy();
     expect(screen.getByRole("button", { name: en.lpsProjects.addProject })).toBeTruthy();
   });
   // The director no longer edits (P1-01); the administrator's form keeps the same same-session guarantee.

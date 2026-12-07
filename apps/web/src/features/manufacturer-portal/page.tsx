@@ -28,6 +28,7 @@ import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useManufacturerPortal } from "./data";
 import { agarRecordsKey, readAgarRecords } from "./agar-records";
 import { Development, FreshnessBanner } from "./development";
+import { OverviewSubmit } from "./submit-dialog";
 
 const order: SectionKind[] = [
   "main_information",
@@ -184,31 +185,23 @@ function Overview({ view }: { view: ManufacturerPortal }) {
               <Icon name="eye" />
               {t(eligible ? "viewAsOperator" : "previewCard")}
             </Link>
-            {!small && !sent && (
-              <Link
-                className={buttonClass({ primary: true })}
+            {/* Prototype `primaryAction`: hidden on phones and while IMBC reviews; a returned profile first. */}
+            {!small &&
+              !sent &&
+              (revising && first ? (
+                <Link className={buttonClass({ primary: true })} to={sectionPath(first.kind)}>
+                  <Icon name="pencil-simple" />
+                  {t("fixRemarks")}
+                </Link>
+              ) : lifecycle === "verified" ? (
                 // P:459 «Редактировать профиль» opens the profile already in edit mode (`beginEdit`).
-                state={eligible && !first ? { beginEdit: true } : undefined}
-                to={
-                  first && lifecycle === "needs_revision"
-                    ? sectionPath(first.kind)
-                    : eligible
-                      ? "/profile"
-                      : "/profile#submission"
-                }
-              >
-                <Icon name={eligible || first ? "pencil-simple" : "paper-plane-tilt"} />
-                {t(
-                  eligible
-                    ? "editProfile"
-                    : first
-                      ? "fixRemarks"
-                      : lifecycle === "needs_revision"
-                        ? "resubmit"
-                        : "submitTitle",
-                )}
-              </Link>
-            )}
+                <Link className={buttonClass({ primary: true })} state={{ beginEdit: true }} to="/profile">
+                  <Icon name="pencil-simple" />
+                  {t("editProfile")}
+                </Link>
+              ) : (
+                <OverviewSubmit sections={s} resubmit={revising} publicVersion={view.published} />
+              ))}
           </div>
         </div>
         {revising && live && (

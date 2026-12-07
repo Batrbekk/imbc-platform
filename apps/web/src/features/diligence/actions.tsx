@@ -1,7 +1,8 @@
 import type { DiligenceRead } from "@imbc/contracts";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 import { runDiligence } from "./api";
 import { DiligenceEditor } from "./editor";
 import { DiligenceFailure } from "./feedback";
@@ -46,21 +47,26 @@ export function DiligenceActions({
     }
   }
   return (
-    <section className="space-y-3" aria-label={t("actions")}>
-      <div className="flex flex-wrap gap-2">
+    <section className="imbc-card sme-block" aria-label={t("actions")}>
+      <header>
+        <h2 className="section-title">{t("actions")}</h2>
+      </header>
+      <div className="sme-buttons dd-actions">
         {canRun && (
-          <Button
+          <button
             type="button"
-            variant="outline"
+            className={buttonClass()}
             disabled={blocked || running || data.lastRun?.state === "waiting"}
             onClick={() => void run()}
           >
-            {running ? t("requesting") : t("rerun")}
-          </Button>
+            <Icon name="arrow-clockwise" />
+            <span>{running ? t("requesting") : t("rerun")}</span>
+          </button>
         )}
-        <Button
+        <button
           ref={overrideRef}
           type="button"
+          className={buttonClass({ primary: true })}
           disabled={blocked || running}
           onClick={() => {
             setMode("override");
@@ -68,12 +74,13 @@ export function DiligenceActions({
             setSaved(false);
           }}
         >
-          {t("overrideTitle")}
-        </Button>
-        <Button
+          <Icon name="seal-check" />
+          <span>{t("overrideTitle")}</span>
+        </button>
+        <button
           ref={enhancedRef}
           type="button"
-          variant="outline"
+          className={buttonClass()}
           disabled={blocked || running || data.record === null}
           onClick={() => {
             setMode("enhanced");
@@ -81,11 +88,12 @@ export function DiligenceActions({
             setSaved(false);
           }}
         >
-          {t("editEnhanced")}
-        </Button>
+          <Icon name="magnifying-glass-plus" />
+          <span>{t("editEnhanced")}</span>
+        </button>
       </div>
       {saved && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="sme-empty">
           {t("saved")}
         </p>
       )}

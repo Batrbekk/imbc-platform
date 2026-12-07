@@ -1,7 +1,6 @@
 import { useTranslations } from "use-intl";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
+import { ErrorState } from "@/portal/ui/error-state";
 
 const problems: Record<string, string> = {
   forbidden: "forbidden",
@@ -25,23 +24,23 @@ const problems: Record<string, string> = {
   storage_unavailable: "storage",
   file_invalid: "fileInvalid",
 };
+/**
+ * Ошибки проверки — элементы кабинета (сверка 06.12.2026): с повтором — `ErrorState` прототипа, без повтора — строка
+ * ошибки под действием, как `field-review-error` в js/sme-field-review.js.
+ */
 export function ReviewFailure({ error, retry }: { error: unknown; retry?: () => void }) {
-  const t = useTranslations("reviewWorkflow"),
-    common = useTranslations("common");
+  const t = useTranslations("reviewWorkflow");
   const key =
     error instanceof ApiError
       ? (problems[error.code] ?? "internal")
       : error === "validation"
         ? "validation"
         : "internal";
-  return (
-    <Alert variant="destructive">
-      <AlertDescription>{t(`errors.${key}`)}</AlertDescription>
-      {retry && (
-        <Button type="button" size="sm" className="mt-2" variant="outline" onClick={retry}>
-          {common("retry")}
-        </Button>
-      )}
-    </Alert>
+  return retry ? (
+    <ErrorState title={t(`errors.${key}`)} onRetry={retry} />
+  ) : (
+    <p className="review-failure" role="alert">
+      {t(`errors.${key}`)}
+    </p>
   );
 }

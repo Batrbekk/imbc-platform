@@ -47,8 +47,10 @@ it('deactivates a company from the shared catalogue with the displayed registry 
  ['PUT /api/v1/admin/portal/manufacturers/'+id]:(_p,init)=>{writes.push(JSON.parse(String(init?.body)));archived=true;return Response.json({id,archived:true,version:1});}});
  renderRoute('/admin/catalog',{locale:'en'});
  expect(await screen.findByRole('link',{name})).toBeTruthy();
- // IMBC remark 03.12.2026: «Localization» left the catalogue for its own menu item, so the catalogue has no tabs.
- expect(screen.queryByRole('tab',{name:'Localization'})).toBeNull();
+ // Решение владельца 06.12.2026 (прототип `#admin/catalog`): вкладки «Производители / Локализация» под заголовком;
+ // пункт меню «Локализация» (замечание IMBC 03.12.2026) остаётся рядом.
+ expect(screen.getByRole('tab',{name:'Manufacturers'}).getAttribute('aria-selected')).toBe('true');
+ expect(screen.getByRole('tab',{name:'Localization'}).getAttribute('aria-selected')).toBe('false');
  fireEvent.click(await screen.findByRole('button',{name:/Actions.*Synthetic Components|Synthetic Components.*actions/i}));
  fireEvent.click(await screen.findByRole('menuitem',{name:'Deactivate company'}));
  expect(writes).toEqual([]);
@@ -108,11 +110,19 @@ it('issues a key in the portal panel with the organisation and a required purpos
  fireEvent.click(await screen.findByRole('button',{name:'Issue key'}));
  const panel=await screen.findByRole('dialog',{name:'Issue key'});
  expect(within(panel).getByText('Synthetic organization')).toBeTruthy();
- const send=within(panel).getByRole('button',{name:'Issue key'}) as HTMLButtonElement;expect(send.disabled).toBe(true);
- fireEvent.change(within(panel).getByLabelText('Key purpose *'),{target:{value:'Synthetic client'}});
+ const send=within(panel).getByRole('button',{name:'Issue key'}) as HTMLButtonElement;expect(send.disabled).toBe(false);
+ // Prototype admin-key-issue: the button stays enabled, an empty purpose is reported under the field.
  fireEvent.click(send);
- const shown=await screen.findByRole('dialog',{name:'New API key'});
+ const field=within(panel).getByLabelText(/Key purpose/);
+ expect(await within(panel).findByText('Enter the key purpose')).toBeTruthy();
+ expect(field.getAttribute('aria-invalid')).toBe('true');expect(posts).toEqual([]);
+ fireEvent.change(field,{target:{value:'Synthetic client'}});
+ expect(within(panel).queryByText('Enter the key purpose')).toBeNull();
+ fireEvent.click(send);
+ const shown=await screen.findByRole('dialog',{name:'Key created'});
  expect(within(shown).getByText(secret)).toBeTruthy();
+ expect(within(shown).getByText('After closing this window, you cannot view the secret again')).toBeTruthy();
+ expect(within(shown).getByRole('button',{name:'Copy secret'})).toBeTruthy();
  expect(posts).toEqual([{purpose:'Synthetic client'}]);
  fireEvent.click(within(shown).getByRole('button',{name:'Close'}));
  await waitFor(()=>expect(screen.queryByText(secret)).toBeNull());

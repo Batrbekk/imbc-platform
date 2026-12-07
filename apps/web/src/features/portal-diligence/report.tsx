@@ -1,7 +1,6 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useFormat } from "@/i18n/format";
 import { Badge } from "@/portal/ui/badge";
 import { useCopyValue } from "@/portal/ui/copy-value";
@@ -10,15 +9,60 @@ import { Panel } from "@/portal/ui/panel";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
-import type { Report } from "./client";
+import type { Report, ReportContent } from "./client";
 import { taxRoundingGap } from "./tax-rounding";
+import { useCheckName } from "@/features/diligence/check-names";
 const tabs = {
   overview: "tabOverview",
   registries: "tabRegistries",
   taxes: "tabTaxes",
   contracts: "tabContracts",
 } as const;
+type Tab = keyof typeof tabs;
 const groups = ["enterprise", "finance", "procurement"] as const;
+type Line = ReportContent["registries"][number];
+/**
+ * Counters of «Результаты проверки» as in the approved design (`riskTones` of `shared-views.js`), from the marks of
+ * IMBC-14: a finding is critical; a shown-only line that needs a person is attention, otherwise for information only
+ * (a version published before 06.12.2026 has no flag: IMBC-14 reads its shown-only line as attention). «Недоступно» —
+ * a register Adata could not reach — has no mark in our data, so it stays zero and hidden.
+ */
+const STATUSES = ["critical", "attention", "info", "clear", "noAnswer", "unavailable"] as const;
+type Status = (typeof STATUSES)[number];
+const TONES: Record<Status, "danger" | "warning" | "info" | "success" | "neutral"> = {
+  critical: "danger",
+  attention: "warning",
+  info: "info",
+  clear: "success",
+  noAnswer: "neutral",
+  unavailable: "neutral",
+};
+const statusOf = (x: Line): Status =>
+  x.mark === "finding"
+    ? "critical"
+    : x.mark === "shown_only"
+      ? x.attention === false
+        ? "info"
+        : "attention"
+      : x.mark === "clear"
+        ? "clear"
+        : "noAnswer";
+/**
+ * Owner 06.12.2026: «если чего-то нет в отчёте, скипай». A tab, block or row Adata returned nothing for is left out;
+ * there are no empty states. Shared by the published version and the preview before publication.
+ */
+function reportTabs(report: ReportContent): Tab[] {
+  const c = report.contracts;
+  return (Object.keys(tabs) as Tab[]).filter((k) =>
+    k === "overview"
+      ? true
+      : k === "registries"
+        ? report.registries.length > 0
+        : k === "taxes"
+          ? report.taxPayments.length > 0 || report.overview.taxRegime !== null
+          : !!c && (c.count !== null || c.total !== null),
+  );
+}
 export function Risk({ risk }: { risk: Report["risk"] }) {
   const t = useTranslations("portalDiligence");
   return risk ? (
@@ -59,7 +103,6 @@ function DataTable({
       items={[{ id: "copy", icon: "copy", label: t("copy"), onSelect: () => void copy(rows[idx]!.text.join("\t")) }]}
     />
   );
-  if (!rows.length) return <p className="adata-note">{t("report.noData")}</p>;
   if (mobile)
     return (
       <ul className="mobile-card-list" aria-label={label}>
@@ -112,11 +155,12 @@ function DataTable({
     </div>
   );
 }
-function Registries({ rows }: { rows: Report["registries"] }) {
+function Registries({ rows }: { rows: ReportContent["registries"] }) {
+  // B-22: the provider title by its canonical key in the interface language; unknown titles stay as received.
+  const name = useCheckName();
   const t = useTranslations("portalDiligence"),
     f = useFormat(),
     [expanded, setExpanded] = useState<string[]>(["enterprise"]);
-  if (!rows.length) return <p className="adata-note">{t("report.noData")}</p>;
   const present = groups.filter((g) => rows.some((r) => r.code.startsWith("company_" + g + "."))),
     all = present.every((g) => expanded.includes(g));
   const answered = (r: typeof rows) =>
@@ -142,6 +186,11 @@ function Registries({ rows }: { rows: Report["registries"] }) {
         <div className="adata-groups">
           {present.map((g) => {
             const entries = rows.filter((x) => x.code.startsWith("company_" + g + "."));
+            // As in the design: per group, the critical and attention counts that are not zero.
+            const flags = (["critical", "attention"] as const).map((s) => {
+              const n = entries.filter((x) => statusOf(x) === s).length;
+              return n ? <Badge key={s} label={`${t("report." + s)}: ${f.number(n)}`} tone={TONES[s]} /> : null;
+            });
             return (
               <details key={g} data-report-group={g} open={expanded.includes(g)}>
                 <summary
@@ -153,7 +202,10 @@ function Registries({ rows }: { rows: Report["registries"] }) {
                   <div>
                     <strong>{t("report." + g)}</strong>
                   </div>
-                  <span className="adata-group-status">{answered(entries)}</span>
+                  <span className="adata-group-status">
+                    {flags}
+                    {answered(entries)}
+                  </span>
                   <Icon name="caret-down" />
                 </summary>
                 <DataTable
@@ -171,9 +223,9 @@ function Registries({ rows }: { rows: Report["registries"] }) {
                       )[r.mark],
                     );
                     return {
-                      text: [r.label, mark],
+                      text: [name(r.label), mark],
                       cells: [
-                        r.label,
+                        name(r.label),
                         <Badge
                           label={mark}
                           tone={
@@ -198,114 +250,293 @@ function Registries({ rows }: { rows: Report["registries"] }) {
     </>
   );
 }
-function Provenance({ report, field }: { report: Report; field: string }) {
+/** Only versions published before 06.12.2026 have values added by IMBC; they keep their mark. */
+function Provenance({ report, field }: { report: ReportContent; field: string }) {
   const t = useTranslations("portalDiligence");
   return report.overview.manualFields?.includes(field) ? (
     <small className="adata-note">{t("manualField")}</small>
   ) : null;
 }
-function Overview({ report }: { report: Report }) {
+function Overview({ report }: { report: ReportContent }) {
+  const name = useCheckName();
   const t = useTranslations("portalDiligence"),
     f = useFormat(),
+    date = usePortalFormat().date,
     rows = report.registries,
-    marks = {
-      clear: "report.clear",
-      finding: "finding",
-      shown_only: "shownOnly",
-      no_answer: "report.noAnswer",
-    } as const;
-  const tones = { clear: "success", finding: "warning", shown_only: "info", no_answer: "neutral" } as const;
-  const factors = rows.filter((x) => x.mark === "finding");
+    o = report.overview,
+    index = report.reliabilityIndex ?? null;
+  const count = (s: Status) => rows.filter((x) => statusOf(x) === s).length;
+  // «Нет ответа» and «Недоступно» only when not zero (owner 06.12.2026).
+  const shown = STATUSES.filter((s) => (s !== "noAnswer" && s !== "unavailable") || count(s) > 0);
+  const factors = rows
+    .filter((x) => statusOf(x) === "critical" || statusOf(x) === "attention")
+    .sort((a, b) => Number(statusOf(b) === "critical") - Number(statusOf(a) === "critical"));
   const list = (r: typeof rows) => (
     <ul className="adata-factors">
       {r.map((x) => (
         <li key={x.code}>
           <div>
             <small>{t("report." + x.code.split(".")[0]!.replace("company_", ""))}</small>
-            <strong>{x.label}</strong>
+            <strong>{name(x.label)}</strong>
           </div>
-          <Badge label={t("finding")} tone="warning" />
+          <Badge label={t("report." + statusOf(x))} tone={TONES[statusOf(x)]} />
         </li>
       ))}
     </ul>
   );
+  const facts = (
+    [
+      ["bin", o.bin],
+      ["director", o.director],
+      ["founders", o.founders?.length ? o.founders.join(", ") : null],
+      ["registeredOn", o.registeredOn ? date(o.registeredOn) : null],
+      ["legalForm", o.legalForm],
+    ] as [string, string | null | undefined][]
+  ).filter((x): x is [string, string] => !!x[1]);
+  const tone = report.risk === "green" ? "success" : report.risk === "red" ? "danger" : "warning";
   return (
     <>
-      <div className="adata-overview-grid">
-        <div className="adata-index">
-          <h3>{t("report.index")}</h3>
-          <p className="adata-note">{t("unknown")}</p>
-        </div>
-        <Section id="findings" heading={t("report.findings")}>
+      {index !== null || rows.length ? (
+        <div className="adata-overview-grid" data-index={index !== null ? "" : undefined}>
+          {index !== null ? (
+            // «Индекс благонадёжности» of the design: shown only when Adata returned it (owner 06.12.2026).
+            <div className="adata-index" data-report-index="">
+              <h3>{t("report.index")}</h3>
+              <p>
+                <strong>{f.number(index)}</strong>
+                <span>{t("report.indexScale")}</span>
+              </p>
+              <meter min={0} max={100} value={index} aria-label={t("report.index")} data-tone={tone} />
+            </div>
+          ) : null}
           {rows.length ? (
-            <dl className="adata-counts">
-              {(Object.keys(marks) as (keyof typeof marks)[]).map((k) => (
-                <div key={k} className="adata-finding" data-tone={tones[k]}>
-                  <dt>{t(marks[k])}</dt>
-                  <dd>{f.number(rows.filter((x) => x.mark === k).length)}</dd>
-                </div>
-              ))}
-            </dl>
+            <Section id="findings" heading={t("report.findings")}>
+              <dl className="adata-counts" data-count={shown.length}>
+                {shown.map((k) => (
+                  <div key={k} className="adata-finding" data-tone={TONES[k]} data-status={k}>
+                    <dt>{t("report." + k)}</dt>
+                    <dd>{f.number(count(k))}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Section>
+          ) : null}
+        </div>
+      ) : null}
+      {rows.length ? (
+        <Section id="riskFactors" heading={t("report.riskFactors")}>
+          {factors.length ? (
+            <>
+              {list(factors.slice(0, 4))}
+              {factors.length > 4 ? (
+                // Как в прототипе (shared-views.js `reportOverview`): `<details class="adata-more">`, подпись меняется при раскрытии.
+                <details className="adata-more">
+                  <summary>
+                    <span>{t("report.showFindings", { count: f.number(factors.length) })}</span>
+                    <span>{t("report.fewerFindings")}</span>
+                  </summary>
+                  {list(factors.slice(4))}
+                </details>
+              ) : null}
+            </>
           ) : (
-            <p className="adata-note">{t("report.noData")}</p>
+            <p className="adata-clear">
+              <Icon name="check-circle" />
+              {t("report.noFindings")}
+            </p>
           )}
         </Section>
-      </div>
-      <Section id="riskFactors" heading={t("report.riskFactors")}>
-        {factors.length ? (
-          <>
-            {list(factors.slice(0, 4))}
-            {factors.length > 4 ? (
-              // Collapsible shadcn/ui вместо нативного `<details>` (голый треугольник ▶): подпись и стрелка меняются при раскрытии.
-              <Collapsible className="adata-more">
-                <CollapsibleTrigger className="adata-more-trigger">
-                  <span>{t("report.showFindings", { count: f.number(factors.length) })}</span>
-                  <span>{t("report.fewerFindings")}</span>
-                  <Icon name="caret-down" />
-                </CollapsibleTrigger>
-                <CollapsibleContent>{list(factors.slice(4))}</CollapsibleContent>
-              </Collapsible>
-            ) : null}
-          </>
-        ) : (
-          <p className="adata-note">{t(rows.some((x) => x.mark !== "no_answer") ? "notRecorded" : "report.noData")}</p>
-        )}
-      </Section>
-      <Section id="companyInfo" heading={t("report.companyInfo")}>
-        <dl className="adata-facts">
-          {[
-            [t("legalName"), report.overview.companyName],
-            [t("report.bin"), report.overview.bin],
-            [t("report.taxRegime"), report.overview.taxRegime, "taxRegime"],
-          ].map(([key, value, field]) => (
-            <div key={key}>
-              <dt>{key}</dt>
-              <dd>
-                {value ?? t("unknown")}
-                {field && value !== null ? <Provenance report={report} field={field} /> : null}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </Section>
+      ) : null}
+      {facts.length ? (
+        <Section id="companyInfo" heading={t("report.companyInfo")}>
+          <dl className="adata-facts">
+            {facts.map(([key, value]) => (
+              <div key={key}>
+                <dt>{t("report." + key)}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+      ) : null}
     </>
   );
 }
-export function ReportPanel({ report, company, close,context }: { report: Report; company: string; close: () => void;context?: import("react").ReactNode }) {
+function Taxes({ report }: { report: ReportContent }) {
+  const t = useTranslations("portalDiligence"),
+    fmt = useFormat();
+  const money = (s: string | null) => (s === null ? "—" : t("currency", { value: fmt.decimal(s) }));
+  const gaps = report.taxPayments
+    .map((r) => taxRoundingGap(r.tax, r.payroll, r.total))
+    .filter((g): g is string => g !== null);
+  const widest = gaps.length ? gaps.reduce((a, b) => (Number(b) > Number(a) ? b : a)) : null;
+  return (
+    <>
+      {report.overview.taxRegime !== null ? (
+        <div className="adata-regime">
+          <span>{t("report.taxRegime")}</span>
+          <strong>
+            {report.overview.taxRegime}
+            <Provenance report={report} field="taxRegime" />
+          </strong>
+        </div>
+      ) : null}
+      {report.taxPayments.length ? (
+        <Section id="taxYears" heading={t("report.tabTaxes")}>
+          <DataTable
+            label={t("report.tabTaxes")}
+            columns={["year", "taxes", "payroll", "total"].map((s) => t("report." + s))}
+            numeric={[1, 2, 3]}
+            rows={report.taxPayments.map((r) => {
+              const gap = taxRoundingGap(r.tax, r.payroll, r.total);
+              const text = [String(r.year), money(r.tax), money(r.payroll), money(r.total) + (gap ? " *" : "")];
+              return {
+                text,
+                cells: [
+                  <strong>{text[0]}</strong>,
+                  ...(["tax", "payroll", "total"] as const).map((field, i) => (
+                    <>
+                      {field === "total" ? <strong>{money(r.total)}</strong> : text[i + 1]}
+                      {field === "total" && gap ? (
+                        <sup className="adata-rounding-mark" title={t("report.taxRoundingMark")} data-tax-rounding={r.year}>
+                          *<span className="sr-only">{t("report.taxRoundingMark")}</span>
+                        </sup>
+                      ) : null}
+                      {r[field] !== null ? <Provenance report={report} field={`tax:${r.year}:${field}`} /> : null}
+                    </>
+                  )),
+                ],
+              };
+            })}
+          />
+          {widest !== null ? (
+            <p className="adata-note" data-tax-rounding-note="">
+              {/* До 1 ₸ — округление каждой суммы у Adata; больше — причина не известна, её не придумываем. */}
+              {t(Number(widest) <= 1 ? "report.taxRounding" : "report.taxMismatch", { difference: money(widest) })}
+            </p>
+          ) : null}
+        </Section>
+      ) : null}
+    </>
+  );
+}
+function Contracts({ report }: { report: ReportContent }) {
   const t = useTranslations("portalDiligence"),
     fmt = useFormat(),
+    c = report.contracts!;
+  return (
+    <dl className="adata-contract-totals" data-cells={c.count !== null && c.total !== null ? 2 : 1}>
+      {c.count !== null ? (
+        <div>
+          <dt>{t("report.count")}</dt>
+          <dd>
+            {fmt.decimal(c.count)}
+            <Provenance report={report} field="contracts:count" />
+          </dd>
+        </div>
+      ) : null}
+      {c.total !== null ? (
+        <div>
+          <dt>{t("report.allStatusesTotal")}</dt>
+          <dd>
+            {t("currency", { value: fmt.decimal(c.total) })}
+            <Provenance report={report} field="contracts:total" />
+          </dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+}
+/** The report body of «Отчёт Due Diligence (Adata)»: meta line, tabs that have data, and the selected page. */
+export function ReportBody({ report, context }: { report: ReportContent; context?: ReactNode }) {
+  const t = useTranslations("portalDiligence"),
     date = usePortalFormat().date;
-  const [tab, setTab] = useState<keyof typeof tabs>("overview");
-  const money = (s: string | null) => (s === null ? t("unknown") : t("currency", { value: fmt.decimal(s) }));
-  const partial =
-    !report.risk ||
-    Object.values(report.overview).some((x) => x === null) ||
-    !report.registries.length ||
-    report.registries.some((x) => x.mark === "no_answer") ||
-    !report.taxPayments.length ||
-    report.taxPayments.some((x) => x.tax === null || x.payroll === null || x.total === null) ||
-    report.contracts?.count == null ||
-    report.contracts?.total == null;
+  const present = reportTabs(report);
+  const [chosen, setTab] = useState<Tab>("overview");
+  const tab = present.includes(chosen) ? chosen : "overview";
+  const partial = !report.risk || report.registries.some((x) => x.mark === "no_answer");
+  const page = (k: Tab) =>
+    k === "overview" ? (
+      <Overview report={report} />
+    ) : k === "registries" ? (
+      <Registries rows={report.registries} />
+    ) : k === "taxes" ? (
+      <Taxes report={report} />
+    ) : (
+      <Contracts report={report} />
+    );
+  return (
+    <Tabs.Root
+      value={tab}
+      onValueChange={(v) => setTab(v as Tab)}
+      render={(props) => <div {...props} className="contents" />}
+    >
+      {context ? <div className="adata-context">{context}</div> : null}
+      <div className="adata-rail" data-tabs={present.length > 1 ? "" : undefined}>
+        <div className="adata-meta">
+          {report.risk ? (
+            <span data-report-risk="">
+              <Risk risk={report.risk} />
+            </span>
+          ) : null}
+          <span className="adata-ready">
+            <Icon name={partial ? "clock" : "file-text"} />
+            {t(partial ? "report.partial" : "report.ready")}
+          </span>
+          <span>
+            {t("report.checkedOn")} <time dateTime={report.checkedAt}>{date(report.checkedAt)}</time>
+          </span>
+        </div>
+        {/* Only the overview has data: no tab switch at all (owner 06.12.2026). */}
+        {present.length > 1 ? (
+          <Tabs.List className="final-tabs adata-tabs" aria-label={t("report.title")}>
+            {present.map((k) => (
+              <Tabs.Tab key={k} value={k} id={"adata-tab-" + k} data-report-tab={k} data-final-tab="">
+                {t("report." + tabs[k])}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        ) : null}
+      </div>
+      {present.length > 1 ? (
+        present.map((k) => (
+          <Tabs.Panel
+            key={k}
+            value={k}
+            id={"adata-page-" + k}
+            data-report-page={k}
+            className="adata-page thin-scroll"
+            tabIndex={0}
+          >
+            {tab === k ? page(k) : null}
+          </Tabs.Panel>
+        ))
+      ) : (
+        <section
+          id="adata-page-overview"
+          data-report-page="overview"
+          className="adata-page thin-scroll"
+          tabIndex={0}
+          aria-label={t("report.tabOverview")}
+        >
+          {page("overview")}
+        </section>
+      )}
+    </Tabs.Root>
+  );
+}
+export function ReportPanel({
+  report,
+  company,
+  close,
+  context,
+}: {
+  report: ReportContent;
+  company: string;
+  close: () => void;
+  context?: ReactNode;
+}) {
+  const t = useTranslations("portalDiligence");
   return (
     <Panel
       open
@@ -316,125 +547,7 @@ export function ReportPanel({ report, company, close,context }: { report: Report
       dirty={false}
       onClose={close}
     >
-      <Tabs.Root
-        value={tab}
-        onValueChange={(v) => setTab(v as keyof typeof tabs)}
-        render={(props) => <div {...props} className="contents" />}
-      >
-        {context ? <div className="adata-context">{context}</div> : null}
-        <div className="adata-rail">
-          <div className="adata-meta">
-            {report.risk ? (
-              <span data-report-risk="">
-                <Risk risk={report.risk} />
-              </span>
-            ) : null}
-            <span className="adata-ready">
-              <Icon name={partial ? "clock" : "file-text"} />
-              {t(partial ? "report.partial" : "report.ready")}
-            </span>
-            <span>
-              {t("report.checkedOn")} <time dateTime={report.checkedAt}>{date(report.checkedAt)}</time>
-            </span>
-          </div>
-          <Tabs.List className="final-tabs adata-tabs" aria-label={t("report.title")}>
-            {(Object.keys(tabs) as (keyof typeof tabs)[]).map((k) => (
-              <Tabs.Tab key={k} value={k} id={"adata-tab-" + k} data-report-tab={k} data-final-tab="">
-                {t("report." + tabs[k])}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </div>
-        {(Object.keys(tabs) as (keyof typeof tabs)[]).map((k) => (
-          <Tabs.Panel
-            key={k}
-            value={k}
-            id={"adata-page-" + k}
-            data-report-page={k}
-            className="adata-page thin-scroll"
-            tabIndex={0}
-          >
-            {tab === k &&
-              (k === "overview" ? (
-                <Overview report={report} />
-              ) : k === "registries" ? (
-                <Registries rows={report.registries} />
-              ) : k === "taxes" ? (
-                <>
-                  <div className="adata-regime">
-                    <span>{t("report.taxRegime")}</span>
-                    <strong>
-                      {report.overview.taxRegime ?? t("unknown")}
-                      {report.overview.taxRegime !== null ? <Provenance report={report} field="taxRegime" /> : null}
-                    </strong>
-                  </div>
-                  <Section id="taxYears" heading={t("report.tabTaxes")}>
-                    <DataTable
-                      label={t("report.tabTaxes")}
-                      columns={["year", "taxes", "payroll", "total"].map((s) => t("report." + s))}
-                      numeric={[1, 2, 3]}
-                      rows={report.taxPayments.map((r) => {
-                        const gap = taxRoundingGap(r.tax, r.payroll, r.total);
-                        const text = [String(r.year), money(r.tax), money(r.payroll), money(r.total) + (gap ? " *" : "")];
-                        return {
-                          text,
-                          cells: [
-                            <strong>{text[0]}</strong>,
-                            ...(["tax", "payroll", "total"] as const).map((field, i) => (
-                              <>
-                                {field === "total" ? <strong>{money(r.total)}</strong> : text[i + 1]}
-                                {field === "total" && gap ? (
-                                  <sup className="adata-rounding-mark" title={t("report.taxRoundingMark")} data-tax-rounding={r.year}>
-                                    *<span className="sr-only">{t("report.taxRoundingMark")}</span>
-                                  </sup>
-                                ) : null}
-                                {r[field] !== null ? (
-                                  <Provenance report={report} field={`tax:${r.year}:${field}`} />
-                                ) : null}
-                              </>
-                            )),
-                          ],
-                        };
-                      })}
-                    />
-                    {(() => {
-                      const gaps = report.taxPayments
-                        .map((r) => taxRoundingGap(r.tax, r.payroll, r.total))
-                        .filter((g): g is string => g !== null);
-                      if (!gaps.length) return null;
-                      const widest = gaps.reduce((a, b) => (Number(b) > Number(a) ? b : a));
-                      return (
-                        <p className="adata-note" data-tax-rounding-note="">
-                          {/* До 1 ₸ — округление каждой суммы у Adata; больше — причина не известна, её не придумываем. */}
-                          {t(Number(widest) <= 1 ? "report.taxRounding" : "report.taxMismatch", { difference: money(widest) })}
-                        </p>
-                      );
-                    })()}
-                  </Section>
-                </>
-              ) : !report.contracts ? (
-                <p className="adata-note">{t("report.noData")}</p>
-              ) : (
-                <dl className="adata-contract-totals">
-                  <div>
-                    <dt>{t("report.count")}</dt>
-                    <dd>
-                      {report.contracts.count === null ? t("unknown") : fmt.decimal(report.contracts.count)}
-                      {report.contracts.count !== null ? <Provenance report={report} field="contracts:count" /> : null}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{t("report.allStatusesTotal")}</dt>
-                    <dd>
-                      {money(report.contracts.total)}
-                      {report.contracts.total !== null ? <Provenance report={report} field="contracts:total" /> : null}
-                    </dd>
-                  </div>
-                </dl>
-              ))}
-          </Tabs.Panel>
-        ))}
-      </Tabs.Root>
+      <ReportBody report={report} context={context} />
     </Panel>
   );
 }

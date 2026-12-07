@@ -69,6 +69,9 @@ services:
       ADATA_AUTOMATIC_DISPATCH_ENABLED: ${ADATA_AUTOMATIC_DISPATCH_ENABLED:-false}
       # Квартальный прогон по всем компаниям на стенде сам не включается.
       ADATA_QUARTERLY_SYNC_ENABLED: ${ADATA_QUARTERLY_SYNC_ENABLED:-false}
+      # e-Ondiris на стенде включает владелец строкой E_ONDIRIS_ENABLED=true в серверной .env (EXT-02).
+      E_ONDIRIS_ENABLED: ${E_ONDIRIS_ENABLED:-false}
+      E_ONDIRIS_BASE_URL: ${E_ONDIRIS_BASE_URL:-https://e-ondiris.gov.kz/awp-api/registry-front}
 
 volumes:
   caddy-data:

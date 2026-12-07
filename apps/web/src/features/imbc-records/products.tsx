@@ -1,7 +1,10 @@
 import type { ImbcProductContextRead } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "use-intl";
-import { Button } from "@/components/ui/button";
+import { ProfileCard } from "@/features/company-profile/profile-card";
+import { Badge } from "@/portal/ui/badge";
+import { Button as PortalButton } from "@/portal/ui/button";
+import { EmptyState } from "@/portal/ui/empty-state";
 import { ApiError } from "@/lib/api";
 import { readProducts, readContextProducts, readContext, recordsKey, type RecordScope } from "./api";
 import { productName } from "./names";
@@ -75,10 +78,16 @@ export function ProductsView(
     selected = current ?? retained?.product,
     selectedIsCurrent = current !== undefined || retained?.product.isCurrent === true;
   return (
-    <div className="min-w-0 space-y-6">
-      <section className="min-w-0 space-y-3">
-        <h3 className="font-medium">{t("currentProducts")}</h3>
-        <p className="text-sm text-muted-foreground">{t("productHint")}</p>
+    // Замечания владельца 06.12.2026: продукция и сохранённый контекст — карточки портала, выбор продукции — карточки
+    // с названием, выбранная продукция открывает свой контекст (программа, приоритет) с действиями в шапке.
+    <div className="min-w-0 space-y-5" role="tabpanel" aria-label={t("products")} data-records-view="products">
+      <section className="imbc-card sme-block" aria-label={t("currentProducts")}>
+        <header>
+          <div>
+            <h2 className="section-title">{t("currentProducts")}</h2>
+            <p className="section-subtitle">{t("productHint")}</p>
+          </div>
+        </header>
         {options.isPending ? (
           <p role="status">{t("loading")}</p>
         ) : options.isError ? (
@@ -86,20 +95,20 @@ export function ProductsView(
         ) : options.data ? (
           <>
             {!options.data.items.length ? (
-              <p>{t("noProducts")}</p>
+              <EmptyState icon="package" title={t("noProducts")} />
             ) : (
-              <ul className="grid min-w-0 gap-2 sm:grid-cols-2">
+              <ul className="records-products">
                 {options.data.items.map((row) => (
                   <li key={row.productLineIdentityId} className="min-w-0">
-                    <Button
-                      variant={selectedId === row.productLineIdentityId ? "secondary" : "outline"}
-                      className="h-auto w-full min-w-0 justify-start whitespace-normal py-3 text-left wrap-anywhere"
+                    <button
+                      type="button"
+                      className="record-product"
                       disabled={busy || options.isFetching}
                       aria-pressed={selectedId === row.productLineIdentityId}
                       onClick={() => change({ product: row.productLineIdentityId })}
                     >
                       {productName(row, locale, t("unnamedProduct"))}
-                    </Button>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -114,9 +123,13 @@ export function ProductsView(
           </>
         ) : null}
       </section>
-      <section className="min-w-0 space-y-3">
-        <h3 className="font-medium">{t("recordedContexts")}</h3>
-        <p className="text-sm text-muted-foreground">{t("retainedContextsHint")}</p>
+      <section className="imbc-card sme-block" aria-label={t("recordedContexts")}>
+        <header>
+          <div>
+            <h2 className="section-title">{t("recordedContexts")}</h2>
+            <p className="section-subtitle">{t("retainedContextsHint")}</p>
+          </div>
+        </header>
         {contexts.isPending ? (
           <p role="status">{t("loading")}</p>
         ) : contexts.isError ? (
@@ -124,14 +137,14 @@ export function ProductsView(
         ) : contexts.data ? (
           <>
             {!contexts.data.items.length ? (
-              <p>{t("noRecordedContexts")}</p>
+              <EmptyState icon="bookmark-simple" title={t("noRecordedContexts")} subtitle={t("retainedContextsHint")} />
             ) : (
-              <ul className="grid min-w-0 gap-2 sm:grid-cols-2">
+              <ul className="records-products">
                 {contexts.data.items.map((item) => (
                   <li key={item.product.productLineIdentityId} className="min-w-0">
-                    <Button
-                      variant={selectedId === item.product.productLineIdentityId ? "secondary" : "outline"}
-                      className="h-auto w-full min-w-0 flex-col items-start whitespace-normal py-3 text-left wrap-anywhere"
+                    <button
+                      type="button"
+                      className="record-product"
                       disabled={busy || contexts.isFetching}
                       aria-label={
                         t("recordedProduct", { name: productName(item.product, locale, t("unnamedProduct")) }) +
@@ -140,11 +153,9 @@ export function ProductsView(
                       aria-pressed={selectedId === item.product.productLineIdentityId}
                       onClick={() => change({ product: item.product.productLineIdentityId })}
                     >
-                      <span>
-                        {t("recordedProduct", { name: productName(item.product, locale, t("unnamedProduct")) })}
-                      </span>
-                      {!item.product.isCurrent && <span className="text-xs font-normal">{t("productRemoved")}</span>}
-                    </Button>
+                      <span>{t("recordedProduct", { name: productName(item.product, locale, t("unnamedProduct")) })}</span>
+                      {!item.product.isCurrent && <small className="record-product-removed">{t("productRemoved")}</small>}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -173,7 +184,9 @@ export function ProductsView(
       ) : selectedId && exact.isFetching ? (
         <p role="status">{t("loading")}</p>
       ) : (
-        <p>{t("chooseProduct")}</p>
+        <div className="imbc-card">
+          <EmptyState variant="inline" title={t("chooseProduct")} />
+        </div>
       )}
     </div>
   );
@@ -205,42 +218,45 @@ function ContextView({
       staleTime: 0,
       gcTime: 0,
     });
+  const actions = (
+    <div className="records-card-actions">
+      {record.data && (
+        <PortalButton
+          small
+          icon="clock-counter-clockwise"
+          label={t("history")}
+          disabled={busy || record.isFetching}
+          onClick={(event) => history(id, event.currentTarget)}
+        />
+      )}
+      {expert && !record.isPending && !record.isError && (isCurrent || record.data) && (
+        <PortalButton
+          small
+          primary={!record.data}
+          icon="pencil-simple"
+          label={t("editProductContext")}
+          disabled={!canEdit || busy || record.isFetching}
+          onClick={(event) => edit(record.data ?? null, id, name, event.currentTarget)}
+        />
+      )}
+    </div>
+  );
   return (
-    <section className="min-w-0 space-y-4 rounded-lg border p-4">
-      <h3 className="whitespace-pre-wrap wrap-anywhere font-medium">{name}</h3>
-      {!isCurrent && <p className="text-sm text-muted-foreground">{t("productRemoved")}</p>}
+    <ProfileCard title={name} heading="h3" sectionKind="product-context" action={actions}>
+      {!isCurrent && (
+        <div className="records-context-note">
+          <Badge label={t("productRemoved")} tone="warning" />
+        </div>
+      )}
       {record.isPending ? (
-        <p role="status">{t("loading")}</p>
+        <p role="status" className="sme-empty">{t("loading")}</p>
       ) : record.isError ? (
         <RecordsFailure error={record.error} retry={() => void record.refetch()} />
+      ) : record.data ? (
+        <RecordSnapshot row={record.data} {...scope} actorId={actorId} lost={lost} />
       ) : (
-        <>
-          {record.data ? (
-            <RecordSnapshot row={record.data} {...scope} actorId={actorId} lost={lost} />
-          ) : (
-            <p>{t("noProductContext")}</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {expert && (isCurrent || record.data) && (
-              <Button
-                disabled={!canEdit || busy || record.isFetching}
-                onClick={(event) => edit(record.data ?? null, id, name, event.currentTarget)}
-              >
-                {t("editProductContext")}
-              </Button>
-            )}
-            {record.data && (
-              <Button
-                variant="outline"
-                disabled={busy || record.isFetching}
-                onClick={(event) => history(id, event.currentTarget)}
-              >
-                {t("history")}
-              </Button>
-            )}
-          </div>
-        </>
+        <EmptyState icon="bookmark-simple" title={t("noProductContext")} />
       )}
-    </section>
+    </ProfileCard>
   );
 }

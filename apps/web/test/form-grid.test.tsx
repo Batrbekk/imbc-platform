@@ -24,11 +24,12 @@ describe("FormGrid", () => {
     expect(screen.getByText("wide").className).toBe(formGridFull);
   });
 
-  it("collapses two and three columns to one at 768 px and spans the full cell across the row", () => {
+  it("collapses two, three and four columns to one at 768 px and spans the full cell across the row", () => {
     const css = readFileSync(join(process.cwd(), "src/components/app/form-grid.css"), "utf8");
     expect(css).toMatch(/\.form-grid--2\s*\{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
     expect(css).toMatch(/\.form-grid--3\s*\{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
-    expect(css).toMatch(/@media \(max-width: 768px\)\s*\{\s*\.form-grid--2,\s*\.form-grid--3\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\.form-grid--4\s*\{\s*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
+    expect(css).toMatch(/@media \(max-width: 768px\)\s*\{\s*\.form-grid--2,\s*\.form-grid--3,\s*\.form-grid--4\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/);
     expect(css).toMatch(/\.form-grid > \.form-grid__full\s*\{\s*grid-column: 1 \/ -1;/);
     expect(css).toMatch(/input\[type="number"\]::-webkit-inner-spin-button/);
   });

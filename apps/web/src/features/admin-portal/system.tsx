@@ -14,6 +14,8 @@ import {Tabs} from '@/portal/ui/tabs';
 import {PortalReferences} from './references';
 import {PortalSettings} from './settings';
 import {AdminIntegrations} from './integrations';
+import {OrgChartSampleCard} from '@/routes/app/org-chart-sample-card';
+import {useSmallScreen} from '@/portal/ui/use-small-screen';
 export function AdminSystem(){
  const me=useMe({revalidateSensitiveView:true}),client=useQueryClient(),invalid=useCatalogSessionInvalidated(client),[params,setParams]=useSearchParams(),t=useTranslations('adminSystem');
  if(!me.data||me.isFetching||me.isError||invalid)return <SessionStatus error={me.isError||invalid} retry={()=>void me.refetch()}/>;
@@ -22,7 +24,7 @@ export function AdminSystem(){
  const tab=params.get('tab')==='settings'?'settings':params.get('tab')==='references'?'references':'api';
  return <section className="admin-page space-y-5" data-screen="ADM-05"><PageTitle title={t('system')}/><PortalPageTitle title={t('system')}/>
  <Tabs className="access-tabs" scope={t('system')} current={tab} items={['api','references','settings'].map(k=>[k,t('tab.'+k)] as const)} onChange={v=>setParams(v==='api'?{}:{tab:v},{replace:true})}/>
- {tab==='api'?<Keys key={authority.identity+':'+authority.proof} authority={authority} initialOrg={params.get('org')}/>:tab==='references'?<><PortalReferences/><AdminIntegrations/></>:<PortalSettings key={authority.identity+':'+authority.proof} authority={authority}/>}</section>;
+ {tab==='api'?<Keys key={authority.identity+':'+authority.proof} authority={authority} initialOrg={params.get('org')}/>:tab==='references'?<><PortalReferences/><AdminIntegrations/><ReferencesOrgChart/></>:<PortalSettings key={authority.identity+':'+authority.proof} authority={authority}/>}</section>;
 }
 function Keys({authority,initialOrg}:{authority:CatalogAuthority;initialOrg:string|null}){
  const client=useQueryClient(),c=useTranslations('common');const q=useQuery({queryKey:['catalog',authority.identity,authority.proof,'admin-operator-list'],gcTime:0,
@@ -30,4 +32,10 @@ function Keys({authority,initialOrg}:{authority:CatalogAuthority;initialOrg:stri
  useLiveRefresh(true,WORKFLOW_REFRESH_MS,async()=>{await q.refetch({cancelRefetch:false,throwOnError:true});});
  if(q.isError)return <ErrorState onRetry={()=>void q.refetch()}/>;if(!q.isSuccess)return <p role="status">{c('loading')}</p>;
  return <div className="space-y-5" data-cabinet-result="admin-operator-list" data-total={q.data.items.length}><AdminPullAccess portal initialOrg={initialOrg} organizations={q.data.items}/></div>;
+}
+
+/** ADM-11: образец оргструктуры — блок ТЗ сверх прототипа; стоит после блоков прототипа (таблица, «Статус интеграций»). */
+function ReferencesOrgChart(){
+ const me=useMe(),small=useSmallScreen(),role=me.data?.user.role;
+ return <OrgChartSampleCard canManage={role!==undefined&&can(role,'reference.manage')!==null&&!small}/>;
 }

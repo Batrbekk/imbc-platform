@@ -27,6 +27,7 @@ import { copyRevisionContent, revisionContent } from '../profiles/revision-copy.
 import type { SectionContext, SectionHandler } from '../profiles/section-handler.js';
 import type { EOndirisSnapshot } from './ingestion.js';
 import { applyMainSourcePlan, planMainSource } from '../profiles/main-source-materializer.js';
+import { syncOrganizationSourceName } from '../profiles/organization-source-name.js';
 import { planEOndirisProducts } from './reconciliation.js';
 
 export type EOndirisProfileApplyResult =
@@ -53,6 +54,20 @@ export class EOndirisProfileRefreshService {
 
   /** Queue payload contains only BIN; read source facts/watermark after acquiring profile/section locks. */
   async applyBin(bin: string): Promise<EOndirisProfileApplyResult> {
+    const result = await this.applyBinOnce(bin);
+    // MAN-01 (06.12.2026), MAN-06: the e-Ondiris legal name replaces a temporary registration name or an Adata name.
+    // Its own short transaction, after the COW commit (organization-source-name.ts).
+    if (result.kind !== 'no_profile' && result.kind !== 'no_source') {
+      const { rows } = await this.pool.query<{ id: string }>(
+        "select id from organizations where bin=$1 and type='manufacturer'",
+        [bin],
+      );
+      if (rows[0]) await syncOrganizationSourceName(this.pool, this.audit, rows[0].id);
+    }
+    return result;
+  }
+
+  private async applyBinOnce(bin: string): Promise<EOndirisProfileApplyResult> {
     if (!/^\d{12}$/.test(bin)) throw new Error('Invalid source refresh scope');
     const client = await this.pool.connect();
     try {

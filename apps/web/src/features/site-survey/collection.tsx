@@ -3,11 +3,10 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { useTranslations } from 'use-intl';
-import { PageTitle } from '@/components/app/page-title';
-import { PortalPageTitle } from '@/portal/ui/page-title';
+import { CompanyWorkHeader } from '@/features/company-work/header';
+import { EmptyState } from '@/portal/ui/empty-state';
 import { Icon } from '@/portal/ui/icon';
-import { buttonClass } from '@/portal/ui/button';
-import { Button } from '@/components/ui/button';
+import { buttonClass, Button as PortalButton } from '@/portal/ui/button';
 import { useMe } from '@/lib/session';
 import { ApiError } from '@/lib/api';
 import { readSurvey, readSurveys, surveyKeys } from './api';
@@ -70,28 +69,36 @@ function SurveyCollection({ profileId, actorId, expert }: { profileId: string; a
     catch (error) { if (mounted.current) setOpeningError(error); }
     finally { if (mounted.current) setOpening(false); }
   }
-  // Portal page frame (survey records of a company, IMBC-20; «Записать обследование» as in sme.js `inspectionAction`).
-  return <section className="space-y-5" data-screen="SME-SURVEYS">
-    <PageTitle title={t('title')} />
-    <PortalPageTitle title={t('title')} actions={<>
-      {expert && !small && search.get('archive')==='1' && <Button disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }}>{t('newRecord')}</Button>}
-      {canEdit && search.get('archive')!=='1' && !small && <Link className={buttonClass({ primary: true })} to={'/imbc/profiles/'+profileId+'/inspections/new'}><Icon name="plus" /><span>{field('recordAction')}</span></Link>}
-      <Link className={buttonClass()} to={back.to}><Icon name="arrow-left" /><span>{t(back.label)}</span></Link></>} />
-    {!params.valid ? <><SurveyFailure error="invalid_filters" /><Button variant="outline" onClick={() => setSearch({ offset: '0', limit: '50' })}>{t('resetFilters')}</Button></> : <>
+  const busy = list.isFetching || !!editor || !!history || opening;
+  // Замечания владельца 06.12.2026: общая шапка страниц компании (IMBC-20), карточка статуса, записи карточками портала
+  // с действиями в шапке, пустое состояние со значком и пейджер по SYS-05. «Записать обследование» — как `inspectionAction` sme.js.
+  return <section className="min-w-0 space-y-5" data-screen="SME-SURVEYS">
+    <CompanyWorkHeader profileId={profileId} page="surveys" title={t('title')} company={list.data && authority === null ? list.data.organizationName : undefined}
+      back={{ to: back.to, label: t(back.label) }} from={location.state?.from} actions={<>
+      {expert && !small && search.get('archive')==='1' && <PortalButton primary icon="plus" label={t('newRecord')} disabled={!canEdit || opening || !!editor || !!history} onClick={event => { focus.current = event.currentTarget; setAck(null); setEditor({ initial: null }); }} />}
+      {canEdit && search.get('archive')!=='1' && !small && <Link className={buttonClass({ primary: true })} to={'/imbc/profiles/'+profileId+'/inspections/new'}><Icon name="plus" /><span>{field('recordAction')}</span></Link>}</>} />
+    {!params.valid ? <><SurveyFailure error="invalid_filters" /><PortalButton label={t('resetFilters')} onClick={() => setSearch({ offset: '0', limit: '50' })} /></> : <>
       {list.isPending && authority === null && <p role="status">{t('loading')}</p>}
       {authority !== null && <SurveyFailure error={authority} retry={() => { if (!editor) { setAuthority(null); void list.refetch(); } }} />}
       {list.isError && authority === null && <SurveyFailure error={list.error} retry={() => void list.refetch()} />}
       {openingError !== null && authority === null && <SurveyFailure error={openingError} />}
       {ack && authority === null && <details className="min-w-0 rounded-lg border p-3"><summary className="cursor-pointer font-medium">{t('recordSaved')}</summary><div className="mt-3"><SurveyRecord record={ack} /></div></details>}
-      {list.data && authority === null && <><h2 className="whitespace-pre-wrap wrap-anywhere text-lg font-medium">{list.data.organizationName}</h2><SurveySummary summary={list.data.summary} tier={list.data.tier} />
-        <p className="text-sm text-muted-foreground">{t(expert && !list.data.canEdit ? 'readOnlyAccess' : 'collectionHint')}</p>
-        {!list.data.items.length && !list.isFetching && <p className="text-sm text-muted-foreground">{t('noRecords')}</p>}
-        <div className="min-w-0 space-y-5">{list.data.items.map(row => <section key={row.id} className="min-w-0 space-y-3">
-          <SurveyRecord record={row} selected={list.data.summary.currentSurveyId === row.id} />
-          <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={list.isFetching || !!editor || !!history || opening} onClick={event => { focus.current = event.currentTarget; setHistory(row.id); }}>{t('history')}</Button>
-            {expert && !small && !row.needsReconciliation && <Button variant="outline" disabled={!canEdit || !!editor || !!history || opening} onClick={event => void openEdit(row, event.currentTarget)}>{t('editRecord')}</Button>}
-          </div></section>)}</div>
-        <SurveyPaging offset={offset} limit={limit} total={list.data.total} disabled={list.isFetching || !!editor || !!history || opening} change={change} />
+      {list.data && authority === null && <>
+        <SurveySummary summary={list.data.summary} tier={list.data.tier} />
+        {!list.data.items.length && !list.isFetching ? <div className="imbc-card" data-survey-empty="">
+          <EmptyState icon="factory" title={t('noRecordsTitle')} subtitle={t(expert && !list.data.canEdit ? 'readOnlyAccess' : 'collectionHint')}
+            action={canEdit && search.get('archive')!=='1' ? <Link className={buttonClass({ primary: true })} to={'/imbc/profiles/'+profileId+'/inspections/new'}><Icon name="plus" /><span>{field('recordAction')}</span></Link> : undefined} />
+        </div> : <>
+          <div>
+            <h2 className="section-title">{t('recordsTitle')}</h2>
+            <p className="section-subtitle">{t(expert && !list.data.canEdit ? 'readOnlyAccess' : 'collectionHint')}</p>
+          </div>
+          <div className="survey-records">{list.data.items.map(row => <SurveyRecord key={row.id} record={row} selected={list.data.summary.currentSurveyId === row.id} actions={<>
+            <PortalButton small icon="clock-counter-clockwise" label={t('history')} disabled={busy} onClick={event => { focus.current = event.currentTarget; setHistory(row.id); }} />
+            {expert && !small && !row.needsReconciliation && <PortalButton small icon="pencil-simple" label={t('editRecord')} disabled={!canEdit || !!editor || !!history || opening} onClick={event => void openEdit(row, event.currentTarget)} />}
+          </>} />)}</div>
+        </>}
+        <SurveyPaging offset={offset} limit={limit} total={list.data.total} disabled={busy} change={change} />
       </>}
     </>}
     {editor && <SurveyEditor key={editor.initial?.id ?? 'new'} profileId={profileId} actorId={actorId} initial={editor.initial} disabled={authority !== null || !expert || !list.data?.canEdit}

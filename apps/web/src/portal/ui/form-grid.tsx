@@ -7,7 +7,7 @@ import { blurOnWheel, formGridClass, formGridFieldFoot, formGridFull } from "./f
 
 /**
  * Сетка полей формы (правило компоновки дизайнера, 02.12.2026): `cols` — 1, 2 или 3 колонки на компьютере,
- * на ширине ≤ 768 px всегда одна. Поле на всю ширину — `FormGridFull` или класс `formGridFull` у ячейки.
+ * 4 — для ряда коротких полей фильтра (уже 1180 px — две), на ширине ≤ 768 px всегда одна. Поле на всю ширину — `FormGridFull` или класс `formGridFull` у ячейки.
  * `narrow` ограничивает одноколоночную форму 640 px (правило 5).
  * `alignRows` (B-08): у полей одного ряда совпадают верх и низ контролов, даже если одна подпись в две строки;
  * каждое поле — shadcn `Field` из подписи, контрола и `FormGridFieldFoot` (подсказка, замечание, ошибка).
@@ -18,7 +18,7 @@ export function FormGrid({
   alignRows = false,
   className,
   ...props
-}: ComponentProps<"div"> & { cols?: 1 | 2 | 3; narrow?: boolean; alignRows?: boolean }) {
+}: ComponentProps<"div"> & { cols?: 1 | 2 | 3 | 4; narrow?: boolean; alignRows?: boolean }) {
   return (
     <div
       data-form-grid={cols}

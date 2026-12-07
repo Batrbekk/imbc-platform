@@ -5,6 +5,8 @@ import {ForecastAdminHome,ForecastEditionDesk} from '@/features/forecast/edition
 import {fh,useForecastRoutes} from '@/features/forecast/publication-session';
 import {StaffForecastPage} from './manufacturer-forecast';
 import {MobileCardList,MobileRowCard} from '@/portal/ui/mobile-cards';
+import {DataTable} from '@/portal/ui/data-table';
+import {RowMenu} from '@/portal/ui/row-menu';
 
 import {PortalPageTitle} from '@/portal/ui/page-title';
 import {Panel} from '@/portal/ui/panel';
@@ -19,7 +21,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { PageTitle } from "@/components/app/page-title";
@@ -54,7 +56,7 @@ export function AdminForecastImportPage() {
   const opening = openedFor !== null && openedFor === currentScope;
   if (openedFor !== null && openedFor !== currentScope) openFor(null);
   const setOpening = (next:boolean) => openFor(next ? currentScope : null);
-  if(scope&&me.data?.portalForecastDocuments)return <><div key={JSON.stringify(scope)}><PageTitle title={c('forecast')}/><ForecastAdminHome scope={scope} openImport={()=>setOpening(true)} registry={<VersionsList scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>}><StaffForecastPage embedded/></ForecastAdminHome>{opening&&!small&&<ImportForm scope={scope} portalClose={()=>setOpening(false)} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>}</div></>;
+  if(scope&&me.data?.portalForecastDocuments)return <><div key={JSON.stringify(scope)}><PageTitle title={c('forecast')}/><ForecastAdminHome scope={scope} openImport={()=>setOpening(true)} registry={<VersionsList prepared scope={scope} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>}><StaffForecastPage embedded/></ForecastAdminHome>{opening&&!small&&<ImportForm scope={scope} portalClose={()=>setOpening(false)} refresh={me.refetch} checkingIdentity={me.fetchStatus!=="idle"}/>}</div></>;
   return (
     <>
       <div className="space-y-4" data-publication="forecast">
@@ -393,11 +395,12 @@ export function ImportForm({ scope, refresh, checkingIdentity, portalClose }: { 
   );
 }
 
-function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdminScope; refresh: () => Promise<unknown>; checkingIdentity: boolean }) {
-  const t = useTranslations("forecastAdmin");
+function VersionsList({ scope, refresh, checkingIdentity, prepared = false }: { scope: ForecastAdminScope; refresh: () => Promise<unknown>; checkingIdentity: boolean; prepared?: boolean }) {
+  const t = useTranslations("forecastAdmin"), p = useTranslations("portalForecastEditions");
   const format = useFormat();
   const small=useSmallScreen();
   const routes = useForecastRoutes();
+  const navigate = useNavigate();
   const [pages, setPages] = useState<string[]>([]);
   const before = pages.at(-1);
   const versions = useQuery({
@@ -415,6 +418,22 @@ function VersionsList({ scope, refresh, checkingIdentity }: { scope: ForecastAdm
   const unauthorized = (error instanceof Error && error.message === "scope") || (error instanceof ApiError &&
     (error.status === 401 || error.status === 403 || error.code === "forecast_reviewer_changed"));
   useEffect(() => { if (unauthorized) void refresh(); }, [unauthorized, refresh]);
+  // ADM-14, прототип «Контент → Прогноз спроса»: под «Историей версий» нет своего блока. Сервер хранит книгу, прошедшую
+  // проверку, черновиком; только когда такие черновики есть, они показываются тем же блоком, что «История версий».
+  if (prepared) {
+    const drafts = versions.data?.rows.filter(r => r.state === "draft") ?? [];
+    if (!drafts.length) return null;
+    return <section className="imbc-card pub-section" aria-label={p("stage")} data-cabinet-result="admin-forecast-versions">
+      <h2 className="section-title">{p("stage")}</h2>
+      {small ? <MobileCardList label={p("stage")}>{drafts.map(r=><MobileRowCard key={r.id} title={t('viewEdition',{year:String(r.horizonEndYear),date:format.dateTime(r.importedAt)})} open={{to:routes.pages+'/'+r.id,fa:'pub-history-view',fv:r.id}} fields={[{label:t('editionState'),value:t('versionStates.'+r.state)},{label:t('sourceRows'),value:format.number(r.sourceRows)}]}/>)}</MobileCardList>
+      : <DataTable rows={drafts} rowKey={r => r.id} columns={[
+          { id: "horizon", header: t("horizon"), cell: r => String(r.horizonEndYear) },
+          { id: "importedAt", header: t("importedAt"), cell: r => format.dateTime(r.importedAt) },
+          { id: "sourceRows", header: t("sourceRows"), cell: r => format.number(r.sourceRows) },
+        ]} rowActions={r => <RowMenu name={t("viewEdition", { year: String(r.horizonEndYear), date: format.dateTime(r.importedAt) })} fa="pub-history-menu" fv={r.id}
+          items={[{ id: "pub-history-view", label: t("openEdition"), icon: "eye", onSelect: () => void navigate(routes.pages + "/" + r.id) }]} />} empty={p("noHistory")} />}
+    </section>;
+  }
   return (
     <Card>
       <CardHeader><CardTitle>{t("savedEditions")}</CardTitle></CardHeader>

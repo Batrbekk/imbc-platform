@@ -1,5 +1,6 @@
 import {
   catalogDownloadContext,smeDiligenceJournalSchema,smeDiligenceRunDetailSchema,smeDiligenceCompaniesSchema,type SmeDiligenceRunInput,
+  portalDiligencePreviewSchema,
   portalDiligenceReportSchema,
   portalDiligenceRequestSchema,
   portalDiligenceTasksSchema,
@@ -126,6 +127,10 @@ export function useClient(me: Me) {
           await post("/v1/portal-diligence/tasks/" + encodeURIComponent(id) + "/complete", json, key),
         );
       },
+      /** The version publishing would store, built by the server from the Adata source (owner 06.12.2026). */
+      async preview(p: string, signal: AbortSignal) {
+        return portalDiligencePreviewSchema.parse(await request(root(p) + "/preview", { signal }));
+      },
       async publish(p: string, json: unknown, key: string) {
         return portalDiligenceReportSchema.parse(await post(root(p) + "/reports", json, key));
       },
@@ -134,11 +139,24 @@ export function useClient(me: Me) {
 }
 export type Client = ReturnType<typeof useClient>;
 export type Report = NonNullable<PortalDiligenceView["report"]>;
+/** A published version or the preview of the next one (no identifier yet). */
+export type ReportContent = Omit<Report, "id">;
 export function useView(client: Client, profile: string, version = "", passive?: { current: boolean }) {
   return useQuery({
     queryKey: [...infoKey(client.owner, profile), client.instance, version],
     queryFn: ({ signal }) => client.view(profile, version, signal, passive?.current ?? false),
     staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+export function usePreview(client: Client, profile: string) {
+  return useQuery({
+    queryKey: [...infoKey(client.owner, profile), client.instance, "preview"],
+    queryFn: ({ signal }) => client.preview(profile, signal),
+    staleTime: 0,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,

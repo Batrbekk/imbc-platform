@@ -1,11 +1,9 @@
 import type { ProfileFile } from "@imbc/contracts";
-import { DownloadIcon } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { useFormat } from "@/i18n/format";
-import { cn } from "@/lib/utils";
 import { useFileSizeLabel } from "@/lib/file-size";
+import { buttonClass } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 import { canDownloadFile, fileAvailabilityKey } from "@/features/profile/file-capabilities";
 
 /** A pure exact-evidence presenter: the caller supplies the selected or historical pin. */
@@ -15,32 +13,37 @@ export function SurveyReport({ file, label }: { file: ProfileFile | null; label:
     size = useFileSizeLabel();
   const available = canDownloadFile(file),
     state = fileAvailabilityKey(file);
+  // Файл отчёта — строка документа карточки компании прототипа (`profile-document-item`): значок, имя, состояние и размер.
   return (
-    <section aria-label={label} className="min-w-0 space-y-3 rounded-lg border p-3">
-      <h3 className="text-sm font-medium">{label}</h3>
+    <section aria-label={label} className="min-w-0 survey-report">
+      <h3 className="survey-report-label">{label}</h3>
       {file ? (
-        <>
-          <p className="whitespace-pre-wrap wrap-anywhere text-sm font-medium">{file.originalName ?? t("unnamed")}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{t(`state.${state}`)}</Badge>
-            <p className="text-xs text-muted-foreground">
-              {size(file.byteSize)}{" "}
-              · {format.dateTime(file.uploadedAt)}
+        <article className="profile-document-item">
+          <span className="profile-document-icon">
+            <Icon name="file-pdf" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3>{file.originalName ?? t("unnamed")}</h3>
+            <p>
+              <span>{t(`state.${state}`)}</span> ·{" "}
+              {size(file.byteSize)} ·{" "}
+              {format.dateTime(file.uploadedAt)}
             </p>
           </div>
           {available && (
             <a
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-auto max-w-full whitespace-normal")}
+              className={buttonClass({ small: true })}
               href={`/api/v1/files/${encodeURIComponent(file.fileId)}/content?version=${file.versionNumber}`}
             >
-              <DownloadIcon />
-              {t("download", { version: format.number(file.versionNumber!) })}
+              <Icon name="download-simple" />
+              <span>{t("download", { version: format.number(file.versionNumber!) })}</span>
             </a>
           )}
-        </>
+        </article>
       ) : (
-        <p className="text-sm text-muted-foreground">{t("empty")}</p>
+        <p className="sme-empty">{t("empty")}</p>
       )}
     </section>
   );
+
 }

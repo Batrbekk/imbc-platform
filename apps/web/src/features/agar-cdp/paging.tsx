@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { Button } from "@/portal/ui/button";
 import { useFormat } from "@/i18n/format";
 import { useTranslations } from "use-intl";
 export function Paging({
@@ -20,13 +20,12 @@ export function Paging({
   return (
     <nav className="flex flex-wrap items-center gap-2" aria-label={t("pagination")}>
       {single ? null : <Button
-        size="sm"
-        variant="outline"
+        small
+        icon="caret-left"
+        label={t("previous")}
         disabled={disabled || offset === 0}
         onClick={() => change(Math.max(0, offset - 25))}
-      >
-        {t("previous")}
-      </Button>}
+      />}
       <span className="text-sm text-muted-foreground">
         {t("count", {
           total: format.number(total),
@@ -35,13 +34,11 @@ export function Paging({
         })}
       </span>
       {single ? null : <Button
-        size="sm"
-        variant="outline"
+        small
+        label={t("next")}
         disabled={disabled || offset + 25 >= total}
         onClick={() => change(offset + 25)}
-      >
-        {t("next")}
-      </Button>}
+      />}
     </nav>
   );
 }

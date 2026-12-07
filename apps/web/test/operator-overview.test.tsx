@@ -168,7 +168,7 @@ describe("operator overview OP-01", () => {
 });
 
 describe("Pack 2: the overview's numbers add up (A-16, A-37)", () => {
-  it("shows every level of the selection and a labelled remainder outside groups A–E", async () => {
+  it("shows a labelled remainder outside groups A–E; no «Registry indicators» block (owner decision 06.12.2026)", async () => {
     stubApi({
       "GET /api/auth/me": { body: OPERATOR },
       "GET /api/v1/dashboard/overview": {
@@ -177,31 +177,26 @@ describe("Pack 2: the overview's numbers add up (A-16, A-37)", () => {
       },
     });
     renderRoute("/dashboard", { locale: "en" });
-    const tile = (label: string) => [...document.querySelectorAll(".registry-summary-grid a")]
-      .find((a) => a.querySelector("span")?.textContent === label);
-    await waitFor(() => expect(tile(en.dashboard.tier3)).toBeTruthy());
-    expect(tile(en.dashboard.tier3)?.querySelector("strong")?.textContent).toBe("2");
-    expect(tile(en.dashboard.tier3)?.getAttribute("href")).toContain("tier=tier_3");
-    expect([...document.querySelectorAll(".registry-summary-grid a > span")].map((n) => n.textContent).slice(0, 3))
-      .toEqual([en.dashboard.tier1, en.dashboard.tier2, en.dashboard.tier3]);
-    expect(screen.getByText(en.portal.overview.tierTotal.replace("{total}", "9"))).toBeTruthy();
     // 6 listings, 4 in group A: the remaining 2 are named, not lost.
+    await waitFor(() => expect(document.querySelector("[data-overview-group-remainder]")).toBeTruthy());
     const rest = document.querySelector("[data-overview-group-remainder]") as HTMLElement;
+    // Flow = prototype (deviation from OPR-32): the folded «Registry indicators» block is gone, the dashboard stays.
+    expect(screen.queryByText("Registry indicators")).toBeNull();
+    expect(document.querySelector(`a[href*="unifiedRegister=true"]`)).toBeNull();
     expect(rest.textContent).toContain(en.portal.overview.ungrouped);
     expect(rest.querySelector("strong")?.textContent).toBe("2");
     expect(rest.closest("button")).toBeNull();
     expect(document.querySelector("circle[data-group-remainder]")).toBeTruthy();
   });
 
-  it("has no remainder and no level note when everything is grouped and the API predates Tier 3", async () => {
+  it("has no remainder when everything is grouped and the API predates Tier 3", async () => {
     stubApi({
       "GET /api/auth/me": { body: OPERATOR },
       "GET /api/v1/dashboard/overview": { body: OVERVIEW },
     });
     renderRoute("/dashboard", { locale: "en" });
-    await waitFor(() => expect(document.querySelectorAll(".registry-summary-grid a").length).toBeGreaterThan(0));
+    await waitFor(() => expect(document.querySelector("svg circle")).toBeTruthy());
     expect(document.querySelector("[data-overview-group-remainder]")).toBeNull();
-    expect(screen.queryByText(/Tier 1 \+ Tier 2 \+ Tier 3/)).toBeNull();
   });
 });
 
