@@ -213,7 +213,7 @@ it("ADM-12/13: the three-step portal wizard previews only the uploaded workbook 
   expect((within(dlg).getByRole("button", { name: "Publish version" }) as HTMLButtonElement).disabled).toBe(true);
   // Решение владельца 01.12.2026: a missing PDF is counted, not required.
   expect(within(dlg).getByText("PDF not attached")).toBeTruthy();
-  expect(within(dlg).getByText(/Without a PDF: 1 commodity\. This does not block publication\./)).toBeTruthy();
+  expect(within(dlg).getByText(/Without a PDF: 1 commodity\. This does not block publication/)).toBeTruthy();
   expect(within(dlg).getByDisplayValue("QA edition 2044")).toBeTruthy();
   // Step 3 layout: labelled portal fields; attestation and publish sit in the window footer next to «Continue later»
   // (A-22: the draft is already stored, closing keeps it).

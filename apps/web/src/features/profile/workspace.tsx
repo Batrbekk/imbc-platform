@@ -149,7 +149,7 @@ export function ProfileWorkspace({
       : review
         ? sectionRemarks(review.sections.find((x) => x.kind === k)).count
         : (view?.remarks.filter((x) => x.kind === k).length ?? 0);
-    const attention = notes > 0 || s?.revisionState === "submitted";
+    const attention = notes > 0;
     const state = attention ? "attention" : s?.available && s.completeness.percent >= 100 ? "complete" : "incomplete";
     const label = e(`sections.${k}`),
       stateLabel = notes

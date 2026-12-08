@@ -9,7 +9,6 @@ import { Icon } from "@/portal/ui/icon";
 import { buttonClass, Button as PortalButton } from "@/portal/ui/button";
 import { SMALL_SCREEN_QUERY, useSmallScreen } from "@/portal/ui/use-small-screen";
 import { Panel } from "@/portal/ui/panel";
-import { PreviewContent } from "@/features/manufacturer-portal/preview";
 import { readCatalogVisibility } from "@/features/diligence/api";
 import { reviewFieldTargets } from "@imbc/contracts";
 import { compareSection } from "./comparison";
@@ -41,8 +40,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     editor = useTranslations("profileEditor"),
     locale = useLocale() as Locale,
     small = useSmallScreen();
-  const [preview, setPreview] = useState(false),
-    [context, setContext] = useState(false),
+  const [context, setContext] = useState(false),
     [picked, setPicked] = useState<SectionKind | null>(null);
   const editorCommands = useRef<ReviewShortcuts>(null);
   const me = useMe(),
@@ -211,17 +209,6 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     sections.some((query) => query.error instanceof ApiError && [403, 409].includes(query.error.status));
   const unavailable = sections.some((query) => query.isError || query.isPending || query.isFetching);
   const title = exact?.organizationName ? t("reviewTitle", { name: exact.organizationName }) : t("workbenchTitle");
-  const previewQuery = useQuery({
-    queryKey: ["review-operator-preview", assignmentId, actor?.id, actor?.organizationId],
-    enabled: allowed && preview && !closed && !changed && !!exact,
-    retry: false,
-    gcTime: 0,
-    queryFn: async ({ signal }) => {
-      const data = await reviewsApi.preview(assignmentId, signal);
-      if (data.profileId !== exact?.profileId || data.accountId !== actor?.id) throw new ApiError(403, "forbidden", "");
-      return data;
-    },
-  });
   const diffs = Object.fromEntries(Object.entries(graph).map(([k, v]) => [k, compareSection(v, msg, locale, format)]));
   // sme-profile-review.js: sections are listed in the prototype's order (certificates and documents before products).
   const byPrototype = <T extends { kind: SectionKind }>(rows: readonly T[]) =>
@@ -315,15 +302,6 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
           </div>
           {exact && !closed && (
             <div className="review-decisions">
-              {!diff && (
-                <PortalButton
-                  small
-                  label={r("preview")}
-                  icon="eye"
-                  disabled={changed}
-                  onClick={() => setPreview(true)}
-                />
-              )}{" "}
               {small ? (
                 <Badge label={r("locked")} />
               ) : (
@@ -579,22 +557,6 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
           )}
         </>
       )}
-      <Panel
-        open={allowed && preview && !changed && !closed}
-        profile
-        icon="eye"
-        kind="sme-review-preview"
-        title={r("preview")}
-        onClose={() => setPreview(false)}
-      >
-        {previewQuery.isError ? (
-          <ReviewFailure error={previewQuery.error} retry={() => void previewQuery.refetch()} />
-        ) : previewQuery.data && !previewQuery.isFetching ? (
-          <PreviewContent embedded view={previewQuery.data} />
-        ) : (
-          <p role="status">{t("loading")}</p>
-        )}
-      </Panel>
       {/* Первичная анкета: панель прототипа с выбором Tier вместо окна подтверждения (решение владельца 30.11.2026). */}
       <InitialApprovalPanel
         open={initialApprove && !small}

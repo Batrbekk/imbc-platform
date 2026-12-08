@@ -17,7 +17,7 @@ describe('ADM-01: administrator operations start page',()=>{
  const box=document.querySelector('[data-admin-integrations]') as HTMLElement;
  expect(within(box).getByText('No observations')).toBeTruthy();
  expect(within(box).getByText('Working')).toBeTruthy();
- expect(screen.getByText('No critical events in your audit scope.')).toBeTruthy();
+ expect(screen.getByText('No critical events in your audit scope')).toBeTruthy();
  expect(api.mock.calls.some(([p])=>String(p).includes('/api/v1/admin/portal/overview'))).toBe(true);
  expect(api.mock.calls.some(([p])=>String(p).includes('adata.'))).toBe(false);
  });
@@ -89,7 +89,7 @@ it('saves the displayed policy revision after editing, reports a concurrent revi
  fireEvent.click(await screen.findByRole('button',{name:'Reload current values'}));
  expect((size as HTMLInputElement).value).toBe('16');
  fireEvent.change(size,{target:{value:'12'}});fireEvent.click(screen.getByRole('checkbox',{name:'PNG'}));
- fireEvent.submit(document.querySelector('#admin-settings-form')!);expect(await screen.findByText('Portal settings saved.')).toBeTruthy();
+ fireEvent.submit(document.querySelector('#admin-settings-form')!);expect(await screen.findByText('Portal settings saved')).toBeTruthy();
  expect(writes[1]).toMatchObject({version:9,maxFileMb:12,formats:['PDF','DOCX','XLSX','JPG']});
  media.set(true);
  expect((await screen.findByRole('spinbutton',{name:/Maximum file size/}) as HTMLInputElement).readOnly).toBe(true);

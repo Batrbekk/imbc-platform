@@ -59,6 +59,7 @@ function fixture(
   o.sections = SECTION_KINDS.map((kind, index) => ({
     ...draftSectionMeta(kind),
     revisionId: uuid(500 + index),
+    revisionState: lifecycle === "under_review" ? "submitted" : "working",
     completeness: { percent: kind === "production" ? 0 : 100, missing: [] },
   }));
   const records: Record<string, ApiReply> = {
@@ -139,6 +140,12 @@ describe("MFR-02 real section workspace", () => {
       const req = fixture(stage);
       renderRoute("/profile", { locale: "en" });
       await screen.findByText(stage === "pending_changes" ? w.pending : w.waiting);
+      if (stage === "under_review") {
+        const sidebar = screen.getByRole("navigation", { name: w.sections });
+        expect(sidebar.querySelector('[data-state="attention"]')).toBeNull();
+        expect(within(sidebar).getByRole("link", { name: `${en.profileEditor.sections.contacts}, ${w.complete}` })).toBeTruthy();
+        expect(within(sidebar).getByRole("link", { name: `${en.profileEditor.sections.production}, ${w.incomplete}` })).toBeTruthy();
+      }
       const article = screen.getByRole("article", { name: en.profileEditor.sections.main_information });
       // MFR-02: the read view is the prototype's cards of properties, not a disabled form.
     await waitFor(() => expect(article.querySelector("[data-profile-view]")).not.toBeNull());

@@ -259,7 +259,7 @@ describe("P1-08: subscription operation in the director's card", () => {
     expect(before.textContent).toContain("Weekly");
     expect(before.textContent).toContain("Paused");
     // A-23: an empty side says why instead of a bare «—».
-    expect(sheet.querySelector('[data-audit-side="after"]')?.textContent).toContain("No values were recorded after this event.");
+    expect(sheet.querySelector('[data-audit-side="after"]')?.textContent).toContain("No values were recorded after this event");
     expect(within(sheet).getByText("192.0.2.8")).toBeTruthy();
   });
 });

@@ -119,7 +119,7 @@ describe("IMBC-09/21 SME Due Diligence journal", () => {
   it.each([["operator", "operator"], ["observer", "observer"], ["manufacturer", "manufacturer"], ["director", "imbc"], ["administrator", "imbc"]])("does not fetch or expose the journal to %s on a direct link", async (role, organizationType) => {
     const { calls } = setup(false, "/imbc/due-diligence?new=1", { ...me, user: { ...me.user, role, organizationType } });
     await screen.findByRole("status");
-    await screen.findByText("This section is unavailable for your role.");
+    await screen.findByText("This section is unavailable for your role");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(calls.mock.calls.some(([url]) => String(url).includes(endpoint))).toBe(false);
   });

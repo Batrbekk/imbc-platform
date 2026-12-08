@@ -110,6 +110,11 @@ export function hasVisibleText(html: string | undefined): boolean {
   return !!new DOMParser().parseFromString(kcSanitize(html), "text/html").body.textContent?.trim();
 }
 
+// Strip only the sentence-ending period of a login notice, after sanitizing any markup.
+function noticeHtml(html: string): string {
+  return kcSanitize(html).replace(/(?<!\.)\.(?=(?:\s|<\/[^>]+>)*$)/u, "");
+}
+
 /**
  * Сообщение сервера (kc.message) внутри карточки: ошибка — `p.auth-error[role=alert]`, остальное — абзац
  * `role="status"`. HTML сервера — только через kcSanitize. `display` — правило `displayMessage` штатного шаблона
@@ -123,9 +128,9 @@ export function ServerMessage({ kc, display = true, body = false }: { kc: KcCont
   if (!display || !message || !hasVisibleText(message.summary)) return null;
   if (!body && message.type === "warning" && kc.isAppInitiatedAction) return null;
   return message.type === "error" ? (
-    <p className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: kcSanitize(message.summary) }} />
+    <p className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: noticeHtml(message.summary) }} />
   ) : (
-    <p role="status" dangerouslySetInnerHTML={{ __html: kcSanitize(message.summary) }} />
+    <p role="status" dangerouslySetInnerHTML={{ __html: noticeHtml(message.summary) }} />
   );
 }
 
@@ -153,7 +158,7 @@ export const describedBy = (...ids: (string | false | undefined)[]) => ids.filte
  */
 export function FieldError({ id, error }: { id: string; error: string }) {
   if (!error) return null;
-  return <p id={id} className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: kcSanitize(error) }} />;
+  return <p id={id} className="auth-error" role="alert" dangerouslySetInnerHTML={{ __html: noticeHtml(error) }} />;
 }
 
 /** Подпись поля — `div.auth-field-caption > label` (+ звёздочка обязательного, + ссылка справа). */

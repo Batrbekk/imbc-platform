@@ -324,7 +324,7 @@ describe("страницы сервиса идентификации", () => {
 
   /** Сколько раз text встречается в тексте элемента. */
   const occurrences = (element: Element, text: string) => element.textContent!.split(text).length - 1;
-  const SERVER_ERROR = "Неверный адрес электронной почты или пароль.";
+  const SERVER_ERROR = "Неверный адрес электронной почты или пароль";
 
   it("login.ftl как ответ живого Keycloak на неверный пароль: ошибка один раз, под почтой, оба поля aria-invalid", async () => {
     // Сервер отдаёт ту же ошибку и сообщением страницы, и у полей username и password.
@@ -402,7 +402,7 @@ describe("страницы сервиса идентификации", () => {
     expect(input.getAttribute("aria-invalid")).toBe("true");
     const error = container.querySelector(`#${input.getAttribute("aria-describedby")}`)!;
     expect(error.getAttribute("role")).toBe("alert");
-    expect(error.textContent).toBe("Проверьте значение этого поля.");
+    expect(error.textContent).toBe("Проверьте значение этого поля");
   });
 
   it("login-update-password.ftl: ошибка у password-confirm — под подтверждением, связана, без общего дубля", async () => {

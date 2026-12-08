@@ -64,7 +64,7 @@ it("selects a real operator, explicitly issues, copies once on request, and dism
   });
   const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   await choose(view.user);
-  expect(await screen.findByText("This operator has no keys yet.")).toBeTruthy();
+  expect(await screen.findByText("This operator has no keys yet")).toBeTruthy();
   expect(view.fetch.mock.calls.some(([, opts]) => opts?.method === "POST")).toBe(false);
   await issue(view.user);
   const dialog = await screen.findByRole("dialog", { name: "New API key" });
@@ -79,7 +79,7 @@ it("selects a real operator, explicitly issues, copies once on request, and dism
   expect(view.fetch.mock.calls.filter(([url, opts]) => String(url) === path && (!opts?.method || opts.method === "GET")))
     .toHaveLength(readsBeforeCopy + 1);
   expect(screen.queryByText(key)).toBeNull();
-  expect(await screen.findByText("Key copied.")).toBeTruthy();
+  expect(await screen.findByText("Key copied")).toBeTruthy();
   expect(await screen.findByText(keyPrefix)).toBeTruthy();
 });
 
@@ -395,7 +395,7 @@ it("refreshes an ambiguous issuance, prevents automatic/duplicate issuance, and 
   const dialog = screen.getByRole("alertdialog");
   expect(dialog.textContent).toContain(keyPrefix);
   await view.user.click(within(dialog).getByRole("button", { name: "Revoke" }));
-  expect(await screen.findByText("Key revoked.")).toBeTruthy();
+  expect(await screen.findByText("Key revoked")).toBeTruthy();
   await waitFor(() => expect(screen.getByRole("button", { name: "Issue key" })).toHaveProperty("disabled", false));
 });
 
@@ -472,7 +472,7 @@ it("retires the pending disclosure when the selected operator changes and reconc
   await waitFor(() => expect(view.fetch.mock.calls.filter(([, opts]) => opts?.method === "POST")).toHaveLength(1));
   await choose(view.user, "Other invented operator");
   await act(async () => { resolveLate(json(issueReply)); });
-  expect(await screen.findByText("This operator has no keys yet.")).toBeTruthy();
+  expect(await screen.findByText("This operator has no keys yet")).toBeTruthy();
   expect(screen.queryByText(key)).toBeNull();
   await choose(view.user);
   expect(await screen.findByText(/a key may have been issued/i)).toBeTruthy();

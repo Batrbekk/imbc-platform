@@ -94,7 +94,7 @@ describe("Administrator audit log (ADM-06, AUD-03)", () => {
     const button = screen.getByRole("button", { name: "Export CSV" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     const hint = document.getElementById(button.getAttribute("aria-describedby")!)!;
-    expect(hint.textContent).toBe("Events in this selection: 48,213. One CSV file holds up to 10,000. Narrow the period or filters to export.");
+    expect(hint.textContent).toBe("Events in this selection: 48,213. One CSV file holds up to 10,000. Narrow the period or filters to export");
     expect(api.mock.calls.some(([url]) => String(url).includes("/export"))).toBe(false);
   });
 
@@ -123,7 +123,7 @@ describe("Administrator audit log (ADM-06, AUD-03)", () => {
     await waitFor(() => expect(sheet.querySelector('[data-audit-side="after"]')).toBeTruthy());
     expect(sheet.querySelector('[data-audit-side="after"]')!.textContent).toContain("Тип организации: Наблюдатель");
     expect(sheet.querySelector('[data-audit-side="after"]')!.textContent).toContain("Основной Оператор: Нет");
-    expect(sheet.querySelector('[data-audit-side="before"]')!.textContent).toContain("До создания записи не было.");
+    expect(sheet.querySelector('[data-audit-side="before"]')!.textContent).toContain("До создания записи не было");
     expect(sheet.textContent).not.toContain("isMajorOperator");
     expect(sheet.textContent).toContain("Не записан");
   });
@@ -135,6 +135,6 @@ describe("Administrator audit log (ADM-06, AUD-03)", () => {
     await user.click(within(table).getAllByRole("button")[0]!);
     const sheet = await screen.findByRole("dialog");
     await waitFor(() => expect(sheet.querySelector("[data-audit-sides-missing]")).toBeTruthy());
-    expect(sheet.querySelector("[data-audit-sides-missing]")!.textContent).toBe("Values before and after were not recorded for this event.");
+    expect(sheet.querySelector("[data-audit-sides-missing]")!.textContent).toBe("Values before and after were not recorded for this event");
   });
 });

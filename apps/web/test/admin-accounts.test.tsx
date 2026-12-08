@@ -603,7 +603,7 @@ describe("кабинет администратора: разделы и сос�
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: t.unblock }));
     const text = fill(t.unblockedInvited, { email: "operator@operator.local" });
     expect(await screen.findByText(text)).toBeTruthy();
-    expect(text).toContain("Send the invitation again if the earlier link has expired.");
+    expect(text).toContain("Send the invitation again if the earlier link has expired");
   });
 
   it("подсказка смены почты: письмо на новый адрес — только у приглашённого; у неактивного и заблокированного оно не обещано", async () => {

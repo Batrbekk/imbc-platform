@@ -62,7 +62,7 @@ describe("ADM-04 migration invitations", () => {
     });
     const fetch = stubApi({ ...reads, ["POST " + scoped]: posted });
     const { user } = renderRoute(page, { locale: "en" });
-    expect(await screen.findByText("No approved sign-in email.")).toBeTruthy();
+    expect(await screen.findByText("No approved sign-in email")).toBeTruthy();
     expect(screen.getByText("Migration fixture B")).toBeTruthy();
     // В меню администратора по прототипу пункта нет: страница открыта по адресу.
     expect(document.querySelector('#desktop-role-nav a[href="/admin/migration-invitations"]')).toBeNull();
@@ -78,7 +78,7 @@ describe("ADM-04 migration invitations", () => {
     await user.click(screen.getByRole("button", { name: "Review invitations" }));
     dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Request invitations" }));
-    expect(await screen.findByText("Invitation requests were recorded. The messages are processed separately.")).toBeTruthy();
+    expect(await screen.findByText("Invitation requests were recorded. The messages are processed separately")).toBeTruthy();
     expect(posted).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Review invitations" })).toHaveProperty("disabled", true);
   });
@@ -122,7 +122,7 @@ describe("ADM-04 migration invitations", () => {
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Request invitations" }));
     await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
     await act(async () => { queryClient.setQueryData(meKey, secondAdmin); });
-    expect(await screen.findByText("There is no accepted and applied manufacturer migration yet.")).toBeTruthy();
+    expect(await screen.findByText("There is no accepted and applied manufacturer migration yet")).toBeTruthy();
     await act(async () => { settle(json(report)); });
     expect(screen.queryByText("Migration fixture A")).toBeNull();
     expect(screen.queryByText(/requests were recorded/)).toBeNull();

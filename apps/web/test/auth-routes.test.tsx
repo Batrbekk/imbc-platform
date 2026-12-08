@@ -379,7 +379,7 @@ describe("переходы по состоянию сеанса (AUTH-03, AUTH-1
       expect(submit.disabled).toBe(true);
       fireEvent.submit(submit.closest("form")!);
       expect(api.mock.calls.some(([url]) => String(url).endsWith("/otp/verify"))).toBe(false);
-      expect(ru.verify.expired).toBe("Код устарел, запросите новый.");
+      expect(ru.verify.expired).toBe("Код устарел, запросите новый");
     } finally {
       vi.useRealTimers();
     }

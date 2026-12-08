@@ -83,11 +83,6 @@
     padding-bottom: var(--space-2);
   }
 }
-@media (min-width: 769px) {
-  [data-manufacturer-profile] .mfr-profile-sidebar {
-    margin-top: var(--space-4);
-  }
-}
 
 /* Таблицы разделов (контакты, площадки, товары, оборудование) — `F.table` прототипа: вид задают классы разметки
    (record-editor.tsx, contacts-form.tsx); здесь только перенос значка «Основной» в узкой колонке роли. */

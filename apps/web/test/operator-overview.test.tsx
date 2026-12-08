@@ -126,7 +126,7 @@ describe("operator overview OP-01", () => {
     expect(within(region).getByRole("status").textContent).toContain("No programme participants are published for 2026.");
     expect(region.querySelector("[data-agar-kpi]")).toBeNull();
     await router.navigate("/catalog?agarYear=2025");
-    expect(await screen.findByText("The 2025 programme participant list has not been loaded.")).toBeTruthy();
+    expect(await screen.findByText("The 2025 programme participant list has not been loaded")).toBeTruthy();
   });
 
   it("OP-01 reads an older API without roster metadata and opts into it on newer APIs", async () => {

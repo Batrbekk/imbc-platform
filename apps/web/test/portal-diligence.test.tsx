@@ -473,7 +473,7 @@ describe("OP-03 diligence / IMBC-09", () => {
     expect(document.querySelector("[data-profile-diligence]")).toBeNull();
     cleanup();
     show(true);
-    await screen.findByText("This section is unavailable for your role.");
+    await screen.findByText("This section is unavailable for your role");
     expect(fetch.mock.calls.map((x) => String(x[0])).some((x) => x.includes("portal-diligence"))).toBe(false);
   });
   it("does not offer an older report to settle a new request even if it is still in company history", async () => {

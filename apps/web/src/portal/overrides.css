@@ -1082,3 +1082,20 @@ nav.review-section-actions > button:last-child { justify-self: end; flex-directi
   .review-saved-items > li { grid-template-columns: auto minmax(0,1fr); row-gap: 4px; }
   .review-saved-items > li > [data-slot="badge"] { grid-column: 2; justify-self: start; }
 }
+
+
+/* OP-03: the primary badge shares the heading row, including on narrow screens. */
+#sec-contacts .profile-contact-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+#sec-contacts .profile-contact-primary .profile-contact-heading {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-block-start: 0;
+}
+#sec-contacts .profile-contact-primary-badge {
+  position: static;
+  align-self: start;
+}

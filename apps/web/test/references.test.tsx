@@ -1276,7 +1276,7 @@ describe("тексты ошибок и языки (LANG-01, LANG-02)", () => {
     const used = new Set<string>([...Object.values(REFERENCE_PROBLEM_MESSAGES), "requestError"]);
     expect(Object.keys(en.references.errors).sort()).toEqual([...used].sort());
     expect(en.references.errors.file_structure_unsupported).toBe(
-      "The file could not be checked: save the document again in Word or Excel and upload it once more.",
+      "The file could not be checked: save the document again in Word or Excel and upload it once more",
     );
   });
 

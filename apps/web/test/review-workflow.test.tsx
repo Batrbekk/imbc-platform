@@ -323,24 +323,13 @@ describe("exact submitted SME workbench REV05–09", () => {
       mobile.mockRestore();
     }
   });
-  it("opens an operator preview from the assigned revision and saves a direct section acceptance without changing another section", async () => {
+  it("saves a section acceptance without offering an operator preview or changing another section", async () => {
     const f = reviewFixture();
     const values: ReviewSectionDecisionInput[] = [];
     const main = f.workbench.sections.find((v) => v.kind === "main_information")!;
     stubReview(
       "expert",
       {
-        [`GET ${REVIEW_API}/operator-preview`]: {
-          body: {
-            accountId: f.workbench.assignment.expertId,
-            organizationId: uuid(899),
-            profileId: REVIEW_PROFILE,
-            organizationName: REVIEW_NAME,
-            bin: null,
-            published: false,
-            sections: {},
-          },
-        },
         [`POST ${REVIEW_API}/section-decision`]: (_url, init) => {
           const v = JSON.parse(String(init?.body)) as ReviewSectionDecisionInput;
           values.push(v);
@@ -364,9 +353,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     );
     const { user } = mount();
     await screen.findAllByText("Demo city, Demo submitted factory address");
-    await user.click(screen.getByRole("button", { name: en.smeReview.preview }));
-    await within(await screen.findByRole("dialog")).findByRole("heading", { name: REVIEW_NAME });
-    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: en.smeReview.preview })).toBeNull();
     await user.click(screen.getByRole("button", { name: en.smeReview.accept }));
     await waitFor(() =>
       expect(values).toEqual([

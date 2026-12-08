@@ -29,7 +29,6 @@ function ContactCard({ contact }: { contact: ContactCardModel }) {
       className={`profile-card profile-contact-card${contact.primary ? " profile-contact-primary" : ""}`}
       data-contact-merged={contact.merged ? "" : undefined}
     >
-      {contact.primary ? <span className="profile-contact-primary-badge">{t("focal")}</span> : null}
       <div className="profile-contact-heading">
         <span className="profile-contact-avatar" aria-hidden="true">
           {personInitials(lead?.name ?? null)}
@@ -44,6 +43,7 @@ function ContactCard({ contact }: { contact: ContactCardModel }) {
             </div>
           ))}
         </div>
+        {contact.primary ? <span className="profile-contact-primary-badge">{t("focal")}</span> : null}
       </div>
       <div className="profile-contact-details">
         {(contact.emails.length ? contact.emails : [null]).map((value, index) => (
