@@ -1,3 +1,4 @@
+import { previewPrimaryContact } from '../profiles/preview-primary-contact.js';
 import {
   SECTION_KINDS,
   reviewFieldTargets,
@@ -197,7 +198,9 @@ export class ReviewWorkbenchService {
           )
         ).rows;
         const sections: Record<string, unknown> = {};
+        let primaryContact: Awaited<ReturnType<typeof previewPrimaryContact>> = null;
         for (const s of graph.map) {
+          if (s.kind === 'contacts') primaryContact = await previewPrimaryContact(tx, graph.profile.organizationId, s.revisionId);
           sections[s.kind] = await readCatalogSection(
             tx,
             {
@@ -219,6 +222,7 @@ export class ReviewWorkbenchService {
             organizationName: org!.name,
             bin: org!.bin,
             published: false,
+            primaryContact,
             sections,
           },
           'предпросмотр поданного профиля',

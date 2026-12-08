@@ -9,11 +9,12 @@ import {
   type ProfileUnlockInput,
 } from "@imbc/contracts";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useContext, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Button as PortalButton } from "@/portal/ui/button";
+import { dismissToast, toast } from "@/portal/ui/toast-store";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import { api, ApiError } from "@/lib/api";
@@ -69,7 +70,7 @@ export function SubmissionWorkflow({
   const requiresReread = reloadBarrier.data;
   const [reloadFailed, setReloadFailed] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
-  const [showReasons, setShowReasons] = useState(false);
+  const reasonsToast = useRef<number | null>(null);
   const [accurate, setAccurate] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -92,6 +93,23 @@ export function SubmissionWorkflow({
       ? []
       : section.completeness.missing.map((item) => ({ kind: section.kind, path: item.path, code: item.code })),
   );
+
+  const extraKinds = SECTION_KINDS.filter(kind => !overview.sections.some(s => s.kind === kind && s.revisionId && s.available));
+  const blocked = !allAvailable || knownMissing.length > 0;
+  const reasonsKey = JSON.stringify([overview.profileId, state?.profileStatus, active, knownMissing, extraKinds, t("missingTitle")]);
+  function closeReasons() {
+    if (reasonsToast.current !== null) dismissToast(reasonsToast.current);
+    reasonsToast.current = null;
+  }
+  useEffect(() => closeReasons, [reasonsKey]);
+  function explain() {
+    closeReasons();
+    reasonsToast.current = toast(t("incompleteTitle"), {
+      type: "warning",
+      description: t("errors.profile_incomplete"),
+      details: { label: t("missingTitle"), content: <MissingBySection items={knownMissing} extraKinds={extraKinds} onNavigate={closeReasons} /> },
+    });
+  }
 
   function openSend() {
     if (busyRef.current || pendingEdits || knownMissing.length || window.matchMedia(SMALL_SCREEN_QUERY).matches || !sendAllowed || !allAvailable) return;
@@ -237,14 +255,14 @@ export function SubmissionWorkflow({
                 {t("unlock")}
               </Button>
             ) : (
-              <Button className="button button--primary" disabled={busy || pendingEdits || !sendAllowed} aria-disabled={!allAvailable || !!knownMissing.length || undefined} aria-expanded={!allAvailable || knownMissing.length ? showReasons : undefined} onFocus={() => {if(knownMissing.length || !allAvailable)setShowReasons(true)}} onClick={() => knownMissing.length || !allAvailable ? setShowReasons(true) : openSend()}>
+              <Button className="button button--primary" disabled={busy || pendingEdits || !sendAllowed} aria-disabled={blocked || undefined} aria-describedby={blocked ? "submission-blocked-hint" : undefined} onClick={blocked ? explain : openSend}>
                 {/* P:576: «Отправить на проверку», у возвращённого профиля — «Отправить повторно»; значок paper-plane-tilt (PP:572). */}
                 <Icon name="paper-plane-tilt" />
                 {t(state?.profileStatus === "returned" ? "resubmit" : "send")}
               </Button>
             )}
           </div>
-          {showReasons && !active && (knownMissing.length > 0 || !allAvailable) && <aside className="mfr-notice mfr-notice-warning" aria-live="polite"><div><strong>{t('missingHint')}</strong><MissingBySection items={knownMissing} extraKinds={overview.sections.filter(s=>!s.revisionId || !s.available).map(s=>s.kind)} /></div></aside>}
+          {blocked && !active && <span id="submission-blocked-hint" className="sr-only">{t("errors.profile_incomplete")}</span>}
         </>
       )}
       {success && (

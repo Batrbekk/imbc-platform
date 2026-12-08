@@ -9,7 +9,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { ProfileAbout } from "@/features/company-profile/profile-about";
 import { ProfileContacts } from "@/features/company-profile/profile-contacts";
-import { documentItems, NO_RIGHTS, PROFILE_TABS, profileView } from "@/features/company-profile/profile-data";
+import { documentItems, NO_RIGHTS, PROFILE_TABS, profileView, fileUrl, type ProfileView } from "@/features/company-profile/profile-data";
 import { ProfileDocuments } from "@/features/company-profile/profile-documents";
 import { ProfileHeader, ProfileStickyBar } from "@/features/company-profile/profile-header";
 import { ProfileProduction } from "@/features/company-profile/profile-production";
@@ -18,27 +18,33 @@ import { useProfileSpy } from "@/features/company-profile/use-profile-spy";
 import { buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 
-export function OperatorCardPreview({ company, hidden, banner, cooperation }: {
+export function OperatorCardPreview({ company, hidden, banner, cooperation, lifecycle, embedded, published }: {
   company: CatalogPublicCompany;
   hidden: boolean;
+  embedded: boolean;
+  published: boolean;
+  lifecycle?: ProfileView["unpublished"];
   banner: ReactNode;
   /** Счётчик «Работают крупные операторы» пришёл с сервера (решение владельца 30.11.2026: показывать). */
   cooperation: boolean;
 }) {
   const t = useTranslations("portal.company"),
     docs = useTranslations("profileDocuments");
-  const view = profileView(company, useLocale() as Locale, NO_RIGHTS);
+  const rights = { ...NO_RIGHTS, focalPoint: Boolean(company.focalPoint) };
+  const view = profileView(company, useLocale() as Locale, rights, lifecycle);
+  const logo = company.verifiedSections?.main_information.logo;
+  const brand = useTranslations("manufacturerProfileWorkspace");
   const page = useRef<HTMLElement>(null);
   const header = useRef<HTMLElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const { key } = useLocation();
   const spy = useProfileSpy({ tabs: PROFILE_TABS, initialTab: "about", memory: `${key}|preview|${company.profileId}`, header, bar, page });
   return (
-    <section className="space-y-4" data-screen="MFR-PREVIEW" data-preview-profile={company.profileId} data-published="true"
+    <section className="space-y-4" data-screen={embedded ? undefined : "MFR-PREVIEW"} data-preview-profile={company.profileId} data-published={published}
       data-hidden-from-operators={hidden || undefined}>
       {banner}
       <section ref={page} data-screen="OP-03" data-company={company.profileId} className="profile-page">
-        <ProfileHeader tabs={PROFILE_TABS} view={view} active={spy.active} actions={null} headerRef={header} onSelect={spy.scrollTo} />
+        <ProfileHeader avatar={logo && fileUrl(logo) && ["image/png","image/jpeg"].includes(logo.mediaType ?? "") ? <img className="mfr-logo" src={fileUrl(logo)!} alt={brand("logo")} /> : undefined} tabs={PROFILE_TABS} view={view} active={spy.active} actions={null} headerRef={header} onSelect={spy.scrollTo} />
         <ProfileStickyBar tabs={PROFILE_TABS} view={view} active={spy.active} visible={spy.stickyVisible} actions={null} barRef={bar}
           onSelect={spy.scrollTo} />
         <div className="profile-content">
@@ -50,19 +56,20 @@ export function OperatorCardPreview({ company, hidden, banner, cooperation }: {
               {tab === "docs" ? (
                 <ProfileDocuments
                   profileId={company.profileId}
+                  savedPreview={!published}
                   items={documentItems(company, view.verified)}
                   // Предпросмотр не читает реестр от имени Оператора: ZIP здесь не собирается — объясняем почему (B-03).
                   archiveNote={
                     <>
                       {docs("archivePreview")}{" "}
-                      <Link to="/profile/documents">
+                      {!embedded && <Link to="/profile/documents">
                         {docs("archivePreviewLink")}
-                      </Link>
+                      </Link>}
                     </>
                   }
                 />
               ) : null}
-              {tab === "contacts" ? <ProfileContacts company={company} view={view} rights={NO_RIGHTS} canRequestData={false} /> : null}
+              {tab === "contacts" ? <ProfileContacts company={company} view={view} rights={rights} canRequestData={false} /> : null}
             </section>
           ))}
         </div>

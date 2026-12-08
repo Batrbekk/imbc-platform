@@ -781,6 +781,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Stage5 actual HTTP workbench an
       organizationId: g.org,
       profileId: g.profile,
       published: false,
+      primaryContact: { fullName: expect.any(String) },
       sections: { contacts: { contacts: expect.any(Array) } },
     });
     expect(JSON.stringify(view)).not.toMatch(/expertId|loginEmail|storageKey|reviewRequired|assignedAt/);

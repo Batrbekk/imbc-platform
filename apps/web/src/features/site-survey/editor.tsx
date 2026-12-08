@@ -1,3 +1,4 @@
+import { formGridClass } from "@/portal/ui/form-grid-class";
 import { DatePicker } from "@/portal/ui/date-picker";
 import {useSmallScreen,SMALL_SCREEN_QUERY} from '@/portal/ui/use-small-screen';
 import { siteSurveyCreateSchema, siteSurveyUpdateSchema, type SiteSurveyCreate, type SiteSurveyRecordView } from "@imbc/contracts";
@@ -83,7 +84,7 @@ export function SurveyEditor({ profileId, actorId, initial, disabled, close, sav
   return <><Dialog open onOpenChange={open => { if (!open) requestClose(); }}><DialogContent finalFocus={finalFocus} showCloseButton={false} className="max-h-[calc(100dvh-2rem)] min-w-0 grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-2xl">
     <DialogHeader><DialogTitle>{t(initial ? "editRecord" : "newRecord")}</DialogTitle><DialogDescription>{t("editorHint")}</DialogDescription></DialogHeader>
     {unresolved ? <><p className="text-sm">{t("reconciliationReadOnly")}</p><SurveyRecord record={initial!} /></> : <form id="site-survey-editor" className="min-w-0 space-y-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">{(["visitStartedOn", "visitEndedOn", "expiresOn"] as const).map(field => <Field key={field} className="min-w-0">
+      <div className={formGridClass(2)}>{(["visitStartedOn", "visitEndedOn", "expiresOn"] as const).map(field => <Field key={field} className="min-w-0">
         <FieldLabel htmlFor={`site-survey-${field}`}>{t(field)}</FieldLabel><DatePicker id={`site-survey-${field}`} value={draft[field]} disabled={locked} onValueChange={next => update({ [field]: next })} />
         {fieldErrors.includes(field) && <FieldError>{t("dateInvalid")}</FieldError>}
       </Field>)}

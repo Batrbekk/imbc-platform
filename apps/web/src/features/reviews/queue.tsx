@@ -1,3 +1,4 @@
+import { formGridClass } from "@/portal/ui/form-grid-class";
 import { DatePicker } from "@/portal/ui/date-picker";
 import { can, QUEUE_STATUSES, type ReviewAssignmentMetadata, type ReviewOperationalQueueItem, type ReviewQueueFilter } from "@imbc/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -81,7 +82,7 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
       {!admin && <DiligenceQueueLink />}
       {!admin && <SmeAgarInbox />}
       <Card><CardContent className="pt-4">
-        <form className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={event => { event.preventDefault(); apply(); }}>
+        <form className={formGridClass(4)} onSubmit={event => { event.preventDefault(); apply(); }}>
           <Field><FieldLabel htmlFor="review-name-filter">{old("manufacturer")}</FieldLabel>
             <Input id="review-name-filter" value={q} maxLength={200} onChange={event => setQ(event.target.value)} /></Field>
           <details className="min-w-0 rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium">{old("statusFilter")}</summary>
@@ -100,11 +101,11 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
             {experts.isPending && <Skeleton className="mt-2 h-5 w-full" />}
             {experts.isError && <ReviewFailure error={experts.error} retry={() => void experts.refetch()} />}
           </details>
-          {!admin && <div className="grid min-w-0 grid-cols-2 gap-2"><Field><FieldLabel htmlFor="review-received-from">{t("receivedFrom")}</FieldLabel>
+          {!admin && <div className={formGridClass(2)}><Field><FieldLabel htmlFor="review-received-from">{t("receivedFrom")}</FieldLabel>
             <DatePicker id="review-received-from" value={from} onValueChange={next => setFrom(next)} /></Field>
             <Field><FieldLabel htmlFor="review-received-to">{t("receivedTo")}</FieldLabel>
               <DatePicker id="review-received-to" value={to} onValueChange={next => setTo(next)} /></Field></div>}
-          <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4"><Button type="submit">{t("applyFilters")}</Button>
+          <div className="form-grid__full flex flex-wrap gap-2"><Button type="submit">{t("applyFilters")}</Button>
             <Button type="button" variant="outline" onClick={clearFilters}>{t("clearFilters")}</Button>
           </div>
         </form>

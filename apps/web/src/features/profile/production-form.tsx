@@ -86,6 +86,7 @@ export function ProductionForm({
     return (
       <div id={fieldId(path)} className={formGridClass(2) + " " + formGridFull}>
         <ProfileTextField
+          className={formGridFull}
           path={`${path}.name`}
           label={t("name")}
           required
@@ -95,7 +96,6 @@ export function ProductionForm({
           onChange={(name) => patch({ name })}
         />
         <ProfileReferencePicker
-          className={formGridFull}
           kind="equipment_type"
           path={`${path}.typeId`}
           label={t("type")}

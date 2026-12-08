@@ -424,7 +424,10 @@ describe("manufacturer Send and Unlock", () => {
     expect(send.getAttribute("aria-disabled")).toBe("true");
     await user.click(send);
     expect(screen.queryByRole("dialog")).toBeNull();
-    const list = await screen.findByRole("list", { name: s.missingTitle });
+    const notice = await screen.findByRole("alert", { name: s.incompleteTitle });
+    expect(notice.closest("#sonner-toast")).toBeTruthy();
+    await user.click(within(notice).getByText(s.missingTitle, {selector:"summary"}));
+    const list = await within(notice).findByRole("list", { name: s.missingTitle });
     for (const kind of ["main_information", "contacts", "products", "documents"] as const)
       expect(within(list).getByRole("link", { name: en.profileEditor.sections[kind] }).getAttribute("href")).toBe(
         "/profile/" + kind.replaceAll("_", "-"),

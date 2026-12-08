@@ -51,6 +51,9 @@ export const manufacturerPreviewSchema = z.strictObject({
   organizationName: z.string(),
   bin: z.string().nullable(),
   sections: catalogVerifiedSectionsSchema.partial(),
+  /** Only the authorized owner or assigned reviewer preview; always from the same revision as the other contacts. */
+  primaryContact: z.strictObject({ fullName: z.string().nullable(), position: z.string().nullable(),
+    email: z.string().nullable(), phone: z.string().nullable() }).nullable().optional(),
   /**
    * OPR-19/20: the public «N of 3» counter operators see (confirmed marks only); `null` before publication.
    * Optional so that a response without it (previous API) still parses.

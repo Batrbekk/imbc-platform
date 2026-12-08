@@ -1,3 +1,4 @@
+import { previewPrimaryContact } from './preview-primary-contact.js';
 import { manufacturerPortalSchema, manufacturerPreviewSchema, type ProfileTier } from '@imbc/contracts';
 import { Controller, Get, Inject, Injectable, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -123,10 +124,12 @@ export class ManufacturerPortalService {
       async (tx, _queue, { profile: p, sections }) => {
         const published = p.status === 'verified' && p.verifiedAt !== null;
         const result: Record<string, unknown> = {};
+        let primaryContact: Awaited<ReturnType<typeof previewPrimaryContact>> = null;
         for (const section of sections) {
           // A returned or pending edit must never appear in "as operators see it".
           const revisionId = published ? section.verifiedRevisionId : selectedCandidateRevisionId(section);
           if (!revisionId) continue;
+          if (section.kind === 'contacts') primaryContact = await previewPrimaryContact(tx, p.organizationId, revisionId);
           result[section.kind] = await readCatalogSection(
             tx,
             {
@@ -157,6 +160,7 @@ export class ManufacturerPortalService {
             organizationName: org!.name,
             bin: org!.bin,
             sections: result,
+            primaryContact,
             worksWithCount: org!.works === null ? null : Number(org!.works),
           },
           'предпросмотр собственного профиля',

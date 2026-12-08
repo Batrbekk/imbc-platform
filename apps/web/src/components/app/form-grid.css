@@ -100,3 +100,9 @@ input[type="number"]::-webkit-outer-spin-button {
   flex-direction: column;
   gap: 0.5rem;
 }
+
+/* A field owns its column. Apply to both portal fields and the shared Base UI slots;
+   standalone action buttons and compact controls (checkboxes/radios) keep their size. */
+.form-grid :is(.form-field, [data-slot="field"]) { min-width: 0; max-width: 100%; }
+:where(.form-grid, form, [data-panel-kind]) :is(.form-field, [data-slot="field"]) > :is(.form-input, .filter-btn, .filter-control, .portal-date-trigger, .field-choice, [data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="input-group"]),
+:where(.form-grid, form, [data-panel-kind]) .form-field > .filter-control > .filter-selection-trigger { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }

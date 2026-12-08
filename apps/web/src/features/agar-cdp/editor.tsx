@@ -1,3 +1,4 @@
+import { formGridClass } from "@/portal/ui/form-grid-class";
 import {
   AGAR_CDP_STATUSES,
   agarCdpExpertCreateSchema,
@@ -267,7 +268,7 @@ export function Editor({
                     void submit();
                   }}
                 >
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className={formGridClass(2)}>
                     <div className="space-y-2">
                       <label id={`${id}-status`}>{t("status")}</label>
                       <Select

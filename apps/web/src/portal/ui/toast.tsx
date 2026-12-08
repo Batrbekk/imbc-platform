@@ -1,6 +1,7 @@
 import { type MouseEvent, useEffect, useRef, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl";
 
+import { AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Icon } from "./icon";
 import { dismissToast, getToasts, subscribeToasts, TOAST_ICONS, toastLift, type ToastItem } from "./toast-store";
 
@@ -14,6 +15,7 @@ function ToastCard({ item, newest }: { item: ToastItem; newest: boolean }) {
   const controls = useRef<{ pause: () => void; resume: () => void; setPointer: (value: boolean) => void }>(null);
 
   useEffect(() => {
+    if (item.details) return;
     const element = card.current!;
     let remaining = item.important ? 10000 : 6000;
     let started = 0;
@@ -48,7 +50,7 @@ function ToastCard({ item, newest }: { item: ToastItem; newest: boolean }) {
       pause();
       document.removeEventListener("pointermove", trackPointer, true);
     };
-  }, [item.id, item.important]);
+  }, [item.id, item.important, item.details]);
 
   const leave = (event: MouseEvent) => {
     const pointerInside = inside(card.current!.getBoundingClientRect(), event.clientX, event.clientY);
@@ -61,6 +63,9 @@ function ToastCard({ item, newest }: { item: ToastItem; newest: boolean }) {
       ref={card}
       className="portal-toast"
       data-tone={item.type}
+      role={item.details ? "alert" : undefined}
+      aria-label={item.details ? item.message : undefined}
+      data-alert-toast={item.description ? "" : undefined}
       onMouseEnter={() => controls.current?.pause()}
       onMouseLeave={leave}
       onFocus={() => controls.current?.pause()}
@@ -69,7 +74,14 @@ function ToastCard({ item, newest }: { item: ToastItem; newest: boolean }) {
       <Icon name={TOAST_ICONS[item.type]} />
       <div className="portal-toast-copy">
         {/* Устаревшие интеграции находят новейшее уведомление по этому id. */}
-        <strong id={newest ? "sonner-toast-text" : undefined}>{item.message}</strong>
+        {item.description ? <>
+          <AlertTitle id={newest ? "sonner-toast-text" : undefined}>{item.message}</AlertTitle>
+          <AlertDescription>{item.description}</AlertDescription>
+        </> : <strong id={newest ? "sonner-toast-text" : undefined}>{item.message}</strong>}
+        {item.details && <details className="portal-toast-details">
+          <summary>{item.details.label}</summary>
+          {item.details.content}
+        </details>}
         {item.email ? (
           <span className="notice-email" title={t("emailCopy")}>
             <Icon name="envelope-simple" />

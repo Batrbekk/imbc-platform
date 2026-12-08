@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 export type ToastType = "success" | "info" | "warning" | "error";
 
 /** Параметры `F.toast`: тип, письмо-дубль, срок показа, кнопка «Открыть». */
@@ -5,6 +7,9 @@ export type ToastOptions = {
   type?: ToastType;
   /** Значок «Email» рядом с текстом (`PortalNotices.emailBadge`). */
   email?: boolean;
+  description?: string;
+  /** Optional disclosure for actionable validation. It stays until dismissed or the form changes. */
+  details?: { label: string; content: ReactNode };
   /** Важное остаётся 10 с вместо 6. */
   important?: boolean;
   /** Кнопка действия: закрывает уведомление и вызывает обработчик. */
@@ -36,10 +41,12 @@ export function subscribeToasts(listener: () => void) {
 export const getToasts = () => items;
 
 /** `F.toast`: можно вызывать из любого кода, не только из компонентов. Текст приходит уже переведённым. */
-export function toast(message: string, options: ToastOptions = {}): void {
+export function toast(message: string, options: ToastOptions = {}): number {
   const type = Object.hasOwn(TOAST_ICONS, options.type ?? "") ? options.type! : "success";
-  items = [...items.slice(-(MAX_TOASTS - 1)), { ...options, id: nextId++, message, type }];
+  const id = nextId++;
+  items = [...items.slice(-(MAX_TOASTS - 1)), { ...options, id, message, type }];
   emit();
+  return id;
 }
 
 export function dismissToast(id: number) {

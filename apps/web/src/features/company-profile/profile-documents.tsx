@@ -66,7 +66,7 @@ type Detail = readonly [label: string, value: string] | null;
  * на кнопку карточки, чтобы их можно было открыть и на телефоне (NFR-14, OPR-09); в покое карточка не растёт
  * (OPR-10, delta v1.4). Подсказка `title` остаётся для компьютера.
  */
-function DocumentCard({ title, lines, file, details }: { title: string; lines: ReactNode[]; file: FileRef | null; details?: Detail[] }) {
+function DocumentCard({ title, lines, file, details, absent = false }: { title: string; lines: ReactNode[]; file: FileRef | null; details?: Detail[]; absent?: boolean }) {
   const t = useTranslations("portal.company");
   const [first, ...rest] = lines.filter(Boolean);
   const rows = (details ?? []).filter((row): row is readonly [string, string] => row !== null);
@@ -74,7 +74,7 @@ function DocumentCard({ title, lines, file, details }: { title: string; lines: R
   const body = (
     <>
       <span className="profile-document-icon">
-        <Icon name="file-pdf" />
+        <Icon name={absent ? "file-x" : "file-pdf"} />
       </span>
       <div className="min-w-0 flex-1">
         <h3>{title}</h3>
@@ -93,7 +93,7 @@ function DocumentCard({ title, lines, file, details }: { title: string; lines: R
     return (
       <article className="profile-document-item">
         {body}
-        <ProfileFile file={file} name={title} />
+        {!absent && <ProfileFile file={file} name={title} />}
       </article>
     );
   return (
@@ -126,6 +126,7 @@ function Item({ item }: { item: DocumentItem }) {
   const t = useTranslations("portal.company");
   const card = useTranslations("catalogCompany");
   const certificates = useTranslations("profileCertificates");
+  const editor = useTranslations("profileEditor");
   const personnel = useTranslations("profilePersonnel");
   const production = useTranslations("profileProduction");
   const attachments = useTranslations("profileAttachments");
@@ -152,6 +153,7 @@ function Item({ item }: { item: DocumentItem }) {
             ? withoutEditorHint(typeLabel)
             : c.customTypeName;
       const title = joinParts([typeName, c.number]) ?? certificates("type");
+      if (c.notHeld) return <DocumentCard title={title} file={null} absent lines={[editor("certificateAbsent")]} />;
       const validity =
         c.validity === "valid"
           ? c.expiresOn
@@ -229,16 +231,20 @@ function Item({ item }: { item: DocumentItem }) {
   }
 }
 
-export function ProfileDocuments({ items, profileId, session, archiveNote }: {
+export function ProfileDocuments({ items, profileId, session, archiveNote, savedPreview = false }: {
   items: DocumentItem[];
   profileId: string;
   session?: Me;
   /** Почему ZIP недоступен в этой проекции (B-03). */
   archiveNote?: ReactNode;
+  savedPreview?: boolean;
 }) {
   const t = useTranslations("portal.company");
   const format = useFormat();
-  const available = items.filter((item) => fileUrl(documentFile(item))).length;
+  const available = items.filter(item => fileUrl(
+    savedPreview && item.kind === "document" ? item.document.file :
+    savedPreview && item.kind === "certificate" && !item.certificate.notHeld ? item.certificate.file : documentFile(item)
+  )).length;
   const toolbar = (
     <div className="profile-documents-toolbar">
       <span className="text-xs text-slate-500 tabular-nums">

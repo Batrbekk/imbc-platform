@@ -1,3 +1,4 @@
+import { Icon } from "@/portal/ui/icon";
 import { reviewSectionDecisionInputSchema, type ReviewWorkbench, type ReviewFieldTarget, type ReviewFieldRemark } from "@imbc/contracts";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useLocale, useTranslations } from "use-intl";
@@ -249,11 +250,11 @@ export function ReviewDecisionEditor({
   ];
   const id = `review-decision-${section.kind}`;
   return (
-    <section aria-label={t("sectionDecision")} className="min-w-0 space-y-4 rounded-lg border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section aria-label={t("sectionDecision")} className="review-saved-decision imbc-card min-w-0 space-y-4 p-4">
+      <div className="review-saved-heading flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">{t("sectionDecision")}</h3>
         <div className="flex flex-wrap gap-2">
-          <Badge variant={section.decision?.outcome === "rejected" ? "destructive" : "secondary"}>
+          <Badge data-outcome={dirty ? undefined : section.decision?.outcome} variant={section.decision?.outcome === "rejected" ? "destructive" : "secondary"}>
             {section.reviewRequired && dirty
               ? t("unsaved")
               : section.decision
@@ -279,14 +280,14 @@ export function ReviewDecisionEditor({
           <p className="text-xs text-muted-foreground">
             {t("savedDecision", { date: format.dateTime(section.decision.decidedAt) })}
           </p>
-          <p className="whitespace-pre-wrap break-words text-sm">{section.decision.comment}</p>
+          {section.decision.comment && <p className="whitespace-pre-wrap break-words text-sm">{section.decision.comment}</p>}
         </div>
       )}
       {!section.reviewRequired || readOnly ? (
         <>
           {!section.reviewRequired && <p className="text-sm text-muted-foreground">{t("retainedHint")}</p>}
           {section.items.length > 0 && (
-            <ul className="min-w-0 space-y-3">
+            <ul className="review-saved-items">
               {section.items.map((item) => {
                 const label = item.label;
                 const fallback =
@@ -296,11 +297,11 @@ export function ReviewDecisionEditor({
                       ? t("certificateNumber", { number: format.number(label.positionInList + 1) })
                       : t("file");
                 return (
-                  <li key={reviewSubjectKey(item.subject)} className="min-w-0 space-y-2 rounded-md border p-3">
+                  <li key={reviewSubjectKey(item.subject)}><Icon name="file-text" />
                     <p className="whitespace-pre-wrap wrap-anywhere text-sm font-medium">
                       {reviewItemTitle(label, locale, fallback)}
                     </p>
-                    <Badge variant={item.decision?.outcome === "rejected" ? "destructive" : "secondary"}>
+                    <Badge data-outcome={item.decision?.outcome} variant={item.decision?.outcome === "rejected" ? "destructive" : "secondary"}>
                       {item.decision ? t(`outcome.${item.decision.outcome}`) : t("decisionMissing")}
                     </Badge>
                     {item.decision && (

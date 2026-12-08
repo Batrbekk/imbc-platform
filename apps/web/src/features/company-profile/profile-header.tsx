@@ -200,6 +200,7 @@ export function ProfileHeader({
   active,
   tabs,
   actions,
+  avatar,
   headerRef,
   onSelect,
 }: {
@@ -207,12 +208,14 @@ export function ProfileHeader({
   active: ProfileTab;
   tabs?: readonly ProfileTab[];
   actions: ReactNode;
+  avatar?: ReactNode;
   headerRef: RefObject<HTMLElement | null>;
   onSelect(tab: ProfileTab): void;
 }) {
   return (
     <ProfileHeaderFrame
       name={view.name}
+      avatar={avatar}
       legalForm={view.legalForm}
       bin={view.bin}
       regions={view.regions}

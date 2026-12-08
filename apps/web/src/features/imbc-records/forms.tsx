@@ -1,3 +1,4 @@
+import { formGridClass } from "@/portal/ui/form-grid-class";
 import { DatePicker } from "@/portal/ui/date-picker";
 import {
   imbcNoteCreateSchema,
@@ -140,7 +141,7 @@ function EngagementFields(
     ];
   return (
     <>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+      <div className={formGridClass(2)}>
         <Choice
           id="imbc-receipt"
           label={t("receiptConfirmed")}

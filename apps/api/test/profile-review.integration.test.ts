@@ -453,6 +453,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       // No DD result, so the profile remains outside the operator catalogue.
       expect(preview.worksWithCount).toBeNull();
       expect(preview.sections.personnel?.managersCount).toBe(1);
+      expect(preview.primaryContact).toMatchObject({ fullName: expect.any(String) });
+      expect(preview.primaryContact?.email).not.toBe('new@review.local');
       expect(preview.sections.contacts?.contacts.map(c=>c.email)).not.toContain('new@review.local');
       await expect(portal.preview({...g.actor,organizationId:other.organizationId},null)).rejects.toMatchObject({status:403});
       const current = await state(g);

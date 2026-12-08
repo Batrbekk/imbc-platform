@@ -98,7 +98,7 @@ function stub(previewSections: unknown, value = portal, worksWithCount?: number)
     "GET /api/v1/profiles/own/portal": { body: value },
     "GET /api/v1/profiles/own/portal/preview": {
       body: { accountId, organizationId, profileId, published: value.published, organizationName: value.organizationName,
-        bin: value.bin, sections: previewSections, ...(worksWithCount === undefined ? {} : { worksWithCount }) },
+        bin: value.bin, primaryContact:{fullName:"Primary Person",position:"Manager",email:"primary@preview.local",phone:"123"}, sections: previewSections, ...(worksWithCount === undefined ? {} : { worksWithCount }) },
     },
     "GET /api/v1/inquiries/badge": { body: { unreadRepliedCount: 0 } },
   });
@@ -129,6 +129,19 @@ describe("MFR-PREVIEW · as operators see it", () => {
     expect(within(note).getByRole("link", { name: en.profileDocuments.archivePreviewLink }).getAttribute("href")).toBe("/profile/documents");
   });
 
+  it.each([true,false])("uses OP-03 for published=%s and counts the primary contact exactly once", async (published) => {
+    mockSmallScreen(false);
+    const regular = sections.contacts.contacts[0]!;
+    stub({ ...sections, contacts:{ contacts:[regular, {...regular, fullName:"Second Person", email:"second@preview.local"}] } }, {...portal,published,lifecycle:published?"verified":"draft"});
+    renderRoute("/manufacturer/preview", {locale:"en"});
+    const first = await screen.findByText("Primary Person");
+    const cards = first.closest("[data-profile-contacts]")!;
+    expect(cards.querySelectorAll(".profile-contact-card")).toHaveLength(3);
+    expect(cards.querySelectorAll(".profile-contact-primary")).toHaveLength(1);
+    expect(cards.closest('[data-screen="OP-03"]')).toBeTruthy();
+    expect(cards.querySelector(".profile-section-caption")?.textContent).toContain("3");
+  });
+
   it("shows the public cooperation counter «N of 3» when the server sends it (OPR-19/20)", async () => {
     mockSmallScreen(false);
     stub(sections, portal, 2);
@@ -137,14 +150,14 @@ describe("MFR-PREVIEW · as operators see it", () => {
     expect(label.closest(".kv-row")?.textContent).toContain(en.company.worksWithValue.replace("{count}", "2"));
   });
 
-  it("keeps the section list while a published section is missing", async () => {
+  it("keeps the same operator card while a section is missing", async () => {
     mockSmallScreen(false);
     const partial: Partial<typeof sections> = { ...sections };
     delete partial.documents;
     stub(partial);
     renderRoute("/manufacturer/preview", { locale: "en" });
     await screen.findByText(en.manufacturerPortal.previewPublished);
-    expect(document.querySelector('[data-screen="OP-03"]')).toBeNull();
+    expect(document.querySelector('[data-screen="OP-03"]')).toBeTruthy();
     expect(document.querySelector('[data-screen="MFR-PREVIEW"]')).toBeTruthy();
   });
 });
