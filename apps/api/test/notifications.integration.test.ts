@@ -558,12 +558,13 @@ describe.skipIf(!databaseUrl)('уведомления: правила-данны
     expect(rows.map((r) => r.recipient_email).sort()).toEqual([active.email, invited.email, inactive.email].sort());
   });
 
-  it('каждое из 17 правил разбирается parseRecipientRule; события review без точного назначения не отправляют даже готовую часть получателей', async () => {
+  it('все транзакционные правила и отдельный дайджест разбираются parseRecipientRule; события review без точного назначения не отправляют даже готовую часть получателей', async () => {
     const rules = await roleDb
       .select({ code: schema.notificationRule.code, recipientRule: schema.notificationRule.recipientRule })
       .from(schema.notificationRule)
       .orderBy(schema.notificationRule.code);
-    expect(rules.map((r) => r.code)).toEqual([...NOTIFICATION_RULE_CODES]);
+    expect(rules.map((r) => r.code)).toEqual(['NEWS-DIGEST', ...NOTIFICATION_RULE_CODES]);
+    expect(rules.find((r) => r.code === 'NEWS-DIGEST')?.recipientRule).toBe('person');
     const used = new Set(rules.flatMap((r) => parseRecipientRule(r.recipientRule)));
     expect([...used].sort()).toEqual([...RECIPIENT_PARTS].sort());
     for (const text of ['person+unknown', '', 'person+', 'Person', ' person'])
