@@ -19,7 +19,9 @@ const tabs = {
   contracts: "tabContracts",
 } as const;
 type Tab = keyof typeof tabs;
-const groups = ["enterprise", "finance", "procurement"] as const;
+const groups = ["enterprise", "finance", "procurement", "director", "founder", "beneficiary"] as const;
+const groupOf = (code: string) => code.split(".")[0]!.replace("company_", "");
+const displayRows = (report: ReportContent) => [...report.registries, ...(report.staffChecks ?? [])];
 type Line = ReportContent["registries"][number];
 /**
  * Counters of «Результаты проверки» as in the approved design (`riskTones` of `shared-views.js`), from the marks of
@@ -57,7 +59,7 @@ function reportTabs(report: ReportContent): Tab[] {
     k === "overview"
       ? true
       : k === "registries"
-        ? report.registries.length > 0
+        ? displayRows(report).length > 0
         : k === "taxes"
           ? report.taxPayments.length > 0 || report.overview.taxRegime !== null
           : !!c && (c.count !== null || c.total !== null),
@@ -161,7 +163,7 @@ function Registries({ rows }: { rows: ReportContent["registries"] }) {
   const t = useTranslations("portalDiligence"),
     f = useFormat(),
     [expanded, setExpanded] = useState<string[]>(["enterprise"]);
-  const present = groups.filter((g) => rows.some((r) => r.code.startsWith("company_" + g + "."))),
+  const present = groups.filter((g) => rows.some((r) => groupOf(r.code) === g)),
     all = present.every((g) => expanded.includes(g));
   const answered = (r: typeof rows) =>
     t("report.answered", {
@@ -182,10 +184,10 @@ function Registries({ rows }: { rows: ReportContent["registries"] }) {
           <span>{t(all ? "report.collapseAll" : "report.expandAll")}</span>
         </button>
       </div>
-      <Section id="companyRegisters" heading={t("report.companyRegisters")}>
+      <Section id="companyRegisters" heading={t(present.some(g => ["director","founder","beneficiary"].includes(g)) ? "report.tabRegistries" : "report.companyRegisters")}>
         <div className="adata-groups">
           {present.map((g) => {
-            const entries = rows.filter((x) => x.code.startsWith("company_" + g + "."));
+            const entries = rows.filter((x) => groupOf(x.code) === g);
             // As in the design: per group, the critical and attention counts that are not zero.
             const flags = (["critical", "attention"] as const).map((s) => {
               const n = entries.filter((x) => statusOf(x) === s).length;
@@ -212,33 +214,10 @@ function Registries({ rows }: { rows: ReportContent["registries"] }) {
                   label={t("report." + g)}
                   columns={[t("report.check"), t("report.assessment")]}
                   rows={entries.map((r) => {
-                    const mark = t(
-                      (
-                        {
-                          clear: "report.clear",
-                          finding: "finding",
-                          shown_only: "shownOnly",
-                          no_answer: "report.noAnswer",
-                        } as const
-                      )[r.mark],
-                    );
+                    const status = statusOf(r), mark = t("report." + status);
                     return {
                       text: [name(r.label), mark],
-                      cells: [
-                        name(r.label),
-                        <Badge
-                          label={mark}
-                          tone={
-                            r.mark === "clear"
-                              ? "success"
-                              : r.mark === "finding"
-                                ? "warning"
-                                : r.mark === "shown_only"
-                                  ? "info"
-                                  : "neutral"
-                          }
-                        />,
-                      ],
+                      cells: [name(r.label), <Badge label={mark} tone={TONES[status]} />],
                     };
                   })}
                 />
@@ -262,7 +241,7 @@ function Overview({ report }: { report: ReportContent }) {
   const t = useTranslations("portalDiligence"),
     f = useFormat(),
     date = usePortalFormat().date,
-    rows = report.registries,
+    rows = displayRows(report),
     o = report.overview,
     index = report.reliabilityIndex ?? null;
   const count = (s: Status) => rows.filter((x) => statusOf(x) === s).length;
@@ -278,6 +257,7 @@ function Overview({ report }: { report: ReportContent }) {
           <div>
             <small>{t("report." + x.code.split(".")[0]!.replace("company_", ""))}</small>
             <strong>{name(x.label)}</strong>
+            {x.code === "company_enterprise.01" && x.attention !== false ? <small>{t("report.addressNote")}</small> : null}
           </div>
           <Badge label={t("report." + statusOf(x))} tone={TONES[statusOf(x)]} />
         </li>
@@ -323,6 +303,7 @@ function Overview({ report }: { report: ReportContent }) {
           ) : null}
         </div>
       ) : null}
+      {report.risk === "red" && !count("critical") ? <p className="adata-note">{t("report.noVisibleCause")}</p> : null}
       {rows.length ? (
         <Section id="riskFactors" heading={t("report.riskFactors")}>
           {factors.length ? (
@@ -342,7 +323,7 @@ function Overview({ report }: { report: ReportContent }) {
           ) : (
             <p className="adata-clear">
               <Icon name="check-circle" />
-              {t("report.noFindings")}
+              {t(report.risk === "red" ? "report.noVisibleCritical" : "report.noFindings")}
             </p>
           )}
         </Section>
@@ -454,12 +435,12 @@ export function ReportBody({ report, context }: { report: ReportContent; context
   const present = reportTabs(report);
   const [chosen, setTab] = useState<Tab>("overview");
   const tab = present.includes(chosen) ? chosen : "overview";
-  const partial = !report.risk || report.registries.some((x) => x.mark === "no_answer");
+  const partial = !report.risk || displayRows(report).some((x) => x.mark === "no_answer");
   const page = (k: Tab) =>
     k === "overview" ? (
       <Overview report={report} />
     ) : k === "registries" ? (
-      <Registries rows={report.registries} />
+      <Registries rows={displayRows(report)} />
     ) : k === "taxes" ? (
       <Taxes report={report} />
     ) : (

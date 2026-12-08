@@ -1,3 +1,5 @@
+import { Field } from "@/portal/ui/field";
+import { Textarea } from "@/components/ui/textarea";
 import {
   smeTaskKindSchema,
   smeTaskTabSchema,
@@ -108,6 +110,9 @@ export function TaskDrawer({
       footer={
         <>
           <Button label={ui("close")} data-fa="close-panel" />
+          {client.manager && r && !small && !r.closedAt ? (
+            <Button form="task-assignment-form" type="submit" primary disabled={busy || !choice} label={t(r.owner ? "reassign" : "assign")} />
+          ) : null}
           {r &&
           (!small || r.kind === "initial_profile" || r.kind === "profile_changes" || r.kind === "site_inspection" || r.kind === "agar_assessment") &&
           !client.manager &&
@@ -176,19 +181,19 @@ export function TaskDrawer({
           {!small && !r.closedAt ? (
             client.manager ? (
               <form
-                className="space-y-3"
+                id="task-assignment-form" className="space-y-4"
                 onSubmit={(e) => {
                   e.preventDefault();
                   // REV-01: комментарий руководителя необязателен.
-                  if (choice)
+                  if (choice && !busy)
                     void change(r, "assign", { expertId: choice, ...(note.trim() ? { comment: note.trim() } : {}) }).then(() => {
                       setChoice("");
                       setNote("");
                     });
                 }}
               >
-                <fieldset disabled={busy}>
-                  <legend>{t("newOwner")}</legend>
+                <fieldset disabled={busy} className="space-y-2">
+                  <legend className="text-sm font-medium">{t("newOwner")}</legend>
                   {owners
                     .filter((u) => u.id !== r.owner?.id)
                     .map((u) => (
@@ -204,17 +209,10 @@ export function TaskDrawer({
                         <span>{u.name || t("unknown")}</span>
                       </label>
                     ))}
-                  <label>
-                    {t("comment")}
-                    <textarea maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-                  </label>
-                  <Button
-                    type="submit"
-                    primary
-                    disabled={!choice}
-                    label={t(r.owner ? "reassign" : "assign")}
-                  />
                 </fieldset>
+                <Field id="task-assignment-comment" label={t("comment")}>
+                  <Textarea id="task-assignment-comment" rows={3} maxLength={2000} disabled={busy} value={note} onChange={(e) => setNote(e.target.value)} />
+                </Field>
               </form>
             ) : own ? (
               <>

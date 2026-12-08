@@ -85,7 +85,7 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
   const choose = (id: string, value?: LpsPotential) => change({statusIds:[id],potentials:value?[value]:null});
   const active = (id: string | undefined, level?: LpsPotential) => query.statusIds.length===1&&query.statusIds[0]===id
     && (level?query.potentials.length===1&&query.potentials[0]===level:!query.potentials.length);
-  const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}</dl>;
+  const definitions=<dl className="project-potential-guide text-xs">{LPS_POTENTIALS.map(level=><Fragment key={level}><dt><PotentialBadge value={level}/></dt><dd className="text-slate-600 leading-relaxed">{t(`definitions.${level}`)}</dd></Fragment>)}<dt><span className="project-unrated-key"><i aria-hidden="true" />{t("unrated")}</span></dt><dd className="text-slate-600 leading-relaxed">{t("unratedHelp")}</dd></dl>;
   return <div id="op04-lps-summary" className="space-y-4"><div className="lps-dashboard" data-lps-dashboard="lps">
     <div id="op04-kpi-strip" className="lps-kpi-grid" data-kpi-tiles={7}>
       <button type="button" data-interactive="true" className="lps-kpi-tile project-kpi" onClick={clear}>
@@ -100,7 +100,7 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
       </button>)}
     </div>
     <div className="lps-dashboard-lower">
-      <div className="lps-dashboard-chart"><h3 className="font-heading text-[14.5px] font-bold text-slate-900">{t("progress")}</h3>
+      <div className="lps-dashboard-chart"><h3 className="font-heading text-[14.5px] font-bold text-slate-900">{t("progress")}</h3><p className="text-xs text-slate-600 mt-1">{t("chartScale")}</p>
         <div id="op04-lps-stacked-chart" className="mt-4 space-y-3">{groups.map(({code,status,count,buckets})=>{
           const label=status?stageName(status):t(`stages.${code}`);
           // OP-04: only assigned levels are filters. The neutral remainder counts towards the stage total.
@@ -115,7 +115,7 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
                 <span aria-hidden="true">{format.number(amount)}</span>
                 {!mobile&&status&&<button type="button" className="lps-stack-seg project-segment" aria-pressed={active(status.id,potential)} aria-label={t("segment",{stage:label,potential:t(`levels.${potential}`),count:format.number(amount)})} onClick={()=>choose(status.id,potential)}/>}
               </span>)}
-              {unrated>0&&<span className="project-bar-portion project-potential-none" style={{width:`${100*unrated/count}%`}} aria-hidden="true">
+              {unrated>0&&<span className="project-bar-portion project-potential-none" aria-label={missingHint} style={{width:`${100*unrated/count}%`}}>
                 <span>{format.number(unrated)}</span>
               </span>}
             </div></div><span className="text-right text-xs font-semibold text-slate-600 tabular-nums" title={missingHint}>{format.number(count)}{missingHint&&<span className="sr-only">, {missingHint}</span>}</span>
@@ -332,7 +332,7 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
       </div>
       <div className="rounded-[10px] border border-border bg-slate-50/70 p-4 space-y-3">
         <div><div className="text-xs text-slate-500">{t("scopeDescription")}</div><div className="text-sm font-semibold text-slate-900 mt-0.5">{row.scopeDescription}</div></div>
-        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/70">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200/70">
           <div><div className="text-xs text-slate-500">{t("regions")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5">{row.regions.length?refs(row.regions):t("notSpecified")}</div></div>
           <div><div className="text-xs text-slate-500">{t("plannedLaunch")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5 tabular-nums">{launch(row.plannedLaunch)}</div></div>
         </div>

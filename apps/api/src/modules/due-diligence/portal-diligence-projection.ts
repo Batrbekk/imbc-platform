@@ -146,3 +146,40 @@ export function sanitizeDiligenceReport(
     contracts,
   });
 }
+
+/** Personnel checks belong to the Class C staff view, not the shared immutable publication. */
+export function personnelChecks(evaluation: unknown) {
+  const checks = object(evaluation).checks;
+  if (!Array.isArray(checks)) return [];
+  return checks.flatMap(v => {
+    const x = object(v), d = typeof x.catalogId === 'string' && diligenceDefinition(x.catalogId);
+    if (!d || !['director', 'founder', 'beneficiary'].includes(String(x.group)) ||
+        d.group !== (x.group === 'beneficiary' ? 'founder' : x.group) ||
+        !Number.isSafeInteger(x.position) || Number(x.position) < 0 ||
+        !['finding', 'clear', 'shown_only', 'no_answer'].includes(String(x.mark))) return [];
+    return [{code: String(x.group) + '.' + d.id.split('.')[1] + ':' + x.position, label: d.title,
+      mark: x.mark as PortalDiligenceReport['registries'][number]['mark'],
+      ...(x.mark === 'shown_only' ? {attention: x.attention !== false} : {})}];
+  });
+}
+
+/** Resolve only the receipt behind this publication, never the latest check for the company. */
+export async function reportPersonnelChecks(tx: Database, reportId: string, profileId: string, bin: string) {
+  const {rows} = await tx.execute<{evaluation: unknown}>(sql`
+    select s.evaluation from portal_diligence_report r
+    join manufacturer_profile p on p.id=r.profile_id
+    join organizations o on o.id=p.organization_id and o.bin=r.bin
+    left join sme_diligence_run j on j.report_id=r.id
+    left join due_diligence_record d on j.id is null and d.profile_id=p.id and d.organization_id=o.id and d.updated_at=r.source_at
+    left join lateral (
+      select distinct a.diff#>>'{after,record,source_snapshot_id}' as snapshot
+      from diligence_operation op join audit_entries a on a.id=op.audit_entry_id
+      where j.id is null and d.profile_id is null and op.profile_id=p.id and op.organization_id=o.id
+        and (a.diff#>>'{after,record,updated_at}')::timestamptz=r.source_at
+        and a.diff#>>'{after,record,profile_id}'=p.id::text and a.diff#>>'{after,record,organization_id}'=o.id::text
+    ) history on true
+    join diligence_source_snapshot s on s.profile_id=p.id and s.organization_id=o.id and s.normalized_state='received'
+      and ((j.profile_id=p.id and j.bin=r.bin and j.attempt_id=s.attempt_id and s.completed_at=r.source_at) or s.id=d.source_snapshot_id or s.id::text=history.snapshot)
+    where r.id=${reportId} and r.profile_id=${profileId} and r.bin=${bin}`);
+  return rows.length === 1 ? personnelChecks(rows[0]!.evaluation) : [];
+}

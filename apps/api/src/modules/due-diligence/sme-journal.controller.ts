@@ -28,7 +28,7 @@ export class SmeJournalController {
     @Param('id') id: string,
     @Req() r: Request,
   ) {
-    return this.service.detail(a.user, id, auditIp(r));
+    return this.service.detail(a.user, id, auditIp(r), r.get('x-imbc-report-checks') === 'staff');
   }
   @Post() @HttpCode(202) @CanInClass('external_checks.run', 'c_imbc') start(
     @Auth() a: AuthContext,

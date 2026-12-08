@@ -41,7 +41,7 @@ export class PortalDiligenceController {
     @Query() q: unknown,
     @Req() r: Request,
   ) {
-    return this.service.read(a.user, id, q, auditIp(r));
+    return this.service.read(a.user, id, q, auditIp(r), r.get('x-imbc-report-checks') === 'staff');
   }
   /** The version «Опубликовать версию отчёта» would store, built from the source (owner 06.12.2026; NFR-06: new address). */
   @Get('preview') @Can('imbc_records.edit') preview(@Auth() a: AuthContext, @Param('id') id: string, @Req() r: Request) {

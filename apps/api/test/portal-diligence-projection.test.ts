@@ -1,6 +1,7 @@
+import { normalizeAdataCompanyInfo } from '../src/modules/due-diligence/adata-normalizer.js';
 // Owner 06.12.2026: the published Adata report is built from the source only (no typed values); IMBC-11, IMBC-14.
 import { describe, expect, it } from 'vitest';
-import { companyFacts, sanitizeDiligenceReport } from '../src/modules/due-diligence/portal-diligence-projection.js';
+import { companyFacts, personnelChecks, sanitizeDiligenceReport } from '../src/modules/due-diligence/portal-diligence-projection.js';
 
 const src = (evaluation: unknown, evidence: unknown = []) => ({
   id: '00000000-0000-4000-8000-000000000001',
@@ -13,6 +14,19 @@ const src = (evaluation: unknown, evidence: unknown = []) => ({
 });
 
 describe('portal diligence projection', () => {
+  it('explains the AMPO pattern to staff without publishing personal checks or double-counting one source flag', () => {
+    const options = {bin:'000000000001', companyName:'Example', isTestData:true};
+    const basic = {biin:options.bin, fullname_director:'Private person'};
+    const address = normalizeAdataCompanyInfo({basic, kzCoTrustworthyPlus:{mass_address:1}},options).evaluation!;
+    expect(address).toMatchObject({automaticResult:'green',checks:[{attention:true,mark:'shown_only'}]});
+    const {evaluation} = normalizeAdataCompanyInfo({basic, riskFactor:{head:{ban_leaving:true}},
+      kzCoTrustworthyPlus:{mass_address:1,same_director_problem_company:true}},options);
+    expect(evaluation?.automaticResult).toBe('red');
+    const staff = personnelChecks(evaluation);
+    expect(staff.map(x => [x.code.split(':')[0],x.mark])).toEqual([['director.03','finding'],['director.23','finding']]);
+    expect(JSON.stringify(staff)).not.toContain('Private person');
+    expect(sanitizeDiligenceReport(src(evaluation)).registries.map(r=>r.code)).toEqual(['company_enterprise.01']);
+  });
   it('keeps the attention flag of a shown-only line and the worst mark of one catalogue line', () => {
     const r = sanitizeDiligenceReport(
       src({

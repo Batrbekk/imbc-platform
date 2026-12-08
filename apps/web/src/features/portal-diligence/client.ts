@@ -94,13 +94,14 @@ export function useClient(me: Me) {
         const raw = await request(root(p) + (version ? "?reportId=" + encodeURIComponent(version) : ""), {
           signal,
           passive,
+          headers: staff(role) ? { "x-imbc-report-checks": "staff" } : {},
         });
         const dto = portalDiligenceViewSchema.parse(raw);
         if (dto.profileId !== p || (version && dto.report?.id !== version)) throw new ApiError(404, "not_found", "");
         return dto;
       },
       async journal(params:URLSearchParams,signal:AbortSignal,passive:boolean){return smeDiligenceJournalSchema.parse(await request('/v1/portal-diligence/journal?'+params,{signal,passive}))},
-      async journalRun(id:string,signal:AbortSignal,passive:boolean){const r=smeDiligenceRunDetailSchema.parse(await request('/v1/portal-diligence/journal/'+encodeURIComponent(id),{signal,passive}));if(r.id!==id)throw changed();return r},
+      async journalRun(id:string,signal:AbortSignal,passive:boolean){const r=smeDiligenceRunDetailSchema.parse(await request('/v1/portal-diligence/journal/'+encodeURIComponent(id),{signal,passive,headers:{"x-imbc-report-checks":"staff"}}));if(r.id!==id)throw changed();return r},
       async journalCompanies(q:string,signal:AbortSignal){return smeDiligenceCompaniesSchema.parse(await request('/v1/portal-diligence/journal/companies?'+new URLSearchParams({q,limit:'30'}),{signal}))},
       async startJournal(data:SmeDiligenceRunInput,key:string){if(window.matchMedia('(max-width: 768px)').matches||role!=='expert')throw changed();return smeDiligenceRunDetailSchema.parse(await post('/v1/portal-diligence/journal',data,key))},
       async tasks(

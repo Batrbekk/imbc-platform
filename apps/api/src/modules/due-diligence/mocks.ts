@@ -23,7 +23,7 @@ export class MockDiligenceConnector implements DiligenceConnector {
       throw new InvalidDiligenceEvidence('invalid_mock_case');
     if (this.fixture === 'unavailable') return { state: 'unavailable', isTestData: true };
     const definition = DILIGENCE_CATALOG.find(
-      (row) => row.title === (this.fixture === 'amber' ? 'Mass registration address' : 'Bankrupt'),
+      (row) => row.title === (this.fixture === 'amber' ? 'Administrative fines' : 'Bankrupt'),
     )!;
     return {
       state: 'received',

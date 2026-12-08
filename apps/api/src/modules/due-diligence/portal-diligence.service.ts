@@ -27,7 +27,7 @@ import { QUEUE } from '../../infra/infra.module.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { inquiryStore } from '../operator-requests/thread-store.js';
 import { queueThreadNotice } from '../operator-requests/thread-notice.js';
-import { diligenceCompanyFacts, sanitizeDiligenceReport } from './portal-diligence-projection.js';
+import { diligenceCompanyFacts, reportPersonnelChecks, sanitizeDiligenceReport } from './portal-diligence-projection.js';
 const id = (v: string) => {
   if (!isUuid(v)) throw notFound();
   return v;
@@ -151,7 +151,7 @@ export class PortalDiligenceService {
       sql`insert into portal_diligence_command(actor,key,input_sha,task_id,report_id)values(${a.id},${key},${hash},${task},${report})`,
     );
   }
-  async read(a: AuthUser, pid: string, params: unknown, ip: string | null) {
+  async read(a: AuthUser, pid: string, params: unknown, ip: string | null, withStaffChecks = false) {
     id(pid);
     const { reportId } = parseOrThrow(viewQuery, params);
     return this.work(a, 'portal_diligence.read_summary', ip, '/v1/profiles/:id/portal-diligence', async (tx) => {
@@ -175,6 +175,9 @@ export class PortalDiligenceService {
           ).rows[0];
           if (!found) throw notFound();
           report = portalDiligenceReportSchema.parse(found.v);
+          if (withStaffChecks && (a.role === 'expert' || a.role === 'director') &&
+              (await policyForTransaction(tx)).can(a.role, 'imbc_records.read', 'c_imbc') === 'all')
+            report = {...report, staffChecks: await reportPersonnelChecks(tx, wanted, pid, p.bin)};
         }
       }
       const current =

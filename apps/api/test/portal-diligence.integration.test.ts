@@ -398,6 +398,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       for (const role of ['expert', 'director', 'administrator', 'operator', 'observer']) {
         const v = await view(role);
         expect(v.report?.id, role).toBe(report.id);
+        expect(v.report).not.toHaveProperty('staffChecks');
+        const opted = await request(role, path + '?reportId=' + report.id, 'GET', undefined, randomUUID(), {'x-imbc-report-checks':'staff'});
+        expect(opted.status, role).toBe(200);
+        const enriched = portalDiligenceViewSchema.parse(await opted.json()).report!;
+        if (role === 'expert' || role === 'director') expect(enriched.staffChecks, role).toBeDefined();
+        else expect(enriched, role).not.toHaveProperty('staffChecks');
         expect(v.report?.overview.director, role).toBe('Synthetic Director');
         expect(v.report?.overview.founders, role).toEqual(['Synthetic Founder LLP']);
       }

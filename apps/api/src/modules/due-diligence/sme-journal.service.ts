@@ -88,9 +88,9 @@ export class SmeJournalService {
     const filter = parseOrThrow(smeDiligenceFiltersSchema, input);
     return this.work(a, ip, false, '', (tx) => journalView(tx, filter));
   }
-  detail(a: AuthUser, id: string, ip: string | null) {
+  detail(a: AuthUser, id: string, ip: string | null, withStaffChecks = false) {
     if (!isUuid(id)) throw notFound();
-    return this.work(a, ip, false, '/:id', (tx) => journalDetail(tx, id));
+    return this.work(a, ip, false, '/:id', (tx) => journalDetail(tx, id, withStaffChecks));
   }
   companies(a: AuthUser, input: unknown, ip: string | null) {
     const p = parseOrThrow(smeDiligenceCompaniesQuerySchema, input);

@@ -183,15 +183,20 @@ function score(
 
 /** Only already normalized check evidence. No network, raw report traversal, database or provider secret. */
 export function evaluateReceivedDiligence(evidence: readonly DiligenceEvidence[]): DiligenceEvaluation {
-  return evaluateDiligence(evidence, false);
+  return evaluateDiligence(evidence, false, false);
 }
 
 /** Verify a sealed pre-correction Adata evaluation. Never use this result for a business write. */
 export function evaluateLegacyAdataDiligence(evidence: readonly DiligenceEvidence[]): DiligenceEvaluation {
-  return evaluateDiligence(evidence, true);
+  return evaluateDiligence(evidence, true, true);
 }
 
-function evaluateDiligence(evidence: readonly DiligenceEvidence[], legacyCourtScoring: boolean): DiligenceEvaluation {
+/** Verify sealed receipts from before the mass-address clarification. */
+export function evaluatePreAddressDiligence(evidence: readonly DiligenceEvidence[]): DiligenceEvaluation {
+  return evaluateDiligence(evidence, false, true);
+}
+
+function evaluateDiligence(evidence: readonly DiligenceEvidence[], legacyCourtScoring: boolean, addressRaisesRisk: boolean): DiligenceEvaluation {
   if (!Array.isArray(evidence)) return invalid('invalid_evidence_list');
   const latestYears = new Map<number, number>();
   const observedTaxYears = new Set<string>();
@@ -267,7 +272,7 @@ function evaluateDiligence(evidence: readonly DiligenceEvidence[], legacyCourtSc
     catalogVersion: DILIGENCE_CATALOG_VERSION,
     automaticResult: checks.some((row) => row.mark === 'finding')
       ? 'red'
-      : checks.some((row) => row.attention)
+      : checks.some((row) => row.attention && (addressRaisesRisk || row.catalogId !== 'company_enterprise.01'))
         ? 'amber'
         : 'green',
     checks,

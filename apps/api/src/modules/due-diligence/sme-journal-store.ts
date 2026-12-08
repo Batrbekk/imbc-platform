@@ -1,3 +1,4 @@
+import { reportPersonnelChecks } from './portal-diligence-projection.js';
 import { sql, type SQL } from 'drizzle-orm';
 import { smeDiligenceJournalSchema, smeDiligenceRunDetailSchema, type SmeDiligenceFilters } from '@imbc/contracts';
 import type { Database } from '../../database/database.module.js';
@@ -50,12 +51,16 @@ export async function journalView(tx: Database, f: SmeDiligenceFilters) {
   ).rows[0]!.v;
   return smeDiligenceJournalSchema.parse(v);
 }
-export async function journalDetail(tx: Database, id: string) {
+export async function journalDetail(tx: Database, id: string, withStaffChecks = false) {
   const v = (
     await tx.execute<{ v: unknown }>(
       sql`${rows} select ${row}||jsonb_build_object('basis',e.basis,'threadId',e.thread_id,'report',case when r.id is not null then r.projection||jsonb_build_object('id',r.id,'checkedAt',r.checked_on) end) v from entries e left join portal_diligence_report r on r.id=e.report_id where e.id=${id}::uuid`,
     )
   ).rows[0]?.v;
   if (!v) throw notFound();
-  return smeDiligenceRunDetailSchema.parse(v);
+  const detail = smeDiligenceRunDetailSchema.parse(v);
+  if (withStaffChecks && detail.report && detail.profileId) {
+    detail.report.staffChecks = await reportPersonnelChecks(tx, detail.report.id, detail.profileId, detail.bin);
+  }
+  return detail;
 }

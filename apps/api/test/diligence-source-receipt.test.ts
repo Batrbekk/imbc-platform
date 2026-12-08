@@ -6,7 +6,7 @@ import {
 } from '../src/modules/due-diligence/source-receipt.js';
 import {
   ADATA_DILIGENCE_SCHEMA_SHA256,
-  PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256,
+  PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256, PRE_ADDRESS_ADATA_SCHEMA_SHA256, PRE_ADDRESS_PROTOTYPE_SHA256,
   parseAdataDiligenceJson,
 } from '../src/modules/due-diligence/adata-normalizer.js';
 import { evaluateLegacyAdataDiligence, evaluateReceivedDiligence } from '../src/modules/due-diligence/scoring.js';
@@ -71,9 +71,16 @@ describe('Normalized immutable DD packet', () => {
     const massAddress = { ...context, catalogId: 'company_enterprise.01', checkName: 'Mass registration address', kind: 'count', value: '5' } as const;
     const legacy = PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256;
 
+    it.each([PRE_ADDRESS_ADATA_SCHEMA_SHA256, PRE_ADDRESS_PROTOTYPE_SHA256])('replays a sealed address-only receipt without rewriting it', sha => {
+      const stored = evaluateLegacyAdataDiligence([massAddress]);
+      const result = replayDiligenceSourceEvaluation(sha, [massAddress], stored);
+      expect(stored.automaticResult).toBe('amber');
+      expect(result).toMatchObject({ reclassified: true, evaluation: {automaticResult:'green', checks:[{attention:true,mark:'shown_only'}]} });
+    });
+
     it.each([
       [bankruptcy, 'red', 'finding'],
-      [massAddress, 'amber', 'shown_only'],
+      [massAddress, 'green', 'shown_only'],
     ])('keeps valid adverse evidence when other rows must be downgraded or omitted', (adverse, automaticResult, mark) => {
       const evidence = Object.freeze([unknownPeriod, adverse, nullRestriction, partialCourts]);
       const stored = evaluateLegacyAdataDiligence(evidence);

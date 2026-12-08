@@ -7,16 +7,19 @@ import { evaluateReceivedDiligence, InvalidDiligenceEvidence, type DiligenceEval
  * docs/adata/api.md (rates 14, 53, 76) and docs/adata/2026-11-18-recheck.md (inspection coverage).
  * Business marks follow IMBC-10/14 at 073fe16 (docs/analyst/2026-11-16/specification-v1.4.md).
  */
-export const ADATA_DILIGENCE_SCHEMA_SHA256 = '9575d7b278086749e8410c6ad272d330ba098c246f4d14b02ac1af8feea22a7c';
+export const PRE_ADDRESS_ADATA_SCHEMA_SHA256 = '9575d7b278086749e8410c6ad272d330ba098c246f4d14b02ac1af8feea22a7c';
+// Scoring revision: a mass address remains attention, without changing the risk level.
+export const ADATA_DILIGENCE_SCHEMA_SHA256 = 'c7ec557ef07ad99db824b154f98e921f2c3ea3ce2e9980f762d9d0ac400d94e7';
 export const PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256 = '81d7dc7228398f4737b4ad1749c559f73a25f4ecd6aecbbcbc9ed22e28efb7ce';
 /**
  * The analyst's mapped Adata snapshot of 27.11.2026 (AZhunis/imbc-prototype `data/register-reports/2026-11-27`), loaded
  * once as that day's answer (modules/adata/prototype-snapshot.ts). SHA-256 of ADATA_PROTOTYPE_SNAPSHOT_SCHEMA. Its lines
  * are scored by the current IMBC-10/14 rules, like a receipt of ADATA_DILIGENCE_SCHEMA_SHA256.
  */
+export const PRE_ADDRESS_PROTOTYPE_SHA256 = '759b37666fc6309179f66e6eaa039fb45efcb8ce3883f7b759c3ae36861f00db';
 export const ADATA_PROTOTYPE_SNAPSHOT_SCHEMA =
-  'AZhunis/imbc-prototype data/register-reports/2026-11-27 -> IMBC-10 v1.4-2026-11-13 evidence; IMBC adata-snapshot mapper 1';
-export const ADATA_PROTOTYPE_SNAPSHOT_SCHEMA_SHA256 = '759b37666fc6309179f66e6eaa039fb45efcb8ce3883f7b759c3ae36861f00db';
+  'AZhunis/imbc-prototype data/register-reports/2026-11-27 -> IMBC-10 v1.4-2026-11-13 evidence; IMBC adata-snapshot mapper 1; address attention only';
+export const ADATA_PROTOTYPE_SNAPSHOT_SCHEMA_SHA256 = 'c34ecda6c4aa1c36fbc7a3666257662ff7216939dfbbb9de0d3a4defbfc61040';
 export class InvalidAdataDiligenceData extends Error {
   constructor(readonly reason: string) { super(reason); this.name = 'InvalidAdataDiligenceData'; }
 }

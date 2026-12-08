@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { legalFormFieldSchema } from './legal-form.js';
 import { isValidBin } from './bin.js';
-import { portalDiligenceReportSchema } from './portal-diligence.js';
+import { staffDiligenceDisplaySchema } from './portal-diligence.js';
 
 const id = z.uuid(),
   bin = z
@@ -72,7 +72,7 @@ const coherent = (v: z.infer<typeof item>) =>
   (v.state === 'failed') === (v.failure !== null);
 export const smeDiligenceRunSchema = item.refine(coherent);
 export const smeDiligenceRunDetailSchema = item
-  .extend({ basis: text.max(2000).nullable(), threadId: id.nullable(), report: portalDiligenceReportSchema.nullable() })
+  .extend({ basis: text.max(2000).nullable(), threadId: id.nullable(), report: staffDiligenceDisplaySchema.nullable() })
   .refine((v) => coherent(v) && (v.report?.id ?? null) === v.reportId);
 export const smeDiligenceJournalSchema = z.strictObject({
   items: z.array(smeDiligenceRunSchema),

@@ -1,3 +1,4 @@
+import { FormGrid, FormGridFull } from "@/portal/ui/form-grid";
 import type { LpsEntryRead } from "@imbc/contracts";
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
@@ -21,7 +22,7 @@ export function DirectorFields({ row }: { row: LpsEntryRead }) {
       </Property>
     );
   return (
-    <div data-director-lps-details="" className="space-y-4">
+    <FormGrid data-director-lps-details="">
       {field(
         "countries",
         t("columns.countries"),
@@ -43,15 +44,15 @@ export function DirectorFields({ row }: { row: LpsEntryRead }) {
       )}
       {field("jobs", t("columns.newJobs"), row.newJobs === null ? null : fmt.number(row.newJobs), true)}
       {row.contacts.map((c) => (
-        <div key={c.id} className="space-y-4">
+        <FormGridFull key={c.id}><FormGrid>
           {field("name", t("columns.contactNames"), c.fullName)}
           {field("position", t("columns.contactTitles"), c.roleTitle)}
           {field("email", t("columns.emails"), c.emails.join(", "))}
           {field("phone", t("columns.phones"), c.phones.join(", "))}
-        </div>
+        </FormGrid></FormGridFull>
       ))}
-      {field("comment", t("columns.comment"), row.comment)}
-      <LpsSourceEvidenceDisclosure key={row.id} entryId={row.id} />
-    </div>
+      {row.comment ? <FormGridFull>{field("comment", t("columns.comment"), row.comment)}</FormGridFull> : null}
+      <FormGridFull><LpsSourceEvidenceDisclosure key={row.id} entryId={row.id} /></FormGridFull>
+    </FormGrid>
   );
 }

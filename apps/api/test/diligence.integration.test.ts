@@ -51,7 +51,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
   type Fixture = Awaited<ReturnType<typeof seedSubmissionProfile>>;
   const definition = (name: string) => DILIGENCE_CATALOG.find((c) => c.title === name)!;
   const evidence = (result: 'green' | 'amber' | 'red'): DiligenceEvidence[] => {
-    const d = definition(result === 'amber' ? 'Mass registration address' : 'Bankrupt');
+    const d = definition(result === 'amber' ? 'Administrative fines' : 'Bankrupt');
     return [
       {
         group: d.group,
@@ -389,7 +389,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
     const summary = current.checks.map((c) => ({ name: c.checkName, mark: c.mark, attention: c.attention }));
     expect(summary).toEqual(evaluated.checks.map((c) => ({ name: c.checkName, mark: c.mark, attention: c.attention })));
     expect(summary.filter((c) => c.attention)).toEqual([
-      { name: 'Mass registration address', mark: 'shown_only', attention: true },
+      { name: 'Administrative fines', mark: 'shown_only', attention: true },
     ]);
     for (const name of ['Tax regime', 'Tax payments', 'Concluded contracts'])
       expect(summary.find((c) => c.name.startsWith(name))).toMatchObject({ mark: 'shown_only', attention: false });
@@ -860,7 +860,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('canonical DD complete transacti
       (await pool.query('select 1 from catalog_visible where profile_id=$1', [g.profile])).rowCount;
     for (const [result, completedAt, name, mark] of [
       ['red', '2026-11-17T00:00:00.123456Z', 'Bankrupt', 'finding'],
-      ['amber', '2026-11-18T00:00:00.123456Z', 'Mass registration address', 'shown_only'],
+      ['amber', '2026-11-18T00:00:00.123456Z', 'Administrative fines', 'shown_only'],
       ['green', '2026-11-18T00:00:00.654321Z', 'Bankrupt', 'clear'],
     ] as const) {
       const { snapshotId } = await receive(g, receipt(result), { completedAt });

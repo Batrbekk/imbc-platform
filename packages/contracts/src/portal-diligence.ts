@@ -58,6 +58,10 @@ export const portalDiligenceReportSchema = z.strictObject({
   taxPayments: z.array(row).max(1000),
   contracts: contract.nullable(),
 });
+/** Staff-only read overlay; never accepted in a stored publication or publication preview. */
+export const staffDiligenceDisplaySchema = portalDiligenceReportSchema.extend({
+  staffChecks: z.array(registry.extend({ code: z.string().regex(/^(?:director|founder|beneficiary)\.\d{2}:\d+$/) })).optional(),
+});
 export const portalDiligenceRequestSchema = z.strictObject({
   id,
   threadId: id,
@@ -87,7 +91,7 @@ export const portalDiligenceViewSchema = z
     checkedAt: date.nullable(),
     enhanced: z.boolean().nullable(),
     reports: z.array(z.strictObject({ id, checkedAt: date })),
-    report: portalDiligenceReportSchema.nullable(),
+    report: staffDiligenceDisplaySchema.nullable(),
     request: portalDiligenceRequestSchema.nullable(),
     canRequest: z.boolean(),
     publication: z.strictObject({ sourceVersion: z.string().max(120).nullable(), canPublish: z.boolean() }),

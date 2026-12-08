@@ -311,7 +311,16 @@
  * `group-data-empty/combobox-content:flex` of shadcn ComboboxEmpty, so «Ничего не найдено» never showed. */
 .portal-combobox-content[data-empty] [data-slot="combobox-empty"] { display: flex; }
 /* OP-04: distinguish the unassessed part from both the low-potential colour and the unused track. */
-.project-potential-none { --potential: var(--card); --potential-value: var(--muted-foreground); box-shadow: inset 0 0 0 1px var(--border); }
+.project-bar-track { background: transparent; height: 20px; --segment-min-width: 0px; --segment-gap: 0px; }
+.project-bar-fill { min-width: 0; border-radius: 5px; }
+.project-bar-portion { container-type: inline-size; }
+@container (max-width: 16px) { .project-bar-portion > span { visibility: hidden; } }
+.project-potential-none, .project-unrated-key i {
+  background: repeating-linear-gradient(130deg, #dce3ec 0 5px, #eef2f6 5px 9px);
+  color: #334155;
+}
+.project-unrated-key { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.project-unrated-key i { width: 15px; height: 12px; border-radius: 3px; flex: none; }
 /* LPS portfolio tiles on a phone: a long sum ("$147,8 млн") wrapped to two lines and pushed the neighbour tile's number
  * down; the sum stays on one line and shrinks with the screen instead. */
 @media (max-width: 768px) {

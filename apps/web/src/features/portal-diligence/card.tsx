@@ -242,9 +242,9 @@ export function VersionSelect({
     </Field>
   );
 }
-const REGISTRY_GROUPS = ["enterprise", "finance", "procurement"] as const;
-const MARK_LABELS = { clear: "report.clear", finding: "finding", shown_only: "shownOnly", no_answer: "report.noAnswer" } as const;
-const MARK_TONES = { clear: "success", finding: "warning", shown_only: "info", no_answer: "neutral" } as const;
+const REGISTRY_GROUPS = ["enterprise", "finance", "procurement", "director", "founder", "beneficiary"] as const;
+const MARK_LABELS = { clear: "report.clear", finding: "report.critical", attention: "report.attention", shown_only: "shownOnly", no_answer: "report.noAnswer" } as const;
+const MARK_TONES = { clear: "success", finding: "danger", attention: "warning", shown_only: "info", no_answer: "neutral" } as const;
 /**
  * `diligenceIndicators` прототипа по тому, что есть в опубликованной версии отчёта: по группе реестров Adata —
  * худшая отметка группы («Выявлено», «Нет ответа», «Справочная запись», «Без замечаний»). Читателям полного отчёта: эксперт, директор,
@@ -253,11 +253,12 @@ const MARK_TONES = { clear: "success", finding: "warning", shown_only: "info", n
 function ReportIndicators({ report }: { report: NonNullable<PortalDiligenceView["report"]> }) {
   const t = useTranslations("portalDiligence");
   const groups = REGISTRY_GROUPS.map((group) => {
-    const rows = report.registries.filter((row) => row.code.startsWith(`company_${group}.`));
+    const rows = [...report.registries, ...(report.staffChecks ?? [])].filter(row => row.code.split(".")[0]?.replace("company_", "") === group);
     if (!rows.length) return null;
     // Метки и тона — как во вкладке «Обзор» отчёта (`report.tsx`): худшая отметка группы.
     const status: keyof typeof MARK_LABELS = rows.some((row) => row.mark === "finding")
       ? "finding"
+      : rows.some(row => row.mark === "shown_only" && row.attention !== false) ? "attention"
       : rows.some((row) => row.mark === "no_answer")
         ? "no_answer"
         : rows.some((row) => row.mark === "shown_only")

@@ -3,11 +3,12 @@ import {
   ADATA_DILIGENCE_SCHEMA_SHA256,
   ADATA_PROTOTYPE_SNAPSHOT_SCHEMA_SHA256,
   PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256,
+  PRE_ADDRESS_ADATA_SCHEMA_SHA256, PRE_ADDRESS_PROTOTYPE_SHA256,
   InvalidAdataDiligenceData,
   normalizeAdataCompanyInfo,
 } from './adata-normalizer.js';
 import { DILIGENCE_CATALOG_VERSION, diligenceDefinition } from './catalog.js';
-import { evaluateLegacyAdataDiligence, evaluateReceivedDiligence, type DiligenceEvidence, type DiligenceEvaluation, type DiligenceResult } from './scoring.js';
+import { evaluatePreAddressDiligence, evaluateLegacyAdataDiligence, evaluateReceivedDiligence, type DiligenceEvidence, type DiligenceEvaluation, type DiligenceResult } from './scoring.js';
 
 export type DiligenceSourceReceiptState = 'received' | 'no_answer' | 'unavailable' | 'modules_not_connected' | 'not_configured' | 'quota_exhausted' | 'malformed';
 /** A separate immutable Class C packet. The worker stores Main prefill separately, never the raw report. */
@@ -64,15 +65,16 @@ export function replayDiligenceSourceEvaluation(
 ): { evaluation: DiligenceEvaluation | null; reclassified: boolean } {
   const legacy = schemaSha256 === PREVIOUS_ADATA_DILIGENCE_SCHEMA_SHA256;
   // The 27.11.2026 prototype snapshot is scored by the current rules, exactly like a current receipt.
-  if (!legacy && schemaSha256 !== ADATA_DILIGENCE_SCHEMA_SHA256 && schemaSha256 !== ADATA_PROTOTYPE_SNAPSHOT_SCHEMA_SHA256)
+  const preAddress = schemaSha256 === PRE_ADDRESS_ADATA_SCHEMA_SHA256 || schemaSha256 === PRE_ADDRESS_PROTOTYPE_SHA256;
+  if (!legacy && !preAddress && schemaSha256 !== ADATA_DILIGENCE_SCHEMA_SHA256 && schemaSha256 !== ADATA_PROTOTYPE_SNAPSHOT_SCHEMA_SHA256)
     throw new Error('Unknown diligence source schema');
-  const original = legacy ? evaluateLegacyAdataDiligence(evidence) : evaluateReceivedDiligence(evidence);
+  const original = legacy ? evaluateLegacyAdataDiligence(evidence) : preAddress ? evaluatePreAddressDiligence(evidence) : evaluateReceivedDiligence(evidence);
   if (!original.checks.some(check => check.mark !== 'no_answer'))
     throw new Error('Received diligence snapshot has no answered checks');
   if (!isDeepStrictEqual(original, stored)) throw new Error('Stored diligence evaluation mismatch');
-  if (!legacy) return { evaluation: original, reclassified: false };
+  if (!legacy && !preAddress) return { evaluation: original, reclassified: false };
 
-  const current = evaluateReceivedDiligence(currentAdataEvidence(evidence));
+  const current = evaluateReceivedDiligence(legacy ? currentAdataEvidence(evidence) : evidence);
   const evaluation = current.checks.some(check => check.mark !== 'no_answer') ? current : null;
   return { evaluation, reclassified: !isDeepStrictEqual(original, evaluation) };
 }
