@@ -41,9 +41,13 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  closeLabel = "Close",
+  closeDisabled = false,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  closeLabel?: string
+  closeDisabled?: boolean
 }) {
   return (
     <DialogPortal>
@@ -60,6 +64,9 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
+            aria-label={closeLabel}
+            title={closeLabel}
+            disabled={closeDisabled}
             render={
               <Button
                 variant="ghost"
@@ -68,9 +75,7 @@ function DialogContent({
               />
             }
           >
-            <XIcon
-            />
-            <span className="sr-only">Close</span>
+            <XIcon aria-hidden="true" />
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Popup>

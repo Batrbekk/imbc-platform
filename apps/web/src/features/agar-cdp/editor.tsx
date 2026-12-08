@@ -214,7 +214,7 @@ export function Editor({
         if (!open) requestClose();
       }}
     >
-      <DialogContent showCloseButton={false} className="agar-work-dialog">
+      <DialogContent closeLabel={t("close")} closeDisabled={pending || uploading} className="agar-work-dialog">
         <DialogHeader className="agar-work-header">
           <div>
             <DialogTitle>{t(base ? "openRecord" : "createRecord")}</DialogTitle>
@@ -222,9 +222,6 @@ export function Editor({
               {blocked ? t("editor") : (productName(product, locale) ?? t("removedProduct"))}
             </DialogDescription>
           </div>
-          <Button type="button" variant="ghost" size="sm" disabled={pending || uploading} onClick={requestClose}>
-            {t("close")}
-          </Button>
         </DialogHeader>
         <section className="agar-work-body space-y-4" aria-label={t("editor")}>
           {confirmed && !blocked && (

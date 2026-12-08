@@ -6,7 +6,6 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -55,10 +54,10 @@ export function RecordHistory({
       }}
     >
       <DialogContent
-        showCloseButton={false}
+        closeLabel={t("close")}
         className="max-h-[90dvh] min-w-0 grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-3xl"
       >
-        <DialogHeader>
+        <DialogHeader className="pe-10">
           <DialogTitle>{t("history")}</DialogTitle>
           <DialogDescription>{t("historyHint")}</DialogDescription>
         </DialogHeader>
@@ -111,11 +110,6 @@ export function RecordHistory({
             </>
           )
         )}
-        <DialogFooter>
-          <Button variant="outline" onClick={close}>
-            {t("close")}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

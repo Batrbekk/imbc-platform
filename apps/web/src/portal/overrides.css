@@ -980,15 +980,29 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .portal-date-control > input[type=text] { width: 100%; padding-inline-end: 42px; }
 .portal-date-trigger { position: absolute; inset-inline-end: 2px; inset-block: 2px; display: grid; place-items: center; width: 34px; color: var(--muted-foreground); border-radius: 6px; cursor: pointer; }
 .portal-date-trigger:hover, .portal-date-trigger:focus-visible { background: var(--surface-muted); color: var(--primary); }
-.portal-date-popup { width: min(284px, calc(100vw - 16px)); max-height: min(360px, var(--available-height, 90dvh)); overflow: auto; padding: 6px; background: var(--background); border: 1px solid var(--border); box-shadow: 0 8px 28px rgb(15 23 42 / 16%); }
+.portal-date-popup { width: min(284px, calc(100vw - 16px)); max-height: min(360px, var(--available-height, 90dvh)); overflow: auto; padding: 6px; background: var(--background); border: 1px solid var(--slate-soft); box-shadow: 0 4px 12px rgb(15 23 42 / 10%); animation: none; }
 .portal-date-popup [data-slot=calendar] { --cell-size: 32px; width: 100%; }
 .portal-date-popup .rdp-month_grid, .portal-date-popup thead, .portal-date-popup tbody { display: block; width: 100%; }
-.portal-date-popup .rdp-weekdays, .portal-date-popup .rdp-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.portal-date-popup .rdp-weekdays, .portal-date-popup .rdp-week { display: grid; grid-template-columns: repeat(7, minmax(0, var(--cell-size))); justify-content: center; column-gap: 4px; }
 .portal-date-popup .rdp-week { margin-top: 3px; }
 .portal-date-popup .rdp-weekday, .portal-date-popup .rdp-day { width: 100%; min-width: 0; text-align: center; }
 .portal-date-popup .rdp-day { height: 32px; aspect-ratio: auto; }
-.portal-date-popup button.rdp-day_button { width: 100%; min-width: 0; height: 32px; }
-.portal-date-popup [data-today=true] { box-shadow: inset 0 0 0 1px var(--border); }
+/* Paint the day on the button itself: portal resets also apply to portalled controls. */
+.portal-date-popup .rdp-day { background: transparent; }
+.portal-date-popup button.rdp-day_button {
+  width: 100%; min-width: 0; height: var(--cell-size); border: 1px solid transparent;
+  border-radius: 6px; color: var(--foreground); background: transparent; box-shadow: none; transition: none;
+}
+.portal-date-popup .rdp-outside .rdp-day_button { color: var(--muted-foreground); }
+.portal-date-popup .rdp-today .rdp-day_button { background: var(--surface-muted); border-color: var(--slate-soft); font-weight: 600; }
+.portal-date-popup button.rdp-day_button:enabled:hover { background: var(--primary-soft); color: var(--primary-dark); }
+.portal-date-popup button.rdp-day_button[data-selected-single=true],
+.portal-date-popup button.rdp-day_button[data-selected-single=true]:enabled:hover {
+  color: var(--primary-foreground); background: var(--primary); border-color: var(--primary);
+}
+.portal-date-popup td.rdp-disabled, .portal-date-popup .rdp-day_button:disabled { opacity: 1; }
+.portal-date-popup .rdp-day_button:disabled { color: var(--muted-faint); }
+.portal-date-popup button.rdp-day_button:focus-visible { outline: 2px solid var(--primary-dark); outline-offset: 1px; }
 .portal-date-popup .rdp-dropdown_root:focus-within { outline: 2px solid var(--primary); }
 
 .dd-request-context { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }
@@ -1009,7 +1023,7 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .agar-product-icon { width: 32px; height: 32px; display: grid; place-items: center; background: var(--surface-muted); border-radius: 8px; color: var(--muted-foreground); }
 .agar-product-row .records-card-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .agar-work-dialog { width: min(680px, calc(100vw - 24px)); max-width: none; max-height: 88dvh; display: flex; flex-direction: column; overflow: hidden; gap: 0; padding: 0; background: var(--background); }
-.agar-work-header { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px 22px; border-bottom: 1px solid var(--border); }
+.agar-work-header { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px 56px 18px 22px; border-bottom: 1px solid var(--border); }
 .agar-work-header [data-slot=dialog-description] { margin-top: 5px; overflow-wrap: anywhere; }
 .agar-work-body { overflow: auto; padding: 18px 22px; min-height: 0; }
 @media (max-width: 850px) {

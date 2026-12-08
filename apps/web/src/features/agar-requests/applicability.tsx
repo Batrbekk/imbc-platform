@@ -135,15 +135,12 @@ export function SmeAgarApplicability({
         if (!open && !busy) close();
       }}
     >
-      <DialogContent showCloseButton={false} className="agar-work-dialog">
+      <DialogContent closeLabel={t("close")} closeDisabled={busy} className="agar-work-dialog">
         <DialogHeader className="agar-work-header">
           <div>
             <DialogTitle>{t("setupTitle")}</DialogTitle>
             <DialogDescription>{productLabel}</DialogDescription>
           </div>
-          <Button type="button" size="sm" disabled={busy} variant="ghost" onClick={close}>
-            {t("close")}
-          </Button>
         </DialogHeader>
         <div className="agar-work-body space-y-4">
           <p className="text-sm text-muted-foreground">{t("setupIntro")}</p>

@@ -317,7 +317,7 @@ body[data-auth] {
   isolation: isolate;
   gap: 24px;
 }
-/* Quiet drafting circles behind the main figure, as in the IMBC reference. */
+/* Decorative gear on the blueprint, behind the figures and outside the reading order. */
 .auth-panel-numbers::before {
   content: '';
   position: absolute;
@@ -327,8 +327,8 @@ body[data-auth] {
   width: 156px;
   height: 156px;
   pointer-events: none;
-  background: radial-gradient(circle, transparent 48%, rgb(142 192 218 / 0.13) 49%, transparent 50%,
-    transparent 66%, rgb(142 192 218 / 0.14) 67%, transparent 68%);
+  opacity: 0.3;
+  background: url('./assets/auth-gear.svg') center / contain no-repeat;
 }
 .auth-panel-numbers h2 {
   font-size: 16px;
