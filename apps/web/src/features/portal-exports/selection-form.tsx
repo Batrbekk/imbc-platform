@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import {
   AGAR_PROGRAM_STATUSES,
   COMMODITY_GROUPS,
@@ -582,26 +583,16 @@ export function ExportSelectionForm({
               <CollapsibleContent className="border-t border-border p-3">
               <div className="subscription-draft-grid">
                 {fieldKeys.map((k) => (
-                  <label key={k} className="block min-w-0">
-                    <span className={labelCss}>{t(k)}</span>
-                    <input
-                      className={css}
-                      value={selection[k] ?? ""}
-                      type={
-                        k.startsWith("headcount")
-                          ? "number"
-                          : k.startsWith("verified") || k === "certValidUntil"
-                            ? "date"
-                            : "text"
-                      }
-                      onChange={(e) =>
-                        set(
-                          k,
-                          k.startsWith("headcount") && e.target.value !== "" ? Number(e.target.value) : e.target.value,
-                        )
-                      }
-                    />
-                  </label>
+                  <div key={k} className="block min-w-0">
+                    <label htmlFor={prefix + "-" + k} className={labelCss}>{t(k)}</label>
+                    {k === "verifiedFrom" || k === "verifiedTo" || k === "certValidUntil" ? (
+                      <DatePicker id={prefix + "-" + k} value={selection[k] ?? ""} onValueChange={(day) => set(k, day)} />
+                    ) : (
+                      <input id={prefix + "-" + k} className={css} value={selection[k] ?? ""}
+                        type={k.startsWith("headcount") ? "number" : "text"}
+                        onChange={(e) => set(k, k.startsWith("headcount") && e.target.value !== "" ? Number(e.target.value) : e.target.value)} />
+                    )}
+                  </div>
                 ))}
                 {boolKeys.map((k) => (
                   <div key={k} className="subscription-draft-facet min-w-0">

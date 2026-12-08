@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import {useSmallScreen,SMALL_SCREEN_QUERY} from '@/portal/ui/use-small-screen';
 import { siteSurveyCreateSchema, siteSurveyUpdateSchema, type SiteSurveyCreate, type SiteSurveyRecordView } from "@imbc/contracts";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
@@ -83,7 +84,7 @@ export function SurveyEditor({ profileId, actorId, initial, disabled, close, sav
     <DialogHeader><DialogTitle>{t(initial ? "editRecord" : "newRecord")}</DialogTitle><DialogDescription>{t("editorHint")}</DialogDescription></DialogHeader>
     {unresolved ? <><p className="text-sm">{t("reconciliationReadOnly")}</p><SurveyRecord record={initial!} /></> : <form id="site-survey-editor" className="min-w-0 space-y-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">{(["visitStartedOn", "visitEndedOn", "expiresOn"] as const).map(field => <Field key={field} className="min-w-0">
-        <FieldLabel htmlFor={`site-survey-${field}`}>{t(field)}</FieldLabel><Input id={`site-survey-${field}`} type="date" value={draft[field]} disabled={locked} onChange={event => update({ [field]: event.target.value })} />
+        <FieldLabel htmlFor={`site-survey-${field}`}>{t(field)}</FieldLabel><DatePicker id={`site-survey-${field}`} value={draft[field]} disabled={locked} onValueChange={next => update({ [field]: next })} />
         {fieldErrors.includes(field) && <FieldError>{t("dateInvalid")}</FieldError>}
       </Field>)}
         {/* A-06: сохранённая «Оценка IMBC» визита видна в редакторе; запись оценки — только с новым обследованием (0122). */}

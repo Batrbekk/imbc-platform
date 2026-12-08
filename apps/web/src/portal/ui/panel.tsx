@@ -94,7 +94,7 @@ function PanelDialog({
   };
 
   const keydown = useEffectEvent((event: KeyboardEvent) => {
-    if (!slot.isTop()) return;
+    if (!slot.isTop() || document.querySelector(".portal-date-popup")) return;
     if (event.key === "Escape") {
       // Открытая всплывающая панель закрывается первой (её обработчик в `popover.tsx`).
       if (!confirming && document.getElementById("final-popover")?.firstElementChild) return;

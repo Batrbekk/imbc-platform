@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import { smeSurveyFieldInputSchema, smePlannedSurveyInputSchema, type SurveySiteOption } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -308,17 +309,15 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
                     ))}
                   <div className="field-review-pair">
                     <Field label={t("visit") + " *"} id="fr-visit">
-                      <input
-                        className={inputClass}
+                      <DatePicker
                         id="fr-visit"
                         aria-label={t("visit")}
-                        type="date"
-                        max={value?.today}
+                        max={value?.today} rangeError={t("visitFuture")}
                         required
                         aria-invalid={invalidOn("fr-visit")}
                         value={date}
-                        onChange={(e) => {
-                          setDate(e.currentTarget.value);
+                        onValueChange={(next) => {
+                          setDate(next);
                           edited("fr-visit");
                         }}
                       />
@@ -376,16 +375,14 @@ function Case({ me, profileId, requestId }: { me: Me; profileId: string; request
                       {limited && (
                         <div data-fr-expiry="">
                           <Field id="fr-expires" label={t("expires") + " *"}>
-                            <input
-                              className={inputClass}
+                            <DatePicker
                               id="fr-expires"
-                              type="date"
-                              min={date}
+                              min={date} rangeError={t("expiryError")}
                               required
                               aria-invalid={invalidOn("fr-expires")}
                               value={expires}
-                              onChange={(e) => {
-                                setExpiry(e.currentTarget.value);
+                              onValueChange={(next) => {
+                                setExpiry(next);
                                 edited("fr-expires");
                               }}
                             />

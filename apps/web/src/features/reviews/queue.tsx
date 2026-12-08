@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import { can, QUEUE_STATUSES, type ReviewAssignmentMetadata, type ReviewOperationalQueueItem, type ReviewQueueFilter } from "@imbc/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -100,9 +101,9 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
             {experts.isError && <ReviewFailure error={experts.error} retry={() => void experts.refetch()} />}
           </details>
           {!admin && <div className="grid min-w-0 grid-cols-2 gap-2"><Field><FieldLabel htmlFor="review-received-from">{t("receivedFrom")}</FieldLabel>
-            <Input id="review-received-from" type="date" value={from} onChange={event => setFrom(event.target.value)} /></Field>
+            <DatePicker id="review-received-from" value={from} onValueChange={next => setFrom(next)} /></Field>
             <Field><FieldLabel htmlFor="review-received-to">{t("receivedTo")}</FieldLabel>
-              <Input id="review-received-to" type="date" value={to} onChange={event => setTo(event.target.value)} /></Field></div>}
+              <DatePicker id="review-received-to" value={to} onValueChange={next => setTo(next)} /></Field></div>}
           <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4"><Button type="submit">{t("applyFilters")}</Button>
             <Button type="button" variant="outline" onClick={clearFilters}>{t("clearFilters")}</Button>
           </div>

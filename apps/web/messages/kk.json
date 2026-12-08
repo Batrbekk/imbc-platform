@@ -1,4 +1,9 @@
 {
+  "datePicker": {
+    "open": "Күнтізбені ашу",
+    "placeholder": "КК.АА.ЖЖЖЖ",
+    "invalid": "Рұқсат етілген аралықтағы жарамды күнді енгізіңіз."
+  },
   "expertPublication": {
     "missing": "Жарияланбаған",
     "verified": "Жарияланды, {date}",
@@ -917,6 +922,7 @@
     "audit": "Аудит журналы"
   },
   "portalDiligence": {
+    "requestAction": "Сұрау",
     "manualField": "IMBC толықтырған",
     "review": {
       "title": "Контрагентті тексеру · Due Diligence (Adata)",
@@ -4683,6 +4689,7 @@
     "denied": "AGAR/CDP тізілімі IMBC мамандары мен IMBC Бас директорына қолжетімді."
   },
   "agarCdp": {
+    "recordSaved": "Жазба сақталды.",
     "title": "AGAR / CDP",
     "open": "AGAR / CDP ашу",
     "loading": "Жүктелуде…",

@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import { FilePicker, PickedFile } from "@/portal/ui/file-picker";
 import { ProjectAttachmentLink } from "./project-attachment";
 import { ManufacturerProfilePicker } from "./manufacturer-profile-picker";
@@ -180,6 +181,8 @@ function Text({ id, label, value, onChange, disabled, multiline, type = "text", 
       {multiline ? (
         <textarea id={id} className="profile-textarea" rows={3} value={value} disabled={disabled} {...fieldInvalidProps(id, error, required)}
           onChange={(event) => onChange(event.target.value)} />
+      ) : type === "date" ? (
+        <DatePicker id={id} value={value} disabled={disabled} onValueChange={onChange} {...fieldInvalidProps(id, error, required)} />
       ) : (
         <input id={id} className={inputClass} type={type} inputMode={inputMode} value={value} disabled={disabled} {...fieldInvalidProps(id, error, required)}
           onChange={(event) => onChange(event.target.value)} />

@@ -800,8 +800,6 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
  * внутренние страницы компании: шапка `CompanyWorkHeader`, записи и продукты — карточки `.record-note`. */
 [data-screen="AGAR-CO"] .agar-co-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 [data-screen="AGAR-CO"] .agar-co-name { font-size: 14px; font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
-[data-screen="AGAR-CO"] .agar-co-product .record-note-header { align-items: center; margin-bottom: 0; }
-[data-screen="AGAR-CO"] .agar-co-product > :not(.record-note-header) { margin-top: 12px; }
 
 /* B-19 (пакет №2): на 1280 px якоря липкой панели профиля не помещались, а `justify-content: center` срезал края
  * без возможности дотянуться до первого. `safe center` при нехватке места прижимает ряд к началу (край виден и
@@ -977,3 +975,47 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .auth-code-slots:has(input[aria-invalid='true']) [data-slot='input-otp-slot'] {
   border-color: var(--destructive);
 }
+
+.portal-date-control { position: relative; }
+.portal-date-control > input[type=text] { width: 100%; padding-inline-end: 42px; }
+.portal-date-trigger { position: absolute; inset-inline-end: 2px; inset-block: 2px; display: grid; place-items: center; width: 34px; color: var(--muted-foreground); border-radius: 6px; cursor: pointer; }
+.portal-date-trigger:hover, .portal-date-trigger:focus-visible { background: var(--surface-muted); color: var(--primary); }
+.portal-date-popup { width: min(284px, calc(100vw - 16px)); max-height: min(360px, var(--available-height, 90dvh)); overflow: auto; padding: 6px; background: var(--background); border: 1px solid var(--border); box-shadow: 0 8px 28px rgb(15 23 42 / 16%); }
+.portal-date-popup [data-slot=calendar] { --cell-size: 32px; width: 100%; }
+.portal-date-popup .rdp-month_grid, .portal-date-popup thead, .portal-date-popup tbody { display: block; width: 100%; }
+.portal-date-popup .rdp-weekdays, .portal-date-popup .rdp-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.portal-date-popup .rdp-week { margin-top: 3px; }
+.portal-date-popup .rdp-weekday, .portal-date-popup .rdp-day { width: 100%; min-width: 0; text-align: center; }
+.portal-date-popup .rdp-day { height: 32px; aspect-ratio: auto; }
+.portal-date-popup button.rdp-day_button { width: 100%; min-width: 0; height: 32px; }
+.portal-date-popup [data-today=true] { box-shadow: inset 0 0 0 1px var(--border); }
+.portal-date-popup .rdp-dropdown_root:focus-within { outline: 2px solid var(--primary); }
+
+.dd-request-context { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }
+.dd-request-identity, .dd-request-actions { padding: 12px 16px; display: flex; gap: 12px; align-items: center; }
+.dd-request-identity > div { min-width: 0; overflow-wrap: anywhere; }
+.dd-request-identity strong { display: block; font-size: 15px; margin-block: 2px 4px; }
+.dd-request-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; color: var(--primary); background: white; border: 1px solid var(--border); border-radius: 8px; }
+.dd-request-actions { flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--border); font-size: 13px; }
+.dd-request-context > [role=alert] { padding: 0 16px 12px; }
+
+.agar-co-section { overflow: hidden; }
+.agar-section-header { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.agar-section-header .section-subtitle { margin-top: 4px; }
+.agar-co-rows > li { padding: 14px 20px; }
+.agar-co-rows > li + li, .agar-co-section > nav { border-top: 1px solid var(--border); }
+.agar-co-section > nav { padding: 10px 20px; }
+.agar-product-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.agar-product-icon { width: 32px; height: 32px; display: grid; place-items: center; background: var(--surface-muted); border-radius: 8px; color: var(--muted-foreground); }
+.agar-product-row .records-card-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.agar-work-dialog { width: min(680px, calc(100vw - 24px)); max-width: none; max-height: 88dvh; display: flex; flex-direction: column; overflow: hidden; gap: 0; padding: 0; background: var(--background); }
+.agar-work-header { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px 22px; border-bottom: 1px solid var(--border); }
+.agar-work-header [data-slot=dialog-description] { margin-top: 5px; overflow-wrap: anywhere; }
+.agar-work-body { overflow: auto; padding: 18px 22px; min-height: 0; }
+@media (max-width: 850px) {
+  .agar-product-row { grid-template-columns: auto minmax(0, 1fr); }
+  .agar-product-row .records-card-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .agar-product-row .records-card-actions button { height: auto; min-height: 34px; white-space: normal; }
+}
+
+:has(> .portal-date-popup) { z-index: calc(var(--layer-popover) + 1); }

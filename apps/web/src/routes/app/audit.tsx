@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import { activityAuditViewer, auditPageSchema, auditQuerySchema, can } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
@@ -194,15 +195,16 @@ function AuditContent({
               {fields.map((field) => (
                 <div className="space-y-2" key={field}>
                   <Label htmlFor={`audit-${field}`}>{t(field)}</Label>
-                  <Input
+                  {field === "from" || field === "to" ? (
+                    <DatePicker id={`audit-${field}`} name={field} defaultValue={filterValue(field)} />
+                  ) : <Input
                     id={`audit-${field}`}
                     name={field}
-                    type={field === "from" || field === "to" ? "date" : "text"}
                     defaultValue={filterValue(field)}
                     placeholder={hint[field]}
                     autoComplete="off"
                     maxLength={field === "objectId" ? 256 : 100}
-                  />
+                  />}
                 </div>
               ))}
             </div>

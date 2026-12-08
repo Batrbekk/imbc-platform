@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import {
   imbcNoteCreateSchema,
   imbcNoteUpdateSchema,
@@ -225,15 +226,14 @@ function EngagementFields(
             <div key={event.id} className="min-w-0 space-y-2 rounded-lg border p-3">
               <Field className="min-w-0">
                 <FieldLabel htmlFor={`imbc-eoi-${event.id}`}>{t("sentOn", { number: f.number(index + 1) })}</FieldLabel>
-                <Input
+                <DatePicker
                   id={`imbc-eoi-${event.id}`}
-                  type="date"
                   value={event.sentOn}
                   disabled={props.locked}
-                  onChange={(change) =>
+                  onValueChange={(next) =>
                     props.update({
                       eoiEvents: props.draft.eoiEvents.map((row) =>
-                        row.id === event.id ? { ...row, sentOn: change.target.value } : row,
+                        row.id === event.id ? { ...row, sentOn: next } : row,
                       ),
                     })
                   }

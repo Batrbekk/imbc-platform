@@ -588,7 +588,7 @@ describe("Internal record save intent and authoritative scope", () => {
     await user.click(dialog.getByRole("button", { name: messages.en.reloadKeepDraft }));
     await dialog.findByText(messages.en.rebased);
     expect((dialog.getByLabelText("EOI date 1") as HTMLInputElement).value).toBe("2020-05-05");
-    expect((dialog.getByLabelText("EOI date 2") as HTMLInputElement).value).toBe("2019-01-02");
+    expect((dialog.getByLabelText("EOI date 2") as HTMLInputElement).value).toBe("02.01.2019");
     await user.click(dialog.getByRole("button", { name: messages.en.save }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]!.eoiEvents).toEqual([

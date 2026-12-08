@@ -300,8 +300,7 @@ describe("фильтры каталога OP-02 (OPR-02, OPR-04)", () => {
     await user.click(await screen.findByRole("button", { name: new RegExp(`^${text.more}`) }));
 
     const verified = document.getElementById("catalogue-verified-on") as HTMLInputElement;
-    expect(verified.type).toBe("date");
-    fireEvent.change(verified, { target: { value: "2026-11-12" } });
+    fireEvent.change(verified, { target: { value: "12.11.2026" } });
 
     await waitFor(() => expect(param(router.state.location.search, "verifiedFrom")).toBe("2026-11-12"));
     expect(param(router.state.location.search, "verifiedTo")).toBe("2026-11-12");

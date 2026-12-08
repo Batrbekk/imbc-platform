@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "use-intl";
 import { CompanyWorkHeader } from "@/features/company-work/header";
 import { Badge as PortalBadge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
@@ -22,8 +23,14 @@ import type { AgarScope } from "@/features/agar-requests/api";
 import { useLiveRefresh } from "@/lib/live-refresh";
 export function AgarCdpPage({ profileId }: { profileId: string }) {
   // Check authority even while an editor is open. A successful proof does not refresh its content.
-  const me = useQuery({queryKey:meKey,queryFn:({ signal }) => readActor({ signal, passive:true }),
-    retry:false,staleTime:60_000,refetchOnWindowFocus:"always",refetchOnReconnect:"always"}),
+  const me = useQuery({
+      queryKey: meKey,
+      queryFn: ({ signal }) => readActor({ signal, passive: true }),
+      retry: false,
+      staleTime: 60_000,
+      refetchOnWindowFocus: "always",
+      refetchOnReconnect: "always",
+    }),
     t = useTranslations("agarCdp");
   useLiveRefresh(staffAllowed(me.data) && !terminal(me.error), 60_000, () => {
     if (me.fetchStatus === "idle") return me.refetch({ cancelRefetch: false, throwOnError: true });
@@ -38,9 +45,14 @@ export function AgarCdpPage({ profileId }: { profileId: string }) {
       actorIdentity={identity(me.data)}
       sessionError={me.error}
       sessionChecking={me.fetchStatus !== "idle"}
-      smeScope={me.data.user.role === "expert" ? {
-        expectedAccountId: me.data.user.id, expectedOrganizationId: me.data.user.organizationId,
-      } : null}
+      smeScope={
+        me.data.user.role === "expert"
+          ? {
+              expectedAccountId: me.data.user.id,
+              expectedOrganizationId: me.data.user.organizationId,
+            }
+          : null
+      }
     />
   );
 }
@@ -68,7 +80,7 @@ function Workbench({
     parsed = params(search),
     { offset, productOffset, product: selectedId } = parsed.value;
   const [retainedScope, setRetainedScope] = useState<Scope | null>(null);
-  const [applicability, setApplicability] = useState<string | null>(null);
+  const [applicability, setApplicability] = useState<AgarCdpProductOption | null>(null);
   const [barrier, setBarrier] = useState<unknown>(sessionError),
     [busy, setBusy] = useState(false),
     [editing, setEditing] = useState<{ product: AgarCdpProductOption; row: AgarCdpRecordView | null } | null>(null);
@@ -232,11 +244,13 @@ function Workbench({
       if (mounted.current) setBusy(false);
     }
   }
+  const [openingProduct, setOpeningProduct] = useState<string | null>(null);
   async function open(product: AgarCdpProductOption) {
     if (operation.current || active) return;
     const ticket = epoch.current;
     operation.current = true;
     setBusy(true);
+    setOpeningProduct(product.productLineIdentityId);
     setFailure(null);
     try {
       const authorized = await checkpoint();
@@ -278,20 +292,40 @@ function Workbench({
   const choose = (product: AgarCdpProductOption) => (
     <Button
       small
+      primary={!product.recordId}
+      aria-haspopup="dialog"
+      aria-busy={busy && openingProduct === product.productLineIdentityId}
       icon={product.recordId ? "eye" : "plus"}
-      label={t(product.recordId ? "openRecord" : "createRecord")}
+      label={t(
+        busy && openingProduct === product.productLineIdentityId
+          ? "loading"
+          : product.recordId
+            ? "openRecord"
+            : "createRecord",
+      )}
       disabled={busy || active}
       onClick={() => void open(product)}
     />
   );
-  const selectApplicability = (product: AgarCdpProductOption) => canEdit && smeScope && (
-    <Button small icon="sliders-horizontal" label={request("setupTitle")} disabled={sessionChecking || active}
-      aria-expanded={applicability === product.productLineIdentityId}
-      onClick={() => setApplicability((open) => open === product.productLineIdentityId ? null : product.productLineIdentityId)} />
-  );
+  const selectApplicability = (product: AgarCdpProductOption) =>
+    canEdit &&
+    smeScope && (
+      <Button
+        small
+        icon="sliders-horizontal"
+        label={request("setupTitle")}
+        disabled={busy || sessionChecking || active}
+        aria-haspopup="dialog"
+        aria-expanded={applicability?.productLineIdentityId === product.productLineIdentityId}
+        onClick={() => setApplicability(product)}
+      />
+    );
   const productCard = (product: AgarCdpProductOption, historical: boolean) => (
-    <li key={product.productLineIdentityId} className="imbc-card record-note agar-co-product">
-      <header className="record-note-header">
+    <li key={product.productLineIdentityId} className="agar-co-product">
+      <header className="agar-product-row">
+        <span className="agar-product-icon">
+          <Icon name="package" />
+        </span>
         <div className="min-w-0">
           <h3 className="agar-co-name">{productName(product, locale) ?? t("removedProduct")}</h3>
           {historical ? <small className="record-note-updated">{t("historicalProduct")}</small> : null}
@@ -301,12 +335,10 @@ function Workbench({
           {selectApplicability(product)}
         </div>
       </header>
-      {setup(product)}
+      {failure !== null && openingProduct === product.productLineIdentityId && (
+        <Failure error={failure} retry={() => void open(product)} />
+      )}
     </li>
-  );
-  const setup = (product: AgarCdpProductOption) => canEdit && smeScope && applicability === product.productLineIdentityId && (
-    <SmeAgarApplicability key={product.productLineIdentityId} profileId={profileId} stable={product.productLineIdentityId}
-      scope={smeScope} checking={sessionChecking} close={() => setApplicability(null)} />
   );
   return (
     <section className="space-y-5" data-screen="AGAR-CO">
@@ -343,7 +375,6 @@ function Workbench({
                     {!canEdit ? <> · {t("readOnly")}</> : null}
                   </span>
                 </p>
-                {failure !== null && <Failure error={failure} />}{" "}
                 {receipt && (
                   <details className="min-w-0 rounded-lg border p-3">
                     <summary>{t("saveReceipt")}</summary>
@@ -354,22 +385,22 @@ function Workbench({
                     <Report file={receipt.report} authority={authority} />
                   </details>
                 )}
-                <section className="min-w-0 space-y-3" aria-label={t("records")}>
-                  <h2 className="section-title">{t("records")}</h2>
+                <section className="imbc-card agar-co-section" aria-label={t("records")}>
+                  <header className="agar-section-header">
+                    <h2 className="section-title">{t("records")}</h2>
+                  </header>
                   {names.isError ? (
                     <Failure error={names.error} />
                   ) : !list.data.items.length ? (
-                    <div className="imbc-card">
-                      <EmptyState icon="clipboard-text" title={t("empty")} />
-                    </div>
+                    <EmptyState variant="inline" title={t("empty")} />
                   ) : (
-                    <ul className="records-notes">
+                    <ul className="agar-co-rows">
                       {list.data.items.map((row) => {
                         const product = names.data?.items.find(
                           (item) => item.productLineIdentityId === row.productLineIdentityId,
                         );
                         return (
-                          <li key={row.id} className="imbc-card record-note">
+                          <li key={row.id} className="record-note">
                             <header className="record-note-header">
                               <div className="min-w-0 space-y-2">
                                 <h3 className="agar-co-name">
@@ -385,7 +416,13 @@ function Workbench({
                               </div>
                               <div className="records-card-actions">
                                 {product && choose(product)}
-                                <Button small icon="clock-counter-clockwise" label={t("history")} disabled={busy || active} onClick={() => setHistory(row.id)} />
+                                <Button
+                                  small
+                                  icon="clock-counter-clockwise"
+                                  label={t("history")}
+                                  disabled={busy || active}
+                                  onClick={() => setHistory(row.id)}
+                                />
                               </div>
                             </header>
                           </li>
@@ -400,10 +437,12 @@ function Workbench({
                     change={(value) => page("offset", value)}
                   />
                 </section>
-                <section className="min-w-0 space-y-3" aria-label={t("products")}>
-                  <h2 className="section-title">{t("products")}</h2>
-                  {/* B-41: подсказка выбора — только тому, кто может создать запись; в чтении её нет. */}
-                  {canEdit ? <p className="section-subtitle">{t("productHint")}</p> : null}
+                <section className="imbc-card agar-co-section" aria-label={t("products")}>
+                  <header className="agar-section-header">
+                    <h2 className="section-title">{t("products")}</h2>
+                    {/* B-41: подсказка выбора — только тому, кто может создать запись; в чтении её нет. */}
+                    {canEdit ? <p className="section-subtitle">{t("productHint")}</p> : null}
+                  </header>
                   {selectedId && selected.isError ? <Failure error={selected.error} /> : null}
                   {options.isError ? (
                     <Failure error={options.error} retry={() => void options.refetch()} />
@@ -417,7 +456,7 @@ function Workbench({
                             <EmptyState icon="package" title={t("emptyProducts")} />
                           </div>
                         ) : (
-                          <ul className="records-notes">
+                          <ul className="agar-co-rows">
                             {selectedId && !selected.isError
                               ? selected.data?.items.map((product) => productCard(product, false))
                               : null}
@@ -444,6 +483,17 @@ function Workbench({
               </>
             )
           )}
+          {!inaccessible && canEdit && smeScope && applicability && (
+            <SmeAgarApplicability
+              key={applicability.productLineIdentityId}
+              profileId={profileId}
+              stable={applicability.productLineIdentityId}
+              productLabel={productName(applicability, locale) ?? t("removedProduct")}
+              scope={smeScope}
+              checking={sessionChecking}
+              close={() => setApplicability(null)}
+            />
+          )}
           {editing && scope && (
             <Editor
               key={editing.product.productLineIdentityId}
@@ -454,6 +504,7 @@ function Workbench({
               canEdit={canEdit}
               authority={{ ...authority, checkpoint: () => checkpoint(canEdit) }}
               activity={setActive}
+              recover={() => void recover()}
               close={() => setEditing(null)}
               saved={(row) => {
                 setReceipt(row);

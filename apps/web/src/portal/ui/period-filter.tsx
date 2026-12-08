@@ -1,7 +1,8 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import { type FormEvent, useState } from "react";
 import { useTranslations } from "use-intl";
 
-import { Field, inputClass } from "./field";
+import { Field } from "./field";
 import { FilterControl, FilterSummary } from "./filter-control";
 import { type FilterState, periodActive } from "./filter-state";
 import { usePanelDirty } from "./panel-dirty";
@@ -75,10 +76,10 @@ export function PeriodFilter({
           <FilterSummary label={t("period")} labels={[range]} />
           <form id="final-period-form" className="p-4 space-y-3" onSubmit={submit}>
             <Field label={t("dateFrom")} id="final-date-from">
-              <input id="final-date-from" name="from" type="date" className={inputClass} defaultValue={from} />
+              <DatePicker id="final-date-from" name="from" defaultValue={from} />
             </Field>
             <Field label={t("dateTo")} id="final-date-to">
-              <input id="final-date-to" name="to" type="date" className={inputClass} defaultValue={to} />
+              <DatePicker id="final-date-to" name="to" defaultValue={to} />
             </Field>
             <p id="final-period-error" className="text-xs text-red-700" role="alert">
               {error}

@@ -13,6 +13,7 @@ import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { Panel } from "@/portal/ui/panel";
 import { Field, inputClass } from "@/portal/ui/field";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
+import { Icon } from "@/portal/ui/icon";
 import { Button } from "@/portal/ui/button";
 import { useSmeClient } from "@/features/sme-tasks/client";
 import { useLegalFormLabels as useFormLabel } from "@/features/catalogue/legal-form-label";
@@ -42,6 +43,7 @@ export function JournalForm({
   const small = useSmallScreen(),
     t = useTranslations("smeJournal"),
     p = useTranslations("portalDiligence"),
+    taskLabels = useTranslations("smeTasks"),
     sme = useSmeClient(me),
     formLabel = useFormLabel();
   const [mode, selectMode] = useState<"profile" | "bin">(prior && !prior.profileId ? "bin" : "profile"),
@@ -126,7 +128,7 @@ export function JournalForm({
             form="sme-dd-form"
             type="submit"
             label={t("runAdata")}
-            disabled={write.saving || (!!request && !isMine)}
+            disabled={write.saving || write.locked || (!!request && !isMine)}
           />
         </>
       }
@@ -163,25 +165,39 @@ export function JournalForm({
           ) : null}
           {request ? (
             task ? (
-              <>
-                <Field label={t("company")} id="sme-company">
-                  <input id="sme-company" className={inputClass} value={task.company} disabled />
-                </Field>
-                <div className="sme-info">
-                  {task.bin}
-                  {task.threadId ? (
-                    <div>
-                      <ThreadLink threadId={task.threadId} />
+              <section className="dd-request-context" aria-label={t("company")}>
+                <div className="dd-request-identity">
+                  <span className="dd-request-icon">
+                    <Icon name="buildings" />
+                  </span>
+                  <div>
+                    <div className="text-xs text-slate-500">{t("company")}</div>
+                    <strong>{task.company}</strong>
+                    <div className="text-xs text-slate-600 tabular-nums">
+                      {t("bin")}: {task.bin ?? "—"}
                     </div>
-                  ) : null}
-                  {task.status === "free" ? (
-                    <Button small label={t("claim")} disabled={claiming} onClick={() => void claim()} />
-                  ) : !isMine ? (
-                    <p>{t("held")}</p>
-                  ) : null}
-                  {claimFailed ? <p role="alert">{p("conflict")}</p> : null}
+                  </div>
                 </div>
-              </>
+                <div className="dd-request-actions">
+                  {task.threadId && <ThreadLink threadId={task.threadId} />}
+                  {task.status === "free" ? (
+                    <Button small icon="user" label={t("claim")} disabled={claiming} onClick={() => void claim()} />
+                  ) : (
+                    <span role="status" className="text-xs text-slate-600">
+                      {task.owner?.name
+                        ? t("owner") + ": " + task.owner.name
+                        : isMine
+                          ? taskLabels("in_progress")
+                          : t("held")}
+                    </span>
+                  )}
+                </div>
+                {claimFailed && (
+                  <p className="sme-error" role="alert">
+                    {p("conflict")}
+                  </p>
+                )}
+              </section>
             ) : (
               <Feedback retry={taskQ.isError ? () => void taskQ.refetch() : undefined} />
             )

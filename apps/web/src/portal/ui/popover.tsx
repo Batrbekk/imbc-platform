@@ -133,6 +133,7 @@ export function PopoverPanel({
       if (restoreFocus) anchor?.focus({ preventScroll: true });
     };
     const keydown = (event: KeyboardEvent) => {
+      if (document.querySelector(".portal-date-popup")) return;
       if (event.key === "Escape" || (closeOnTab && event.key === "Tab")) {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -143,7 +144,7 @@ export function PopoverPanel({
     };
     const mousedown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (panel.current?.contains(target) || anchor?.contains(target)) return;
+      if ((target instanceof Element && target.closest(".portal-date-popup")) || panel.current?.contains(target) || anchor?.contains(target)) return;
       dismiss(false);
     };
     const click = (event: MouseEvent) => {

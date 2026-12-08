@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import { entryDisplayName, type DictionaryCode, type DictionaryChoicesPage, type LpsReferenceBase } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
@@ -19,6 +20,7 @@ export function LpsField({ label, value, onChange, disabled, multiline, type = "
   const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
   return <Field className="min-w-0" data-invalid={Boolean(error)}><FieldLabel htmlFor={id}>{label}</FieldLabel>
     {multiline ? <Textarea id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={describedBy} />
+      : type === "date" ? <DatePicker id={id} value={value} onValueChange={onChange} disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={describedBy} />
       : <Input id={id} type={type} inputMode={inputMode} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={describedBy} />}
     {hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}{error && <FieldError id={`${id}-error`}>{error}</FieldError>}
   </Field>;

@@ -12,6 +12,7 @@ import { useBeforeUnload, useBlocker } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
@@ -46,6 +47,7 @@ export function Editor({
   close,
   saved,
   activity,
+  recover,
 }: {
   scope: Scope;
   product: AgarCdpProductOption;
@@ -56,6 +58,7 @@ export function Editor({
   close: () => void;
   saved: (row: AgarCdpRecordView) => void;
   activity: (value: boolean) => void;
+  recover: () => void;
 }) {
   const t = useTranslations("agarCdp"),
     locale = useLocale(),
@@ -65,6 +68,7 @@ export function Editor({
     [draft, setDraft] = useState(() => fields(initial));
   const [pending, setPending] = useState(false),
     [uploading, setUploading] = useState(false),
+    [confirmed, setConfirmed] = useState(false),
     [error, setError] = useState<unknown>(null);
   const [uncertain, setUncertain] = useState(false),
     [conflict, setConflict] = useState(false),
@@ -114,6 +118,7 @@ export function Editor({
   const statuses = AGAR_CDP_STATUSES.filter((status) => status !== "requested" || base?.requestedByManufacturer);
   const change = (patch: Partial<Draft>) => {
     setDraft((old) => ({ ...old, ...patch }));
+    setConfirmed(false);
     setError(null);
     intent.current = null;
   };
@@ -122,6 +127,7 @@ export function Editor({
     const ticket = authority.epoch();
     busy.current = true;
     setPending(true);
+    setConfirmed(false);
     setError(null);
     let sent = false;
     try {
@@ -141,6 +147,7 @@ export function Editor({
         setUncertain(true);
         return;
       }
+      setConfirmed(true);
       setBase(result);
       setDraft(fields(result));
       intent.current = null;
@@ -195,147 +202,183 @@ export function Editor({
       if (alive.current) setPending(false);
     }
   }
+  const requestClose = () => {
+    if (pending || uploading) return;
+    if (navigating) setConfirmClose(true);
+    else close();
+  };
   return (
-    <section className="min-w-0 space-y-4 rounded-xl border p-4" aria-label={t("editor")}>
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="break-words text-lg font-semibold">
-          {blocked ? t("editor") : (productName(product, locale) ?? t("removedProduct"))}
-        </h2>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={pending || uploading}
-          onClick={() => (navigating ? setConfirmClose(true) : close())}
-        >
-          {t("close")}
-        </Button>
-      </div>
-      {error !== null && <Failure error={error} />}
-      {blocked && <p role="status">{t("draftPreserved")}</p>}
-      {uncertain && (
-        <p role="status" className="text-sm">
-          {t("uncertain")}
-        </p>
-      )}
-      {conflict && (
-        <p role="status" className="text-sm">
-          {t("conflictHint")}
-        </p>
-      )}
-      {!blocked && (
-        <>
-          <p className="text-sm text-muted-foreground">{t(base?.kind === "cdp" ? "cdpRetained" : "agarNew")}</p>
-          {base && (
-            <details className="rounded-lg border p-3">
-              <summary>{t("savedVersion")}</summary>
-              <div className="mt-3">
-                <RecordDetails row={base} authority={authority} />
-              </div>
-            </details>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) requestClose();
+      }}
+    >
+      <DialogContent showCloseButton={false} className="agar-work-dialog">
+        <DialogHeader className="agar-work-header">
+          <div>
+            <DialogTitle>{t(base ? "openRecord" : "createRecord")}</DialogTitle>
+            <DialogDescription>
+              {blocked ? t("editor") : (productName(product, locale) ?? t("removedProduct"))}
+            </DialogDescription>
+          </div>
+          <Button type="button" variant="ghost" size="sm" disabled={pending || uploading} onClick={requestClose}>
+            {t("close")}
+          </Button>
+        </DialogHeader>
+        <section className="agar-work-body space-y-4" aria-label={t("editor")}>
+          {confirmed && !blocked && (
+            <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+              {t("recordSaved")}
+            </p>
           )}
-          {canEdit ? (
-            <form
-              className="space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void submit();
-              }}
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <label id={`${id}-status`}>{t("status")}</label>
-                  <Select
-                    value={draft.status}
-                    disabled={frozen}
-                    items={statuses.map((value) => ({ value, label: t(`statuses.${value}`) }))}
-                    onValueChange={(value) => {
-                      if (value) change({ status: value });
-                    }}
-                  >
-                    <SelectTrigger aria-labelledby={`${id}-status`} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {statuses.map((value) => (
-                        <SelectItem key={value} value={value}>
-                          {t(`statuses.${value}`)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <label htmlFor={`${id}-progress`}>{t("progress")}</label>
-                  <Input
-                    id={`${id}-progress`}
-                    inputMode="decimal"
-                    value={draft.executionPercent}
-                    disabled={frozen}
-                    aria-invalid={!valid}
-                    onChange={(event) => change({ executionPercent: event.target.value })}
-                    placeholder="0–100"
-                  />
-                  <p className="text-xs text-muted-foreground">{t("progressHint")}</p>
-                </div>
-              </div>
-              <div className="space-y-2">
-                <label htmlFor={`${id}-comment`}>{t("comment")}</label>
-                <Textarea
-                  id={`${id}-comment`}
-                  value={draft.comment}
-                  disabled={frozen}
-                  className="min-h-28"
-                  onChange={(event) => change({ comment: event.target.value })}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {t("commentCount", { count: format.number([...draft.comment].length), max: format.number(10000) })}
-                </p>
-              </div>
-              <ReportUpload
-                profileId={scope.profileId}
-                value={draft.reportFileId}
-                retained={base?.report ?? null}
-                disabled={frozen}
-                authority={authority}
-                change={(fileId) => change({ reportFileId: fileId })}
-                working={setUploading}
-              />
-              {!valid && (
-                <p role="status" className="text-sm text-destructive">
-                  {t("validation")}
-                </p>
+          {error !== null && <Failure error={error} />}
+          {blocked && (
+            <div className="space-y-2">
+              <p role="status">{t("draftPreserved")}</p>
+              <Button variant="outline" size="sm" onClick={recover}>
+                {t("retry")}
+              </Button>
+            </div>
+          )}
+          {uncertain && (
+            <p role="status" className="text-sm">
+              {t("uncertain")}
+            </p>
+          )}
+          {conflict && (
+            <p role="status" className="text-sm">
+              {t("conflictHint")}
+            </p>
+          )}
+          {!blocked && (
+            <>
+              <p className="text-sm text-muted-foreground">{t(base?.kind === "cdp" ? "cdpRetained" : "agarNew")}</p>
+              {base && (
+                <details className="rounded-lg border p-3">
+                  <summary>{t("savedVersion")}</summary>
+                  <div className="mt-3">
+                    <RecordDetails row={base} authority={authority} />
+                  </div>
+                </details>
               )}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="submit"
-                  disabled={
-                    blocked || pending || uploading || conflict || (!uncertain && (!valid || (base !== null && !dirty)))
-                  }
+              {canEdit ? (
+                <form
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submit();
+                  }}
                 >
-                  {t(pending ? "saving" : uncertain ? "retrySave" : "save")}
-                </Button>
-                <Button type="button" variant="outline" disabled={pending || uploading} onClick={() => void reload()}>
-                  {t("reloadBaseline")}
-                </Button>
-              </div>
-            </form>
-          ) : (
-            base && <RecordDetails row={base} authority={authority} />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <label id={`${id}-status`}>{t("status")}</label>
+                      <Select
+                        value={draft.status}
+                        disabled={frozen}
+                        items={statuses.map((value) => ({ value, label: t(`statuses.${value}`) }))}
+                        onValueChange={(value) => {
+                          if (value) change({ status: value });
+                        }}
+                      >
+                        <SelectTrigger aria-labelledby={`${id}-status`} className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {statuses.map((value) => (
+                            <SelectItem key={value} value={value}>
+                              {t(`statuses.${value}`)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <label htmlFor={`${id}-progress`}>{t("progress")}</label>
+                      <Input
+                        id={`${id}-progress`}
+                        inputMode="decimal"
+                        value={draft.executionPercent}
+                        disabled={frozen}
+                        aria-invalid={!valid}
+                        onChange={(event) => change({ executionPercent: event.target.value })}
+                        placeholder="0–100"
+                      />
+                      <p className="text-xs text-muted-foreground">{t("progressHint")}</p>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <label htmlFor={`${id}-comment`}>{t("comment")}</label>
+                    <Textarea
+                      id={`${id}-comment`}
+                      value={draft.comment}
+                      disabled={frozen}
+                      className="min-h-28"
+                      onChange={(event) => change({ comment: event.target.value })}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {t("commentCount", {
+                        count: format.number([...draft.comment].length),
+                        max: format.number(10000),
+                      })}
+                    </p>
+                  </div>
+                  <ReportUpload
+                    profileId={scope.profileId}
+                    value={draft.reportFileId}
+                    retained={base?.report ?? null}
+                    disabled={frozen}
+                    authority={authority}
+                    change={(fileId) => change({ reportFileId: fileId })}
+                    working={setUploading}
+                  />
+                  {!valid && (
+                    <p role="status" className="text-sm text-destructive">
+                      {t("validation")}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="submit"
+                      disabled={
+                        blocked ||
+                        pending ||
+                        uploading ||
+                        conflict ||
+                        (!uncertain && (!valid || (base !== null && !dirty)))
+                      }
+                    >
+                      {t(pending ? "saving" : uncertain ? "retrySave" : "save")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={pending || uploading}
+                      onClick={() => void reload()}
+                    >
+                      {t("reloadBaseline")}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                base && <RecordDetails row={base} authority={authority} />
+              )}
+            </>
           )}
-        </>
-      )}
-      <UnsavedDialog
-        open={confirmClose || blocker.state === "blocked"}
-        stay={() => {
-          setConfirmClose(false);
-          if (blocker.state === "blocked") blocker.reset();
-        }}
-        leave={() => {
-          setConfirmClose(false);
-          if (blocker.state === "blocked") blocker.proceed();
-          else close();
-        }}
-      />
-    </section>
+        </section>
+        <UnsavedDialog
+          open={confirmClose || blocker.state === "blocked"}
+          stay={() => {
+            setConfirmClose(false);
+            if (blocker.state === "blocked") blocker.reset();
+          }}
+          leave={() => {
+            setConfirmClose(false);
+            if (blocker.state === "blocked") blocker.proceed();
+            else close();
+          }}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }

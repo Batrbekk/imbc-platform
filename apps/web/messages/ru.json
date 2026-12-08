@@ -1,4 +1,9 @@
 {
+  "datePicker": {
+    "open": "Открыть календарь",
+    "placeholder": "ДД.ММ.ГГГГ",
+    "invalid": "Введите существующую дату в допустимом диапазоне."
+  },
   "expertPublication": {
     "missing": "Не опубликован",
     "verified": "Опубликован, {date}",
@@ -917,6 +922,7 @@
     "audit": "Журнал аудита"
   },
   "portalDiligence": {
+    "requestAction": "Запрос",
     "manualField": "Дополнено IMBC",
     "review": {
       "title": "Проверка контрагента · Due Diligence (Adata)",
@@ -4683,6 +4689,7 @@
     "denied": "Реестр AGAR/CDP доступен специалистам IMBC и Генеральному директору IMBC."
   },
   "agarCdp": {
+    "recordSaved": "Запись сохранена.",
     "title": "AGAR / CDP",
     "open": "Открыть AGAR / CDP",
     "loading": "Загрузка…",

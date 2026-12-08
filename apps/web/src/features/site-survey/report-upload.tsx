@@ -129,16 +129,17 @@ export function SurveyReportUpload({
         {candidate && value === candidate.fileId ? (
           <div className="field-review-file">
             <span>{candidate.originalName ?? formats("report")}</span>
-            <button
-              type="button"
+            <Button
+              type="button" variant="destructive" size="icon"
+              aria-label={formats("remove")} title={formats("remove")}
               disabled={disabled || uploading}
               onClick={() => {
                 setCandidate(null);
                 onChange(null);
               }}
             >
-              {formats("remove")}
-            </button>
+              <Icon name="trash" />
+            </Button>
           </div>
         ) : (
           <label className="field-review-upload-box" title={formats("pdfLimit", { size: format.number(25) })}>
@@ -198,7 +199,7 @@ export function SurveyReportUpload({
         {allowRemove && value && (
           <Button
             type="button"
-            variant="ghost"
+            variant="destructive"
             size="sm"
             disabled={disabled || uploading}
             onClick={() => {
@@ -207,7 +208,7 @@ export function SurveyReportUpload({
               onChange(null);
             }}
           >
-            {t("removeReport")}
+            <Icon name="trash" /> {t("removeReport")}
           </Button>
         )}
       </div>

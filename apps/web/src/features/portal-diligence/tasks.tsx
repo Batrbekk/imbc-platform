@@ -1,13 +1,17 @@
 import type { PortalDiligenceTask } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { useLiveRefresh, useRefreshOrigin, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import type { Me } from "@/lib/session";
 import { Button, buttonClass } from "@/portal/ui/button";
 import { Field, linkClass } from "@/portal/ui/field";
+import { PortalPageTitle } from "@/portal/ui/page-title";
+import { RowMenu } from "@/portal/ui/row-menu";
+import { DataTable, type DataTableColumn } from "@/portal/ui/data-table";
+import { EmptyState } from "@/portal/ui/empty-state";
 import { Pagination } from "@/portal/ui/pagination";
 import { Panel } from "@/portal/ui/panel";
 import { Tabs } from "@/portal/ui/tabs";
@@ -29,7 +33,8 @@ function Review({
   close: () => void;
   saved: () => void;
 }) {
-  const j=useTranslations("smeJournal"), t = useTranslations("portalDiligence"),
+  const j = useTranslations("smeJournal"),
+    t = useTranslations("portalDiligence"),
     [chosen, choose] = useState(""),
     [body, edit] = useState(""),
     [open, setOpen] = useState(false),
@@ -75,7 +80,9 @@ function Review({
             {t("openProfile")}
           </Link>
           <ThreadLink threadId={task.threadId} />
-          <Link className={linkClass} to={"/imbc/due-diligence?request="+task.id}>{j("runAdata")}</Link>
+          <Link className={linkClass} to={"/imbc/due-diligence?request=" + task.id}>
+            {j("runAdata")}
+          </Link>
         </div>
         {!view ? (
           <Feedback retry={q.isError ? () => void q.refetch() : undefined} />
@@ -116,17 +123,18 @@ function Review({
 function Queue({ me }: { me: Me }) {
   const t = useTranslations("portalDiligence"),
     client = useClient(me),
+    navigate = useNavigate(),
     origin = useRefreshOrigin(),
     f = usePortalFormat(),
     small = useSmallScreen(),
     [search, setSearch] = useSearchParams(),
     status = search.get("status") === "completed" ? "completed" : "pending",
-    requestedTask=search.get("task")??"",
+    requestedTask = search.get("task") ?? "",
     size = 50,
     offsetText = search.get("offset") ?? "0",
     offset = /^\d{1,7}$/.test(offsetText) ? Math.min(2000000, Math.floor(Number(offsetText) / size) * size) : 0,
     [task, setTask] = useState<PortalDiligenceTask | null>(null);
-  const pageKey = status + ":" + offset+":"+requestedTask;
+  const pageKey = status + ":" + offset + ":" + requestedTask;
   const [previousPage, setPreviousPage] = useState(pageKey);
   if (previousPage !== pageKey) {
     setPreviousPage(pageKey);
@@ -134,7 +142,8 @@ function Queue({ me }: { me: Me }) {
   }
   const q = useQuery({
     queryKey: ["portal-diligence", "tasks", client.owner, client.instance, status, offset, size, requestedTask],
-    queryFn: ({ signal }) => client.tasks(status, offset, size, signal, origin.passive.current,requestedTask||undefined),
+    queryFn: ({ signal }) =>
+      client.tasks(status, offset, size, signal, origin.passive.current, requestedTask || undefined),
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -144,8 +153,12 @@ function Queue({ me }: { me: Me }) {
   useLiveRefresh(!task && !q.isError, WORKFLOW_REFRESH_MS, () =>
     origin.run(() => q.refetch({ throwOnError: true, cancelRefetch: false })),
   );
-  const [handled,setHandled]=useState("");
-  if(!small&&requestedTask&&requestedTask!==handled&&q.isSuccess&&!q.isError){setHandled(requestedTask);const match=q.data.items.find(r=>r.id===requestedTask&&r.status==="pending");if(match)setTask(match);}
+  const [handled, setHandled] = useState("");
+  if (!small && requestedTask && requestedTask !== handled && q.isSuccess && !q.isError) {
+    setHandled(requestedTask);
+    const match = q.data.items.find((r) => r.id === requestedTask && r.status === "pending");
+    if (match) setTask(match);
+  }
   if (q.isSuccess && !q.isError && offset > 0 && offset >= q.data.total) {
     const next = new URLSearchParams(search),
       last = Math.max(0, Math.floor((q.data.total - 1) / size) * size);
@@ -154,16 +167,59 @@ function Queue({ me }: { me: Me }) {
     return <Navigate replace to={{ search: next.toString() }} />;
   }
   const actions = (item: PortalDiligenceTask) => (
-    <div className="profile-review-actions">
-      <ThreadLink threadId={item.threadId} />
-      <Link className={linkClass} to={"/companies/" + item.profileId}>
-        {t("openProfile")}
-      </Link>
-      {item.status === "pending" && !small ? <Button label={t("reviewTask")} onClick={() => setTask(item)} /> : null}
-    </div>
+    <RowMenu
+      name={item.companyName}
+      items={[
+        {
+          id: "dd-thread",
+          icon: "envelope",
+          label: t("thread"),
+          onSelect: () => navigate("/imbc/requests?inquiry=" + encodeURIComponent(item.threadId)),
+        },
+        {
+          id: "dd-profile",
+          icon: "buildings",
+          label: t("openProfile"),
+          onSelect: () => navigate("/companies/" + item.profileId),
+        },
+      ]}
+    />
   );
+  const columns: DataTableColumn<PortalDiligenceTask>[] = [
+    {
+      id: "company",
+      header: t("review.company"),
+      cell: (item) => (
+        <Link className={linkClass} to={"/companies/" + item.profileId}>
+          {item.companyName}
+        </Link>
+      ),
+    },
+    {
+      id: "received",
+      header: t("received"),
+      cell: (item) => <time dateTime={item.createdAt}>{f.date(item.createdAt)}</time>,
+    },
+    ...(status === "completed"
+      ? [{ id: "finished", header: t("finished"), cell: (item: PortalDiligenceTask) => f.date(item.completedAt) }]
+      : []),
+    {
+      id: "request",
+      header: t("requestAction"),
+      cell: (item) =>
+        item.status === "pending" ? (
+          <Button small icon="shield-check" label={t("reviewTask")} onClick={() => setTask(item)} />
+        ) : (
+          <ThreadLink threadId={item.threadId} />
+        ),
+    },
+  ];
   return (
-    <section data-screen="SME-DD-TASKS" data-queue-total={q.isSuccess&&!q.isError?q.data.total:undefined}>
+    <section
+      className="space-y-4"
+      data-screen="SME-DD-TASKS"
+      data-queue-total={q.isSuccess && !q.isError ? q.data.total : undefined}
+    >
       <Tabs
         scope={t("queue")}
         current={status}
@@ -183,13 +239,20 @@ function Queue({ me }: { me: Me }) {
       {q.isError || !q.data ? (
         <Feedback retry={q.isError ? () => void q.refetch() : undefined} />
       ) : !q.data.items.length ? (
-        <p className="adata-note">{t("emptyQueue")}</p>
+        <div className="imbc-card">
+          <EmptyState icon="shield-check" title={t("emptyQueue")} />
+        </div>
       ) : small ? (
         <ul className="mobile-card-list">
           {q.data.items.map((item) => (
             <li key={item.id} className="card mobile-row-card">
               <header className="mobile-card-header">
-                <h2 className="mobile-card-heading">{item.companyName}</h2>
+                <h2 className="mobile-card-heading">
+                  <Link className={linkClass} to={"/companies/" + item.profileId}>
+                    {item.companyName}
+                  </Link>
+                </h2>
+                {actions(item)}
               </header>
               <dl className="mobile-card-fields">
                 <div className="mobile-card-field">
@@ -203,35 +266,19 @@ function Queue({ me }: { me: Me }) {
                   </div>
                 ) : null}
               </dl>
-              {actions(item)}
+              <ThreadLink threadId={item.threadId} />
             </li>
           ))}
         </ul>
       ) : (
-        <div className="overflow-x-auto thin-scroll">
-          <table className="data-table" aria-label={t("queue")}>
-            <thead>
-              <tr>
-                <th scope="col">{t("review.company")}</th>
-                <th scope="col">{t("received")}</th>
-                {status === "completed" ? <th scope="col">{t("finished")}</th> : null}
-                <th scope="col">{t("actions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {q.data.items.map((item) => (
-                <tr key={item.id}>
-                  <td>{item.companyName}</td>
-                  <td>
-                    <time dateTime={item.createdAt}>{f.date(item.createdAt)}</time>
-                  </td>
-                  {status === "completed" ? <td>{f.date(item.completedAt)}</td> : null}
-                  <td>{actions(item)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          rows={q.data.items}
+          rowKey={(item) => item.id}
+          columns={columns}
+          rowActions={actions}
+          columnWidths={status === "completed" ? [38, 18, 18, 19, 7] : [46, 21, 26, 7]}
+          empty={t("emptyQueue")}
+        />
       )}
       {q.isSuccess && !q.isError && (q.data.total > size || offset > 0) && (
         <Pagination
@@ -266,9 +313,9 @@ export function DiligenceTasks() {
   const t = useTranslations("portalDiligence"),
     me = useActor();
   return (
-    <section className="imbc-card space-y-4 p-5">
+    <section className="space-y-5">
       <PageTitle title={t("queue")} />
-      <h1 className="section-title">{t("queue")}</h1>
+      <PortalPageTitle title={t("queue")} />
       {me === undefined ? (
         <Feedback />
       ) : me?.user.role === "expert" ? (

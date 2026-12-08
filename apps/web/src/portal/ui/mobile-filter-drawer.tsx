@@ -102,7 +102,7 @@ export function MobileFilterDrawer({
   useEffect(() => {
     if (!shown) return;
     const keydown = (event: KeyboardEvent) => {
-      if (document.querySelector("#final-overlay .final-dialog")) return;
+      if (document.querySelector("#final-overlay .final-dialog, .portal-date-popup")) return;
       const options = document.querySelector<HTMLElement>("#final-popover [data-final-pop]");
       if (event.key === "Escape" && !options) {
         event.preventDefault();

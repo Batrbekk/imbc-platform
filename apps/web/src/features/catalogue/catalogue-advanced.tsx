@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 // «Ещё фильтры» каталога OP-02: `catalogueAdvanced` (shared-views.js:3114-3145) — только поля прототипа (CAT-01, wave 2
 // дизайнера 04.12.2026). Поля API без аналога в прототипе (ОКЭД, численность «от», границы дат проверки, флажок истёкших
 // сертификатов, точное сотрудничество, актуальность) из панели убраны; сервер их принимает, и условие из старой ссылки или
@@ -153,7 +154,7 @@ export function CatalogueAdvanced({ search, open, adminPublicWork, canReadWork, 
   const verifiedOn = filters.verifiedFrom === filters.verifiedTo ? filters.verifiedFrom : "";
   const dateField = (id: string, label: string, value: string, change: (value: string) => void) => (
     <AdvancedField id={id} label={label}>
-      <input id={id} name={id} type="date" className={inputClass} value={value} onChange={(event) => change(event.target.value)} />
+      <DatePicker id={id} name={id} value={value} onValueChange={(next) => change(next)} />
     </AdvancedField>
   );
   return (

@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import type { WorkCreate, WorkFile } from "@imbc/contracts";
@@ -5,7 +6,7 @@ import { almatyIsoDate } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { Uploads } from "@/features/portal-inquiries/files";
 import { Button } from "@/portal/ui/button";
-import { Field, inputClass } from "@/portal/ui/field";
+import { Field } from "@/portal/ui/field";
 import { Panel } from "@/portal/ui/panel";
 import { Icon } from "@/portal/ui/icon";
 import type { WorkSelection } from "./private-work-context";
@@ -171,16 +172,14 @@ export function WorkEditor({
             ) : null}
             {kind === "visit" ? (
               <Field id="final-company-date" label={t("visitDate") + " *"}>
-                <input
+                <DatePicker
                   id="final-company-date"
                   name="date"
-                  type="date"
                   max={today}
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  onValueChange={(next) => setDate(next)}
                   required
                   disabled={locked}
-                  className={inputClass}
                 />
               </Field>
             ) : null}

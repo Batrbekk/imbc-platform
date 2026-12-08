@@ -1,3 +1,4 @@
+import { DatePicker } from "@/portal/ui/date-picker";
 /**
  * Поля формы профиля на компонентах прототипа (решение владельца 06.12.2026: shadcn в профиле производителя не
  * используется): `F.field` — подпись, элемент и ошибка под полем (`@/portal/ui/field`), `F.input` — текстовое поле
@@ -131,6 +132,8 @@ export function ProfileTextField({
           describedBy={error ? `${id}-error` : undefined}
           required={required}
         />
+      ) : type === "date" ? (
+        <DatePicker id={id} value={value ?? ""} onValueChange={onChange} {...fieldInvalidProps(id, error, required)} />
       ) : (
         <input
           id={id}

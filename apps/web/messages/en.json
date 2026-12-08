@@ -1,4 +1,9 @@
 {
+  "datePicker": {
+    "open": "Open calendar",
+    "placeholder": "DD.MM.YYYY",
+    "invalid": "Enter a valid date within the allowed range."
+  },
   "expertPublication": {
     "missing": "Unpublished",
     "verified": "Published, {date}",
@@ -917,6 +922,7 @@
     "audit": "Audit Log"
   },
   "portalDiligence": {
+    "requestAction": "Request",
     "manualField": "Added by IMBC",
     "review": {
       "title": "Counterparty screening · Due Diligence (Adata)",
@@ -4683,6 +4689,7 @@
     "denied": "Only IMBC specialists and the IMBC General Director can see the AGAR/CDP register."
   },
   "agarCdp": {
+    "recordSaved": "Record saved.",
     "title": "AGAR / CDP",
     "open": "Open AGAR / CDP",
     "loading": "Loading…",
