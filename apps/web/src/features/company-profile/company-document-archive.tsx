@@ -12,7 +12,7 @@ import { meKey, type Me } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { parseCompanyCard } from "./parse-company-card";
-import { documentFile, documentItems, type DocumentItem } from "./profile-data";
+import { documentFile, documentItems, unpublishedCard, type DocumentItem } from "./profile-data";
 
 /** The same ordered, published files as the document cards; an exact version referenced twice is saved once. */
 function archiveSelection(items: readonly DocumentItem[]) {
@@ -115,7 +115,7 @@ function ArchiveAction({
         abort.signal,
       );
       const card = parseCompanyCard(raw, role, profileId);
-      const published = "published" in card ? card.published : card;
+      const published = "published" in card ? (card.published ?? (role==="expert" || role==="director" ? unpublishedCard(card, "ru", false).company : null)) : card;
       if (
         !published ||
         selectionKey(

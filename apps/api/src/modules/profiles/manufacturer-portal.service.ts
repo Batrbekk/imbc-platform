@@ -137,7 +137,7 @@ export class ManufacturerPortalService {
               ...(published ? { verifiedReview: true as const } : {}),
             },
             section.kind,
-            true,
+            published || (section.kind !== 'documents' && section.kind !== 'certificates'),
           );
         }
         const [org] = (

@@ -32,12 +32,12 @@ export async function requestNoticeContext(db: Database, job: NotifyJob) {
       sql`select portal_inquiry_notice_context(${job.related.id}) context`,
     )).rows[0]?.context;
     const result = z.strictObject({
-      id: z.uuid(), rule: z.enum(rules), senderId: z.uuid(), operatorOrg: z.uuid(), profileId: z.uuid().nullable(),
+      id: z.uuid(), rule: z.enum(rules), senderId: z.uuid(), operatorOrg: z.uuid().nullable(), profileId: z.uuid().nullable(),
       manufacturerOrg: z.uuid().nullable(), contacts, record: z.record(z.string(),z.unknown()), view: z.record(z.string(),z.unknown()),
     }).safeParse(raw);
     if (!result.success) throw fail();
     const c = result.data;
-    if (c.id !== job.related.id || c.rule !== job.rule || (job.profileId ?? null) !== c.profileId ||
+    if ((!c.operatorOrg && !(c.rule === "NOT-08" && c.manufacturerOrg)) || c.id !== job.related.id || c.rule !== job.rule || (job.profileId ?? null) !== c.profileId ||
         (c.rule === "NOT-08" || c.rule === "NOT-14" ? job.accountId !== c.senderId : job.accountId !== undefined)) throw fail();
     return c;
   }
@@ -108,14 +108,17 @@ export async function requestContactRecipients(
   );
 }
 /** The original requester only; an account moved to another organisation cannot receive its old employer's answer. */
+function requesterScope(c: {operatorOrg: string|null; manufacturerOrg: string|null}) {
+  return c.operatorOrg ? {id:c.operatorOrg, role:"operator"} : {id:c.manufacturerOrg, role:"manufacturer"};
+}
 export async function requestPersonRecipients(
   db: Database,
   job: NotifyJob,
 ): Promise<Recipient[]> {
-  const c = await requestNoticeContext(db, job);
+  const c = await requestNoticeContext(db, job), org = requesterScope(c);
   return (
     await db.execute<{ id: string; email: string }>(
-      sql`select u.id,u.email from user_accounts u join organizations o on o.id=u.organization_id and o.type='operator'where u.id=${c.senderId} and u.organization_id=${c.operatorOrg} and u.role='operator'and u.state<>'blocked'`,
+      sql`select u.id,u.email from user_accounts u join organizations o on o.id=u.organization_id and o.type=${org.role} where u.id=${c.senderId} and u.organization_id=${org.id} and u.role=${org.role} and u.state<>'blocked'`,
     )
   ).rows.map((u) => ({
     email: u.email,
@@ -156,7 +159,7 @@ export async function renderRequestNotice(
           ? (v.profile as { organizationName: string }).organizationName
           : "";
   const target = job.related?.type === "portal_inquiry_message"
-    ? (job.rule === "NOT-07" || (job.rule === "NOT-13" && !producerSafe) ? "/imbc/requests/inbox" : producerSafe ? "/manufacturer/requests/inbox" : "/operator/requests")
+    ? (job.rule === "NOT-07" || (job.rule === "NOT-13" && !producerSafe) ? "/imbc/requests/inbox" : producerSafe ? "/manufacturer/requests/inbox" : !c.operatorOrg && job.rule === "NOT-08" ? "/manufacturer/requests" : "/operator/requests")
     : job.rule === "NOT-07"
       ? "/imbc/requests"
       : job.rule === "NOT-13"
@@ -182,7 +185,7 @@ export async function renderRequestNotice(
       locale,
       typeof record.section_kind === "string" ? record.section_kind : null,
     ),
-    link: appLink(publicUrl, target),
+    link: appLink(publicUrl, target) + (job.related?.type === "portal_inquiry_message" && z.uuid().safeParse(record.threadId).success ? "?inquiry=" + record.threadId : ""),
   });
 }
 
@@ -216,17 +219,17 @@ export async function requestRecipientLanguage(
   ).rows;
   if (accounts.some(a => a.role === "observer" && (a.id === r.accountId || a.email.trim().toLowerCase() === r.email.trim().toLowerCase()))) return null;
   if (job.rule === "NOT-08" || job.rule === "NOT-14") {
-    const a = accounts.find((a) => a.id === c.senderId);
+    const a = accounts.find((a) => a.id === c.senderId), org = requesterScope(c);
     if (
       !a ||
       a.id !== r.accountId ||
-      a.role !== "operator" ||
-      a.org !== c.operatorOrg ||
+      a.role !== org.role ||
+      a.org !== org.id ||
       a.state === "blocked" ||
       a.email.toLowerCase() !== r.email.toLowerCase()
     )
       return null;
-    if (!(await db.execute(sql`select id from organizations where id=${c.operatorOrg} and type='operator'`)).rows.length) return null;
+    if (!(await db.execute(sql`select id from organizations where id=${org.id} and type=${org.role}`)).rows.length) return null;
     if (r.languageAccountId !== a.id || r.source !== "account") return null;
     return a.language ?? DEFAULT_LOCALE;
   }

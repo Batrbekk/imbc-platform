@@ -15,6 +15,8 @@ export const rows = sql`with entries as (
 const row = sql`jsonb_build_object('id',e.id,'profileId',e.profile_id,'bin',e.bin,'companyName',e.company_name,'expertName',e.expert_name,'initiator',e.initiator,'state',e.state,'risk',e.risk,'reportId',e.report_id,'checkedAt',e.checked_on,'startedAt',e.started_at,'failure',e.failure)`;
 export async function journalView(tx: Database, f: SmeDiligenceFilters) {
   const where: SQL[] = [];
+  if(f.profileId) where.push(sql`e.profile_id=${f.profileId}::uuid`);
+  if(f.state) where.push(sql`e.state='succeeded'`);
   if (f.q) where.push(sql`(strpos(lower(coalesce(e.company_name,'')),lower(${f.q}))>0 or strpos(e.bin,${f.q})>0)`);
   if (f.risk) {
     const v = Array.isArray(f.risk) ? f.risk : [f.risk];

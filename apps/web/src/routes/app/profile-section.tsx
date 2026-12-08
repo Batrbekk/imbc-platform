@@ -33,7 +33,6 @@ import { SkeletonCards } from "@/portal/ui/skeleton";
 import { ContactsForm } from "@/features/profile/contacts-form";
 import {
   EditorHeading,
-  EditorMissing,
   EditorResult,
   EditorSaveBar,
   EditorState,
@@ -58,7 +57,6 @@ import {
 import { routeSection, useSubmissionState } from "@/features/profile/profile-data";
 import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { useSectionDraft } from "@/features/profile/section-draft";
-import { useMissingLabel } from "@/features/profile/missing-label";
 import { api, ApiError } from "@/lib/api";
 import { useLiveRefresh, useRefreshOrigin } from "@/lib/live-refresh";
 import { useOwnProfileScope, useOwnProfileAuthority } from "@/features/profile/scope";
@@ -254,7 +252,6 @@ function AdditionalEditor<Read, Write>({
   const [unsavedFiles, reportUnsaved] = useReportedIds();
   const uploading = uploadIds.size > 0;
   const editor = useSectionDraft(kind, initial, editable, schema, uploading, entryIds.size>0);
-  const label = useMissingLabel(kind);
   const reading = editor.disabled && !editor.saving;
   const source = mergeFileObservations(editor.server.data, initial.data);
   return (
@@ -289,13 +286,12 @@ function AdditionalEditor<Read, Write>({
         </ProfileUploadActivity.Provider></ProfileEntryActivity>
       </form>
       )}
-      {!reading && <EditorMissing section={editor.server} fieldLabel={label} />}
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
         uploading={uploading}
         readOnly={initial.readOnly}
-        save={() => void editor.save()}
+        kind={editor.server.kind} save={editor.save}
         edit={() => editor.setEditing(true)}
       />
       <UnsavedDialog {...editor.navigationGuard} files={unsavedFiles.size > 0} />
@@ -307,7 +303,6 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
   const [uploads, report] = useReportedIds();
   const [unsavedFiles, reportUnsaved] = useReportedIds();
   const editor = useSectionDraft("main_information", initial, mainEditable, mainInformationSaveSchema, uploads.size>0);
-  const label = useMissingLabel("main_information");
   return (
     <>
       <EditorHeading kind="main_information" section={initial} />
@@ -339,13 +334,12 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
         </ProfileUploadActivity.Provider>
       </form>
       )}
-      {!(editor.disabled && !editor.saving) && <EditorMissing section={editor.server} fieldLabel={label} />}
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
         uploading={uploads.size>0}
         readOnly={initial.readOnly}
-        save={() => void editor.save()}
+        kind={editor.server.kind} save={editor.save}
         edit={() => editor.setEditing(true)}
       />
       <UnsavedDialog {...editor.navigationGuard} files={unsavedFiles.size > 0} />
@@ -355,7 +349,6 @@ function MainEditor({ initial }: { initial: SectionRead<MainInformationRead> }) 
 function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
   const [entryOpen, setEntryOpen] = useState(false);
   const editor = useSectionDraft("contacts", initial, contactsEditable, contactsSaveSchema, false, entryOpen);
-  const label = useMissingLabel("contacts");
   return (
     <>
       <EditorHeading kind="contacts" section={initial} />
@@ -382,12 +375,11 @@ function ContactsEditor({ initial }: { initial: SectionRead<ContactsRead> }) {
         /></FieldRemarkScope>
       </form>
       )}
-      {!(editor.disabled && !editor.saving) && <EditorMissing section={editor.server} fieldLabel={label} />}
       <EditorResult failure={editor.failure} saved={editor.saved} reload={() => void editor.reload()} />
       <EditorSaveBar
         {...editor}
         readOnly={initial.readOnly}
-        save={() => void editor.save()}
+        kind={editor.server.kind} save={editor.save}
         edit={() => editor.setEditing(true)}
       />
       <UnsavedDialog {...editor.navigationGuard} />

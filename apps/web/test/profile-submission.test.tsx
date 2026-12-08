@@ -419,22 +419,22 @@ describe("manufacturer Send and Unlock", () => {
       },
     });
     const { user } = renderRoute("/profile", { locale: "en" });
-    const dialog = await openSend(user);
     const s = en.profileSubmission;
-    expect(dialog.getByText(s.missingBefore)).toBeTruthy();
-    const list = dialog.getByRole("list", { name: s.missingTitle });
+    const send=await screen.findByRole("button",{name:s.send});
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    await user.click(send);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const list = await screen.findByRole("list", { name: s.missingTitle });
     for (const kind of ["main_information", "contacts", "products", "documents"] as const)
       expect(within(list).getByRole("link", { name: en.profileEditor.sections[kind] }).getAttribute("href")).toBe(
         "/profile/" + kind.replaceAll("_", "-"),
       );
-    expect(within(list).queryByRole("link", { name: en.profileEditor.sections.production })).toBeNull();
+    expect(within(list).getByRole("link", { name: en.profileEditor.sections.production })).toBeTruthy();
     expect(within(list).getByText(en.profileEditor.companyPhone)).toBeTruthy();
     expect(within(list).getByText(s.missing.contactsTooFew)).toBeTruthy();
     expect(within(list).getByText("Contact 1 — Phone")).toBeTruthy();
     expect(within(list).getByText(`Product 1 — ${en.profileProducts.type}`)).toBeTruthy();
     expect(await within(list).findByText("Required document: Company charter")).toBeTruthy();
-    await user.click(dialog.getByRole("checkbox"));
-    expect((dialog.getByRole("button", { name: s.confirmSend }) as HTMLButtonElement).disabled).toBe(true);
     expect(postBodies(api.requests)).toHaveLength(0);
   });
 

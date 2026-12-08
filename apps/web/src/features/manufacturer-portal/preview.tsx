@@ -6,7 +6,8 @@ import {
   type SectionKind,
 } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { useRef } from "react";
+import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { useOwnProfileAuthority } from "@/features/profile/scope";
@@ -20,16 +21,11 @@ import { buttonClass } from "@/portal/ui/button";
 import { ErrorState } from "@/portal/ui/error-state";
 import { Icon } from "@/portal/ui/icon";
 import { fileUrl } from "@/features/company-profile/profile-data";
-import { CompanyLogo } from "@/portal/ui/logo";
-const order: SectionKind[] = [
-  "main_information",
-  "personnel",
-  "products",
-  "production",
-  "certificates",
-  "documents",
-  "contacts",
-];
+import { ProfileHeaderFrame } from "@/features/company-profile/profile-header";
+import { ProfileNav } from "@/features/company-profile/profile-nav";
+import { PROFILE_TABS, type ProfileTab } from "@/features/company-profile/profile-data";
+import { useProfileSpy } from "@/features/company-profile/use-profile-spy";
+const groups: Partial<Record<ProfileTab,SectionKind[]>> = {about:["main_information","personnel"],products:["products"],production:["production"],docs:["certificates","documents"],contacts:["contacts"]};
 export function ManufacturerPreviewPage() {
   const me = useMe(),
     s = useOwnProfileAuthority("manufacturer-preview"),
@@ -92,10 +88,13 @@ export function PreviewContent({
 }) {
   const t = useTranslations("manufacturerPortal"), label = useTranslations("profileEditor.sections");
   const brand = useTranslations("manufacturerProfileWorkspace"), one = v.sections.main_information;
-  const sections = useSectionValues(v);
+  const sections = useSectionValues(v), company = useTranslations("portal.company");
+  const page=useRef<HTMLElement>(null), header=useRef<HTMLElement>(null), bar=useRef<HTMLDivElement>(null);
+  const {key}=useLocation();
+  const spy=useProfileSpy({tabs:PROFILE_TABS, initialTab:"about", memory:key+"|draft|"+v.profileId,header,bar,page});
   return (
     <section
-      className="space-y-4"
+      ref={page} className="space-y-4 profile-page"
       data-screen={embedded ? undefined : "MFR-PREVIEW"}
       data-preview-profile={v.profileId}
       data-published={v.published}
@@ -112,24 +111,14 @@ export function PreviewContent({
           </Link>
         </div>
       )}
-      <div className="imbc-card p-5 flex items-center gap-3">
-        {one?.logo&&fileUrl(one.logo)&&["image/png","image/jpeg"].includes(one.logo.mediaType??"") ? <img src={fileUrl(one.logo)!} className="mfr-logo" alt={brand("logo")}/> : <CompanyLogo large name={v.organizationName} />}
-        <h1 className="page-title">{v.organizationName}</h1>
-      </div>
-      <nav className="profile-tabs flex flex-wrap gap-3" aria-label={t("previewCard")}>
-        {order.map((kind) => (
-          <a className="text-sm text-primary" key={kind} href={"#preview-" + kind}>
-            {label(kind)}
-          </a>
-        ))}
-      </nav>
+      <ProfileHeaderFrame name={v.organizationName} bin={v.bin ?? "—"} regions={[]} statuses={null}
+        headerRef={header} avatar={one?.logo && fileUrl(one.logo) && ["image/png","image/jpeg"].includes(one.logo.mediaType??"") ? <img src={fileUrl(one.logo)!} className="mfr-logo" alt={brand("logo")}/> : undefined}
+        nav={<ProfileNav active={spy.active} counts={{}} onSelect={spy.scrollTo} />} />
       <div className="profile-content">
-        {order.map((kind) => (
-          <section key={kind} className="profile-anchor-section imbc-card p-5" id={"preview-" + kind}>
-            <h2 className="section-title">{label(kind)}</h2>
-            {sections[kind]}
-          </section>
-        ))}
+        {PROFILE_TABS.map(tab=><section key={tab} id={"sec-"+tab} data-profile-section={tab} className="profile-anchor-section imbc-card p-5 space-y-4">
+          <h2 className="section-title">{company("tab."+tab)}</h2>
+          {groups[tab]!.map(kind=><div key={kind} id={"preview-"+kind}>{groups[tab]!.length>1 && <h3 className="mb-2 font-medium">{label(kind)}</h3>}{sections[kind]}</div>)}
+        </section>)}
       </div>
     </section>
   );

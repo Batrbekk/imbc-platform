@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {LOCALES} from './enums.js';
-export const noticeCategories=['inquiries','exports','reviews','programme','publications','accounts'] as const;
+export const noticeCategories=['inquiries','exports','reviews','programme','publications','accounts','news'] as const;
 /** Events of the previous release; `GET /v1/notifications` (portal_notice_page) returns only these (NFR-06). */
 export const legacyNoticeEvents=['incoming','reply','exportReady','subscription','review','assignment','reviewResult','diligence','programme','news','forecast','standard','account'] as const;
 /**

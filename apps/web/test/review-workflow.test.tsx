@@ -183,8 +183,9 @@ describe("exact submitted SME workbench REV05–09", () => {
       cleanup();
     }
   });
-  it("REV-06: explains why a section with an undecided document cannot be accepted yet", async () => {
-    stubReview("expert");
+  it("REV-06: one click accepts the section and its undecided document", async () => {
+    const sent:ReviewSectionDecisionInput[]=[];
+    stubReview("expert",{[`POST ${REVIEW_API}/section-decision`]:(_url,init)=>{sent.push(JSON.parse(String(init?.body))); return Response.json({assignmentId:REVIEW_ID,decisions:[]});}});
     const { user } = mount();
     await screen.findByText(REVIEW_NAME);
     await user.click(
@@ -194,12 +195,10 @@ describe("exact submitted SME workbench REV05–09", () => {
     );
     const section = active(en.profileEditor.sections.documents);
     const accept = await within(section).findByRole("button", { name: en.smeReview.accept });
-    expect(accept.hasAttribute("disabled")).toBe(true);
-    expect(
-      await within(section).findByText(
-        "To accept the section, decide on each document and certificate below: 1 item has no decision yet.",
-      ),
-    ).toBeTruthy();
+    expect(accept.hasAttribute("disabled")).toBe(false);
+    await user.click(accept);
+    await waitFor(()=>expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({outcome:"verified",items:[{subject:{kind:"document"},outcome:"verified"}]});
   });
   it("compares two frozen brand descriptions and keeps the accepted and submitted logo versions distinct", async () => {
     const f = reviewFixture(),

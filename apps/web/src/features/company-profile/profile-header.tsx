@@ -62,6 +62,7 @@ export function ProfileHeaderFrame({
   bin,
   regions,
   statuses,
+  avatar,
   actions,
   nav,
   headerRef,
@@ -72,6 +73,7 @@ export function ProfileHeaderFrame({
   bin: string;
   regions: string[];
   statuses: ReactNode;
+  avatar?: ReactNode;
   actions?: ReactNode;
   nav?: ReactNode;
   headerRef?: RefObject<HTMLElement | null>;
@@ -84,7 +86,7 @@ export function ProfileHeaderFrame({
         <div className="profile-header-context">
           <div className="profile-identity">
             <span className="profile-avatar">
-              <CompanyLogo name={name} large />
+              {avatar ?? <CompanyLogo name={name} large />}
             </span>
             <div className="min-w-0 flex-1">
               <h1 className="profile-title" title={name}>

@@ -5,7 +5,7 @@ import {useNavigate} from "react-router";
 import {useLocale} from "use-intl";
 import {api,ApiError} from "@/lib/api";
 import {WORKFLOW_REFRESH_MS,useLiveRefresh,windowActive} from "@/lib/live-refresh";
-import type {Me} from "@/lib/session";
+import {meKey,type Me} from "@/lib/session";
 export const scope=(me:Me)=>catalogDownloadContext(me.user);
 const base="/v1/notifications";
 const hdr=(ctx:string)=>({"x-imbc-notice-context":ctx});
@@ -38,7 +38,10 @@ export function useNoticeActions(me:Me) {
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);
  async function run(request:()=>Promise<unknown>,to?:string){
  if(lock.current)return;lock.current=true;B(true);F(false);
- try{await request();if(!active.current)return;
+ try{await request();
+ // A toast can outlive its bell when the page changes. Open the exact destination
+ // for the same logged-in person, even after that bell instance has unmounted.
+ if(!active.current){const current=qc.getQueryData<Me>(meKey);if(!to||!current||scope(current)!==ctx)return;}
  if(to)void navigate(destinationFor(me.user.role,to));
  await qc.invalidateQueries({queryKey:key(ctx)});return true;
  }catch{if(active.current){F(true);void qc.invalidateQueries({queryKey:key(ctx)})}}finally{lock.current=false;if(active.current)B(false)}

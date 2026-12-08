@@ -396,7 +396,7 @@ function Mailbox({
           readOnly={readOnly}
         />
       ) : null}
-      {create && !readOnly && (role === "manufacturer" || (role === "expert" && !small)) && (
+      {!selected && create && !readOnly && (role === "manufacturer" || (role === "expert" && !small)) && (
         <RoleCompose
           role={role}
           identity={identity}

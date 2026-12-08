@@ -122,4 +122,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('personal notifications on nativ
      where n.event='standard' order by created_at desc limit 1`)).rows[0];
    expect(publication?.context).toEqual({subject:'Synthetic valve',kind:'str'});
  });
+ it('defaults news to off independently of operator surveys and keeps the explicit choice',async()=>{
+   await migrateThrough(pool); await applyAppRoleGrants(pool,restricted);
+   const a=await account('operator'), q=(key:string,event:string)=>pool.query("select public.portal_notice_emit($1,'publications',$2,$3,null)",[a.user.id,event,key]);
+   const total=async()=>(await pool.query("select event from portal_notice where user_id=$1 order by dedup_key",[a.user.id])).rows.map(x=>x.event);
+   await q('first-news','news');await q('survey','surveyed');expect(await total()).toEqual(['surveyed']);
+   const read=(await req(a,'/settings')).status; // exercise the authenticated settings endpoint
+   expect(read).toBe(200);
+   const change=async(on:boolean,v:number)=>(await req(a,'/settings/news','PUT',{inApp:on,email:true,expectedVersion:v})).status;
+   expect(await change(true,0)).toBe(200);await q('second-news','news');
+   expect(await total()).toEqual(['news','surveyed']);
+   expect(await change(false,1)).toBe(200);await q('third-news','news');expect(await total()).toEqual(['news','surveyed']);
+ });
+
 });

@@ -3,6 +3,7 @@ import { CurrentNdaService } from '../src/modules/registration/current-nda.servi
 import { ManufacturerPortalService } from '../src/modules/profiles/manufacturer-portal.service.js';
 import { setFreshnessFixtureState } from './support/freshness-fixture-state.js';
 import 'reflect-metadata';
+import { correctedFields } from '../src/modules/profiles/profile-review-details.service.js';
 import { randomUUID } from 'node:crypto';
 import {
   SECTION_KINDS,
@@ -57,6 +58,14 @@ describe('closed demo command', () => {
       runDemoReview(['take', randomUUID(), randomUUID()], { DATABASE_URL: 'invalid', SEED_DEMO: 'false' }),
     ).rejects.toMatchObject({ code: 'demo_review_forbidden' });
   });
+  it('marks only changed reviewed values, ignoring reordered positional rows and reversions',()=>{
+    const old={companyPhone:'111',companyEmail:'a@fixture.local'};
+    expect(correctedFields('main_information',old,{...old,companyPhone:'222'},Object.keys(old))).toEqual(['companyPhone']);
+    expect(correctedFields('main_information',old,old,Object.keys(old))).toEqual([]);
+    const rows=[{fullName:'A',email:'a@fixture.local'},{fullName:'B',email:'b@fixture.local'}];
+    expect(correctedFields('contacts',{contacts:rows},{contacts:[rows[1],rows[0]]},['contacts.0.email'])).toEqual([]);
+  });
+
 });
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)(

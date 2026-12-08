@@ -1,6 +1,7 @@
 import type { ManufacturerPreview, SectionKind } from "@imbc/contracts";
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
+import { ProfileFile } from "./profile-documents";
 import { EmptyState } from "@/portal/ui/empty-state";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 
@@ -39,6 +40,7 @@ export function useSectionValues(v: Pick<ManufacturerPreview, "sections" | "bin"
     ) : (
       <EmptyState icon="clock-counter-clockwise" title={t("noHistory")} />
     );
+  const attachment=(file: NonNullable<NonNullable<typeof v.sections.documents>["documents"][number]["file"]> | null | undefined) => file && <div className="flex flex-wrap items-center gap-2"><span>{file.originalName}</span><ProfileFile file={file} name={file.originalName ?? ""}/></div>;
   const sections: Record<SectionKind, ReactNode> = {
     main_information: kv([
       [p("company"), one?.legalInformation.legalName ?? v.organizationName],
@@ -58,7 +60,7 @@ export function useSectionValues(v: Pick<ManufacturerPreview, "sections" | "bin"
     ]),
     contacts: list(
       (v.sections.contacts?.contacts ?? []).map((c) => (
-        <>{[c.fullName, c.position, c.email, c.phone].filter(Boolean).join(" · ") || "—"}</>
+        <div className="profile-card-body"><strong>{c.fullName || "—"}</strong>{kv([[e("position"),c.position],[e("email"),c.email],[e("phone"),c.phone]])}</div>
       )),
     ),
     personnel: kv(
@@ -89,7 +91,6 @@ export function useSectionValues(v: Pick<ManufacturerPreview, "sections" | "bin"
     ]),
     certificates: list(
       (v.sections.certificates?.certificates ?? [])
-        .filter((x) => !x.notHeld)
         .map((x) => (
           <>
             {[
@@ -99,12 +100,13 @@ export function useSectionValues(v: Pick<ManufacturerPreview, "sections" | "bin"
             ]
               .filter(Boolean)
               .join(" · ") || "—"}
+            {x.notHeld ? <p>{e("certificateAbsent")}</p> : attachment(x.file)}
           </>
         )),
     ),
     documents: list(
       (v.sections.documents?.documents ?? []).map((x) => (
-        <>{x.documentType?.names[locale] ?? x.documentType?.code ?? x.customName ?? "—"}</>
+        <>{x.documentType?.names[locale] ?? x.documentType?.code ?? x.customName ?? "—"}{attachment(x.file)}</>
       )),
     ),
   };

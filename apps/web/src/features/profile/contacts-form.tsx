@@ -145,6 +145,7 @@ export function ContactsForm({
         {!disabled && <Button small icon="plus" label={t("addContact")} onClick={() => open("add", value.contacts.length)} />}
       </header>
       <div className="profile-card-body">
+        {value.contacts.length < 3 && <p className="mfr-notice mfr-notice-warning" role="status">{t("contactsRemaining", {number:format.number(3-value.contacts.length)})}</p>}
         {!panel && referenceError}
         {!value.contacts.length ? (
           <p>{w("emptyContacts")}</p>

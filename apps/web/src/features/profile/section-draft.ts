@@ -106,6 +106,7 @@ export function useSectionDraft<Read, Write>(
       if (next.profileStatus === "verified" && !shared) setEditing(false);
       cache.setQueryData(scope.queryKey, next);
       await cache.invalidateQueries({ queryKey: ["profile"], exact: false });
+      return true;
     } catch (error) {
       const problem = error instanceof ApiError ? error : null;
       setFailure(problem?.fieldErrors.some(({code}) => code === "duplicate_product")

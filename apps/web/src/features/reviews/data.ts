@@ -54,8 +54,10 @@ export function reviewUnverifiableItems(section: ReviewSectionRead) {
           );
         } else if (item.subject.kind === "document" && section.kind === "documents")
           file = section.data.documents.find((row) => row.identityId === item.stableIdentityId)?.file;
-        else if (item.subject.kind === "certificate" && section.kind === "certificates")
+        else if (item.subject.kind === "certificate" && section.kind === "certificates") {
+          if(section.data.editable.certificates.some(c=>c.identityId===item.stableIdentityId && c.notHeld)) return false;
           file = section.data.certificates.find((row) => row.identityId === item.stableIdentityId)?.file;
+        }
         return !hasFileContent(file);
       })
       .map((item) => reviewSubjectKey(item.subject)),

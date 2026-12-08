@@ -24,6 +24,7 @@ import { reviewKeys, reviewsApi } from "./api";
 import { ReviewFailure } from "./feedback";
 import { FieldRemarkSummary } from "./field-remark-editor";
 import { ReviewDecisionEditor, type ReviewShortcuts } from "./decision-editor";
+import { FieldNotes } from "@/features/profile/field-remark-context";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
 import { InitialApprovalPanel } from "./initial-approval-panel";
 const PROTOTYPE_ORDER: readonly SectionKind[] = ["main_information", "contacts", "personnel", "certificates", "documents", "products", "production"];
@@ -240,6 +241,10 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
   const returning = confirm === "return" || (confirm === "approve" && !diff && keptRejection);
   const submitDisabled =
     !exact?.canSubmitResult || dirty || changed || unavailable || workbench.isFetching || submit.isPending;
+  const notesIn=(v: NonNullable<typeof exact>["sections"][number])=>{
+    const d=v.decision, fields=d?.outcome==="rejected" ? d.fieldRemarks??[] : [];
+    return fields.length+Number(d?.outcome==="rejected" && !!d.comment && d.comment!==fields[0]?.text)+v.items.filter(item=>item.decision?.outcome==="rejected").length;
+  };
   const nav = (v: NonNullable<typeof exact>["sections"][number]) => (
     <button
       key={v.kind}
@@ -260,17 +265,12 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
         <strong>{sectionName(v.kind)}</strong>
         {!diff && <small>{v.decision ? t(`outcome.${v.decision.outcome}`) : r("unchecked")}</small>}
       </span>
+      {notesIn(v)>0 && <Badge label={r("notes",{count:format.number(notesIn(v))})} tone="warning" />}
       {!!diffs[v.kind]?.length && <Badge label={format.number(diffs[v.kind]?.length ?? 0)} tone="info" />}
     </button>
   );
   // js/sme-profile-review.js: «Замечаний: N» и «Вернуть на доработку (N)» — замечания к полям и к разделу целиком.
-  const remarkCount = (exact?.sections ?? []).reduce(
-    (count, v) =>
-      count +
-      (v.decision?.fieldRemarks?.length ?? 0) +
-      Number(!!v.decision?.comment && v.decision.comment !== v.decision.fieldRemarks?.[0]?.text),
-    0,
-  );
+  const remarkCount = (exact?.sections ?? []).reduce((count,v)=>count+notesIn(v),0);
   const bin = !changed && graph.main_information?.kind === "main_information" ? graph.main_information.data.bin : null;
   return (
     <section className="review-page" data-screen={diff ? "SME-REVIEW-DIFF" : "SME-REVIEW-INITIAL"}>
@@ -437,13 +437,9 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   submit.isPending ||
                   workbench.isFetching ||
                   !metadata.reviewRequired;
-                const itemChecks = metadata.items.filter(
-                  (x) => x.subject.kind === "certificate" || x.subject.kind === "document",
-                );
                 // REV-06: a section is accepted only when each document and certificate in it is
                 // verified; say what is still missing instead of a silently disabled button.
-                const undecided = itemChecks.filter((x) => !x.decision).length,
-                  rejectedItems = itemChecks.filter((x) => x.decision?.outcome === "rejected").length;
+                const rejectedItems = metadata.items.filter((x) => x.decision?.outcome === "rejected").length;
                 const acceptHint =
                   locked || metadata.decision?.outcome === "verified" || !v
                     ? null
@@ -453,9 +449,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                         ? r("acceptHint.remark")
                         : reviewSectionFileBlocked(v)
                           ? r("acceptHint.files")
-                          : undecided
-                            ? r("acceptHint.items", { count: undecided, total: format.number(undecided) })
-                            : rejectedItems
+                          : rejectedItems
                               ? r("acceptHint.rejected", { count: rejectedItems, total: format.number(rejectedItems) })
                               : null;
                 return (
@@ -480,7 +474,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                               metadata.decision?.outcome === "verified" ||
                               !v ||
                               reviewSectionFileBlocked(v) ||
-                              itemChecks.some((x) => x.decision?.outcome !== "verified")
+                              rejectedItems > 0 || metadata.decision?.outcome === "rejected"
                             }
                             onClick={() => editorCommands.current?.accept()}
                           />
@@ -521,11 +515,11 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                         />
                         <details>
                           <summary>{r("allData")}</summary>
-                          <ReviewSectionView section={v} graph={graph} />
+                          <FieldNotes.Provider value={new Map(targets.flatMap(target => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===target.path); return note ? [[target.formPath, r("savedRemark")+": "+note.text] as const] : []; }))}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
                         </details>
                       </>
                     ) : (
-                      <ReviewSectionView section={v} graph={graph} />
+                      <FieldNotes.Provider value={new Map(targets.flatMap(target => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===target.path); return note ? [[target.formPath, r("savedRemark")+": "+note.text] as const] : []; }))}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
                     )}
                     <ReviewDecisionEditor
                       commands={active === metadata.kind ? editorCommands : undefined}

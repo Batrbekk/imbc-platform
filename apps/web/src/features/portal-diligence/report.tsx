@@ -90,7 +90,7 @@ function DataTable({
 }: {
   label: string;
   columns: string[];
-  rows: { cells: ReactNode[]; text: string[] }[];
+  rows: { cells: ReactNode[]; text: string[]; status?: string }[];
   numeric?: number[];
 }) {
   const mobile = useSmallScreen(),
@@ -109,7 +109,7 @@ function DataTable({
     return (
       <ul className="mobile-card-list" aria-label={label}>
         {rows.map(({ cells }, i) => (
-          <li key={i} className="card mobile-row-card">
+          <li key={i} data-check-status={rows[i]?.status} className="card mobile-row-card">
             <header className="mobile-card-header">
               <h4 className="mobile-card-heading">{cells[0]}</h4>
               {menu(i)}
@@ -143,7 +143,7 @@ function DataTable({
         </thead>
         <tbody>
           {rows.map(({ cells }, i) => (
-            <tr key={i}>
+            <tr key={i} data-check-status={rows[i]?.status}>
               {cells.map((c, j) => (
                 <td key={j} data-align={numeric.includes(j) ? "number" : undefined}>
                   {c}
@@ -216,7 +216,7 @@ function Registries({ rows }: { rows: ReportContent["registries"] }) {
                   rows={entries.map((r) => {
                     const status = statusOf(r), mark = t("report." + status);
                     return {
-                      text: [name(r.label), mark],
+                      status, text: [name(r.label), mark],
                       cells: [name(r.label), <Badge label={mark} tone={TONES[status]} />],
                     };
                   })}

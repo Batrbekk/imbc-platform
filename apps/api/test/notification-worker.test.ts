@@ -107,6 +107,7 @@ describe('worker: письма событий', () => {
       survey as never,
       publication as never,
       warnings as never,
+      {run:async()=>({sent:0})} as never,
       {refreshPending:async()=>({processed:0})} as never,
     );
     await worker.onApplicationBootstrap();

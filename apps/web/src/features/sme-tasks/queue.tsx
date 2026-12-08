@@ -218,7 +218,7 @@ export function TaskDrawer({
               <>
                 <Button small onClick={() => void change(r, "release")} label={t("release")} />
                 {r.kind === "site_inspection" ? (
-                  <section>
+                  <section className="task-survey-result">
                     <h3>{t("record")}</h3>
                     {data.surveyResults.length ? (
                       <>

@@ -1042,3 +1042,19 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 }
 
 :has(> .portal-date-popup) { z-index: calc(var(--layer-popover) + 1); }
+
+/* Feedback from the December stand review. Keep the labels visible independently of colour. */
+.mfr-submit-actions button[aria-disabled="true"] { opacity: .55; cursor: help; }
+.mfr-corrected-field { display: block; color: #155e75; font-weight: 600; }
+.adata-table tr[data-check-status="critical"] > td, .mobile-row-card[data-check-status="critical"] { background-color: #fef2f2; }
+.adata-table tr[data-check-status="attention"] > td, .mobile-row-card[data-check-status="attention"] { background-color: #fffbeb; }
+.task-survey-result { display: grid; gap: .75rem; padding: 1rem; border: 1px solid var(--border); border-radius: .5rem; min-width: 0; }
+[data-panel-kind="task-details"] .task-history .sme-list { max-height: 16rem; overflow: auto; overflow-wrap: anywhere; }
+.requests-recipient, .requests-author { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.requests-recipient .badge, .requests-recipient [class*="badge"] { white-space: normal; max-width: 100%; height: auto; }
+.subscription-draft-facet { min-width: 0; }
+.subscription-draft-facet .filter-control { width: 100%; min-width: 0; }
+
+@keyframes viewer-spin { to { transform: rotate(1turn); } }
+.file-viewer [role="status"].viewer-status::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.12em; margin-inline-end: .5em; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: viewer-spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .file-viewer [role="status"].viewer-status::before { animation: none; } }

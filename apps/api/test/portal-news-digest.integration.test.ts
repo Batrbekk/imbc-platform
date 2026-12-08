@@ -114,7 +114,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-07 news digest and optional 
 
   it('sends current published news only once to the opted-in reader, and stops after unsubscribe', async () => {
     const actor=actors.operator!;
-    const pref=await (await call('operator')).json();
+    const pref=portalNewsDigest.parse(await (await call('operator')).json());
     const put=(emailEnabled:boolean,expectedVersion:number)=>call('operator','PUT',{enabled:true,emailEnabled,frequency:'weekly',expectedVersion});
     expect((await call('observer','PUT',{enabled:true,emailEnabled:true,frequency:'weekly',expectedVersion:0})).status).toBe(403);
     const db=drizzle(app!,{schema}) as Database;
@@ -123,7 +123,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-07 news digest and optional 
     const mail=new MailService({sendMail:async(m:typeof captured[number])=>{captured.push(m)}} as never, env, db);
     const job=new NewsDigestJob(db,env,mail);
     await job.run();expect(captured).toHaveLength(0);
-    const enabled=await (await put(true,pref.version)).json();expect(enabled.emailEnabled).toBe(true);
+    const enabled=portalNewsDigest.parse(await (await put(true,pref.version)).json());expect(enabled.emailEnabled).toBe(true);
     await job.run();expect(captured).toHaveLength(0); // no retroactive digest on signup
     await pool.query("update portal_news_digest set email_since=now()-interval '21 days' where user_id=$1",[actor.id]);
     for(const [state,title] of [['published','Public <headline>'],['hidden','Private draft']]) {
@@ -134,7 +134,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-07 news digest and optional 
     await job.run();await job.run();
     expect(captured).toHaveLength(1);expect(captured[0]!.to).toBe(actor.email);expect(captured[0]!.html).toContain('Public &lt;headline&gt;');
     expect(captured[0]!.text).not.toContain('Private draft');
-    expect((await (await put(false,enabled.version)).json()).emailEnabled).toBe(false);
+    expect(portalNewsDigest.parse(await (await put(false,enabled.version)).json()).emailEnabled).toBe(false);
     await pool.query('update portal_news_digest set email_through=null where user_id=$1',[actor.id]);
     await job.run();expect(captured).toHaveLength(1);
   });

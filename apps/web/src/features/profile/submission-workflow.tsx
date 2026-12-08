@@ -69,6 +69,7 @@ export function SubmissionWorkflow({
   const requiresReread = reloadBarrier.data;
   const [reloadFailed, setReloadFailed] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
+  const [showReasons, setShowReasons] = useState(false);
   const [accurate, setAccurate] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -85,15 +86,15 @@ export function SubmissionWorkflow({
   const needsReload = requiresReread;
   // MAN-41, MAN-42: what the saved sections still lack, shown before the confirmation instead of
   // only after a refusal. "Send" is available only at 100 %, so the confirmation waits for these.
-  // Production does not block sending, as on the server, which still decides (GEN-08).
+  // All seven sections are required by the server (MAN-41).
   const knownMissing: MissingItem[] = overview.sections.flatMap((section) =>
-    section.kind === "production" || !section.available
+    !section.available
       ? []
       : section.completeness.missing.map((item) => ({ kind: section.kind, path: item.path, code: item.code })),
   );
 
   function openSend() {
-    if (busyRef.current || pendingEdits || window.matchMedia(SMALL_SCREEN_QUERY).matches || !sendAllowed || !allAvailable) return;
+    if (busyRef.current || pendingEdits || knownMissing.length || window.matchMedia(SMALL_SCREEN_QUERY).matches || !sendAllowed || !allAvailable) return;
     const request = profileSubmitInputSchema.safeParse({
       operationKey: crypto.randomUUID(),
       accuracyConfirmed: true,
@@ -236,13 +237,14 @@ export function SubmissionWorkflow({
                 {t("unlock")}
               </Button>
             ) : (
-              <Button className="button button--primary" disabled={busy || pendingEdits || !sendAllowed || !allAvailable} onClick={openSend}>
+              <Button className="button button--primary" disabled={busy || pendingEdits || !sendAllowed} aria-disabled={!allAvailable || !!knownMissing.length || undefined} aria-expanded={!allAvailable || knownMissing.length ? showReasons : undefined} onFocus={() => {if(knownMissing.length || !allAvailable)setShowReasons(true)}} onClick={() => knownMissing.length || !allAvailable ? setShowReasons(true) : openSend()}>
                 {/* P:576: «Отправить на проверку», у возвращённого профиля — «Отправить повторно»; значок paper-plane-tilt (PP:572). */}
                 <Icon name="paper-plane-tilt" />
                 {t(state?.profileStatus === "returned" ? "resubmit" : "send")}
               </Button>
             )}
           </div>
+          {showReasons && !active && (knownMissing.length > 0 || !allAvailable) && <aside className="mfr-notice mfr-notice-warning" aria-live="polite"><div><strong>{t('missingHint')}</strong><MissingBySection items={knownMissing} extraKinds={overview.sections.filter(s=>!s.revisionId || !s.available).map(s=>s.kind)} /></div></aside>}
         </>
       )}
       {success && (

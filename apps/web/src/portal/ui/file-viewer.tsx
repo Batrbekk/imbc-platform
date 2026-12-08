@@ -64,6 +64,8 @@ export function FileViewer({
     queryKey: ["file-viewer", ...queryKey],
     enabled: viewable,
     queryFn: async ({ signal }): Promise<Content> => {
+      // Load the renderer and PDF parser while the authenticated download is in flight.
+      if (mediaType === "application/pdf") void Promise.all([import("./pdf-document"),import("pdfjs-dist")]).catch(()=>{});
       const raw = await read(signal);
       const blob = raw instanceof Blob ? raw : new Blob([raw.slice()], { type: mediaType });
       if (!blob.size) throw new Error("empty_file");

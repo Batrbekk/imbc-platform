@@ -333,4 +333,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-05 mailbox across HTTP sessi
     expect(notice.text).toContain('https://portal.example/manufacturer/requests/inbox');
     expect(notice.text).not.toContain(users.operator!.fullName);
   });
+  it('delivers one deduplicated SME answer to the manufacturer who opened the thread',async()=>{
+    const start=await req('producer','','POST',{counterparty:'imbc',subject:'Fixture: maker inquiry',body:'Please clarify'}, {'idempotency-key':randomUUID()});
+    expect(start.status).toBe(201);
+    const id=portalInquiryDetailSchema.parse(await start.json()).thread.id;
+    const h={'idempotency-key':randomUUID()}, msg={body:'Fixture: IMBC reply'};
+    for(let i=0;i<2;i++)expect((await req('expert','/'+id+'/messages','POST',msg,h)).status).toBe(200);
+    const jobs=(await pool.query<{data:NotifyJob}>("select j.data from pgboss_auth_test.job j join portal_inquiry_message m on m.id::text=j.data->'related'->>'id' where j.name='notify' and m.inquiry_id=$1",[id])).rows;
+    expect(jobs).toHaveLength(1); const job=jobs[0]!.data;
+    expect(job).toMatchObject({rule:'NOT-08',accountId:producer.id});
+    const {requestPersonRecipients,requestRecipientLanguage}=await import('../src/notifications/request-notifications.js');
+    const recipients=await requestPersonRecipients(runtimeDb,job);
+    expect(recipients.map(r=>r.accountId)).toEqual([producer.id]);
+    const receiver=recipients[0]!;expect(await requestRecipientLanguage(runtimeDb,job,receiver)).not.toBeNull();
+    const mail=await renderRequestNotice(runtimeDb,job,'ru',receiver,'https://portal.example');
+    expect(mail.text).toContain('https://portal.example/manufacturer/requests?inquiry='+id);
+    expect(mail.text).toContain(msg.body);
+  });
+
 });

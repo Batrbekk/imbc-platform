@@ -220,7 +220,10 @@ export function ReviewDecisionEditor({
         window.matchMedia(SMALL_SCREEN_QUERY).matches
       )
         return;
-      const next = { ...draft, outcome: "verified" as const };
+      if (draft.outcome === "rejected" || draft.fieldRemarks.length || draft.comment.trim() || Object.values(draft.items).includes("rejected")) {setFailure(new ApiError(409,"review_items_incomplete","")); return;}
+      const items = {...draft.items};
+      for (const item of section.items) if (item.subject.kind==="document" || item.subject.kind==="certificate") items[reviewSubjectKey(item.subject)] = "verified";
+      const next = { ...draft, items, outcome: "verified" as const };
       current.current = next;
       setDraft(next);
       void submit(next);

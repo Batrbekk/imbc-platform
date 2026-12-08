@@ -40,6 +40,7 @@ function place(pop: HTMLElement, anchor: HTMLElement, width: number): boolean {
     pop.style.maxHeight = "";
     return true;
   }
+  if (anchor.closest(".subscription-draft-facet")) width = Math.max(1,Math.round(anchor.getBoundingClientRect().width));
   pop.style.width = `${width}px`;
   pop.style.maxHeight = "";
   // Естественная высота с дробной частью вверх: иначе список на 1 px ниже содержимого и прокручивается.

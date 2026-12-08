@@ -1,6 +1,8 @@
 import { displayCompleteness, type SectionKind, type SectionOverview } from "@imbc/contracts";
 import { useContext, type ReactNode } from "react";
 import { ProfileEditModeContext, ProfileReviewLockContext, ProfileReturnedContext } from "./workspace-state";
+import { useNavigate } from "react-router";
+import { sectionPath } from "./profile-data";
 import { Icon } from "@/portal/ui/icon";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useTranslations } from "use-intl";
@@ -95,7 +97,9 @@ export function EditorResult({
     </p>
   ) : null;
 }
+const steps: SectionKind[] = ['main_information','contacts','personnel','certificates','documents','products','production'];
 export function EditorSaveBar({
+  kind,
   editing,
   readOnly,
   saving,
@@ -110,7 +114,8 @@ export function EditorSaveBar({
   saving: boolean;
   uploading?: boolean;
   dirty: boolean;
-  save: () => void;
+  kind: SectionKind;
+  save: () => Promise<boolean | undefined>;
   cancel: () => void;
   /** Only outside the workspace: there «Редактировать профиль» is in the sidebar. */
   edit?: () => void;
@@ -119,13 +124,15 @@ export function EditorSaveBar({
   const mobile = useSmallScreen(),
     locked = useContext(ProfileReviewLockContext),
     workspace = useContext(ProfileEditModeContext) !== null;
+  const navigate = useNavigate(), next = steps[steps.indexOf(kind)+1];
   if (mobile || readOnly || locked || (!editing && (workspace || !edit))) return null;
   return (
     <footer className="mfr-form-footer">
       {editing ? (
         <>
           <Button label={t("cancel")} disabled={saving || uploading} onClick={cancel} />
-          <Button label={t(saving ? "saving" : "save")} disabled={saving || uploading || !dirty} onClick={save} />
+          <Button label={t(saving ? "saving" : "save")} disabled={saving || uploading || !dirty} onClick={() => void save()} />
+          {next && <Button primary label={t('continueTo',{section:t('sections.'+next)})} disabled={saving || uploading} onClick={async () => { if (!dirty || await save()) void navigate(sectionPath(next)); }} />}
         </>
       ) : (
         <Button primary label={t("edit")} onClick={edit} />

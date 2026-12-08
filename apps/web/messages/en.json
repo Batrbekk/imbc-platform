@@ -55,6 +55,8 @@
     "savedAgar": "AGAR assessment saved"
   },
   "smeJournal": {
+    "lastCheck": "Last check",
+    "noLastCheck": "No previous check",
     "dd": "Due Diligence (Adata)",
     "ddSub": "Request and store counterparty checks. Completed checks are saved automatically to the manufacturer profile",
     "newDD": "Request a check",
@@ -214,6 +216,7 @@
     "TNVED_name": "TN VED name"
   },
   "smeReview": {
+    "savedRemark": "Saved remark",
     "registrationPhone": "Application phone",
     "registrationHeard": "Heard about us:",
     "viewOnly": "View only",
@@ -2948,6 +2951,7 @@
     "send": "Submit for review",
     "resend": "Resubmit",
     "edit": "Edit profile",
+    "correctedField": "Changed by manufacturer · awaiting review",
     "smeComment": "IMBC specialist feedback",
     "sectionReturned": "The section was returned for revision without a comment.",
     "rowDelete": "Delete",
@@ -3239,6 +3243,9 @@
     }
   },
   "profileEditor": {
+    "certificateAbsent": "Reported as not held",
+    "continueTo": "Next: {section}",
+    "contactsRemaining": "Add {number} more contact(s)",
     "backToProfile": "Back to profile",
     "overviewHint": "Save changes in any of the seven sections. Send the saved profile from this page when it is ready.",
     "soon": "Coming soon",
@@ -6297,7 +6304,8 @@
       "operator": {
         "inquiries": "Replies to requests",
         "exports": "Export files and subscriptions ready",
-        "publications": "Site inspections and portal news"
+        "news": "Portal news",
+        "publications": "Company surveys"
       }
     },
     "titles": {

@@ -17,6 +17,7 @@ import { useOwnProfileAuthority } from "./scope";
 
 type SectionReview = ProfileOwnReviewDetails["sections"][number];
 type ReviewItem = SectionReview["items"][number];
+const Corrections = createContext<ReadonlySet<string>>(new Set());
 const ReviewNotes = createContext<SectionReview | undefined>(undefined);
 
 /**
@@ -172,6 +173,7 @@ export function SectionReviewBanner({ kind }: { kind: SectionKind }) {
               <li key={line.key} className="whitespace-pre-line break-words">
                 {line.label ? <b>{line.label}: </b> : null}
                 {line.text}
+                {line.key.startsWith("field:") && section.correctedFieldPaths?.includes(line.key.slice(6)) && <small className="mfr-corrected-field">{t("correctedField")}</small>}
               </li>
             ))}
           </ul>
@@ -185,6 +187,7 @@ export function SectionReviewBanner({ kind }: { kind: SectionKind }) {
 
 export function FieldRemarkScope({kind,editable,original,revisionId,children}:{kind:SectionKind;editable:unknown;original:unknown;revisionId:string|null;children:ReactNode}){
  const section=useContext(ReviewNotes);
+ const corrected=useMemo(()=>new Set(reviewFieldTargets(kind,editable).filter(t=>section?.correctedFieldPaths?.includes(t.path)).map(t=>t.formPath)),[section,kind,editable]);
  const notes=useMemo(()=>{
   const out=new Map<string,string>();
   if(!section?.reviewedRevisionId || section.kind!==kind || section.decision?.outcome!=="rejected" || !section.decision.fieldRemarks?.length)return out;
@@ -194,18 +197,18 @@ export function FieldRemarkScope({kind,editable,original,revisionId,children}:{k
    // Position-only rows must not acquire another contact's/equipment's comment
    // after a new version, local removal or reorder. The comment stays in the section banner.
    if(t.rowIndex!==undefined && (kind==="contacts"||kind==="production")){
-    if(revisionId!==section.reviewedRevisionId)continue;
+    if(revisionId!==section.reviewedRevisionId && !corrected.has(t.formPath))continue;
     const group=t.path.split(".")[0]!,idx=t.rowIndex;
     const rows=(editable as Record<string,unknown[]>)[group],old=(original as Record<string,unknown[]>)[group];
     if(!old?.[idx] || JSON.stringify(rows?.[idx])!==JSON.stringify(old[idx]))continue;
    }
    out.set(t.formPath,value);
   }return out;
- },[section,kind,editable,original,revisionId]);
- return <FieldNotes.Provider value={notes}>{children}</FieldNotes.Provider>;
+ },[section,kind,editable,original,revisionId,corrected]);
+ return <Corrections.Provider value={corrected}><FieldNotes.Provider value={notes}>{children}</FieldNotes.Provider></Corrections.Provider>;
 }
 /** Замечание SME к полю (`review-note`); поле с замечанием подсвечено рамкой (`overrides.css`, `[data-review-field]`). */
 export function ProfileFieldRemark({path}:{path:string}){
- const value=useFieldRemarkLookup()?.get(path);
- return value ? <aside className="mfr-feedback review-note" role="note" data-review-field={path}><Icon name="chat-text"/><span>{value}</span></aside>:null;
+ const value=useFieldRemarkLookup()?.get(path), corrected=useContext(Corrections).has(path), t=useTranslations("manufacturerProfileWorkspace");
+ return value ? <aside className="mfr-feedback review-note" role="note" data-review-field={path}><Icon name="chat-text"/><span>{value}{corrected && <small className="mfr-corrected-field">{t("correctedField")}</small>}</span></aside>:null;
 }

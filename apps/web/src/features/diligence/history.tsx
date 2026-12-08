@@ -3,14 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Panel } from "@/portal/ui/panel";
 import { Badge } from "@/components/ui/badge";
 import { useFormat } from "@/i18n/format";
 import { readDiligenceHistory } from "./api";
@@ -121,7 +114,6 @@ export function DiligenceHistory({
   actorId,
   scopeIdentity,
   close,
-  finalFocus,
 }: {
   profileId: string;
   actorId: string;
@@ -142,21 +134,8 @@ export function DiligenceHistory({
   const entries = history.isError ? [] : (history.data?.pages.flat() ?? []);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <DialogContent
-        finalFocus={finalFocus}
-        showCloseButton={false}
-        className="max-h-[calc(100dvh-2rem)] min-w-0 grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-3xl"
-      >
-        <DialogHeader>
-          <DialogTitle>{t("history")}</DialogTitle>
-          <DialogDescription>{t("historyHint")}</DialogDescription>
-        </DialogHeader>
+    <Panel open title={t("history")} kind="diligence-history" onClose={close}>
+        <p className="mb-4 text-muted-foreground">{t("historyHint")}</p>
         <div className="min-w-0 space-y-4">
           {history.isPending && <p role="status">{t("loading")}</p>}
           {history.isError && <DiligenceFailure error={history.error} retry={() => void history.refetch()} />}
@@ -204,12 +183,6 @@ export function DiligenceHistory({
             </Button>
           )}
         </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={close}>
-            {t("close")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </Panel>
   );
 }

@@ -53,6 +53,7 @@ export const profileOwnReviewDetailsSchema = z
           reviewedRevisionId: uuid.nullable(),
           reviewRequired: z.boolean().nullable(),
           appliesToCurrentRevision: z.boolean(),
+          correctedFieldPaths: z.array(z.string()).max(64).optional(),
           decision: profileOwnReviewDecisionSchema.nullable(),
           items: z.array(
             z.strictObject({

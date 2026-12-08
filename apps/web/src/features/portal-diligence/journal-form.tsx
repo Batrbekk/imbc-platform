@@ -10,6 +10,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { useFormat } from "@/i18n/format";
+import { Risk } from "./report";
 import { Panel } from "@/portal/ui/panel";
 import { Field, inputClass } from "@/portal/ui/field";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
@@ -92,6 +94,9 @@ export function JournalForm({
       : eligibleBin && (match || (unmatched && name.trim()))
         ? { mode: "bin" as const, bin, ...(!match ? { companyName: name.trim() } : {}) }
         : null;
+  const format = useFormat();
+  const profileId = mode==="profile" ? chosen?.profileId : match?.profileId;
+  const last = useQuery({queryKey:["journal-last-check", client.owner,client.instance,profileId],queryFn:async({signal})=>(await client.journal(new URLSearchParams({profileId:profileId!,state:"succeeded",sort:"newest", limit:"1"}), signal, true)).items[0] ?? null,enabled:!!profileId && !small && !request,retry:false,gcTime:0});
   const data = smeDiligenceRunInputSchema.safeParse({
     selection,
     basis,
@@ -250,6 +255,7 @@ export function JournalForm({
               )}
             </div>
           ) : null}
+          {!request && profileId && <div className="sme-info" data-last-check={profileId} aria-live="polite"><strong>{t("lastCheck")}</strong>{last.isError ? <Feedback retry={()=>void last.refetch()}/> : last.isPending ? <Feedback/> : last.data?.checkedAt ? <p>{format.date(last.data.checkedAt)} {<Risk risk={last.data.risk}/>}</p> : <p>{t("noLastCheck")}</p>}</div>}
           {unmatched ? (
             <Field label={t("companyName")} id="sme-name">
               <input
