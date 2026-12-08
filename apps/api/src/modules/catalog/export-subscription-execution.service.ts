@@ -187,9 +187,11 @@ export class ExportSubscriptionExecutionService {
 
   private async deliverNotice(fileId: string): Promise<boolean> {
     return this.transaction(async tx => {
-      const { rows } = await tx.execute<{ owner_id: string; email: string; locale: string; name: string; format: string; row_count: number; export_date: string }>(sql`
-        SELECT * FROM export_subscription_notice_v2(${fileId}::uuid)
-      `);
+      // Older supported migration boundaries use the very same owner/download proof without file facts.
+      const hasFacts = (await tx.execute<{available:boolean}>(sql`select to_regprocedure('public.export_subscription_notice_v2(uuid)') is not null available`)).rows[0]?.available;
+      const proof = hasFacts ? sql`export_subscription_notice_v2(${fileId}::uuid)` : sql`export_subscription_notice_open(${fileId}::uuid)`;
+      const { rows } = await tx.execute<{owner_id:string;email:string;locale:string;name?:string;format?:string;row_count?:number;export_date?:string}>(
+        sql`SELECT * FROM ${proof}`);
       const recipient = rows[0];
       if (!recipient || !z.email().safeParse(recipient.email.trim()).success) {
         await tx.execute(sql`SELECT export_subscription_notice_defer(${fileId}::uuid)`);
@@ -201,7 +203,7 @@ export class ExportSubscriptionExecutionService {
         to: recipient.email, accountId: recipient.owner_id, language,
         related: { type: 'export_file', id: fileId },
       }, renderNotification('NOT-09', language, {
-        name: recipient.name, format: recipient.format.toUpperCase(), count: String(recipient.row_count), date: recipient.export_date,
+        name: recipient.name ?? '', format: recipient.format?.toUpperCase() ?? '', count: recipient.row_count == null ? '' : String(recipient.row_count), date: recipient.export_date ?? '',
         link: appLink(this.env.PUBLIC_URL, subscriptionDownloadPath(fileId)),
       }));
       await tx.execute(sql`SELECT export_subscription_notice_finish(${fileId}::uuid)`);
