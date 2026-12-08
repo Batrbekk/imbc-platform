@@ -32,7 +32,7 @@ const edit = z.strictObject({ version: z.int().positive(), item: portalNewsWrite
 const remove = z.strictObject({ version: z.int().positive() });
 const localeName = (lang: string) =>
   sql`coalesce(nullif(case when ${lang}::text='en' then c.name_en else c.name_ru end,''),c.name_ru)`;
-const current = sql`n.archived_at is null and n.state='published' and(n.profile_id is null or(c.profile_id is not null and catalog_projection_current(c.profile_id)))
+export const current = sql`n.archived_at is null and n.state='published' and(n.profile_id is null or(c.profile_id is not null and catalog_projection_current(c.profile_id)))
  and(n.trigger_type<>'project' or exists(select 1 from lps_entry lp join lps_company lc on lc.id=lp.lps_company_id and lc.deleted_at is null where 'project:'||lp.id::text=n.event_key and lp.deleted_at is null and lp.manufacturer_profile_id is not distinct from n.profile_id))
  and(n.trigger_type<>'site' or c.site_surveyed)`;
 /**
@@ -51,13 +51,13 @@ const projectTitle = (l: string) => sql`(select ${JSON.stringify(PROJECT_HEADING
  from lps_entry lp join lps_company lc on lc.id=lp.lps_company_id where 'project:'||lp.id::text=n.event_key)`;
 const publicTitle = (l: string) => sql`case when n.source='auto' and n.trigger_type='project'
  and n.title_i18n in(${JSON.stringify(PROJECT_AUTO_HEADING)}::jsonb,${JSON.stringify(PROJECT_AUTO_HEADING_0068)}::jsonb) then coalesce(${projectTitle(l)},n.title_i18n->>${l}) else n.title_i18n->>${l} end`;
-const publicItem = (
+export const publicItem = (
   l: string,
 ) => sql`jsonb_build_object('id',n.id,'category',n.category,'trigger',n.trigger_type,'source',n.source,'company',
  case when n.profile_id is not null then jsonb_build_object('id',n.profile_id,'name',${localeName(l)}) end,'target',n.target_section,'title',${publicTitle(l)},'body',n.body_i18n->>${l},'publishedAt',n.published_at)`;
 const editorial = sql`jsonb_build_object('id',n.id,'category',n.category,'trigger',n.trigger_type,'source',n.source,'state',n.state,'profileId',n.profile_id,
  'companyName',c.name_ru,'target',n.target_section,'title',n.title_i18n,'body',n.body_i18n,'publishedAt',n.published_at,'updatedAt',n.updated_at,'version',n.version)`;
-const join = sql`from portal_news_item n left join catalog_visible c on c.profile_id=n.profile_id`;
+export const join = sql`from portal_news_item n left join catalog_visible c on c.profile_id=n.profile_id`;
 const categoryCopy = {
   en: { audits: 'Site surveys', products: 'Products', company: 'Company information' },
   ru: { audits: 'Обследования', products: 'Продукция', company: 'Сведения о компании' },
@@ -125,8 +125,8 @@ export class PortalNewsService {
     });
   }
   /**
-   * OP-07 news digest of the reader (preliminary, owner's decision 30.11.2026, delta v1.4): only the choice is kept;
-   * the digest is the news of the previous calendar week or month (Asia/Almaty) shown on the news page — no email.
+   * OP-07: the regular news page requires no email consent;
+   * the digest is the news of the previous calendar week or month (Asia/Almaty) shown on the news page. Email delivery requires its own opt-in.
    */
   digest(a: AuthUser, ip: string | null) {
     return this.run(a, false, '/v1/news/digest', ip, (tx) => this.readDigest(tx, a));
@@ -135,18 +135,20 @@ export class PortalNewsService {
     const input = parseOrThrow(portalNewsDigestWrite, raw);
     return this.run(a, false, '/v1/news/digest', ip, async (tx) => {
       const prev = (
-        await tx.execute<{ version: number; enabled: boolean; frequency: string }>(
-          sql`select version,enabled,frequency from portal_news_digest where user_id=${a.id} and org_id=${a.organizationId} and role=${a.role} for update`,
+        await tx.execute<{ version: number; enabled: boolean; frequency: string; email_enabled: boolean }>(
+          sql`select version,enabled,frequency,email_since is not null email_enabled from portal_news_digest where user_id=${a.id} and org_id=${a.organizationId} and role=${a.role} for update`,
         )
       ).rows[0];
       if ((prev?.version ?? 0) !== input.expectedVersion) throw conflict();
-      if (prev && prev.enabled === input.enabled && prev.frequency === input.frequency) return this.readDigest(tx, a);
+      if (input.emailEnabled && a.role !== 'operator') throw new ActorDenied();
+      const email = a.role === 'operator' && input.enabled && input.frequency !== 'immediate' && (input.emailEnabled ?? prev?.email_enabled ?? false);
+      if (prev && prev.email_enabled === email && prev.enabled === input.enabled && prev.frequency === input.frequency) return this.readDigest(tx, a);
       const written = prev
         ? await tx.execute(
-            sql`update portal_news_digest set enabled=${input.enabled},frequency=${input.frequency},version=version+1,updated_at=clock_timestamp() where user_id=${a.id} and org_id=${a.organizationId} and role=${a.role}`,
+            sql`update portal_news_digest set email_since=case when ${email} then case when frequency=${input.frequency} then coalesce(email_since,now()) else now() end end,enabled=${input.enabled},frequency=${input.frequency},version=version+1,updated_at=clock_timestamp() where user_id=${a.id} and org_id=${a.organizationId} and role=${a.role}`,
           )
         : await tx.execute(
-            sql`insert into portal_news_digest(user_id,org_id,role,enabled,frequency) values(${a.id},${a.organizationId},${a.role},${input.enabled},${input.frequency}) on conflict do nothing`,
+            sql`insert into portal_news_digest(user_id,org_id,role,enabled,frequency,email_since) values(${a.id},${a.organizationId},${a.role},${input.enabled},${input.frequency},case when ${email} then now() end) on conflict do nothing`,
           );
       if (!written.rowCount) throw conflict();
       await this.audit.record(
@@ -157,7 +159,7 @@ export class PortalNewsService {
           objectType: 'news',
           objectId: a.id,
           ip,
-          diff: { enabled: input.enabled, frequency: input.frequency },
+          diff: { emailEnabled: email, enabled: input.enabled, frequency: input.frequency },
         },
         tx,
       );
@@ -166,10 +168,10 @@ export class PortalNewsService {
   }
   private async readDigest(tx: Database, a: AuthUser) {
     const row = (
-      await tx.execute<{ v: unknown }>(sql`with s as(select coalesce(d.enabled,true) enabled,coalesce(d.frequency,'weekly') frequency,coalesce(d.version,0) version
+      await tx.execute<{ v: unknown }>(sql`with s as(select d.email_since is not null email_enabled,coalesce(d.enabled,true) enabled,coalesce(d.frequency,'weekly') frequency,coalesce(d.version,0) version
        from (values(1)) seed(n) left join portal_news_digest d on d.user_id=${a.id} and d.org_id=${a.organizationId} and d.role=${a.role}),
        today as(select (clock_timestamp() at time zone 'Asia/Almaty')::date d)
-       select jsonb_build_object('enabled',s.enabled,'frequency',s.frequency,'version',s.version,'period',case
+       select jsonb_build_object('emailEnabled',s.email_enabled,'enabled',s.enabled,'frequency',s.frequency,'version',s.version,'period',case
         when s.enabled and s.frequency='weekly' then jsonb_build_object('from',(date_trunc('week',t.d)::date-7)::text,'to',(date_trunc('week',t.d)::date-1)::text)
         when s.enabled and s.frequency='monthly' then jsonb_build_object('from',(date_trunc('month',t.d)-interval '1 month')::date::text,'to',(date_trunc('month',t.d)::date-1)::text)
        end) v from s,today t`)

@@ -3,8 +3,8 @@ import { useState } from "react";
 import { portalNewsDigest, type PortalNewsDigest, type PortalNewsDigestFrequency } from "@imbc/contracts";
 import { api, ApiError } from "@/lib/api";
 
-/** Server state of the news digest choice (preliminary, owner's decision 30.11.2026: platform only, no email). */
-export type DigestDraft = { enabled: boolean; frequency: PortalNewsDigestFrequency };
+/** Server state of the news digest choice and its explicit email opt-in. */
+export type DigestDraft = { emailEnabled: boolean; enabled: boolean; frequency: PortalNewsDigestFrequency };
 const key = (actor: string) => ["portal-news", "digest", actor] as const;
 
 export function useDigest(actor: string) {
@@ -45,8 +45,8 @@ export function useDigestDraft(actor: string) {
   const read = useDigest(actor);
   const [draft, setDraft] = useState<DigestDraft | null>(null);
   const current = read.data;
-  const value: DigestDraft | null = draft ?? (current ? { enabled: current.enabled, frequency: current.frequency } : null);
-  const changed = !!(draft && current && (draft.enabled !== current.enabled || draft.frequency !== current.frequency));
+  const value: DigestDraft | null = draft ?? (current ? { emailEnabled: current.emailEnabled, enabled: current.enabled, frequency: current.frequency } : null);
+  const changed = !!(draft && current && (draft.emailEnabled !== current.emailEnabled || draft.enabled !== current.enabled || draft.frequency !== current.frequency));
   return { read, value, changed, setDraft, reset: () => setDraft(null) };
 }
 

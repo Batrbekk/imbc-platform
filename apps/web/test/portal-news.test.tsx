@@ -288,7 +288,7 @@ describe("OP-07 news digest on the platform", () => {
     await user.click(within(card).getByRole("button", { name: en.portalNews.digest.showAll }));
     await waitFor(() => expect(router.state.location.search).toBe("?from=2026-11-23&to=2026-11-29"));
   });
-  it("«Immediately» and «Off» show no digest card; the panel saves the choice against its version, no email field", async () => {
+  it("«Immediately» and «Off» show no digest card; the panel requires explicit email consent and saves it against the version", async () => {
     let saved: unknown;
     stubApi({
       "GET /api/auth/me": { body: me("operator") },
@@ -308,8 +308,11 @@ describe("OP-07 news digest on the platform", () => {
     expect(panel.getByRole("switch", { name: en.portalNews.digest.title }).getAttribute("aria-checked")).toBe("true");
     expect(panel.getByText(en.portalNews.digest.description)).toBeTruthy();
     await user.click(panel.getByRole("radio", { name: en.portalNews.digest.frequency.monthly }));
+    const optIn = panel.getByRole("checkbox", {name:en.portalNews.digest.emailOptIn}) as HTMLInputElement;
+    expect(optIn.checked).toBe(false);
+    await user.click(optIn);
     await user.click(panel.getByRole("button", { name: en.portalNotices.panel.save }));
-    await waitFor(() => expect(saved).toEqual({ enabled: true, frequency: "monthly", expectedVersion: 2 }));
+    await waitFor(() => expect(saved).toEqual({ emailEnabled:true, enabled: true, frequency: "monthly", expectedVersion: 2 }));
     await screen.findByRole("region", { name: en.portalNews.digest.summaryMonthly });
   });
   it("B-10: the observer and the director search the feed, filter by event type and reset a real empty result", async () => {

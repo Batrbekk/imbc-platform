@@ -24,6 +24,7 @@ export const QUEUES = {
   activitySnapshotWeekly: 'activity-snapshot-weekly',
   activitySnapshotMonthly: 'activity-snapshot-monthly',
   runSubscriptions: 'run-subscriptions',
+  newsDigest: 'news-digest-email',
   subscriptionWarnings: 'subscription-warnings',
   adataPrefill: 'adata-prefill',
   adataDispatch: 'adata-dispatch',
@@ -141,6 +142,7 @@ export const SCHEDULES: ReadonlyArray<{
     note: 'атомарный outbox source-COW и повтор после завершения активного рассмотрения (MAN-25)',
   },
   { queue: QUEUES.runSubscriptions, cron: '* * * * *', note: 'subscription due runs and durable NOT-09 recovery (OPR-15–17, NOT-35)' },
+  { queue: QUEUES.newsDigest, cron: '15 * * * *', note: 'Calendar digest for readers with explicit email consent' },
   { queue: QUEUES.subscriptionWarnings, cron: '* * * * *', note: 'owner inactivity warning and durable retries (OPR-18, NOT-17)' },
   {
     queue: QUEUES.diligenceRefresh,

@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import { NewsDigestJob } from '../src/worker/news-digest.job.js';
+import { MailService } from '../src/mail/mail.service.js';
+import type { Env } from '../src/config/env.js';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -20,7 +23,7 @@ import { ORGANIZATION_TYPE } from './support/organization-type.js';
  * OP-07 «Дайджест новостей» (preliminary, owner's decision 30.11.2026, delta v1.4): the reader's choice is kept by the
  * server per account; the digest is the previous calendar week or month on the news page. No email, no worker.
  */
-describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-07 news digest on the platform only', () => {
+describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-07 news digest and optional email', () => {
   let pool: pg.Pool, app: pg.Pool | undefined, http: HttpStand, granted = false;
   const roleName = 'digest_' + randomUUID().replaceAll('-', '');
   const actors: Partial<Record<AuthUser['role'], AuthUser>> = {};
@@ -74,7 +77,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-07 news digest on the platfo
       const r = await call(role);
       expect(r.status, role).toBe(200);
       const d = portalNewsDigest.parse(await r.json());
-      expect(d).toMatchObject({ enabled: true, frequency: 'weekly', version: 0 });
+      expect(d).toMatchObject({ emailEnabled: false, enabled: true, frequency: 'weekly', version: 0 });
       const from = new Date(d.period!.from + 'T00:00:00Z'), to = new Date(d.period!.to + 'T00:00:00Z'), now = new Date(today.d + 'T00:00:00Z');
       expect(from.getUTCDay()).toBe(1);
       expect((to.getTime() - from.getTime()) / 864e5).toBe(6);
@@ -107,5 +110,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-07 news digest on the platfo
     expect((await call('operator', 'PUT', { enabled: true, frequency: 'daily', expectedVersion: 3 })).status).toBe(400);
     // No email is queued for the digest: nothing is written to the mail outbox.
     expect((await pool.query("select count(*)::int n from notification where related_object_type like '%digest%'")).rows[0].n).toBe(0);
+  });
+
+  it('sends current published news only once to the opted-in reader, and stops after unsubscribe', async () => {
+    const actor=actors.operator!;
+    const pref=await (await call('operator')).json();
+    const put=(emailEnabled:boolean,expectedVersion:number)=>call('operator','PUT',{enabled:true,emailEnabled,frequency:'weekly',expectedVersion});
+    expect((await call('observer','PUT',{enabled:true,emailEnabled:true,frequency:'weekly',expectedVersion:0})).status).toBe(403);
+    const db=drizzle(app!,{schema}) as Database;
+    const captured:{to:string;html:string;text:string}[]=[];
+    const env={PUBLIC_URL:'https://imbc.local',MAIL_FROM:'news@imbc.local'} as Env;
+    const mail=new MailService({sendMail:async(m:typeof captured[number])=>{captured.push(m)}} as never, env, db);
+    const job=new NewsDigestJob(db,env,mail);
+    await job.run();expect(captured).toHaveLength(0);
+    const enabled=await (await put(true,pref.version)).json();expect(enabled.emailEnabled).toBe(true);
+    await job.run();expect(captured).toHaveLength(0); // no retroactive digest on signup
+    await pool.query("update portal_news_digest set email_since=now()-interval '21 days' where user_id=$1",[actor.id]);
+    for(const [state,title] of [['published','Public <headline>'],['hidden','Private draft']]) {
+      const i18n=JSON.stringify({kk:title,ru:title,en:title});
+      await pool.query(`insert into portal_news_item(category,title_i18n,body_i18n,state,published_at)
+        values('company',$1::jsonb,$1::jsonb,$2,(date_trunc('week',now() at time zone 'Asia/Almaty')-interval '2 days') at time zone 'Asia/Almaty')`,[i18n,state]);
+    }
+    await job.run();await job.run();
+    expect(captured).toHaveLength(1);expect(captured[0]!.to).toBe(actor.email);expect(captured[0]!.html).toContain('Public &lt;headline&gt;');
+    expect(captured[0]!.text).not.toContain('Private draft');
+    expect((await (await put(false,enabled.version)).json()).emailEnabled).toBe(false);
+    await pool.query('update portal_news_digest set email_through=null where user_id=$1',[actor.id]);
+    await job.run();expect(captured).toHaveLength(1);
   });
 });

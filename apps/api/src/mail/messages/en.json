@@ -139,5 +139,38 @@
       "certificates": "Certificates",
       "documents": "Documents"
     }
+  },
+  "design": {
+    "brand": "IMBC Platform",
+    "support": "Support:",
+    "fallback": "If the button does not work, open this link:",
+    "portal": "Open the platform",
+    "otp": "Confirm your sign-in",
+    "otpIntro": "Use this one-time code to sign in to IMBC Platform.",
+    "otpLabel": "Verification code",
+    "published": "Profile published — IMBC",
+    "returned": "Profile returned for revision — IMBC",
+    "changes": "Profile changes reviewed — IMBC",
+    "hidden": "Sender hidden (Operator)",
+    "inquiry": "New inquiry",
+    "reply": "New reply to inquiry",
+    "approved": "Published",
+    "corrections": "Revision required",
+    "review": "Review result",
+    "reminders": "Notification",
+    "export": "Export ready",
+    "subscription": "Subscription",
+    "format": "Format",
+    "rows": "Companies in export",
+    "date": "Export date",
+    "attaches": "Attachments",
+    "subject": "Subject",
+    "sender": "Sender",
+    "section": "Section",
+    "company": "Company",
+    "digest": "IMBC News Digest",
+    "digestIntro": "Published during this period",
+    "settings": "Manage your subscription in the digest settings on the news page.",
+    "sections": "Published sections"
   }
 }

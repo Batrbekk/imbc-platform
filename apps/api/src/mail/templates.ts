@@ -1,3 +1,4 @@
+import { copy, mailCard, type Card } from './design.js';
 import { DEFAULT_LOCALE, LOCALES, SECTION_KINDS, type Locale, type SectionKind } from '@imbc/contracts';
 import { z } from 'zod';
 import en from './messages/en.json' with { type: 'json' };
@@ -57,9 +58,6 @@ export function isMailTemplateCode(code: string): code is MailTemplateCode {
   return (MAIL_TEMPLATE_CODES as readonly string[]).includes(code);
 }
 
-const escape = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-
 export function toLocale(value: string | null | undefined): Locale {
   return (LOCALES as readonly string[]).includes(value ?? '') ? (value as Locale) : DEFAULT_LOCALE;
 }
@@ -84,18 +82,71 @@ export function renderNotification(
 ): RenderedMail {
   const messages = MESSAGES[language];
   const template = messages.templates[code];
-  const resolved = code === 'NOT-05' ? { ...params, ...reviewResultParams(messages, params) } : params;
+  const review = code === 'NOT-05' ? reviewResultParams(messages, params) : null;
+  const resolved = review ? { ...params, result: review.result, details: review.details } : params;
+  const l = copy[language].design;
   const subject = fill(code, template.subject, resolved);
-  const lines = template.lines.map((line) => fill(code, line, resolved)).filter((line) => line !== '');
-  const text = [...lines, '', '—', messages.footer].join('\n');
-  const html = `<!doctype html><html lang="${language}"><body style="margin:0;background:#f4f6fb;font-family:Arial,Helvetica,sans-serif;color:#111827">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:8px;overflow:hidden">
-<tr><td style="background:#1d3fa6;color:#ffffff;padding:16px 24px;font-weight:bold;font-size:16px">IMBC Platform</td></tr>
-<tr><td style="padding:24px;font-size:15px;line-height:1.5">${lines.map((x) => `<p style="margin:0 0 12px">${escape(x).replace(/\r?\n/g, '<br>')}</p>`).join('')}</td></tr>
-<tr><td style="padding:16px 24px;color:#6b7280;font-size:12px;border-top:1px solid #e5e7eb">${escape(messages.footer)}</td></tr>
-</table></td></tr></table></body></html>`;
-  return { subject, text, html };
+  const lines = template.lines.map((line) => fill(code, line, resolved));
+  const linkIndex = template.lines.findIndex((line) => line.includes('{link}'));
+  const paragraphs = lines.filter((line, i) => i !== linkIndex && !!line);
+  const link = params.link;
+  const cta = linkIndex < 0 ? undefined : template.lines[linkIndex]!.replace(/[:：]?\s*\{link\}.*$/, '').trim();
+  const card: Card = {
+    title: subject,
+    intro: paragraphs[0],
+    notes: paragraphs.slice(1),
+    link,
+    cta: cta?.includes('{') ? l.portal : cta,
+    badge: l.reminders,
+  };
+  if (code === 'NOT-02') {
+    return {
+      ...mailCard(language, { title: l.otp, intro: l.otpIntro, otp: params.code, notes: lines.slice(1) }),
+      subject,
+    };
+  }
+  if (code === 'NOT-05') {
+    const changes = params.mode === 'verified_changes',
+      back = params.status === 'returned';
+    card.title = changes ? l.changes : back ? l.returned : l.published;
+    card.badge = changes ? l.review : back ? l.corrections : l.approved;
+    card.tone = back ? 'amber' : 'green';
+    card.rows = params.company ? [[l.company, params.company]] : [];
+    // Separate decision entries without splitting a reviewer's multiline comment.
+    for (const entry of review!.entries) card.rows.push(['', entry]);
+    if (!changes && !back && review!.published.length) card.rows.push([l.sections, review!.published.join(', ')]);
+    card.notes = [];
+  } else if (['NOT-07', 'NOT-08', 'NOT-13', 'NOT-14'].includes(code)) {
+    const reply = code === 'NOT-08' || code === 'NOT-14';
+    card.badge = reply ? l.reply : l.inquiry;
+    if (params.displayId) card.title = card.badge + ' ' + params.displayId + ' — IMBC';
+    card.intro = undefined;
+    card.notes = [(reply ? params.reply : params.message) ?? ''];
+    card.rows = [
+      [l.subject, params.subject ?? ''],
+      [l.sender, params.masked === 'true' ? l.hidden : (params.identity ?? '')],
+      [l.company, params.name ?? ''],
+      [l.section, params.section ?? ''],
+      [l.attaches, params.attachments ?? ''],
+    ];
+  } else if (code === 'NOT-09') {
+    card.badge = l.export;
+    card.tone = 'green';
+    if (params.name) card.title = subject + ' — ' + params.name + (params.date ? ' (' + params.date + ')' : '');
+    card.rows = [
+      [l.subscription, params.name ?? ''],
+      [l.format, params.format ?? ''],
+      [l.rows, params.count ?? ''],
+      [l.date, params.date ?? ''],
+    ];
+  } else if (['NOT-03', 'NOT-06', 'NOT-12', 'NOT-15', 'NOT-16', 'NOT-17'].includes(code)) {
+    card.tone = 'amber';
+    if (code === 'NOT-06') {
+      card.rows = (params.certificates ?? '').split('\n').map((v) => ['', v]);
+      card.notes = [];
+    }
+  }
+  return mailCard(language, card);
 }
 
 type Vars = {
@@ -107,14 +158,14 @@ type Vars = {
   'NOT-05': { mode: string; status: string; sections: string; link: string };
   'NOT-10': { name: string; link: string };
   'NOT-11': { link: string };
-  'NOT-06':{certificates:string;link:string};
-  'NOT-12':{link:string};
-  'NOT-15':{link:string};
-  'NOT-16':{link:string};
-  'NOT-07':{identity:string;subject:string;message:string;link:string};
-  'NOT-08':{reply:string;link:string};
-  'NOT-13':{identity:string;name:string;section:string;message:string;link:string};
-  'NOT-14':{name:string;reply:string;link:string};
+  'NOT-06': { certificates: string; link: string };
+  'NOT-12': { link: string };
+  'NOT-15': { link: string };
+  'NOT-16': { link: string };
+  'NOT-07': { identity: string; subject: string; message: string; link: string };
+  'NOT-08': { reply: string; link: string };
+  'NOT-13': { identity: string; name: string; section: string; message: string; link: string };
+  'NOT-14': { name: string; reply: string; link: string };
 };
 
 const resultSectionSchema = z.strictObject({
@@ -156,7 +207,7 @@ const resultSchema = z
 function reviewResultParams(
   messages: MailMessages,
   params: Record<string, string>,
-): { result: string; details: string } {
+): { result: string; details: string; entries: string[]; published: string[] } {
   let sections: unknown;
   try {
     sections = JSON.parse(params.sections ?? 'null');
@@ -180,6 +231,10 @@ function reviewResultParams(
   return {
     result: result.mode === 'verified_changes' ? messages.review.changes : messages.review[result.status],
     details: details.join('\n'),
+    entries: details,
+    published: result.sections
+      .filter((s) => s.publication === 'published')
+      .map((s) => messages.review.sections[s.kind]),
   };
 }
 
@@ -189,4 +244,8 @@ export function renderMail<C extends MailTemplateCode>(code: C, locale: string, 
   return renderNotification(code, toLocale(locale), params);
 }
 
-export function notificationSectionName(locale:Locale,kind:string|null):string{return kind&&SECTION_KINDS.includes(kind as SectionKind)?MESSAGES[locale].review.sections[kind as SectionKind]:'';}
+export function notificationSectionName(locale: Locale, kind: string | null): string {
+  return kind && SECTION_KINDS.includes(kind as SectionKind)
+    ? MESSAGES[locale].review.sections[kind as SectionKind]
+    : '';
+}

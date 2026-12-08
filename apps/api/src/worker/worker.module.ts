@@ -1,3 +1,4 @@
+import { NewsDigestJob } from './news-digest.job.js';
 import {SmeJournalWorker} from '../modules/due-diligence/sme-journal-worker.js';
 import {FreshnessWorker} from '../modules/freshness/freshness.worker.js';
 import { MigrationInvitesModule } from '../modules/migration-invites/migration-invites.module.js';
@@ -74,6 +75,7 @@ import { JobHandlers } from './handlers.service.js';
     DiligenceWorkerModule,
   ],
   providers: [
+    NewsDigestJob,
     SmeJournalWorker,
     FreshnessWorker,
     JobHandlers,
@@ -129,6 +131,7 @@ export class WorkerModule implements OnApplicationBootstrap {
     private readonly siteSurvey: SiteSurveyNoticeWorker,
     private readonly filePublication: FilePublicationReconciliationService,
     private readonly subscriptionWarnings: ExportSubscriptionWarningJob,
+    private readonly newsDigest: NewsDigestJob,
     private readonly journal: SmeJournalWorker,
   ) {}
 
@@ -184,6 +187,7 @@ export class WorkerModule implements OnApplicationBootstrap {
         if (runs.failed || notices.failed) throw new Error('Subscription export processing deferred');
         return { runs, notices };
       },
+      [QUEUES.newsDigest]: () => this.newsDigest.run(),
       [QUEUES.subscriptionWarnings]: async () => {
         const result = await this.subscriptionWarnings.run();
         if (result.failed) throw new Error('Subscription warning delivery deferred');

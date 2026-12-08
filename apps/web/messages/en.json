@@ -1039,7 +1039,8 @@
         "weekly": "Weekly",
         "monthly": "Monthly"
       },
-      "description": "A summary of manufacturer updates, certificates and site surveys on the News page of the platform. No email is sent.",
+      "description": "A summary of manufacturer updates for the selected period.",
+      "emailOptIn": "Send this digest to my email address",
       "legend": "Frequency",
       "summaryWeekly": "News digest for the week",
       "summaryMonthly": "News digest for the month",

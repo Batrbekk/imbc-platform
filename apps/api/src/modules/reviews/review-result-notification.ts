@@ -11,6 +11,7 @@ export interface ReviewResultNotificationContext {
   assignmentId: string;
   profileId: string;
   organizationId: string;
+  companyName: string;
   mode: ProfileSubmissionMode;
   status: 'verified' | 'returned';
   sections: {
@@ -83,12 +84,13 @@ export async function loadReviewResultNotification(
       id: string;
       profileId: string;
       organizationId: string;
+      companyName: string;
       mode: string;
       closedBy: string;
       closeReason: string;
       closed: boolean;
     }>(sql`
-    select a.id,a.profile_id as "profileId",a.organization_id as "organizationId",a.submission_mode as mode,
+    select o.name as "companyName",a.id,a.profile_id as "profileId",a.organization_id as "organizationId",a.submission_mode as mode,
       a.closed_by as "closedBy",a.close_reason as "closeReason",a.closed_at is not null as closed
     from review_assignment a join manufacturer_profile p on p.id=a.profile_id and p.organization_id=a.organization_id
     join organizations o on o.id=p.organization_id and o.type='manufacturer'
@@ -231,6 +233,7 @@ export async function loadReviewResultNotification(
     assignmentId: assignment.id,
     profileId: assignment.profileId,
     organizationId: assignment.organizationId,
+    companyName: assignment.companyName,
     mode,
     status,
     sections,

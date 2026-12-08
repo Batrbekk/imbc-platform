@@ -34,6 +34,8 @@ export async function applyExportSubscriptionGrants(client: pg.PoolClient, role:
     if ((await client.query("select to_regprocedure('portal_export_edit(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,export_format,subscription_period,inet)') is not null as present")).rows[0]?.present)
       await client.query(`GRANT EXECUTE ON FUNCTION portal_export_edit(uuid,uuid,uuid,uuid,uuid,uuid,integer,text,jsonb,export_format,subscription_period,inet) TO ${quoted}`);
   }
+  if ((await client.query("select to_regprocedure('export_subscription_notice_v2(uuid)') is not null as present")).rows[0]?.present)
+    await client.query(`GRANT EXECUTE ON FUNCTION export_subscription_notice_v2(uuid) TO ${quoted}`);
   // OPR-04: only the established application role can create or claim with a persisted match rule.
   if ((await client.query("select to_regprocedure('export_subscription_claim_v2(uuid,uuid,uuid)') is not null as present")).rows[0]?.present) {
     await client.query(`GRANT EXECUTE ON FUNCTION

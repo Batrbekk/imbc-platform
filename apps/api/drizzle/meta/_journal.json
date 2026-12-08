@@ -974,6 +974,13 @@
       "when": 1796011133317,
       "tag": "0138_adata_bulk_receipt",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1796011133318,
+      "tag": "0139_mail_v2_digest",
+      "breakpoints": true
     }
   ]
 }

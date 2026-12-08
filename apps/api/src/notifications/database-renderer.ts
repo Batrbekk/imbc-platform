@@ -20,6 +20,7 @@ export function createDatabaseNotificationRenderer(db: Database, publicUrl: stri
     if (rule === 'NOT-05') {
       const context = await loadReviewResultNotification(db, job);
       return renderNotification('NOT-05', language, {
+        company: context.companyName,
         mode: context.mode,
         status: context.status,
         sections: JSON.stringify(

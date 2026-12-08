@@ -12,7 +12,7 @@ import type { RenderedMail } from './templates.js';
 
 /** Запись журнала для одного письма: правило, событие, адрес, аккаунт, язык и объект события. */
 export interface NotificationEntry {
-  ruleCode: NotificationRuleCode;
+  ruleCode: NotificationRuleCode | 'NEWS-DIGEST';
   eventKey: string;
   to: string;
   accountId: string | null;

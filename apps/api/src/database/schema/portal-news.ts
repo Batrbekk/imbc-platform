@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  pgTable,
+  pgTable, date,
   uuid,
   text,
   jsonb,
@@ -77,7 +77,7 @@ export const portalNewsCatalogCursor = pgTable('portal_news_catalog_cursor', {
   productsRevision: uuid('products_revision'),
 });
 
-/** OP-07 news digest choice (preliminary, owner's decision 30.11.2026): platform only, no email; no row — on, weekly. */
+/** OP-07 news digest choice: no row means weekly in the cabinet, no email. */
 export const portalNewsDigest = pgTable(
   'portal_news_digest',
   {
@@ -86,6 +86,8 @@ export const portalNewsDigest = pgTable(
     role: role('role').notNull(),
     enabled: boolean('enabled').notNull(),
     frequency: text('frequency').notNull(),
+    emailSince: timestamp('email_since',{withTimezone:true}),
+    emailThrough: date('email_through'),
     version: integer('version').notNull().default(1),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

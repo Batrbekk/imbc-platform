@@ -10,8 +10,7 @@ import { Icon } from "@/portal/ui/icon";
 
 /**
  * News digest of the operator (OP-07 prototype: «Дайджест новостей», «Сразу / Еженедельно / Ежемесячно»).
- * Preliminary, owner's decision 30.11.2026 (delta v1.4): the digest is shown on the platform only, on the news page; no
- * email is sent. «Сразу» keeps the usual feed and notices; a weekly or monthly digest summarises the previous calendar
+ * The news page and the optional email digest share a period. Email requires separate consent. «Сразу» keeps the usual feed and notices; a weekly or monthly digest summarises the previous calendar
  * week or month (Asia/Almaty, the period comes from the server). The choice is stored by the server, not the browser.
  */
 /** `F.notificationDigestButton`: the button with the current state; opens the settings panel at the digest card. */
@@ -62,7 +61,7 @@ export function DigestCard({ value, onChange, busy, focus }: {
           aria-labelledby="notification-digest-label"
           disabled={busy}
           autoFocus={focus}
-          onClick={() => onChange({ ...value, enabled: !value.enabled })}
+          onClick={() => onChange({ ...value, enabled: !value.enabled, emailEnabled: false })}
         >
           <span className="notification-switch-track" aria-hidden="true">
             <span className="notification-switch-thumb" />
@@ -82,13 +81,18 @@ export function DigestCard({ value, onChange, busy, focus }: {
                   name="notificationDigestFrequency"
                   value={f}
                   checked={value.frequency === f}
-                  onChange={() => onChange({ ...value, frequency: f })}
+                  onChange={() => onChange({ ...value, frequency: f, emailEnabled: f === "immediate" ? false : value.emailEnabled })}
                 />
                 <span>{t("frequency." + f)}</span>
               </label>
             ))}
           </div>
         </fieldset>
+        {value.frequency !== "immediate" && <label className="notification-frequency-option">
+          <input type="checkbox" checked={value.emailEnabled} disabled={!value.enabled || busy}
+            onChange={e => onChange({...value, emailEnabled:e.target.checked})} />
+          <span>{t("emailOptIn")}</span>
+        </label>}
       </div>
     </section>
   );

@@ -166,6 +166,9 @@ export async function renderRequestNotice(
         : "/operator/requests" + (job.rule === "NOT-14" ? "/manufacturer" : "");
   return renderNotification(code, locale, {
     identity,
+    masked: String(producerSafe),
+    displayId: typeof record.displayId === "string" ? record.displayId : "",
+    attachments: typeof record.attachments === "number" ? String(record.attachments) : "",
     name,
     subject: typeof record.subject === "string" ? record.subject : "",
     message:
