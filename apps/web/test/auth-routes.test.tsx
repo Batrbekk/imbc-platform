@@ -191,7 +191,7 @@ describe("рамка экранов входа по утверждённому �
       const panel = screen.getByRole("complementary", { name: messages.authPanel.loginTitle });
       expect(panel.querySelector("h2")?.textContent).toBe(messages.authPanel.loginTitle);
       expect(Array.from(panel.querySelectorAll("dl > div"), (item) => [
-        item.querySelector("dt")?.textContent, item.querySelector(".auth-stat-accessible")?.textContent,
+        item.querySelector("dt")?.textContent, item.querySelector(".auth-stat-final")?.textContent,
       ])).toEqual([
         [messages.authPanel.companies, "816"],
         [messages.authPanel.operators, "3"],
