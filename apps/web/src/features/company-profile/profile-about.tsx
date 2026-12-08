@@ -267,17 +267,18 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
 
   return (
     <div className="profile-info-grid">
-      <ProfileCard title={t("card.company")} action={<ClarifySection profileId={company.profileId} section="about" />}>
-        {companyBody}
-      </ProfileCard>
+      <div className="profile-column">
+        <ProfileCard title={t("card.company")} action={<ClarifySection profileId={company.profileId} section="about" />}>
+          {companyBody}
+        </ProfileCard>
+        {work}
+        {legalBody ? <ProfileCard title={t("card.legal")}>{legalBody}</ProfileCard> : null}
+      </div>
       <div className="profile-column">
         <ProfileCard title={t("card.category")}>{categoryBody}</ProfileCard>
         <DiligenceCard profileId={company.profileId} companyName={view.name} bin={company.bin} />
         <ProfileCard title={t("card.eondiris")}>{registryBody}</ProfileCard>
       </div>
-      {work || legalBody ? (
-        <div className="profile-column">{work}{legalBody ? <ProfileCard title={t("card.legal")}>{legalBody}</ProfileCard> : null}</div>
-      ) : null}
     </div>
   );
 }

@@ -123,15 +123,19 @@ function ComboboxContent({
 /** SYS-01: граница списка — общая для всплывающих поверхностей портала (окно, тело диалога, подвал диалога). */
 function ComboboxPositioner(props: ComboboxPrimitive.Positioner.Props) {
   const [ref, boundary] = useOverlayBoundary<HTMLDivElement>()
+  const side = boundary?.side ?? props.side
   return (
     <ComboboxPrimitive.Positioner
+      // Base UI locks its measured side per mount. A fresh positioner drops pending
+      // measurements from the old side when a loaded list needs more room.
+      key={side}
       ref={ref}
       collisionPadding={OVERLAY_MARGIN}
       className="isolate z-50"
       {...props}
       collisionBoundary={boundary?.rect ?? "clipping-ancestors"}
-      side={boundary?.side ?? props.side}
-      collisionAvoidance={boundary ? { side: "none", align: "shift", fallbackAxisSide: "none" } : undefined}
+      side={side}
+      collisionAvoidance={{ side: "none", align: "shift", fallbackAxisSide: "none" }}
     />
   )
 }

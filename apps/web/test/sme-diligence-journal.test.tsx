@@ -35,6 +35,10 @@ const me = {
   gates: { mfa: true, responsibility: true },
   homePath: "/imbc/overview",
 };
+const companies = [
+  { profileId: id, name: "Fixture Alpha", bin, legalForm: null },
+  { profileId: "00000000-0000-4000-8000-000000000033", name: "Fixture Beta", bin: "005230000001", legalForm: null },
+];
 const setup = (small = false, location = "/imbc/due-diligence", actor = me) => {
   mockSmallScreen(small);
   let done = false;
@@ -58,7 +62,8 @@ const setup = (small = false, location = "/imbc/due-diligence", actor = me) => {
         offset: 0,
         summary: { reports: 0, lowRisk: 0, otherRisk: 0, pendingRequests: 0 },
       }),
-    ["GET " + endpoint + "/companies"]: { body: { items: [] } },
+    ["GET " + endpoint + "/companies"]: (url: URL) =>
+      Response.json({ items: companies.filter((company) => company.name.includes(url.searchParams.get("q") ?? "")) }),
     ["GET " + endpoint + "/" + id]: { body: { ...row, basis: "Current qualification", threadId: null, report: null } },
     ["POST " + endpoint]: post,
   });
@@ -84,6 +89,25 @@ describe("IMBC-09/21 SME Due Diligence journal", () => {
     await screen.findByText("Current qualification");
     expect(post).toHaveBeenCalledTimes(1);
     expect(within(screen.getByRole("dialog")).queryByText("Low")).toBeNull();
+  });
+  it("can clear the selected company and choose a different one without losing the reason", async () => {
+    const { user, post } = setup(false, "/imbc/due-diligence?new=1");
+    const panel = within(await screen.findByRole("dialog"));
+    const field = panel.getByRole("combobox", { name: "Company" });
+    const reason = panel.getByLabelText("Reason / comment");
+    await user.type(reason, "Annual review");
+    await user.click(field);
+    await user.keyboard("{ArrowDown}");
+    await user.click(await screen.findByRole("option", { name: /Fixture Alpha/ }));
+    expect(panel.getByText(companies[0].bin)).toBeTruthy();
+    await user.clear(field);
+    expect(panel.queryByText(companies[0].bin)).toBeNull();
+    await user.keyboard("{ArrowDown}");
+    await user.click(await screen.findByRole("option", { name: /Fixture Beta/ }));
+    expect((field as HTMLInputElement).value).toBe("Fixture Beta");
+    expect(panel.getByText(companies[1].bin)).toBeTruthy();
+    expect((reason as HTMLTextAreaElement).value).toBe("Annual review");
+    expect(post).not.toHaveBeenCalled();
   });
   it("makes the journal readable on mobile without offering a start action or exposing a form by URL", async () => {
     setup(true, "/imbc/due-diligence?new=1");
