@@ -132,6 +132,18 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     }
   });
 
+  it("saves the current draft before proceeding and stays on the section if saving fails",async()=>{
+    for(const fail of [true,false]) {
+      const api=sectionApi("main_information",mainSection(),fail?{put:problem(409,"section_changed")}:{});
+      const {user,router}=renderRoute("/profile/main-information",{locale:"en"});
+      await user.type(await screen.findByRole("textbox",{name:t.companyPhone}),"+442079460958");
+      await user.click(screen.getByRole("button",{name:t.continueTo.replace("{section}",t.sections.contacts)}));
+      await waitFor(()=>expect(api.writes).toHaveLength(1));
+      if(fail) expect(router.state.location.pathname).toBe("/profile/main-information");
+      else await waitFor(()=>expect(router.state.location.pathname).toBe("/profile/contacts"));
+      cleanup();
+    }
+  });
   it("saves a partial Draft through the underscore API URL with only editable fields", async () => {
     const api = sectionApi("main_information", mainSection());
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
@@ -488,7 +500,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(api.writes).toHaveLength(0);
   });
 
-  it("links the missing sites group and phone to existing editable elements", async () => {
+  it("keeps the fields available without repeating the general missing-fields list", async () => {
     sectionApi(
       "main_information",
       mainSection({
@@ -501,14 +513,9 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
         },
       }),
     );
-    const { user } = renderRoute("/profile/main-information", { locale: "en" });
+    renderRoute("/profile/main-information", { locale: "en" });
     await screen.findByRole("textbox", { name: t.companyPhone });
-    await user.click(screen.getByText(t.missingTitle));
-    for (const label of [t.sitesTitle, t.companyPhone]) {
-      const link = screen.getByRole("link", { name: label });
-      const target = link.getAttribute("href")!.slice(1);
-      expect(document.getElementById(target)).toBeTruthy();
-    }
+    expect(screen.queryByText(t.missingTitle)).toBeNull();
   });
 });
 
@@ -644,10 +651,11 @@ describe("contacts editor (MAN-13–15, MAN-40)", () => {
     expect(valueOf(input(t.fullName))).toBe("Keep name");await apply(user);await save(user);await screen.findByText(t.saved);
     expect((api.writes[0].data as ContactsRead).contacts[0]).toMatchObject({fullName:"Keep name",roleId:ROLE_ID});
   });
-  it("links the missing group to the empty editor",async()=>{
-    sectionApi("contacts",contactsSection({contacts:[]},{completeness:{percent:0,missing:[{path:"contacts",code:"required"}]}}));
-    const {user}=renderRoute("/profile/contacts",{locale:"en"});await screen.findByRole("button",{name:t.addContact});await user.click(screen.getByText(t.missingTitle));
-    const link=screen.getByRole("link",{name:t.contactsTitle});expect(document.getElementById(link.getAttribute("href")!.slice(1))).toBeTruthy();
+  it.each([0,1,2,3])("shows only the missing contact count for %i contacts",async(n)=>{
+    sectionApi("contacts",contactsSection({contacts:Array.from({length:n},(_,i)=>contact(i+1))}));
+    renderRoute("/profile/contacts",{locale:"en"});await screen.findByRole("button",{name:t.addContact});
+    expect(screen.queryByText(t.missingTitle)).toBeNull();
+    expect(screen.queryByText(t.contactsRemaining.replace("{number}",String(3-n)))!==null).toBe(n<3);
   });
   it("retains the version from when row editing began across a background refetch",async()=>{
     const api=sectionApi("contacts",contactsSection(),{put:problem(409,"section_changed")});

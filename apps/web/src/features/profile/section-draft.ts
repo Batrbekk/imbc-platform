@@ -55,8 +55,10 @@ export function useSectionDraft<Read, Write>(
     // An availability-only refresh must keep equivalent equipment row objects and their in-flight upload controls.
     if (JSON.stringify(refreshed) !== JSON.stringify(draft)) setDraft(refreshed);
   }
+  const navigationDirty=useRef(dirty);
+  useLayoutEffect(()=>{navigationDirty.current=dirty},[dirty]);
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => (dirty || uploading || staging) && currentLocation.pathname !== nextLocation.pathname,
+    ({ currentLocation, nextLocation }) => (navigationDirty.current || uploading || staging) && currentLocation.pathname !== nextLocation.pathname,
   );
   useBeforeUnload(
     useCallback(
@@ -106,6 +108,7 @@ export function useSectionDraft<Read, Write>(
       if (next.profileStatus === "verified" && !shared) setEditing(false);
       cache.setQueryData(scope.queryKey, next);
       await cache.invalidateQueries({ queryKey: ["profile"], exact: false });
+      navigationDirty.current=false;
       return true;
     } catch (error) {
       const problem = error instanceof ApiError ? error : null;
