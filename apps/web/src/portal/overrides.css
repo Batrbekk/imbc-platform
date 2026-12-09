@@ -1071,6 +1071,8 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .review-saved-decision [data-outcome="verified"] { background: var(--success-background, #ecfdf5); color: var(--success-text, #166534); }
 /* DES-17: one card for the remarks. A height transition can reverse mid-click without restarting a keyframe. */
 .mfr-card .profile-card-body:has(> .review-remark-list) { padding: 0; }
+/* A full-width trigger must not pull its left-aligned label towards the centre on press. */
+.review-remark-list [data-slot="accordion-trigger"]:active { transform: none; }
 .review-remark-list [data-slot="accordion-content"] {
   animation: none;
   height: var(--accordion-panel-height, auto);
