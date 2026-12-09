@@ -366,29 +366,32 @@ export function ContactsView({ data, selectedRoles, review = false }: { data: Co
     { id: "email", header: t("email"), cell: ({ contact, index }) => <>{contact.email}<ProfileFieldRemark compact={review} path={`contacts.${index}.email`} /></> },
     { id: "phone", header: t("phone"), cell: ({ contact, index }) => <><span className="tabular-nums">{contact.phone ? formatPhone(contact.phone) : null}</span><ProfileFieldRemark compact={review} path={`contacts.${index}.phone`} /></> },
   ];
+  const content = (
+    <>
+      <Rows
+        group="contacts"
+        rows={rows}
+        rowKey={({ index }) => String(index)}
+        title={({ contact }) => contact.fullName ?? ""}
+        widths={review ? [23,18,18,25,16] : [21, 15, 17, 21, 16, 10]}
+        columns={columns}
+        menu={review ? undefined : (row) => [
+          {
+            id: "manufacturer-profile-details",
+            icon: "eye",
+            label: t("view"),
+            onSelect: () =>
+              details.show(row.contact.fullName ?? "", columns.map((column) => [column.header, column.cell(row)])),
+          },
+        ]}
+        empty={t("emptyContacts")}
+      />
+      <ProfileFieldRemark compact={review} path="contacts" />
+    </>
+  );
   return (
     <div className="mfr-stack" data-profile-view="contacts">
-      <Card title={review ? null : e("sections.contacts")} description={review ? undefined : t("contactsHint")}>
-        <Rows
-          group="contacts"
-          rows={rows}
-          rowKey={({ index }) => String(index)}
-          title={({ contact }) => contact.fullName ?? ""}
-          widths={review ? [23,18,18,25,16] : [21, 15, 17, 21, 16, 10]}
-          columns={columns}
-          menu={review ? undefined : (row) => [
-            {
-              id: "manufacturer-profile-details",
-              icon: "eye",
-              label: t("view"),
-              onSelect: () =>
-                details.show(row.contact.fullName ?? "", columns.map((column) => [column.header, column.cell(row)])),
-            },
-          ]}
-          empty={t("emptyContacts")}
-        />
-        <ProfileFieldRemark compact={review} path="contacts" />
-      </Card>
+      {review ? content : <Card title={e("sections.contacts")} description={t("contactsHint")}>{content}</Card>}
       {details.panel}
     </div>
   );

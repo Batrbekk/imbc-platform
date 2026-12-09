@@ -15,6 +15,7 @@ export function ProfileCard({
   id,
   flagged = false,
   headingLevel = 3,
+  as: Container = "section",
 }: {
   title: ReactNode;
   description?: ReactNode;
@@ -26,12 +27,13 @@ export function ProfileCard({
    * обёртка `.mfr-flagged` даёт карточке янтарную рамку, комментарий — внутри карточки (`review-note`).
    */
   flagged?: boolean;
-  headingLevel?: 3 | 4;
+  headingLevel?: 2 | 3 | 4;
+  as?: "section" | "div";
 }) {
   const heading = useId();
-  const Heading = headingLevel === 4 ? "h4" : "h3";
+  const Heading = ({2: "h2", 3: "h3", 4: "h4"} as const)[headingLevel];
   const card = (
-    <section id={id} className="profile-card mfr-card" aria-labelledby={title ? heading : undefined}>
+    <Container id={id} className="profile-card mfr-card" aria-labelledby={Container === "section" && title ? heading : undefined}>
       {(title || action || description) && <header className="profile-card-header">
         <div>
           <Heading id={heading}>{title}</Heading>
@@ -40,7 +42,7 @@ export function ProfileCard({
         {action}
       </header>}
       <div className="profile-card-body">{children}</div>
-    </section>
+    </Container>
   );
   return flagged ? (
     <div className="mfr-flagged" data-feedback="">

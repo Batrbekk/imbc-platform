@@ -1124,3 +1124,6 @@ nav.review-section-actions > button:last-child { justify-self: end; flex-directi
 [data-screen="AGAR-REG"] .agar-badge { white-space:nowrap; }
 .agar-dashboard .agar-kpis:has(> :only-child) { grid-template-columns:minmax(140px,240px); }
 @media (min-width:769px) and (max-width:1279px) { #kpi-region-name.overview-coverage { font-size:18px; } }
+
+/* DES-17.3: an h2 in the shared ProfileCard header uses the prototype's card title size. */
+.mfr-card > .profile-card-header > div > h2 { font-size: 17px; }

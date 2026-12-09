@@ -35,6 +35,7 @@ function draftFrom(section: Section): Draft {
 }
 export type ReviewShortcuts = { accept: () => void; remark: (field?: string) => void };
 export function ReviewDecisionEditor({
+  header,
   children,
   evidenceLoaded,
   commands,
@@ -50,6 +51,7 @@ export function ReviewDecisionEditor({
   fileBlocked,
   authorityLost,
 }: {
+  header: { title: string; status: ReactNode; actions?: ReactNode; hint?: ReactNode };
   children: ReactNode;
   evidenceLoaded: boolean;
   commands?: Ref<ReviewShortcuts>;
@@ -333,69 +335,87 @@ export function ReviewDecisionEditor({
       </Field>
     );
   };
+  const contacts = section.kind === "contacts";
+  const evidence = <ReviewItemSlots.Provider value={register}>{children}</ReviewItemSlots.Provider>;
   return (
-    <div role="region" aria-label={t("sectionDecision")} className="mfr-stack min-w-0" data-review-annotations={section.kind}>
-      <ReviewItemSlots.Provider value={register}>{children}</ReviewItemSlots.Provider>
-      {[...groups].map(([node, items]) => createPortal(
-        <FormGrid alignRows={items.length > 1 && section.reviewRequired && !readOnly} cols={items.length > 1 ? 2 : 1} className="border-t pt-3">{items.map(item => itemControl(item))}</FormGrid>,
-        node, reviewSubjectKey(items[0]!.subject)))}
-      {evidenceLoaded && unplaced.length > 0 && <ProfileCard title={t("unplacedEvidence")}>
-        {unplaced.map(item => itemControl(item, true))}
-      </ProfileCard>}
-      {notePath && !disabled && !readOnly && !stale && !pending && section.reviewRequired && <FieldRemarkEditor start={notePath} editing={editing} notes={draft.fieldRemarks} comment={draft.comment} options={targets} onClose={()=>{if(beforeItemRemark.current) stage(beforeItemRemark.current); beforeItemRemark.current=null; setNotePath(null);}} onSave={(note,previousPath)=>{
-        beforeItemRemark.current=null;
-        const fieldRemarks=draft.fieldRemarks.filter(n=>n.path!==note.path && n.path!==previousPath);
-        if(note.path!==WHOLE_SECTION) fieldRemarks.push(note);
-        const comment = note.path===WHOLE_SECTION ? note.text : previousPath===WHOLE_SECTION ? "" : draft.comment;
-        const next={...draft,outcome:"rejected" as const,comment,fieldRemarks};
-        stage(next); void submit(next);
-        setNotePath(null);
-      }}/>}
-      {/* js/sme-profile-review.js `sme-review-delete-note`: удаление замечания — с подтверждением. */}
-      <Panel open={removing!==null} alert kind="sme-review-remove" icon="trash" title={r("delete")} onClose={()=>setRemoving(null)}
-        footer={<><PortalButton label={editor("cancel")} data-fa="close-panel"/><PortalButton danger label={r(lastRemark ? "removeAndAccept" : "removeRemark")} disabled={disabled || stale || pending || (displayedNotes.length===1 && (!lastRemark || fileBlocked))} onClick={()=>{
-          const fieldRemarks=draft.fieldRemarks.filter(n=>n.path!==removing), comment=removing===WHOLE_SECTION?"":draft.comment;
-          const next={...draft, fieldRemarks, comment, outcome:lastRemark ? "verified" as const : "rejected" as const};
-          stage(next); void submit(next); setRemoving(null);
-        }}/></>}>
-        <p>{r(lastRemark ? "lastRemarkHint" : "deleteHint")}</p>
-      </Panel>
-      <FieldRemarkList notes={displayedNotes} targets={targets} edit={editable?(path)=>{setEditing(true);setNotePath(path);}:undefined} remove={editable?setRemoving:undefined}/>
-      {!section.reviewRequired || readOnly ? (
+    <>
+      {!contacts && (
         <>
-          {!section.reviewRequired && <p className="text-sm text-muted-foreground"><strong>{t("retained")}</strong> · <span>{t("retainedHint")}</span></p>}
+          <div className="review-section-title">
+            <h2>{header.title}</h2>
+            {header.status}
+            {header.actions}
+          </div>
+          {header.hint}
         </>
-      ) : (
-        <div className="min-w-0 space-y-3 empty:hidden">
-          {failure !== null && <ReviewFailure error={failure} retry={editable && dirty && draft.outcome ? () => void submit(draft) : undefined} />}
-          {stale && (
-            <div className="space-y-2">
-              <p role="status" className="text-sm">
-                {t("reloadPreservesIntent")}
-              </p>
-              <Button type="button" variant="outline" disabled={pending} onClick={() => void refresh()}>
-                {t("reload")}
-              </Button>
-            </div>
-          )}
-          {rebased && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {t("rebased")}
-            </p>
-          )}
-          {remote && (
-            <details className="rounded-lg border p-3">
-              <summary className="cursor-pointer text-sm font-medium">{t("currentSavedDecision")}</summary>
-              <p className="mt-3 whitespace-pre-wrap break-words text-sm">
-                {remote.decision
-                  ? `${t(`outcome.${remote.decision.outcome}`)}\n${remote.decision.comment ?? ""}`
-                  : t("decisionMissing")}
-              </p>
-            </details>
-          )}
-          {rebased && dirty && !stale && <Button type="button" onClick={()=>void submit(draft)}>{r("save")}</Button>}
-        </div>
       )}
-    </div>
+      <div role="region" aria-label={t("sectionDecision")} className="mfr-stack min-w-0" data-review-annotations={section.kind}>
+        {contacts ? (
+          <ProfileCard as="div" headingLevel={2} title={header.title} action={<div className="mfr-action-row">{header.status}{header.actions}</div>}>
+            <div className="mfr-stack">{header.hint}{evidence}</div>
+          </ProfileCard>
+        ) : evidence}
+        {[...groups].map(([node, items]) => createPortal(
+          <FormGrid alignRows={items.length > 1 && section.reviewRequired && !readOnly} cols={items.length > 1 ? 2 : 1} className="border-t pt-3">{items.map(item => itemControl(item))}</FormGrid>,
+          node, reviewSubjectKey(items[0]!.subject)))}
+        {evidenceLoaded && unplaced.length > 0 && <ProfileCard title={t("unplacedEvidence")}>
+          {unplaced.map(item => itemControl(item, true))}
+        </ProfileCard>}
+        {notePath && !disabled && !readOnly && !stale && !pending && section.reviewRequired && <FieldRemarkEditor start={notePath} editing={editing} notes={draft.fieldRemarks} comment={draft.comment} options={targets} onClose={()=>{if(beforeItemRemark.current) stage(beforeItemRemark.current); beforeItemRemark.current=null; setNotePath(null);}} onSave={(note,previousPath)=>{
+          beforeItemRemark.current=null;
+          const fieldRemarks=draft.fieldRemarks.filter(n=>n.path!==note.path && n.path!==previousPath);
+          if(note.path!==WHOLE_SECTION) fieldRemarks.push(note);
+          const comment = note.path===WHOLE_SECTION ? note.text : previousPath===WHOLE_SECTION ? "" : draft.comment;
+          const next={...draft,outcome:"rejected" as const,comment,fieldRemarks};
+          stage(next); void submit(next);
+          setNotePath(null);
+        }}/>}
+        {/* js/sme-profile-review.js `sme-review-delete-note`: удаление замечания — с подтверждением. */}
+        <Panel open={removing!==null} alert kind="sme-review-remove" icon="trash" title={r("delete")} onClose={()=>setRemoving(null)}
+          footer={<><PortalButton label={editor("cancel")} data-fa="close-panel"/><PortalButton danger label={r(lastRemark ? "removeAndAccept" : "removeRemark")} disabled={disabled || stale || pending || (displayedNotes.length===1 && (!lastRemark || fileBlocked))} onClick={()=>{
+            const fieldRemarks=draft.fieldRemarks.filter(n=>n.path!==removing), comment=removing===WHOLE_SECTION?"":draft.comment;
+            const next={...draft, fieldRemarks, comment, outcome:lastRemark ? "verified" as const : "rejected" as const};
+            stage(next); void submit(next); setRemoving(null);
+          }}/></>}>
+          <p>{r(lastRemark ? "lastRemarkHint" : "deleteHint")}</p>
+        </Panel>
+        <FieldRemarkList notes={displayedNotes} targets={targets} edit={editable?(path)=>{setEditing(true);setNotePath(path);}:undefined} remove={editable?setRemoving:undefined}/>
+        {!section.reviewRequired || readOnly ? (
+          <>
+            {!section.reviewRequired && <p className="text-sm text-muted-foreground"><strong>{t("retained")}</strong> · <span>{t("retainedHint")}</span></p>}
+          </>
+        ) : (
+          <div className="min-w-0 space-y-3 empty:hidden">
+            {failure !== null && <ReviewFailure error={failure} retry={editable && dirty && draft.outcome ? () => void submit(draft) : undefined} />}
+            {stale && (
+              <div className="space-y-2">
+                <p role="status" className="text-sm">
+                  {t("reloadPreservesIntent")}
+                </p>
+                <Button type="button" variant="outline" disabled={pending} onClick={() => void refresh()}>
+                  {t("reload")}
+                </Button>
+              </div>
+            )}
+            {rebased && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {t("rebased")}
+              </p>
+            )}
+            {remote && (
+              <details className="rounded-lg border p-3">
+                <summary className="cursor-pointer text-sm font-medium">{t("currentSavedDecision")}</summary>
+                <p className="mt-3 whitespace-pre-wrap break-words text-sm">
+                  {remote.decision
+                    ? `${t(`outcome.${remote.decision.outcome}`)}\n${remote.decision.comment ?? ""}`
+                    : t("decisionMissing")}
+                </p>
+              </details>
+            )}
+            {rebased && dirty && !stale && <Button type="button" onClick={()=>void submit(draft)}>{r("save")}</Button>}
+          </div>
+        )}
+      </div>
+    </>
   );
 }

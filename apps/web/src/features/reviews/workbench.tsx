@@ -439,40 +439,40 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                     className="mfr-stack"
                     aria-label={sectionName(metadata.kind)}
                   >
-                    <div className="review-section-title">
-                      <h2>{sectionName(metadata.kind)}</h2>
-                      <Badge label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} tone={metadata.decision?.outcome === "rejected" ? "warning" : metadata.decision ? "success" : "neutral"} />
-                      {!small && metadata.reviewRequired && (
-                        <div className="review-section-actions">
-                          <PortalButton
-                            small
-                            icon="check"
-                            label={r("accept")}
-                            disabled={
-                              locked ||
-                                      metadata.decision?.outcome === "verified" ||
-                              !v ||
-                              reviewSectionFileBlocked(v) ||
-                              rejectedItems > 0 || (!!metadata.decision?.comment && !blockedKinds[metadata.kind])
-                            }
-                            onClick={() => editorCommands.current?.accept()}
-                          />
-                          <PortalButton
-                            small
-                            icon="plus"
-                            label={r("addRemark")}
-                            disabled={locked}
-                            onClick={() => editorCommands.current?.remark()}
-                          />
-                        </div>
-                      )}
-                    </div>
-                    {!small && metadata.reviewRequired && acceptHint && (
-                      <p className="text-sm text-muted-foreground" data-review-accept-hint={metadata.kind}>
-                        {acceptHint}
-                      </p>
-                    )}
                     <ReviewDecisionEditor
+                      header={{
+                        title: sectionName(metadata.kind),
+                        status: <Badge label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} tone={metadata.decision?.outcome === "rejected" ? "warning" : metadata.decision ? "success" : "neutral"} />,
+                        actions: !small && metadata.reviewRequired && (
+                          <div className="review-section-actions">
+                            <PortalButton
+                              small
+                              icon="check"
+                              label={r("accept")}
+                              disabled={
+                                locked ||
+                                metadata.decision?.outcome === "verified" ||
+                                !v ||
+                                reviewSectionFileBlocked(v) ||
+                                rejectedItems > 0 || (!!metadata.decision?.comment && !blockedKinds[metadata.kind])
+                              }
+                              onClick={() => editorCommands.current?.accept()}
+                            />
+                            <PortalButton
+                              small
+                              icon="plus"
+                              label={r("addRemark")}
+                              disabled={locked}
+                              onClick={() => editorCommands.current?.remark()}
+                            />
+                          </div>
+                        ),
+                        hint: !small && metadata.reviewRequired && acceptHint && (
+                          <p className="text-sm text-muted-foreground" data-review-accept-hint={metadata.kind}>
+                            {acceptHint}
+                          </p>
+                        ),
+                      }}
                       commands={active === metadata.kind ? editorCommands : undefined}
                       readOnly={small}
                       evidenceLoaded={!!v && !query?.isError}

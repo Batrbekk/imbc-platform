@@ -330,6 +330,18 @@ describe("exact submitted SME workbench REV05–09", () => {
     await waitFor(() => expect(document.querySelector('[data-screen="SME-REVIEW-DIFF"]')).toBeTruthy());
     expect(await screen.findByText("Previously approved")).toBeTruthy();
     expect(document.querySelector(".review-value[data-version=after]")?.textContent).toContain("Newly submitted");
+    const section = active(en.profileEditor.sections.contacts);
+    const heading = within(section).getByRole("heading", { name: en.profileEditor.sections.contacts, level: 2 });
+    const card = heading.closest(".profile-card") as HTMLElement;
+    expect(card.querySelector("header")?.contains(heading)).toBe(true);
+    expect(within(card).getByRole("button", { name: en.smeReview.addRemark })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: en.smeReview.accept })).toBeTruthy();
+    const allData = card.querySelector("details")!;
+    expect(allData.open).toBe(false);
+    await user.click(within(card).getByText(en.smeReview.allData));
+    expect(allData.open).toBe(true);
+    expect(allData.querySelector("table")?.closest(".profile-card")).toBe(card);
+    expect(within(section).getAllByRole("heading", { name: en.profileEditor.sections.contacts })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /Personnel/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: /unchanged/i }));
     expect(screen.getByRole("button", { name: /Personnel/ })).toBeTruthy();

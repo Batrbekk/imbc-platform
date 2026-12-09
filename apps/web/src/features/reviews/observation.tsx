@@ -170,11 +170,11 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                 fieldNotes = new Map(targets.flatMap(f => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===f.path); return note ? [[f.formPath,note.text] as const] : []; }));
               return (
                 <section key={metadata.revisionId} hidden={active !== metadata.kind} className="mfr-stack" aria-label={sectionName(metadata.kind)}>
-                  <div className="review-section-title">
-                    <h2>{sectionName(metadata.kind)}</h2>
-                    <Badge label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} />
-                  </div>
                   <ReviewDecisionEditor
+                    header={{
+                      title: sectionName(metadata.kind),
+                      status: <Badge label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} />,
+                    }}
                     readOnly
                     disabled
                     evidenceLoaded={!!v && !query?.isError}
