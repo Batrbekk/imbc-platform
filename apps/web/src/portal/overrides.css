@@ -1071,12 +1071,19 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .review-saved-decision [data-outcome="verified"] { background: var(--success-background, #ecfdf5); color: var(--success-text, #166534); }
 /* DES-17: one card for the remarks. A height transition can reverse mid-click without restarting a keyframe. */
 .mfr-card .profile-card-body:has(> .review-remark-list) { padding: 0; }
+/* DES-16: the portal choice fills its review field, including the narrow photo card. */
+[data-review-item-decision] .filter-btn { width: 100%; min-width: 0; }
+[data-review-item-decision] .filter-btn:disabled,
+[data-choice-for^="review-decision-"] .choice-option:disabled { opacity: .5; cursor: not-allowed; }
 /* A full-width trigger must not pull its left-aligned label towards the centre on press. */
 .review-remark-list [data-slot="accordion-trigger"]:active,
 #sme-review-field:active,
+[data-review-item-decision] .filter-btn:active,
+[data-choice-for^="review-decision-"] .choice-option:active,
 [data-choice-for="sme-review-field"] .choice-option:active { transform: none; }
 /* Keep the menu aligned with its field from the first frame as well. */
-#final-popover > [data-choice-for="sme-review-field"] { animation-name: operator-backdrop-in; }
+#final-popover > [data-choice-for="sme-review-field"],
+#final-popover > [data-choice-for^="review-decision-"] { animation-name: operator-backdrop-in; }
 .review-remark-list [data-slot="accordion-content"] {
   animation: none;
   height: var(--accordion-panel-height, auto);

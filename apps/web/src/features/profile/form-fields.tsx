@@ -216,6 +216,8 @@ export function ProfileChoice({
   footer,
   notFound,
   selectedLabel,
+  emptyLabel,
+  sortByLabel,
 }: {
   id: string;
   label: string;
@@ -232,12 +234,15 @@ export function ProfileChoice({
   notFound?: string;
   /** Подпись выбранного значения, которого нет в текущей выдаче поиска (список справочника с сервера). */
   selectedLabel?: string;
+  emptyLabel?: string;
+  sortByLabel?: boolean;
 }) {
   const t = useTranslations("profileEditor");
   const records = useTranslations("profileRecords");
   const selected = choices.find((choice) => choice.value === value);
-  const caption = selected?.label ?? selectedLabel ?? t("selectPlaceholder");
-  const options = [...(required || remoteSearch ? [] : [{ value: "", label: t("selectPlaceholder") }]), ...choices];
+  const empty = emptyLabel ?? t("selectPlaceholder");
+  const caption = selected?.label ?? selectedLabel ?? empty;
+  const options = [...(required || remoteSearch ? [] : [{ value: "", label: empty }]), ...choices];
   if (disabled)
     return (
       <button type="button" id={id} className="filter-btn" disabled aria-label={label} aria-describedby={describedBy}>
@@ -252,6 +257,7 @@ export function ProfileChoice({
       value={value ?? ""}
       options={options}
       label={caption}
+      sortByLabel={sortByLabel}
       ariaLabel={label}
       fieldPopover
       // Поле поиска названо по полю («Поиск: ТН ВЭД»), а не общим «Поиск» — у нескольких списков в окне.

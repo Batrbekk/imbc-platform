@@ -5,12 +5,12 @@ import { compareLabels } from "@/i18n/format";
 export type ChoiceOption = { value: string | number; label: string; disabled?: boolean };
 
 /** `F.sortedOptions`: подпись содержит запрос (без учёта регистра), порядок — по подписи с числами как числами. */
-export function sortedOptions<T extends { label: string }>(options: readonly T[], locale: string, query = ""): T[] {
-  const compare = compareLabels(locale);
+export function sortedOptions<T extends { label: string }>(options: readonly T[], locale: string, query = "", sortByLabel = true): T[] {
   const search = query.trim().toLocaleLowerCase(locale);
-  return options
-    .filter((option) => !search || option.label.toLocaleLowerCase(locale).includes(search))
-    .sort((a, b) => compare(a.label, b.label));
+  const matches = options.filter((option) => !search || option.label.toLocaleLowerCase(locale).includes(search));
+  if (!sortByLabel) return matches;
+  const compare = compareLabels(locale);
+  return matches.sort((a, b) => compare(a.label, b.label));
 }
 
 export type FilterValue = string | number;

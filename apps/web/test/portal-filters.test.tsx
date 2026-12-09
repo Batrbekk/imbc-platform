@@ -508,6 +508,19 @@ describe("выбор и фильтры в панели помечают её и�
     );
   }
 
+  it("retains decision order and skips an unavailable approval with the keyboard", async () => {
+    const user = userEvent.setup(), change = vi.fn();
+    render(intl(<Choice id="file-result" value="" ariaLabel="Решение по файлу" sortByLabel={false}
+      options={[{ value: "", label: "Выберите решение" }, { value: "verified", label: "Подтверждено", disabled: true },
+        { value: "rejected", label: "Отклонено" }]} onChange={change} />));
+    await user.click(screen.getByRole("button", { name: "Решение по файлу" }));
+    expect(screen.getAllByRole("option").map(el => el.textContent)).toEqual(["Выберите решение", "Подтверждено", "Отклонено"]);
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("option", { name: "Отклонено" }));
+    await user.keyboard("{Enter}");
+    expect(change).toHaveBeenCalledWith("rejected");
+  });
+
   // Начальный фокус панели ставится в кадре анимации — ждём его, чтобы он не увёл фокус из открытого списка.
   const settled = () =>
     vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Закрыть окно"));

@@ -18,6 +18,8 @@ export type ChoicePanelProps = {
   ariaLabel?: string;
   /** Список шириной с поле. Теперь так у всех списков; признак оставлен для вызовов из прототипа. */
   fieldPopover?: boolean;
+  /** Workflow decisions retain their supplied order in every language. */
+  sortByLabel?: boolean;
   /** Minimum usable height below a trigger for a scrollable list. */
   minHeightBelow?: number;
   filterTitle?: string;
@@ -54,6 +56,7 @@ export function ChoicePanel(props: ChoicePanelProps) {
     remoteSearch,
     footer,
     fieldPopover,
+    sortByLabel,
     minHeightBelow,
   } = props;
   const t = useTranslations("portal.ui");
@@ -66,7 +69,7 @@ export function ChoicePanel(props: ChoicePanelProps) {
   const blank = query.trim() ? [] : options.filter((option) => option.value === "");
   const items = remoteSearch
     ? options
-    : [...blank, ...sortedOptions(options.filter((option) => option.value !== ""), locale, query)];
+    : [...blank, ...sortedOptions(options.filter((option) => option.value !== ""), locale, query, sortByLabel)];
   const anchorWidth = anchor?.offsetWidth ?? 0;
   // Список не уже своей кнопки (01.12.2026: «выпадающие списки совпадают по ширине с полем»). Прототип ограничивал
   // список без `fieldPopover` 360 px, и у растянутого поля формы (роль в «Пригласить пользователя») он был уже поля.
@@ -76,9 +79,10 @@ export function ChoicePanel(props: ChoicePanelProps) {
 
   useEffect(() => {
     const root = panel.current;
+    const selected = root?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
     const target = searchLabel
       ? root?.querySelector("input[type=search]")
-      : root?.querySelector('[aria-selected="true"]');
+      : selected?.disabled ? root?.querySelector('[role="option"]:not(:disabled)') : selected;
     (target as HTMLElement | null)?.focus({ preventScroll: true });
     // Reveal the selected row in the shortened list without scrolling the surrounding dialog.
     const list = target?.closest<HTMLElement>("[data-pop-scroll]");
@@ -91,7 +95,7 @@ export function ChoicePanel(props: ChoicePanelProps) {
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    const rows = Array.from(panel.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+    const rows = Array.from(panel.current?.querySelectorAll<HTMLElement>('[role="option"]:not(:disabled)') ?? []);
     if (target.matches("input[type=search]") && ["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) {
       event.preventDefault();
       if (event.key === "Enter") rows[0]?.click();

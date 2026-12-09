@@ -43,7 +43,7 @@ async function choose(
   name: string | RegExp,
   value: string,
 ) {
-  await user.click(container.getByRole("combobox", { name }));
+  await user.click(container.getByRole("button", { name, expanded: false }));
   await user.click(await screen.findByRole("option", { name: value }));
 }
 async function expandRemark(user: ReturnType<typeof mount>["user"], panel: ReturnType<typeof within>, name: string = en.smeReview.whole) {
@@ -547,7 +547,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.click(screen.getByRole("button", { name: /^Certificates ·/ }));
     const certificates = within(active(en.profileEditor.sections.certificates));
     expect((certificates.getByRole("checkbox", { name: en.profileView.declareAbsence }) as HTMLInputElement).checked).toBe(true);
-    expect(certificates.getAllByRole("combobox")).toHaveLength(1);
+    expect(certificates.getAllByRole("button", { name: /(?:File|Certificate) decision/, expanded: false })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: /^Production ·/ }));
     const production = within(active(en.profileEditor.sections.production));
     await user.click(production.getByRole("button",{name:en.smeReview.accept}));
@@ -710,7 +710,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       expect(decision.getByText(/Demo original document label/)).toBeTruthy();
       expect(decision.queryByText(messages.reviewWorkflow.outcome.verified)).toBeNull();
       expect(decision.queryByRole("textbox")).toBeNull();
-      expect(decision.queryByRole("combobox")).toBeNull();
+      expect(decision.queryByRole("button", { name: new RegExp(messages.reviewWorkflow.itemDecision.document) })).toBeNull();
       expect(decision.queryByRole("button", { name: messages.reviewWorkflow.saveDecision })).toBeNull();
       await user.click(panel.getAllByRole("button", { name: messages.profileView.view })[0]!);
       expect(within(await screen.findByRole("dialog")).getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${uuid(832)}/content?version=2`);
@@ -778,7 +778,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     await expandRemark(user, panel);
     expect(panel.getByText("Demo retained section needs a document decision", { selector: "p" })).toBeTruthy();
     expect(panel.getByText("Demo retained section needs a document decision")).toBeTruthy();
-    expect(panel.getByRole("combobox", { name: /Demo original document label/ }).textContent).toContain(
+    expect(panel.getByRole("button", { name: /Demo original document label/, expanded: false }).textContent).toContain(
       en.reviewWorkflow.chooseDecision,
     );
     expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(true);
@@ -922,7 +922,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(retained.queryByText("Demo final OWN source comment")).toBeNull();
     expect(retained.getByText(en.reviewWorkflow.outcome.rejected)).toBeTruthy();
     expect(retained.getByText(en.reviewWorkflow.retained)).toBeTruthy();
-    expect(retained.queryByRole("combobox")).toBeNull();
+    expect(retained.queryByRole("button", { name: /(?:Document|File) decision/ })).toBeNull();
     expect(retained.queryByRole("button", { name: en.reviewWorkflow.saveDecision })).toBeNull();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: SUBMIT }).hasAttribute("disabled")).toBe(false),

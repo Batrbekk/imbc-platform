@@ -8,7 +8,7 @@ import { useLocale, useTranslations } from "use-intl";
 import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ProfileChoice } from "@/features/profile/form-fields";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { reviewsApi } from "./api";
@@ -259,10 +259,7 @@ export function ReviewDecisionEditor({
   const displayedNotes = [...(draft.comment ? [{path:WHOLE_SECTION,text:draft.comment}] : []), ...draft.fieldRemarks];
   const lastRemark = displayedNotes.length===1 && !Object.values(draft.items).includes("rejected");
   const editable = !readOnly && !disabled && !stale && !pending && section.reviewRequired;
-  const choices = [
-    { value: null, label: t("chooseDecision") },
-    ...(["verified", "rejected"] as const).map((value) => ({ value, label: t(`outcome.${value}`) })),
-  ];
+  const choices = (["verified", "rejected"] as const).map((value) => ({ value, label: t(`outcome.${value}`) }));
   // A document and its exact attachment version can have different review outcomes.
   // Route both to their original row, even when two uploads have the same visible name.
   const [slots, setSlots] = useState<Map<string, HTMLDivElement[]>>(() => new Map());
@@ -312,21 +309,21 @@ export function ReviewDecisionEditor({
         </> : <>
           <FieldLabel htmlFor={id}>{label}<span className="sr-only"> · {title}</span></FieldLabel>
           <div className="w-full max-w-64">
-            <Select items={choices} value={draft.items[key] ?? null} disabled={disabled || pending || stale}
-              onValueChange={(value) => {
-                const items={...current.current.items,[key]:value as Outcome | null};
+            <ProfileChoice
+              id={id} label={label + " · " + title} describedBy={id + "-hint"}
+              value={draft.items[key] ?? null} emptyLabel={t("chooseDecision")} sortByLabel={false}
+              choices={choices.map(choice => ({ ...choice, disabled: choice.value === "verified" && unverifiable.has(key) }))}
+              disabled={disabled || pending || stale}
+              onChange={(value) => {
+                if (value !== null && value !== "verified" && value !== "rejected") return;
+                const items: Draft["items"] = { ...current.current.items, [key]: value };
                 const next={...current.current,items};
                 if(value==="rejected" && !next.comment.trim()) { beforeItemRemark.current=current.current; setEditing(false); stage(next); setNotePath(WHOLE_SECTION); }
                 else if(value==="rejected") { const rejected={...next,outcome:"rejected" as const}; stage(rejected); void submit(rejected); }
                 else if(next.outcome && (next.outcome==="verified" || displayedNotes.length)) { stage(next); void submit(next); }
                 else update({items});
-              }}>
-              <SelectTrigger id={id} className="w-full min-w-0" aria-describedby={id+"-hint"}><SelectValue /></SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                {choices.map(choice => <SelectItem key={choice.value ?? "none"} value={choice.value}
-                  disabled={choice.value === "verified" && unverifiable.has(key)}>{choice.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
+              }}
+            />
           </div>
           <FormGridFieldFoot>
             <p id={id+"-hint"} className="text-xs text-muted-foreground">{help}</p>
