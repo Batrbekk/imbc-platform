@@ -34,9 +34,9 @@ export async function readLpsProjects(tx: Database, ids: string[], locale: strin
   })]));
 }
 
-export async function readLpsProjectOverview(tx: Database, query: LpsProjectOverviewQuery) {
+export async function readLpsProjectOverview(tx: Database, query: LpsProjectOverviewQuery, selection: boolean) {
   // Chart keeps all stages and all potential segments available while it narrows on search, types and region.
-  const filters = { ...query, statusIds: [], potentials: [] };
+  const filters = selection ? query : { ...query, statusIds: [], potentials: [] };
   const { rows: potentialByStatus } = await tx.execute<{ statusId: string; potential: LpsPotential | null; count: number }>(sql`
     select e.status_id "statusId", e.localization_potential potential, count(*)::int count
     from lps_entry e join lps_company c on c.id = e.lps_company_id
@@ -47,7 +47,7 @@ export async function readLpsProjectOverview(tx: Database, query: LpsProjectOver
   const { rows: types } = await tx.execute<{ id: string | null; count: number }>(sql`
     with matched as (
       select e.id from lps_entry e join lps_company c on c.id=e.lps_company_id
-      where ${lpsOperatorWhere({ ...filters, commodityTypeIds: [] })}
+      where ${lpsOperatorWhere(selection ? query : { ...filters, commodityTypeIds: [] })}
     )
     select ec.commodity_type_id id, count(*)::int count from matched m
     left join lps_entry_commodity ec on ec.lps_entry_id=m.id group by ec.commodity_type_id

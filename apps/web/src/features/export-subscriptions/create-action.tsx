@@ -28,7 +28,7 @@ export function CreateSubscriptionAction({
   // P1-07: подписка сохраняет текущий поиск целиком — Tier 3, AGAR и «Проверка Adata» в том числе (OPR-15).
   const source = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(currentSearch)));
   function open() {
-    if (!authorityCurrent || small || !source.success) return;
+    if (!authorityCurrent || (small && trigger!=="portal") || !source.success) return;
     const me = client.getQueryData<Me>(meKey),
       owner = ownerScope(me);
     if (
@@ -50,6 +50,6 @@ export function CreateSubscriptionAction({
   }
   return authorityCurrent ? (
     <Button icon="calendar-blank" label={trigger === "portal" ? portal("subscribe") : t("subscribe")}
-      data-fa="catalogue-subscribe" data-mobile-desktop-only="" disabled={small || !source.success} onClick={open} />
+      data-fa="catalogue-subscribe" data-mobile-desktop-only={trigger==="portal"?undefined:""} disabled={(small && trigger!=="portal") || !source.success} onClick={open} />
   ) : null;
 }

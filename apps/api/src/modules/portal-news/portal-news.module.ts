@@ -48,7 +48,7 @@ export class PortalNewsController {
     @Query('language') l: unknown,
     @Req() r: Request,
   ) {
-    return this.s.detail(a.user, id, l, auditIp(r));
+    return this.s.detail(a.user, id, l, auditIp(r), r.query.projectLink==="1");
   }
 }
 @Injectable()

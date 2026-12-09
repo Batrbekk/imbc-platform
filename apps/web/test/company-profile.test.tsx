@@ -552,12 +552,12 @@ describe("действия шапки по ролям (GEN-08, OPR-13)", () => {
     expect(link.classList.contains("profile-primary")).toBe(true);
     expect(link.getAttribute("data-fa")).toBe("profile-request");
     expect(link.querySelector("i.ph-paper-plane-tilt")).toBeTruthy();
-    // `profileHeaderAction` прототипа: у запрашивающей роли PDF в шапке нет (решение владельца 06.12.2026).
-    expect(pdf()).toBeNull();
+    // OPUX-02: оператору доступны и запрос, и PDF опубликованного профиля.
+    expect(pdf()).toBeTruthy();
     // То же действие — в панели (в дереве доступности она скрыта).
     const bar = within(stickyBar());
     expect(bar.getByText(company.requestData, { selector: ".profile-sticky-request" })).toBeTruthy();
-    expect(stickyBar().querySelector('[data-fa="profile-pdf-download"]')).toBeNull();
+    expect(stickyBar().querySelector('[data-fa="profile-pdf-download"]')).toBeTruthy();
     await user.click(link);
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByText(en.portalInquiries.newManufacturer)).toBeTruthy();

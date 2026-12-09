@@ -619,7 +619,7 @@ function Workspace({ scope, me, confirmed, sessionError, retrySession }: { scope
         subtitle={t("description")}
         actions={page && page.unfilteredTotal > 0 ? mainAction : null}
       />
-      {mobile && (
+      {mobile && !fromCatalogue && (
         <p className="mobile-desktop-hint">
           <Icon name="monitor" />
           <span>{t("desktopDelivery")}</span>
@@ -640,7 +640,7 @@ function Workspace({ scope, me, confirmed, sessionError, retrySession }: { scope
       {write.isError && <p role="alert">{t("uncertain")}</p>}
       {(permitted || (view?.kind === "create" && view.initialFilters && !denied)) &&
         view &&
-        (!mobile || view.kind === "detail") &&
+        (!mobile || fromCatalogue || view.kind === "detail") &&
         (view.kind === "create" || view.kind === "once" || (view.kind === "edit" && selected && !job(selected))) && (
           <ExportSelectionForm
             scope={scope}

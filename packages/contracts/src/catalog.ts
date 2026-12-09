@@ -4,6 +4,7 @@ import { legalFormFieldSchema } from './legal-form.js';
 import { IMBC_ASSESSMENT_BAND_KEYS, imbcAssessmentDistributionSchema } from './imbc-assessment.js';
 
 /** OP-01: opt-in response metadata for clients with the new strict catalogue schema. */
+export const CATALOG_TIER_MATCH_HEADER = 'x-imbc-tier-match';
 export const CATALOG_AGAR_ROSTER_HEADER = 'x-imbc-agar-roster';
 /** OPR-31…34: the overview omits its filter-independent AGAR summary (`agar`) when this header is `omit`. */
 export const CATALOG_OVERVIEW_ROSTER_HEADER = 'x-imbc-overview-roster';
@@ -172,6 +173,7 @@ export const catalogItemSchema = z.object({
   profileStatus: z.string().optional(),
   view: z.enum(['public','internal']).optional(),
   commodityGroups: z.array(z.enum(COMMODITY_GROUPS)),
+  tier3Match: z.object({nameRu:z.string().nullable(),nameEn:z.string().nullable()}).nullable().optional(),
   mainTnved: z.string().nullable(),
   certificateTypes: z.array(z.string()),
   siteSurveyed: z.boolean(),

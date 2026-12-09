@@ -256,10 +256,11 @@ export function ExportSelectionForm({
   const uncertain =
     write.isError && !denied && !conflict && (!(write.error instanceof ApiError) || write.error.status >= 500);
   const locked = write.isPending || denied || conflict || uncertain;
+  const mobileCreation=mode==="create" && !!initialFilters && me.user.role==="operator";
   function submit(e: FormEvent) {
     e.preventDefault();
     if (
-      window.matchMedia(SMALL_SCREEN_QUERY).matches ||
+      (!mobileCreation && window.matchMedia(SMALL_SCREEN_QUERY).matches) ||
       sending.current ||
       denied ||
       conflict ||
@@ -272,7 +273,7 @@ export function ExportSelectionForm({
     if (!proof?.current()) return;
     currentIntent.current = () =>
       !!proof.current() &&
-      !window.matchMedia(SMALL_SCREEN_QUERY).matches &&
+      (mobileCreation || !window.matchMedia(SMALL_SCREEN_QUERY).matches) &&
       (!router || (router.state.navigation.state === "idle" && router.state.location.key === locationKey));
     setReported(true);
     if (
@@ -573,7 +574,7 @@ export function ExportSelectionForm({
                 checked={inactiveShown(selection.updateStatus ?? [])}
                 onCheckedChange={(checked) => set("updateStatus", toggleInactive(selection.updateStatus ?? [], checked))}
               />
-              <label htmlFor={prefix + "-selection-include"} className="cursor-pointer">{cat("inactive")}</label>
+              <label htmlFor={prefix + "-selection-include"} className="cursor-pointer">{cat(me.user.role==="operator"?"includeUnresponsive":"inactive")}</label>
             </div>}
             {/* Раскрывающийся блок — Collapsible shadcn/ui вместо нативного `<details>`; поля в оформлении формы. */}
             <Collapsible className="rounded-[8px] border border-border">

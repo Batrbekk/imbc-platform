@@ -32,12 +32,12 @@ const isSet = (value: unknown) =>
  * Число выбранных значений: массивы — поштучно, скаляры — по одному; `q`, `sort`, `page`, `pageSize` не считаются.
  * Актуальность — одним фильтром (m8): включённый «Показать неактивные» (P2-09) или набор старой ссылки.
  */
-export function catalogueFilterCount(filters: CatalogueFilters): number {
+export function catalogueFilterCount(filters: CatalogueFilters,operator=false): number {
   let count = 0;
   for (const key of Object.keys(filters) as (keyof CatalogueFilters)[]) {
     if (NOT_COUNTED.has(key)) continue;
     const value = filters[key];
-    if (key === "updateStatus") count += Number(catalogueInactiveShown(filters.updateStatus) || legacyUpdateStatus(filters.updateStatus));
+    if (key === "updateStatus") count += Number(operator ? filters.updateStatus.length>0 && !sameSet(filters.updateStatus,ALL_UPDATE_STATUSES) : catalogueInactiveShown(filters.updateStatus) || legacyUpdateStatus(filters.updateStatus));
     else if (Array.isArray(value)) count += value.length;
     else if (isSet(value)) count += 1;
   }

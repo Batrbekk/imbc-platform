@@ -71,7 +71,7 @@ describe("ADM-04 migration invitations", () => {
       expect(new Headers(init?.headers).get(MIGRATION_INVITATION_ACCOUNT_HEADER)).toBe(admin.user.id);
     await user.click(screen.getByRole("button", { name: "Review invitations" }));
     let dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Accepted batch: " + report.batchId)).toBeTruthy();
+    expect(within(dialog).getByText("Latest accepted manufacturer import · companies: " + report.companies.length)).toBeTruthy();
     expect(within(dialog).getByText(/Eligible profiles in this report: 1/)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(posted).not.toHaveBeenCalled();

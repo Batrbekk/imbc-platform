@@ -229,6 +229,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const rows = await projects();
       expect(rows).toHaveLength(1);
       expect(rows[0]!.company).toBeNull();
+      expect(await (await req('operator','news/'+rows[0]!.id+'?projectLink=1')).json()).toHaveProperty('projectId',entry);
+      expect(await (await req('operator','news/'+rows[0]!.id)).json()).not.toHaveProperty('projectId');
+      expect(await (await req('director','news/'+rows[0]!.id+'?projectLink=1')).json()).not.toHaveProperty('projectId');
       // Сверка с прототипом 07.12.2026: «Тип события» — типы ленты; фильтр по типу отбирает только этот тип.
       // The 9abe3772 tab parses a strict seven-property object. Exercise its HTTP request and its exact validator.
       const oldList = portalNewsList.pick({ items:true, total:true, offset:true, limit:true, nextCursor:true, companies:true, categories:true }).strict();

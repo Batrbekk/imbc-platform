@@ -66,6 +66,7 @@ export const portalNewsAdminQuery = z.strictObject({
 const time = z.iso.datetime({ offset: true }),
   company = z.strictObject({ id: uuid, name: z.string() });
 export const portalNewsEntry = z.strictObject({
+  projectId: uuid.optional(),
   id: uuid,
   category,
   trigger,

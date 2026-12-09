@@ -23,11 +23,11 @@ export class CatalogController {
   @Can('catalog.search')
   search(@Query() query: Record<string, unknown>, @Auth() auth: AuthContext,
     @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string,
-    @Headers(CATALOG_AGAR_ROSTER_HEADER) rosterVersion?: string) {
+    @Headers(CATALOG_AGAR_ROSTER_HEADER) rosterVersion?: string, @Headers('x-imbc-tier-match') matchVersion?:string) {
     requireCatalogContext(auth, expected);
     const parsed=parseOrThrow(catalogFilterSchema,query),normalized=catalogFilterSchema.parse(Object.fromEntries(Object.entries(parsed).filter(([,value])=>value!==undefined)));
     // OP-01: a pre-roster tab has a strict decoder. Its wire envelope must remain unchanged.
-    return auth.user ? this.catalog.search(normalized,auth.scope!,auth.user,rosterVersion==='1') : this.catalog.search(normalized,auth.scope!);
+    return auth.user ? this.catalog.search(normalized,auth.scope!,auth.user,rosterVersion==='1',matchVersion==='1') : this.catalog.search(normalized,auth.scope!);
   }
 
   /** OPR-02: commodity types offered by the visible catalogue — the choices of the catalogue, overview and selection filters. */

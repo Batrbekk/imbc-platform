@@ -215,13 +215,13 @@ export function CatalogueExportButton({ session, authority, confirmed, target, r
       {confirmed && (
         // Обёртка нужна строке отказа; на телефоне прячется целиком, чтобы в шапке не оставалось пустого элемента.
         // Строка отказа — под кнопкой поверх отступа шапки: кнопка «Выгрузить» не уезжает вверх от соседних кнопок.
-        <div ref={wrapper} className="relative flex flex-col items-end" data-mobile-desktop-only="">
+        <div ref={wrapper} className="relative flex flex-col items-end" data-mobile-desktop-only={session.user.role==="operator"?undefined:""}>
           <Button
             primary
             icon="download-simple"
             label={t("export")}
             data-fa="catalogue-export"
-            data-mobile-desktop-only=""
+            data-mobile-desktop-only={session.user.role==="operator"?undefined:""}
             disabled={exporter.disabled || exporter.busy || denied}
             aria-disabled={checking || undefined}
             onClick={() => {

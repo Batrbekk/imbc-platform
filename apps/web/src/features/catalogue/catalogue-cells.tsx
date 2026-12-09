@@ -52,7 +52,8 @@ function useProductLine(row: CatalogueRow) {
   const first = summaryOf(row)?.first ?? null;
   const type = first?.commodityType ? entryDisplayName(first.commodityType.names, locale, first.commodityType.code) : "";
   const name = first ? ((locale === "en" ? first.nameEn || first.nameRu : first.nameRu || first.nameEn) ?? "") : "";
-  return { type, subtitle: name && normalize(name) !== normalize(type) ? name : "", count: summaryOf(row)?.count ?? 0 };
+  const match=row.tier3Match;
+  return { qualifying:match&&(locale==="en"?match.nameEn||match.nameRu:match.nameRu||match.nameEn), type, subtitle: name && normalize(name) !== normalize(type) ? name : "", count: summaryOf(row)?.count ?? 0 };
 }
 
 export function FreshnessBadge({ row }: { row: CatalogueRow }) {
@@ -74,6 +75,7 @@ export function CatalogueGridCard({ row, search, labels, role }: { row: Catalogu
   const action = useTranslations("portal.ui.rowActions");
   const { number } = usePortalFormat();
   const product = useProductLine(row);
+  const {date}=usePortalFormat();
   const codes = row.regions?.length ? row.regions : row.region ? [row.region] : [];
   const link = { to: profilePath(row), state: { from: search } };
   return (
@@ -99,6 +101,7 @@ export function CatalogueGridCard({ row, search, labels, role }: { row: Catalogu
         </div>
         <div className="text-[13px] text-slate-800">
           {product.type || <Missing />}
+          {role==="operator" && <div className="text-xs text-slate-600">{t("hsCode")}: {row.mainTnved||"—"}<br/>{t("verificationDate")}: {row.verifiedAt?date(row.verifiedAt):"—"}{product.qualifying&&<div>{t("qualifyingProduct")}: {product.qualifying}</div>}</div>}
           {product.count > 1 ? <div className="text-xs text-slate-500 mt-1">{t("view.items", { count: number(product.count) })}</div> : null}
         </div>
         <div className="pt-2 mt-auto">
@@ -251,6 +254,7 @@ export function CatalogueRowCells({
           ТН ВЭД — в профиле компании и в выгрузке (OPR-06), строки «Группа · ТН ВЭД» в прототипе нет. */}
       <td className={TD}>
         <div className="font-medium text-slate-900">{line.type || <Missing />}</div>
+        {role==="operator" && <div className="text-xs text-slate-500">{t("hsCode")}: {row.mainTnved||"—"}</div>}
         {line.subtitle ? (
           <div className="catalogue-product-description text-xs text-slate-500 mt-0.5 leading-snug" title={line.subtitle}>
             {line.subtitle}
@@ -273,6 +277,7 @@ export function CatalogueRowCells({
           {verified ? <Badge label={t("verified")} tone="success" /> : null}
           {tier ? <Badge label={tier} tone="info" /> : null}
         </div>
+        {role==="operator" && <div className="catalogue-verification-detail">{t("verificationDate")}: {row.verifiedAt?date(row.verifiedAt):"—"}{line.qualifying&&<div>{t("qualifyingProduct")}: {line.qualifying}</div>}</div>}
         {row.siteSurveyed === true ? (
           <div className="catalogue-verification-detail">{t("surveyed")}</div>
         ) : !verified && !tier ? (
@@ -296,7 +301,7 @@ export function CatalogueRowCells({
       </td>
       <td className={`${TD} catalogue-freshness`}>
         {row.updateStatus ? <FreshnessBadge row={row} /> : <Missing />}
-        {row.verifiedAt ? <div className="catalogue-update-date">{t("updated", { date: date(row.verifiedAt) })}</div> : null}
+        {role!=="operator" && row.verifiedAt ? <div className="catalogue-update-date">{t("updated", { date: date(row.verifiedAt) })}</div> : null}
         {row.pendingChanges ? <div className="catalogue-update-date">{pending("pending")}</div> : null}
       </td>
       <td className="row-actions-cell">
@@ -319,7 +324,7 @@ export function CatalogueCard({
   role: Role;
 }) {
   const t = useTranslations("portal.catalogue");
-  const columns = useTranslations("catalog.columns");
+  const columns = useTranslations("catalog.columns"),{date}=usePortalFormat();
   const line = useProductLine(row);
   return (
     <MobileRowCard
@@ -351,6 +356,7 @@ export function CatalogueCard({
         },
         { label: t("columns.region"), value: <RegionCellContent row={row} labels={labels} /> },
         { label: t("columns.product"), value: line.type || <Missing /> },
+        ...(role==="operator"?[...(row.tier?[{label:t("tierLabel"),value:t(`tier.${row.tier}`)}]:[]),{label:t("hsCode"),value:row.mainTnved||"—"},{label:t("verificationDate"),value:row.verifiedAt?date(row.verifiedAt):"—"},...(line.qualifying?[{label:t("qualifyingProduct"),value:line.qualifying}]:[])]:[]),
       ]}
     />
   );

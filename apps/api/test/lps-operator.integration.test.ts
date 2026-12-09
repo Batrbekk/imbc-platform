@@ -174,10 +174,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('LPS-09 exact seven fields actua
     expect((await projects('commodityTypeIds=unknown')).items.map(row=>row.id)).toEqual([unknown.id]);
     expect((await op.get(`${root}/projects?commodityTypeIds=${refs.A}`,'operator')).status).toBe(400);
     const overview=lpsProjectOverviewSchema.parse(await body(await op.get(`${root}/projects/overview?commodityTypeIds=${refs.A1}&statusIds=${refs.planning}&potentials=high`,'operator')));
-    expect(overview.totalEntries).toBe(2);
-    expect(overview.potentialByStatus).toEqual(expect.arrayContaining([
-      {statusId:refs.planning,potential:'high',count:1},{statusId:refs.localized,potential:null,count:1},
-    ]));
+    expect(overview.totalEntries).toBe(1);expect(overview.totalCompanies).toBe(1);
+    expect(overview.potentialByStatus).toEqual([{statusId:refs.planning,potential:'high',count:1}]);
+    expect(overview.commodityGroups.every(b=>b.count===1)).toBe(true);
+    const noHits=lpsProjectOverviewSchema.parse(await body(await op.get(root+'/projects/overview?q=NoSuchProject','operator')));
+    expect(noHits).toMatchObject({totalEntries:0,totalCompanies:0,potentialByStatus:[],regions:[],commodityGroups:[]});
     // P0-01 (owner decision 05.12.2026, instead of 30.11.2026): the operator's project card is the open projection — no
     // investment, jobs, contacts with their details, comment, locations, record type, countries or source rows.
     const detailResponse=await op.get(`${root}/projects/${first.id}`,'operator'),detailText=await detailResponse.clone().text();

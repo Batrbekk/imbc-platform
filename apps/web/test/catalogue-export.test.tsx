@@ -113,7 +113,7 @@ describe("диалог выгрузки производителей (OPR-14)", 
     expect(dialog.querySelector('footer [data-fa="panel-close"]')?.textContent).toBe(en.portal.ui.cancel);
     // Кнопка шапки: основная, со значком, скрыта на телефоне.
     const trigger = screen.getByRole("button", { name: portal.export, hidden: true });
-    expect(trigger.hasAttribute("data-mobile-desktop-only")).toBe(true);
+    expect(trigger.hasAttribute("data-mobile-desktop-only")).toBe(false);
     expect(trigger.getAttribute("data-fa")).toBe("catalogue-export");
     expect(trigger.classList.contains("button--primary")).toBe(true);
     expect(trigger.querySelector("i.ph-download-simple")).toBeTruthy();
@@ -360,7 +360,7 @@ describe("кнопки шапки по ролям (GEN-08)", () => {
     expect(names).toEqual([portal.subscribe, portal.export]);
     const subscribe = screen.getByRole("button", { name: portal.subscribe });
     expect(subscribe.getAttribute("data-fa")).toBe("catalogue-subscribe");
-    expect(subscribe.hasAttribute("data-mobile-desktop-only")).toBe(true);
+    expect(subscribe.hasAttribute("data-mobile-desktop-only")).toBe(false);
     expect(subscribe.querySelector("i.ph-calendar-blank")).toBeTruthy();
     expect(subscribe.classList.contains("button--secondary")).toBe(true);
   });

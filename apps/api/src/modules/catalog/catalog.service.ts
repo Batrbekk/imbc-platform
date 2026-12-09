@@ -42,7 +42,7 @@ import { catalogLegalFormAvailable, catalogV2Available, readCatalogSection, read
 import { profileCandidateRevisions } from '../profiles/profile-candidate.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import type { AuthContext } from '../auth/auth.types.js';
-import { lineFacts, lineSummary, tier3LinesAvailable, tier3LinesOf, visibleCardGroups, visibleCardTypes, visibleCardLines, withoutLines } from './catalog-tier3-lines.js';
+import { lineFacts, lineSummary, tier3LineSql, tier3LinesAvailable, tier3LinesOf, visibleCardGroups, visibleCardTypes, visibleCardLines, withoutLines } from './catalog-tier3-lines.js';
 import { lacksPublishedRegion, assertOverviewFiltersAllowed, hasAssessmentBand, hasCurrentTier3, overviewFacts, requestedAgarRoster } from './catalog-overview.js';
 
 const t = catalogVisible;
@@ -309,7 +309,7 @@ export class CatalogService {
     return where;
   }
 
-  async search(f: CatalogFilter, scope: Scope, actor?: AuthUser, rosterMetadata=false): Promise<CatalogPage|InternalCatalogPage> {
+  async search(f: CatalogFilter, scope: Scope, actor?: AuthUser, rosterMetadata=false, explainTier=false): Promise<CatalogPage|InternalCatalogPage> {
     return catalogSnapshot(this.db,this.audit,actor,'catalog.search','/v1/catalog/search',async(tx,auth)=>{
       const v2=await catalogV2Available(tx);if(v2&&!auth)throw new ProblemException(401,'unauthenticated','Требуется вход в систему');const actual=auth?.scope??scope;
       const productScope=!!(v2 && auth && actor && auth.policy.can(actor.role,'tier.read_products','a_register'));
@@ -343,6 +343,10 @@ export class CatalogService {
       const rows=await tx.select({profileId:t.profileId,bin:t.bin,nameEn:t.nameEn,nameRu:t.nameRu,region:t.region,
         ...(v2?{legalForm:await catalogLegalFormAvailable(tx)?t.legalForm:sql<null>`null`}:{}),
         ...(v2?{regions:sql<string[]>`array(select f.code from catalog_profile_facet f where f.profile_id=catalog_visible.profile_id and f.facet='region' order by f.code)`}:{}),
+        ...(explainTier && productScope && actor?.role==='operator' && f.productTier3 && await tier3LinesAvailable(tx)
+          ? {tier3Match:sql<{nameEn:string|null;nameRu:string|null}|null>`(select jsonb_build_object('nameRu',line->>'nameRu','nameEn',line->>'nameEn')
+              from jsonb_array_elements(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines}')='array' then ${t.card} #> '{verifiedSections,products,lines}' else '[]'::jsonb end) with ordinality as l(line,ord)
+              where ${tier3LineSql(t.profileId,sql`line->>'identityId'`)} order by ord limit 1)`} : {}),
         ...(v2?{productSummary:sql<CatalogProductSummary>`(select jsonb_build_object('count',coalesce(jsonb_array_length(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines}')='array' then ${t.card} #> '{verifiedSections,products,lines}' end),0),
           'first',case when jsonb_typeof(${t.card} #> '{verifiedSections,products,lines,0}')='object' then jsonb_build_object('nameRu',${t.card} #> '{verifiedSections,products,lines,0,nameRu}','nameEn',${t.card} #> '{verifiedSections,products,lines,0,nameEn}',
             'commodityType',(select jsonb_build_object('code',ct->'code','names',ct->'names') from jsonb_array_elements(case when jsonb_typeof(${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}')='array' then ${t.card} #> '{verifiedSections,products,selectedReferences,commodityTypes}' else '[]'::jsonb end) ct

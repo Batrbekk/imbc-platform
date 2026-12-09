@@ -140,9 +140,40 @@ function useExtraConditions(filters: CatalogueFilters, canFilterCooperation: boo
   return items;
 }
 
+export function ProcurementFields({search,write:setText,operator}:{search:CatalogueSearch;write:Writer;operator:boolean}){
+  const t=useTranslations("portal.catalogue"),ft=useTranslations("catalog.filters"),{filters,shown}=search;
+  // Keep separators while typing several codes, including after the last committed value.
+  const joined=filters.oked.join(","),[draft,setDraft]=useState({key:joined,value:joined});
+  return <>
+            <AdvancedField id="catalogue-tnved-prefix" label={t("tnvedPrefix")}>
+              <input
+                id="catalogue-tnved-prefix"
+                name="tnvedPrefix"
+                className={inputClass}
+                value={filters.tnved}
+                placeholder={t("codePlaceholder")}
+                inputMode="numeric"
+                maxLength={10}
+                onChange={(event) => setText({ tnved: event.target.value.replace(/\D/g, "").slice(0, 10) })}
+              />
+            </AdvancedField>
+    {operator && <AdvancedField id="catalogue-oked" label={ft("oked")}><input id="catalogue-oked" className={inputClass} value={draft.key===joined?draft.value:joined}
+       onChange={e=>{const value=e.target.value,oked=value.split(",").map(x=>x.trim()).filter(Boolean);setDraft({key:oked.join(","),value});setText({oked})}} /></AdvancedField>}
+    {operator && <HeadcountField id="catalogue-headcount-min" label={ft("headcountMin")} value={filters.headcountMin} stamp={shown} onCommit={headcountMin=>setText({headcountMin})}/>}
+    {operator && <HeadcountField
+              id="catalogue-headcount-max"
+              label={t("headcountMax")}
+              placeholder={t("headcountMaxPlaceholder")}
+              value={filters.headcountMax}
+              stamp={shown}
+              onCommit={(headcountMax) => setText({ headcountMax })}
+            />}
+  </>;
+}
+
 /** `write`/`writeText` — запись фильтров через сеанс шторки (на компьютере — обычная запись в адрес). */
-export function CatalogueAdvanced({ search, open, adminPublicWork, canReadWork, canFilterCooperation = true, write: set, writeText: setText }: {
-  search: CatalogueSearch; open: boolean; adminPublicWork?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; write: Writer; writeText: Writer;
+export function CatalogueAdvanced({ operator=false, search, open, adminPublicWork, canReadWork, canFilterCooperation = true, write: set, writeText: setText }: {
+  operator?: boolean; search: CatalogueSearch; open: boolean; adminPublicWork?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; write: Writer; writeText: Writer;
 }) {
   const t = useTranslations("portal.catalogue");
   const small = useSmallScreen();
@@ -176,18 +207,7 @@ export function CatalogueAdvanced({ search, open, adminPublicWork, canReadWork, 
             </div>
           )}
           <div className="catalogue-advanced-grid">
-            <AdvancedField id="catalogue-tnved-prefix" label={t("tnvedPrefix")}>
-              <input
-                id="catalogue-tnved-prefix"
-                name="tnvedPrefix"
-                className={inputClass}
-                value={filters.tnved}
-                placeholder={t("codePlaceholder")}
-                inputMode="numeric"
-                maxLength={10}
-                onChange={(event) => setText({ tnved: event.target.value.replace(/\D/g, "").slice(0, 10) })}
-              />
-            </AdvancedField>
+            {(!small || !operator) && <ProcurementFields search={search} write={setText} operator={operator}/>}
             <AdvancedField id="catalogue-kpved-prefix" label={t("kpvedPrefix")}>
               <input
                 id="catalogue-kpved-prefix"
@@ -218,14 +238,15 @@ export function CatalogueAdvanced({ search, open, adminPublicWork, canReadWork, 
               />
             </AdvancedField>
             )}
-            <HeadcountField
+
+            {!operator && <HeadcountField
               id="catalogue-headcount-max"
               label={t("headcountMax")}
               placeholder={t("headcountMaxPlaceholder")}
               value={filters.headcountMax}
               stamp={shown}
               onCommit={(headcountMax) => setText({ headcountMax })}
-            />
+            />}
             {dateField("catalogue-cert-until", t("certificateUntil"), filters.certValidUntil, (certValidUntil) => set({ certValidUntil }))}
             <AdvancedField id="catalogue-unified-register" label={t("unifiedRegister")}>
               <FilterChoice

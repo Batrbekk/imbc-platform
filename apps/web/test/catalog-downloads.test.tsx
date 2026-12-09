@@ -329,15 +329,15 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
   });
 
   // OP-03 (решение владельца 06.12.2026): PDF в шапке — у Наблюдателя и ГД, у Оператора — только «Запросить данные».
-  it("does not offer the profile PDF to the operator; the header keeps «Request data» (OP-03)", async () => {
+  it("offers the profile PDF to the operator; the header keeps «Request data» (OP-03)", async () => {
     const api = stubApi({ "GET /api/auth/me": { body: me("operator") }, [`GET ${companyApi()}`]: { body: company() } });
     renderRoute(companyPath(), { locale: "en" });
     expect((await screen.findAllByRole("button", { name: en.portal.company.requestData })).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: pdfLabel })).toBeNull();
+    expect(screen.getByRole("button", { name: pdfLabel })).toBeTruthy();
     expect(api.mock.calls.filter(([url]) => url === pdfApi())).toHaveLength(0);
   });
 
-  it.each(["observer"] as const)("uses the authorized card PDF projection for %s", async (role) => {
+  it.each(["observer","operator"] as const)("uses the authorized card PDF projection for %s", async (role) => {
     const api = stubApi({
       "GET /api/auth/me": { body: me(role) },
       [`GET ${companyApi()}`]: { body: company() },

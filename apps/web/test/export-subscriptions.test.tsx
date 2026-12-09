@@ -58,7 +58,8 @@ const refocusOffline = () => act(async () => {
 const reconnect = () => act(async () => onlineManager.setOnline(true));
 
 describe("export subscription workspace", () => {
-  it("opens the portal subscription panel with the captured catalogue filters, shows its live preview and submits the edited selection",async()=>{
+  it.each([false,true])("opens, previews and saves the captured selection from the catalogue (mobile=%s)",async(phone)=>{
+    mockSmallScreen(phone);
     const previews:Record<string,unknown>[]=[], writes:ReturnType<typeof createExportSubscriptionSchema.parse>[]=[];
     stubApi({
       "GET /api/auth/me":{body:me},
@@ -78,7 +79,7 @@ describe("export subscription workspace", () => {
     expect(panel.getByText(me.user.email)).toBeTruthy();
     expect((panel.getByLabelText(portal.q) as HTMLInputElement).value).toBe("pipes");
     // P2-09: каталог без «Показать неактивные» ищет активные и устаревшие — подписка берёт ту же выборку.
-    await waitFor(()=>expect(previews).toContainEqual({q:"pipes",region:["KZ-ATY"],updateStatus:["active","outdated"],sort:"name"}));
+    await waitFor(()=>expect(previews).toContainEqual({q:"pipes",region:["KZ-ATY"],sort:"name"}));
     await panel.findByText(portal.preview.replace("{companies}","4").replace("{rows}","7"));
     await user.click(panel.getByRole("button",{name:/Clear: Region:/}));
     const region=panel.getByRole("button",{name:portal.region});
@@ -91,21 +92,10 @@ describe("export subscription workspace", () => {
     expect(router.state.location.pathname).toBe(page);
     expect(router.state.location.search).toBe("");
     expect(JSON.stringify(router.state.location.state)).not.toContain("pipes");
-    await waitFor(()=>expect(previews).toContainEqual({q:"valves",updateStatus:["active","outdated"],sort:"name"}));
+    await waitFor(()=>expect(previews).toContainEqual({q:"valves",sort:"name"}));
     await user.click(panel.getByRole("button",{name:portal.save}));
     await screen.findByRole("heading",{name:portal.title});
-    expect(writes).toEqual([{...expected,operationId:expect.any(String),groupAndType:"same-product",name:"Chosen suppliers",format:"csv",period:"monthly",filters:{q:"valves",updateStatus:["active","outdated"],sort:"name"}}]);
-  });
-  it("does not open or post the desktop subscription form on a phone",async()=>{
-    mockSmallScreen(true);
-    const api=stubApi({"GET /api/auth/me":{body:me},"GET /api/v1/catalog/search":{body:{items:[],total:0,page:1,pageSize:25}}});
-    const {user}=renderRoute("/catalog",{locale:"en"});
-    const action=await screen.findByRole("button",{name:subscribe});
-    expect(action.closest("[data-mobile-desktop-only]")).toBeTruthy();
-    expect(action.hasAttribute("disabled")).toBe(true);
-    await user.click(action);
-    expect(screen.queryByRole("dialog",{name:portal.create})).toBeNull();
-    expect(api.mock.calls.some(([url,req])=>String(url).endsWith(root)&&req?.method==="POST")).toBe(false);
+    expect(writes).toEqual([{...expected,operationId:expect.any(String),groupAndType:"same-product",name:"Chosen suppliers",format:"csv",period:"monthly",filters:{q:"valves",sort:"name"}}]);
   });
   it("snapshots the current catalog search and retries uncertain creation with the same operation and owner", async () => {
     const requests: unknown[] = [];

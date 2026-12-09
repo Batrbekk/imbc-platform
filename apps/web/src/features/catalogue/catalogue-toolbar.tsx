@@ -18,9 +18,9 @@ import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { useFormat } from "@/i18n/format";
 
-import { AdataChoice, CatalogueAdvanced } from "./catalogue-advanced";
+import { AdataChoice, CatalogueAdvanced, ProcurementFields } from "./catalogue-advanced";
 import { CatalogueChips } from "./catalogue-chips";
-import { advancedCount, catalogueFilterCount, catalogueInactiveShown, EMPTY_FILTERS, toggleCatalogueInactive } from "./catalogue-filters";
+import { advancedCount, catalogueFilterCount, catalogueInactiveShown, EMPTY_FILTERS, inactiveShown, toggleInactive, toggleCatalogueInactive } from "./catalogue-filters";
 import type { CatalogueLabels } from "./catalogue-labels";
 import { useAdvancedSummary } from "./use-advanced-summary";
 import { type CatalogueSearch, loadCatalog } from "./use-catalogue-search";
@@ -46,8 +46,8 @@ type Session = { snapshot: CatalogueFilters; dirty: boolean };
 
 export type Writer = (patch: Partial<CatalogueFilters>) => void;
 
-export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAgarSummary, canReadWork, canFilterCooperation, canFilterPublication, canFilterProfileStatus, showProfileStatusChips = canFilterProfileStatus, view, onViewChange }: {
-  search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadAgarSummary?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; canFilterPublication?: boolean;
+export function CatalogueToolbar({ operator=false, search, labels, canReadProductTier, canReadAgarSummary, canReadWork, canFilterCooperation, canFilterPublication, canFilterProfileStatus, showProfileStatusChips = canFilterProfileStatus, view, onViewChange }: {
+  operator?:boolean; search: CatalogueSearch; labels: CatalogueLabels; canReadProductTier?: boolean; canReadAgarSummary?: boolean; canReadWork?: boolean; canFilterCooperation?: boolean; canFilterPublication?: boolean;
   /** REV-04: «Статус профиля» прототипа (`moderation`) — роли IMBC, читающие все профили; у ГД поля нет (CAT-01, wave 2). */
   canFilterProfileStatus?: boolean;
   /** Чипы «Статуса профиля» из старой ссылки: условие сервера остаётся видимым и снимается и без поля (CAT-01). */
@@ -139,6 +139,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
     <CatalogueSearchField value={filters.q} onChange={(q) => writeText({ q })} placeholder={t("search")} label={t("searchLabel")} />
   );
 
+  const includesUnresponsive=operator?inactiveShown(filters.updateStatus):catalogueInactiveShown(filters.updateStatus);
   const listControls = (
     <div className="catalogue-list-controls">
       <div className="flex items-center gap-2.5">
@@ -147,14 +148,14 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
           data-fa="catalogue-inactive"
           data-fv=""
           role="switch"
-          aria-checked={catalogueInactiveShown(filters.updateStatus)}
-          aria-label={t("inactive")}
+          aria-checked={includesUnresponsive}
+          aria-label={t(operator?"includeUnresponsive":"inactive")}
           className="catalogue-switch"
-          onClick={() => write({ updateStatus: toggleCatalogueInactive(filters.updateStatus, !catalogueInactiveShown(filters.updateStatus)) })}
+          onClick={() => write({ updateStatus: operator ? toggleInactive(filters.updateStatus,!includesUnresponsive) : toggleCatalogueInactive(filters.updateStatus,!includesUnresponsive) })}
         >
           <span className="catalogue-switch-thumb" />
         </button>
-        <span className="text-xs text-slate-600">{t("inactive")}</span>
+        <span className="text-xs text-slate-600">{t(operator?"includeUnresponsive":"inactive")}</span>
         <InlineReset
           scope="catalogue"
           active={hasFilters}
@@ -194,7 +195,7 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
       <MobileFilterDrawer
         key={drawerEntry}
         scope="catalogue"
-        count={catalogueFilterCount(filters)}
+        count={catalogueFilterCount(filters,operator)}
         search={searchField}
         extras={listControls}
         panelProps={{ "data-catalogue-toolbar": "" }}
@@ -315,7 +316,8 @@ export function CatalogueToolbar({ search, labels, canReadProductTier, canReadAg
               </button>
             </div>
             {small && <AdataChoice value={filters.adata} write={write} />}
-            <CatalogueAdvanced adminPublicWork={canFilterPublication} canReadWork={canReadWork} canFilterCooperation={canFilterCooperation} search={search} open={open} write={write} writeText={writeText} />
+            {small && operator && <ProcurementFields search={search} write={writeText} operator/>}
+            <CatalogueAdvanced operator={operator} adminPublicWork={canFilterPublication} canReadWork={canReadWork} canFilterCooperation={canFilterCooperation} search={search} open={open} write={write} writeText={writeText} />
           </>
         )}
       </MobileFilterDrawer>

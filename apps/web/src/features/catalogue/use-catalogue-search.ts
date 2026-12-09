@@ -46,8 +46,8 @@ export type CatalogueSearch = {
   requestAuthority: CatalogAuthority;
 };
 
-export function useCatalogueSearch({ identity, proof, authority }: {
-  identity: string;
+export function useCatalogueSearch({ identity, proof, authority, operator=false }: {
+  operator?: boolean; identity: string;
   proof: number;
   authority: boolean;
 }): CatalogueSearch {
@@ -68,14 +68,15 @@ export function useCatalogueSearch({ identity, proof, authority }: {
   // не даёт промежуточного запроса «?page=3&pageSize=50».
   // P2-09: без «Показать неактивные» в адресе запрос берёт только активные и устаревшие (`withActivityDefault`).
   // OP-02: сортировка уходит в API и по умолчанию («Рекомендуемые»).
-  const query = serializeCatalogRequest(withActivityDefault({ ...loaded, pageSize: loaded.pageSize ?? defaultSize }));
+  const effective=<T extends Pick<CatalogueFilters,"updateStatus">>(f:T)=>operator && f.updateStatus.length===0 ? f : withActivityDefault(f);
+  const query = serializeCatalogRequest(effective({ ...loaded, pageSize: loaded.pageSize ?? defaultSize }));
   const valid = catalogFilterSchema.safeParse(Object.fromEntries(new URLSearchParams(query))).success;
   const requestAuthority = { identity, proof };
 
   const result = useQuery({
     queryKey: ["catalog", identity, proof, query],
     queryFn: ({ signal }) => readCatalog<CatalogPage | InternalCatalogPage>(client, requestAuthority, `/v1/catalog/search${query}`, signal,
-      {headers:{[CATALOG_AGAR_ROSTER_HEADER]:"1"}}), // OP-01: pre-roster APIs safely ignore the header.
+      {headers:{[CATALOG_AGAR_ROSTER_HEADER]:"1",...(operator?{"x-imbc-tier-match":"1"}:{})}}), // OP-01: pre-roster APIs safely ignore the header.
     // Owner's remarks 03.12.2026: a new filter, page or Me recheck of the same account keeps the shown rows (dimmed) until
     // the answer. A new proof still rereads (the key holds it); export waits for that answer (`ready` excludes placeholders).
     placeholderData: keepPreviousWithin(["catalog", identity]),
@@ -91,7 +92,7 @@ export function useCatalogueSearch({ identity, proof, authority }: {
   const settled =
     authority &&
     valid &&
-    serializeCatalogRequest(withActivityDefault({ ...filters, pageSize })) === query &&
+    serializeCatalogRequest(effective({ ...filters, pageSize })) === query &&
     result.isSuccess &&
     result.fetchStatus === "idle" &&
     !result.isPlaceholderData;
@@ -117,7 +118,7 @@ export function useCatalogueSearch({ identity, proof, authority }: {
       ),
     query,
     shown,
-    selection: serializeCatalog(withActivityDefault(filters)),
+    selection: serializeCatalog(effective(filters)),
     valid,
     pageSize,
     result,

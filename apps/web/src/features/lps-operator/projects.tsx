@@ -68,10 +68,10 @@ function CompanyName({ row }: { row: ProjectDisplay }) {
     : <span>{row.company.name}</span>;
 }
 
-function ProjectOverview({ overview, facets, total, query, change, clear }: {
-  overview: ProjectFigures; facets: ProjectFigures; total: number; query: LpsProjectQuery; change: (patch: Patch) => void; clear: () => void;
+function ProjectOverview({ selection, overview, facets, total, query, change, clear }: {
+  selection?: LpsProjectOverview; overview: ProjectFigures; facets: ProjectFigures; total: number; query: LpsProjectQuery; change: (patch: Patch) => void; clear: () => void;
 }) {
-  const t = useTranslations("lpsProjects"), stageName = useStageName(), format = useFormat(), mobile=useSmallScreen();
+  const t = useTranslations("lpsProjects"), stageName = useStageName(), locale=useLocale(), format = useFormat(), mobile=useSmallScreen();
   const groups = stages.map(([code, icon]) => {
     const status = (facets.statuses.find(s=>s.reference.code===code) ?? overview.statuses.find(s=>s.reference.code===code))?.reference;
     const buckets = overview.potentialByStatus.filter(x=>x.statusId===status?.id);
@@ -95,10 +95,14 @@ function ProjectOverview({ overview, facets, total, query, change, clear }: {
         <span className="project-kpi-label"><span>{status?stageName(status):t(`stages.${code}`)}</span><Icon name={icon}/></span>
         <span className="kpi-number">{format.number(count)}</span>
       </button>)}
-      {portfolio.map(([metric, label, icon, value])=><button key={metric} type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric={metric} title={t("showAll")} onClick={clear}>
+      {portfolio.map(([metric, label, icon, value])=>selection?<div key={metric} className="lps-kpi-tile project-kpi" data-op04-metric={metric}><span className="project-kpi-label"><span>{t(label)} · {t("portfolioScope")}</span><Icon name={icon}/></span><span className="kpi-number" data-op04-metric-value="" translate="no">{value}</span></div>:<button key={metric} type="button" data-interactive="true" className="lps-kpi-tile project-kpi" data-op04-metric={metric} title={t("showAll")} onClick={clear}>
         <span className="project-kpi-label"><span>{t(label)}</span><Icon name={icon}/></span><span className="kpi-number" data-op04-metric-value="" translate="no">{value}</span>
       </button>)}
     </div>
+    {selection&&<details className="rounded-[9px] border border-border p-3 text-sm">
+      <summary className="cursor-pointer font-medium">{t("selectedCompanies",{count:format.number(selection.totalCompanies)})}</summary>
+      {([["regions",selection.regions],["commodityGroups",selection.commodityGroups]] as const).map(([key,buckets])=><div key={key} className="mt-2"><strong>{t(key==="regions"?"selectionRegions":"selectionGroups")}</strong><ul>{buckets.length?buckets.map(b=><li key={b.reference?.id??"-"}>{b.reference?operatorLpsName(b.reference,locale):t("notSpecified")} · {format.number(b.count)}</li>):<li>0</li>}</ul></div>)}
+    </details>}
     <div className="lps-dashboard-lower">
       <div className="lps-dashboard-chart"><h3 className="font-heading text-[14.5px] font-bold text-slate-900">{t("progress")}</h3><p className="text-xs text-slate-600 mt-1">{t("chartScale")}</p>
         <div id="op04-lps-stacked-chart" className="mt-4 space-y-3">{groups.map(({code,status,count,buckets})=>{
@@ -217,8 +221,8 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
   </>}</MobileFilterDrawer>;
 }
 
-export function LocalizationProjects({ query, items, total, overview, facets, pending, busy=false, cards, change, clear, open, error, overviewError, hideBusinessDate=false, headerActions, navigation, rowActions }: {
-  query: LpsProjectQuery; items: ProjectDisplay[]; total?: number; overview:ProjectFigures|null; facets:ProjectFigures|null;
+export function LocalizationProjects({ selection, query, items, total, overview, facets, pending, busy=false, cards, change, clear, open, error, overviewError, hideBusinessDate=false, headerActions, navigation, rowActions }: {
+  selection?: LpsProjectOverview; query: LpsProjectQuery; items: ProjectDisplay[]; total?: number; overview:ProjectFigures|null; facets:ProjectFigures|null;
   /** First answer missing: skeleton. `busy` — a new selection is loading over the shown rows (owner's remarks 03.12.2026). */
   pending:boolean; busy?:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
   open:(id:string,trigger:HTMLElement)=>void; error:ReactNode; hideBusinessDate?:boolean; headerActions?:ReactNode;
@@ -264,7 +268,7 @@ export function LocalizationProjects({ query, items, total, overview, facets, pe
     <div className="page-header flex flex-wrap items-center justify-between gap-4"><div><h1 className="page-title" id="op04-title">{t("title")}</h1><p id="op04-project-count" data-cabinet-result="lps-open-projects" className="section-subtitle">{total!==undefined?t("count",{count:total,total:format.number(total)}):t("subtitle")}</p></div>{headerActions}</div>
     {navigation}
     {error}
-    {overviewError?<div data-lps-summary-error="">{overviewError}</div>:overview&&facets&&total!==undefined&&<ProjectOverview overview={overview} facets={facets} total={total} query={query} change={change} clear={clear}/>}
+    {overviewError?<div data-lps-summary-error="">{overviewError}</div>:overview&&facets&&total!==undefined&&<ProjectOverview selection={selection} overview={overview} facets={facets} total={total} query={query} change={change} clear={clear}/>}
     <ProjectFilters query={query} facets={facets} change={change} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>
     <Refreshing busy={busy} dim className="imbc-card overflow-hidden"><div id="op04-data-container">
       {pending&&(isMobile?<MobileCardSkeleton cards={3}/>:<SkeletonTable rows={6} columns={visibleColumns.length}/>)}

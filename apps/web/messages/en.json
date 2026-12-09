@@ -1053,6 +1053,7 @@
     "actions": "Actions"
   },
   "portalNews": {
+    "openProject": "Open localization project",
     "digest": {
       "title": "News digest",
       "configure": "Configure the news digest: {state}",
@@ -4879,6 +4880,10 @@
     "lastDeleted": "Last deleted note — original history retained"
   },
   "lpsProjects": {
+    "selectionGroups": "Projects by commodity group",
+    "selectionRegions": "Projects by region",
+    "selectedCompanies": "Companies in selection: {count}",
+    "portfolioScope": "whole programme",
     "form": {
       "attachment": "Attachment",
       "attachmentHint": "PDF or XLSX, up to 25 MB. Only IMBC staff with project access can open it",
@@ -5502,7 +5507,7 @@
         "notLoaded": "The {year} programme participant list has not been loaded",
         "title": "AGAR development programme",
         "publishedDrilldown": "The registry opens the published profiles available to you",
-        "subtitle": "Published programme participants for {year}. All entered at Tier 3",
+        "subtitle": "Published AGAR participants across Kazakhstan in {year}. The register shows each company’s current tier.",
         "total": "Total AGAR participants",
         "purpose": "IMBC analyses technical gaps in depth and helps companies prepare to meet Operator requirements",
         "distribution": "Participants by status",
@@ -5569,6 +5574,10 @@
       "findTypeOption": "Search Commodity Types"
     },
     "catalogue": {
+      "qualifyingProduct": "Tier 3 product",
+      "hsCode": "Main HS code",
+      "verificationDate": "IMBC verification date",
+      "includeUnresponsive": "Include companies with no response",
       "profileStatuses": {
         "under_review": "Under IMBC review",
         "pending_changes": "Changes under review",

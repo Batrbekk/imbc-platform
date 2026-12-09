@@ -118,7 +118,7 @@ function ProfileFrame({
   const canRequestData = canSendProfileRequest(session) && !internal;
   // OP-03, решение владельца 06.12.2026 (флоу по прототипу): «Скачать PDF-профиль» — у Наблюдателя и ГД; у Оператора в
   // шапке только «Запросить данные» (`profileHeaderAction` прототипа). Право OPR-13 на сервере не меняется.
-  const pdf = session?.user.role !== "operator" && !(internal && (session?.user.role !== "director" || unpublished));
+  const pdf = !(internal && (session?.user.role !== "director" || unpublished));
   const actions = (compact: boolean) => (
     <ProfileHeaderActions profileId={company.profileId} download={pdf ? download : null}
       compact={compact} messages={compact === spy.stickyVisible} />

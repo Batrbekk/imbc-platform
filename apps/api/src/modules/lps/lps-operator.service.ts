@@ -93,8 +93,8 @@ export class LpsOperatorService {
     const query=lpsProjectOverviewQuerySchema.parse(rawQuery);
     return this.run(c,'lps.dashboard',{operator:LPS_AUDIT_ROUTES.operatorProjectOverview,director:LPS_AUDIT_ROUTES.directorProjectOverview,expert:LPS_AUDIT_ROUTES.expertProjectOverview,administrator:LPS_AUDIT_ROUTES.administratorProjectOverview}[reader],async tx=>{
       await this.filterReferences(tx,query);
-      const counts=await this.dashboardData(tx,{...query,statusIds:[],potentials:[]},query.locale);
-      return lpsProjectOverviewSchema.parse({...counts,...await readLpsProjectOverview(tx,query)});
+      const counts=await this.dashboardData(tx,reader==="operator"?query:{...query,statusIds:[],potentials:[]},query.locale);
+      return lpsProjectOverviewSchema.parse({...counts,...await readLpsProjectOverview(tx,query,reader==="operator")});
     },reader);
   }
 }

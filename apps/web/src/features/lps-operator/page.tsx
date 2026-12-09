@@ -2,7 +2,7 @@ import { can,LPS_OPERATOR_SORT_COLUMNS,type LpsOperatorEntry,type LpsOperatorQue
 import { keepPreviousWithin } from "@/lib/keep-previous";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { useCallback,useEffect,useRef,useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { useLocale,useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { SessionStatus } from "@/components/auth/session-status";
@@ -57,6 +57,11 @@ export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
   const table=useQuery({queryKey:['lps-operator',proof,'entries',query],enabled:enabled&&view==='table',retry:false,gcTime:0,placeholderData:keepPreviousWithin(['lps-operator',proof,'entries']),queryFn:({signal})=>api.entries(operatorLpsRequest(query!),signal)});
   const dashboard=useQuery({queryKey:['lps-operator',proof,'dashboard',query&&operatorLpsRequest(query,true)],enabled:enabled&&(projectMode||view==='dashboard'),retry:false,gcTime:0,placeholderData:keepPreviousWithin(['lps-operator',proof,'dashboard']),queryFn:({signal})=>api.dashboard(operatorLpsRequest(query!,true),signal)});
   const facets=useQuery({queryKey:['lps-operator',proof,'facets',locale],enabled,retry:false,gcTime:0,queryFn:({signal})=>api.dashboard(new URLSearchParams({locale}).toString(),signal)});
+  const location=useLocation(),handled=useRef<string|null>(null);
+  useEffect(()=>{if(!enabled||!projectMode||handled.current===location.key)return;
+    handled.current=location.key;const id=/^#project=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.exec(location.hash)?.[1];
+    if(id)setSelected(id);
+  },[enabled,projectMode,location.key,location.hash]);
   const details=useQuery({queryKey:['lps-operator',proof,'detail',selected,locale],enabled:enabled&&!!selected,retry:false,gcTime:0,queryFn:({signal})=>api.entry(selected!,locale,signal)});
   const failed=[table,dashboard,facets,details].find(result=>result.isError&&terminal(result.error));
   const failedError=failed?.error,failedDetailId=details===failed?selected:null;
@@ -121,7 +126,7 @@ export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
     const projectError=(table.isError&&table.error)||(dashboard.isError&&dashboard.error)||(facets.isError&&facets.error)||recoveryError;
     return <>{title}<LocalizationProjects
       query={query} items={projectItems} total={table.data?.total}
-      overview={projectOverview} facets={projectFacets} pending={table.isPending||dashboard.isPending||facets.isPending}
+      selection={projectOverview??undefined} overview={projectOverview} facets={projectFacets} pending={table.isPending||dashboard.isPending||facets.isPending}
       busy={table.isPlaceholderData||dashboard.isPlaceholderData}
       cards={search.get('view')==='cards'} change={change} clear={()=>setSearch({})}
       open={(id,element)=>{trigger.current=element;setSelected(id);}} error={projectError?failure(projectError):null}

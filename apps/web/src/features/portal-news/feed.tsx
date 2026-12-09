@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "use-intl";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import {
   PORTAL_NEWS_FACETS_MEDIA,
   portalNewsEntry,
@@ -70,7 +70,7 @@ export function NewsCard({ item: n, open }: { item: PortalNewsEntry; open: (id: 
           onClick={() => open(n.id)}
           className="inline-flex items-center gap-2 h-9 px-4 rounded-[8px] bg-white hover:bg-slate-100 border border-border text-[13px] font-medium text-slate-700 transition-colors cursor-pointer"
         >
-          <span>{t(n.company ? (n.target === "products" ? "openProducts" : "openProfile") : "open")}</span>
+          <span>{t(n.trigger==="project"?"open":n.company ? (n.target === "products" ? "openProducts" : "openProfile") : "open")}</span>
           <Icon name="arrow-right" />
         </button>
       </div>
@@ -156,7 +156,7 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
   const article = useQuery({
     queryKey: ["portal-news", "article", actor, role, lang, active],
     queryFn: async ({ signal }) =>
-      portalNewsEntry.parse(await api("/v1/news/" + active + "?language=" + lang, { signal })),
+      portalNewsEntry.parse(await api("/v1/news/" + active + "?language=" + lang + (role==="operator"?"&projectLink=1":""), { signal })),
     enabled: !!active,
     refetchInterval: active ? 30000 : false,
     retry: false,
@@ -168,7 +168,7 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
       role === "operator" &&
       active &&
       n?.id === active &&
-      n.company &&
+      n.company && n.trigger!=="project" &&
       article.isFetchedAfterMount &&
       !article.isFetching &&
       !article.isError
@@ -318,6 +318,7 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
               {article.data.company?.name ?? "IMBC"}, {format.dateNumeric(article.data.publishedAt)}
             </div>
             <p>{article.data.body}</p>
+            {role==="operator" && article.data.projectId && <Link className="section-nav-btn" to={"/lps/operator#project="+article.data.projectId}>{t("openProject")}<Icon name="arrow-right"/></Link>}
           </div>
         )}
       </Panel>

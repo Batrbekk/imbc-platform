@@ -14,6 +14,7 @@ import {
   portalNewsWrite,
   type PortalNewsQuery,
 } from '@imbc/contracts';
+import { policyForTransaction } from '../../common/policy.js';
 import { actorTransaction, ActorDenied, isUuid, notFound } from '../../common/actor-transaction.js';
 import { AuditService } from '../../common/audit.service.js';
 import { parseOrThrow, ProblemException } from '../../common/problem.js';
@@ -178,12 +179,15 @@ export class PortalNewsService {
     ).rows[0];
     return parseResponse(portalNewsDigest, row?.v, 'news digest');
   }
-  async detail(a: AuthUser, wanted: string, language: unknown, ip: string | null) {
+  async detail(a: AuthUser, wanted: string, language: unknown, ip: string | null, includeProject=false) {
     id(wanted);
     const l = parseOrThrow(z.enum(['kk', 'ru', 'en']).default('kk'), language);
     return this.run(a, false, '/v1/news/:id', ip, async (tx) => {
+      const project=includeProject && a.role==='operator' && (await policyForTransaction(tx)).can(a.role,'lps.read','g_lps')==='all'
+        ? sql`||case when n.trigger_type='project' then jsonb_build_object('projectId',substring(n.event_key from 9)) else '{}'::jsonb end` : sql``;
+
       const row = (
-        await tx.execute<{ v: unknown }>(sql`select ${publicItem(l)} v ${join} where n.id=${wanted} and ${current}`)
+        await tx.execute<{ v: unknown }>(sql`select ${publicItem(l)} ${project} v ${join} where n.id=${wanted} and ${current}`)
       ).rows[0];
       if (!row) throw notFound();
       return parseResponse(portalNewsEntry, row.v, 'news item');

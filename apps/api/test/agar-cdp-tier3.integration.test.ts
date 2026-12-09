@@ -291,6 +291,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect((await catalog.search(filter({ tnved: code }), 'visible', actors.observer)).total).toBe(0);
       const opRow = (await catalog.search(filter({ tier: 'tier_3' }), 'visible', actors.operator)).items.find((i) => i.profileId === g.profile) as { productSummary?: { count: number } };
       expect(opRow.productSummary?.count).toBe(1);
+      const matches=await catalog.search(filter({productTier3:'true'}),'visible',actors.operator,false,true);
+      expect(matches.items.find(i=>i.profileId===g.profile)?.tier3Match).toEqual({nameRu:line.nameRu,nameEn:line.nameEn});
+      expect(opRow).not.toHaveProperty('tier3Match');
       expect((await catalog.search(filter({ tnved: code }), 'visible', actors.operator)).total).toBe(1);
       const seenOverview = await catalog.overview(filter({}), actors.observer, 'en');
       const opOverview = await catalog.overview(filter({}), actors.operator, 'en');
