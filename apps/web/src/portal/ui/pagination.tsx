@@ -29,7 +29,7 @@ export function Pagination({
   pageSize?: number;
   total: number;
   onPage: (page: number) => void;
-  /** Новый размер страницы; вызывающий в том же изменении возвращает список на первую страницу (SYS-05). */
+  /** Вызывающий обновляет размер и номер страницы за один переход. */
   onPageSize?: (size: number) => void;
 }) {
   const t = useTranslations("portal.ui");

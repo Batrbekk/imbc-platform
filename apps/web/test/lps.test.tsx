@@ -14,23 +14,26 @@ const routes = [{ path: "/lps", Component: LpsPage }, { path: "/lps/companies", 
 const responses = (calls: ReturnType<typeof stubLps>, method: string, path: string) => calls.mock.calls.filter(([url, init]) => String(url).startsWith(`/api/v1/lps/${path}`) && (init?.method ?? "GET") === method);
 
 describe("LPS producer-independent register", () => {
-  it("keeps the first visible company on screen when the page size changes", async () => {
+  it("keeps the page number when resizing the company list, clamping to the last available page", async () => {
     const companies = Array.from({ length: 61 }, (_, i) => ({ ...LPS_COMPANY, id: lpsId(i + 100), name: `Company ${i + 1}` }));
     stubLps("expert", { "GET /api/v1/lps/companies": (url) => {
       const offset = Number(url.searchParams.get("offset")), limit = Number(url.searchParams.get("limit"));
       return Response.json({ total: companies.length, offset, limit, items: companies.slice(offset, offset + limit) });
     } });
-    const { user, router } = renderRoute("/lps/companies?q=Company&offset=60", { routes, locale: "en" });
-    await screen.findByText("Company 61");
-    for (const [before, after, expectedOffset] of [[20, 10, 60], [10, 50, 50]]) {
+    const { user, router } = renderRoute("/lps/companies?q=Company&offset=20", { routes, locale: "en" });
+    await screen.findByText("Company 21");
+    for (const [before, after, expectedPage, first, last] of [
+      [20, 50, 2, 51, 61], [50, 10, 2, 11, 20], [10, 100, 1, 1, 61],
+    ]) {
       await user.click(screen.getByRole("button", { name: String(before) }));
       await user.click(await screen.findByRole("option", { name: String(after) }));
       await waitFor(() => {
         const query = new URLSearchParams(router.state.location.search);
-        expect([query.get("offset"), query.get("limit"), query.get("q")]).toEqual([String(expectedOffset), String(after), "Company"]);
+        expect([Number(query.get("offset")), query.get("limit"), query.get("q")]).toEqual([first - 1, String(after), "Company"]);
+        expect(screen.getByText(`${expectedPage} / ${Math.ceil(companies.length / after)}`)).toBeTruthy();
         const body = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-        expect(within(body[0]).getByText(`Company ${expectedOffset + 1}`)).toBeTruthy();
-        expect(within(body[body.length - 1]).getByText("Company 61")).toBeTruthy();
+        expect(within(body[0]).getByText(`Company ${first}`)).toBeTruthy();
+        expect(within(body[body.length - 1]).getByText(`Company ${last}`)).toBeTruthy();
       });
     }
   });

@@ -46,6 +46,8 @@ function ScopedCompaniesPage() {
   const params = new URLSearchParams({ q, offset: String(offset), limit: String(limit), locale }).toString();
   const result = useQuery({ queryKey, enabled: allowed && parsed.success, gcTime: 0,
     queryFn: ({ signal }) => authority.read(signal, () => lpsApi.companies(params, signal)) });
+  const total = result.data?.total ?? 0;
+  const currentPage = Math.min(Math.floor(offset / limit) + 1, Math.max(1, Math.ceil(total / limit)));
   const retry = () => void authority.recover(async signal => {
     for (const id of new Set([editor?.id, deleted?.id].filter((id): id is string => !!id))) {
       await authority.read(signal, () => lpsApi.company(id, locale, signal));
@@ -84,11 +86,11 @@ function ScopedCompaniesPage() {
           fields={[{ label: t("columns.countries"), value: countries(row) }, { label: t("savedAt"), value: format.dateTime(row.updatedAt) }]} />)}</MobileCardList>
         : <DataTable columns={columns} rows={result.data.items} rowKey={(row) => row.id} empty={null} rowActions={editable ? actions : undefined}
           columnWidths={editable ? [40, 32, 20, 8] : [44, 34, 22]} />}
-      <Pagination scope="lpsCompanies" page={Math.floor(offset / limit) + 1} pageSize={limit} total={result.data.total}
+      <Pagination scope="lpsCompanies" page={currentPage} pageSize={limit} total={total}
         onPage={(page) => keep({ offset: (page - 1) * limit })}
         onPageSize={(size) => {
-          const firstVisibleIndex = Math.min(offset, Math.max(0, result.data.total - 1));
-          keep({ limit: size, offset: Math.floor(firstVisibleIndex / size) * size });
+          const lastPage = Math.max(1, Math.ceil(total / size));
+          keep({ limit: size, offset: (Math.min(currentPage, lastPage) - 1) * size });
         }} />
     </>}
     </>}
