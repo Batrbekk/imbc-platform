@@ -904,7 +904,7 @@ export function ProductionView({ data }: { data: ProductionRead }) {
                   {matching.map((file) => {
                     const caption = photoDetails.get(file.fileId)?.caption || file.originalName || t("photo");
                     return (
-                      <li key={file.fileId} data-profile-item={file.fileId}>
+                      <li key={file.fileId} className={reviewing ? "profile-card" : undefined} data-profile-item={file.fileId}>
                         <button
                           type="button"
                           className="profile-gallery-preview w-full"
