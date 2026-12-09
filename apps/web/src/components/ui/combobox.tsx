@@ -57,14 +57,18 @@ function ComboboxInput({
   children,
   disabled = false,
   showTrigger = true,
+  triggerLabel,
+  groupRef,
   showClear = false,
   ...props
 }: ComboboxPrimitive.Input.Props & {
+  groupRef?: React.Ref<HTMLDivElement>
+  triggerLabel?: string
   showTrigger?: boolean
   showClear?: boolean
 }) {
   return (
-    <InputGroup className={cn("w-auto", className)}>
+    <InputGroup ref={groupRef} className={cn("w-auto", className)}>
       <ComboboxPrimitive.Input
         render={<InputGroupInput disabled={disabled} />}
         {...props}
@@ -74,7 +78,7 @@ function ComboboxInput({
           <InputGroupButton
             size="icon-xs"
             variant="ghost"
-            render={<ComboboxTrigger />}
+            render={<ComboboxTrigger aria-label={triggerLabel} />}
             data-slot="input-group-button"
             className="group-has-data-[slot=combobox-clear]/input-group:hidden data-pressed:bg-transparent"
             disabled={disabled}
@@ -130,6 +134,7 @@ function ComboboxPositioner(props: ComboboxPrimitive.Positioner.Props) {
       // measurements from the old side when a loaded list needs more room.
       key={side}
       ref={ref}
+      data-portal-positioner=""
       collisionPadding={OVERLAY_MARGIN}
       className="isolate z-50"
       {...props}

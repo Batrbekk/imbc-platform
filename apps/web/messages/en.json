@@ -3841,6 +3841,7 @@
     "editCompany": "Edit company",
     "companyDescription": "Reuse an existing company for several proposals. Countries describe its supplied association. A matching name alone does not establish identity",
     "companyRequired": "Company (required)",
+    "companyNameMissing": "Enter the company name",
     "companyNameRequired": "Company name (required)",
     "companySearch": "Search existing companies",
     "scopeRequired": "Localization scope (required)",

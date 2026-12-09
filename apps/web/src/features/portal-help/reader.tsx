@@ -1,3 +1,4 @@
+import { SearchInput } from "@/portal/ui/search-input";
 import { catalogDownloadContext, destinationFor, helpFeed, type Role } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -97,23 +98,9 @@ function Reader({ role, context }: { role: Role; context: string }) {
             {t("back")}
           </Link>
         </div>
-        <div className="help-search">
-          <Icon name="magnifying-glass" />
-          <input
-            ref={input}
-            id="help-search-input"
-            type="search"
-            autoComplete="off"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("searchHelp")}
-            aria-label={t("searchHelp")}
-            aria-controls="help-faq-list"
-          />
-          <button type="button" id="help-search-clear" aria-label={t("clear")} hidden={!search} onClick={clear}>
-            <Icon name="x" />
-          </button>
-        </div>
+        <SearchInput id="help-search-input" fieldRef={input} value={search} onChange={setSearch} placeholder={t("searchHelp")}
+          controls="help-faq-list" autoComplete="off" fullWidth className="portal-help-search"
+          clearButton={{id:"help-search-clear",label:t("clear")}}/>
       </header>
       <div className="help-categories" role="group" aria-label={t("topics")}>
         {categories.map((c) => (

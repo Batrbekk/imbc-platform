@@ -1,3 +1,4 @@
+import { PickerSearch } from "./search-input";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -59,18 +60,7 @@ export function FacetPanel({
     <PopoverPanel anchor={anchor} onClose={onClose}>
       <FilterSummary label={label} labels={labels} />
       {searchable ? <div className="p-2 border-b border-slate-100">
-        <div className="relative">
-          <i className="ph ph-magnifying-glass text-[14px] text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input
-            ref={search}
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label={t("searchInFilter")}
-            placeholder={searchPlaceholder ?? t("search")}
-            className="w-full h-8 pl-8 pr-2.5 rounded-[7px] bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-primary"
-          />
-        </div>
+        <PickerSearch inputRef={search} value={query} onChange={setQuery} label={t("searchInFilter")} placeholder={searchPlaceholder ?? t("search")} />
       </div> : null}
       {/* SYS-01: варианты прокручиваются отдельно от заголовка, поиска и подвала «Сбросить / Готово». */}
       <div className="max-h-60 overflow-y-auto thin-scroll p-1.5 space-y-0.5" data-pop-scroll="">

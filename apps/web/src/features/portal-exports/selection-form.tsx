@@ -1,3 +1,4 @@
+import { inputClass as css } from "@/portal/ui/field";
 import { DatePicker } from "@/portal/ui/date-picker";
 import {
   AGAR_PROGRAM_STATUSES,
@@ -37,8 +38,6 @@ import { Icon } from "@/portal/ui/icon";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { saveSelection, type Scope, type FormValues } from "./api";
 
-const css =
-  "w-full h-9 px-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 focus:outline-none focus:border-primary";
 const labelCss = "block text-[13px] font-medium text-slate-800 mb-1.5";
 const fieldKeys = [
   "tnved",

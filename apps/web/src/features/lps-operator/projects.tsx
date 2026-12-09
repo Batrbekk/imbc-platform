@@ -1,3 +1,4 @@
+import { SearchInput } from "@/portal/ui/search-input";
 import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
 import { Refreshing } from "@/portal/ui/refreshing";
 import { SkeletonTable } from "@/portal/ui/skeleton";
@@ -178,10 +179,7 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
   };
   // P2-17: «Компания немесе нысан…» (kk) — полезная ширина ≥ 170 px при 1280 px.
   const searching=<form className="relative w-[272px] shrink-0" onSubmit={event=>{event.preventDefault();change({q:draft.trim()||null});}}>
-    <Icon name="magnifying-glass" className="text-[15px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"/>
-    <input id="op04-search-input" type="search" maxLength={200} value={draft} aria-label={t("search")} placeholder={t("placeholder")}
-      className="w-full h-9 pl-9 pr-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 placeholder:text-slate-400 shadow-xs"
-      onChange={event=>setDraft(event.currentTarget.value)}/>
+    <SearchInput fullWidth id="op04-search-input" maxLength={200} value={draft} label={t("search")} placeholder={t("placeholder")} onChange={setDraft}/>
     {/* B-44: кнопка только для Enter (неявная отправка формы); в порядок Tab невидимая кнопка не попадает. */}
     <button className="sr-only" type="submit" tabIndex={-1} aria-hidden="true">{legacy("searchAction")}</button>
   </form>;

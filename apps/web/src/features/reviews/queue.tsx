@@ -141,7 +141,7 @@ export function ReviewQueuePage({ admin = false }: { admin?: boolean }) {
         </div>
         {result.data && <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">{t("page", { page: format.number(Math.floor(filters.offset / filters.limit) + 1), pages: format.number(pages) })}</p>
           <div className="flex flex-wrap items-center gap-2"><Select items={[25, 50, 100].map(value => ({ value: String(value), label: format.number(value) }))} value={String(filters.limit)} onValueChange={value => value && change({ ...filters, offset: 0, limit: Number(value) })}>
-            <SelectTrigger aria-label={t("pageSize")}><SelectValue /></SelectTrigger><SelectContent alignItemWithTrigger={false}>{[25, 50, 100].map(value => <SelectItem key={value} value={String(value)}>{format.number(value)}</SelectItem>)}</SelectContent></Select>
+            <SelectTrigger size="sm" aria-label={t("pageSize")}><SelectValue /></SelectTrigger><SelectContent alignItemWithTrigger={false}>{[25, 50, 100].map(value => <SelectItem key={value} value={String(value)}>{format.number(value)}</SelectItem>)}</SelectContent></Select>
             <Button variant="outline" disabled={result.isFetching || filters.offset === 0} onClick={() => change({ ...filters, offset: Math.max(0, filters.offset - filters.limit) })}>{t("previous")}</Button>
             <Button variant="outline" disabled={result.isFetching || filters.offset + filters.limit >= count} onClick={() => change({ ...filters, offset: filters.offset + filters.limit })}>{t("next")}</Button>
           </div></div>}

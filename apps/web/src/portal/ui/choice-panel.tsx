@@ -1,3 +1,4 @@
+import { PickerSearch } from "./search-input";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -123,17 +124,7 @@ export function ChoicePanel(props: ChoicePanelProps) {
           <strong>{ariaLabel}</strong>
         </div>
         <div className="p-2 border-b border-slate-100">
-          <div className="relative">
-            <i className="ph ph-magnifying-glass text-[14px] text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              aria-label={searchLabel}
-              placeholder={searchLabel}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className="w-full h-8 pl-8 pr-2.5 rounded-[7px] bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-primary"
-            />
-          </div>
+          <PickerSearch value={query} onChange={setQuery} label={searchLabel} />
         </div>
       </>
     );

@@ -1,6 +1,7 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useRef, useEffect } from "react";
 import { useLocale, useTranslations } from "use-intl";
+import { reserveDialogPickerRoom } from "@/lib/dialog-picker-room";
 import { Input } from "@/components/ui/input";
 import {
   Combobox,
@@ -31,6 +32,7 @@ export function SearchCombobox<T>({
   placeholder,
   label,
   initiallyOpen = false,
+  clearSearchAfterPick = false,
   empty,
   disabled,
   invalid,
@@ -51,6 +53,8 @@ export function SearchCombobox<T>({
   /** An initially open Base UI popup may hide the external label while the input still has focus. */
   label?: string;
   initiallyOpen?: boolean;
+  /** A selection is appended outside the field; do not replace the next search with its label. */
+  clearSearchAfterPick?: boolean;
   /** Текст пустой выдачи; по умолчанию общее «Ничего не найдено» (SYS-02). `null` — без текста. */
   empty?: ReactNode;
   disabled?: boolean;
@@ -58,10 +62,17 @@ export function SearchCombobox<T>({
   maxLength?: number;
 }) {
   const t = useTranslations("portal.ui");
+  const anchor = useRef<HTMLDivElement>(null);
+  const releaseRoom = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => releaseRoom.current?.(), []);
   const emptyText = empty === undefined ? t("noResults") : empty;
   return (
     <Combobox<T>
       defaultOpen={initiallyOpen}
+      onOpenChange={(open) => {
+        releaseRoom.current?.();
+        releaseRoom.current = open ? reserveDialogPickerRoom(anchor.current, 260) : undefined;
+      }}
       items={items}
       filter={null}
       value={value}
@@ -69,12 +80,17 @@ export function SearchCombobox<T>({
       disabled={disabled}
       itemToStringLabel={itemLabel}
       isItemEqualToValue={(a, b) => itemKey(a) === itemKey(b)}
-      onInputValueChange={(next) => onInputValueChange(next)}
+      onInputValueChange={(next, details) => {
+        if (!clearSearchAfterPick || details.reason !== "item-press") onInputValueChange(next);
+      }}
       onValueChange={(next) => onValueChange(next)}
     >
       <ComboboxInput
         id={id}
+        groupRef={anchor}
         autoFocus={initiallyOpen}
+        type={clearSearchAfterPick ? "search" : undefined}
+        triggerLabel={label ?? placeholder}
         aria-label={label}
         placeholder={placeholder}
         disabled={disabled}
@@ -82,14 +98,19 @@ export function SearchCombobox<T>({
         maxLength={maxLength}
         className="portal-combobox-input w-full"
       />
-      <ComboboxContent className="portal-combobox-content">
+      <ComboboxContent anchor={anchor} className="portal-combobox-content">
         {/* SYS-02: при пустой выдаче остаётся только эта строка — пустой listbox скрыт (overrides.css). */}
         {emptyText ? <ComboboxEmpty>{emptyText}</ComboboxEmpty> : null}
         <ComboboxList>
           {(item: T) => {
             const description = itemDescription?.(item);
             return (
-              <ComboboxItem key={itemKey(item)} value={item} disabled={itemDisabled?.(item)} className="portal-combobox-item">
+              <ComboboxItem
+                key={itemKey(item)}
+                value={item}
+                disabled={itemDisabled?.(item)}
+                className="portal-combobox-item"
+              >
                 <span className="grid min-w-0 gap-0.5">
                   <span className="whitespace-normal break-words font-medium text-slate-900">{itemLabel(item)}</span>
                   {description ? <span className="text-xs text-slate-500 tabular-nums">{description}</span> : null}

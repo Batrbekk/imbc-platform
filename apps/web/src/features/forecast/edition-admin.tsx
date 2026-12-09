@@ -228,7 +228,7 @@ export function ForecastAdminHome({
           <p>{t("restoreHint")}</p>
           <label className="pub-form">
             {t("reason")}
-            <textarea maxLength={1000} rows={3} value={why} onChange={(e) => write(e.target.value)} />
+            <textarea className="form-textarea" maxLength={1000} rows={3} value={why} onChange={(e) => write(e.target.value)} />
           </label>
           {err && <p role="alert">{err}</p>}
         </Panel>

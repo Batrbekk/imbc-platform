@@ -1,3 +1,4 @@
+import { SearchInput } from "@/portal/ui/search-input";
 // Панель фильтров каталога OP-02: `F.views.op02` от `div.filter-panel[data-catalogue-toolbar]` до `catalogueSelectionChips()`
 // (shared-views.js:3217-3252). На телефоне (≤768 px) та же панель — нижняя шторка `MobileFilterDrawer` (NFR-14).
 // Один адрес — один запрос: ни одно значение не задано скрыто (OPR-05); состояние фильтров — адрес страницы.
@@ -136,7 +137,7 @@ export function CatalogueToolbar({ operator=false, search, labels, canReadProduc
   const hasFilters = search.shown !== "";
 
   const searchField = (
-    <CatalogueSearchField value={filters.q} onChange={(q) => writeText({ q })} placeholder={t("search")} label={t("searchLabel")} />
+    <SearchInput fullWidth maxLength={200} value={filters.q} onChange={(q) => writeText({ q })} placeholder={t("search")} label={t("searchLabel")} />
   );
 
   const includesUnresponsive=operator?inactiveShown(filters.updateStatus):catalogueInactiveShown(filters.updateStatus);
@@ -368,35 +369,5 @@ export function CatalogueToolbar({ operator=false, search, labels, canReadProduc
         }
       />
     </>
-  );
-}
-
-/** Поле поиска прототипа (`F.views.op02`): не `SearchInput` кита — у него другая обёртка. `className` добавляет шторка. */
-function CatalogueSearchField({
-  value,
-  onChange,
-  placeholder,
-  label,
-  className,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  label: string;
-  className?: string;
-}) {
-  return (
-    <div className={`relative min-w-0${className ? ` ${className}` : ""}`}>
-      <Icon name="magnifying-glass" className="text-[16px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-      <input
-        type="search"
-        value={value}
-        maxLength={200}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        aria-label={label}
-        className="w-full h-9 pl-9 pr-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
-      />
-    </div>
   );
 }

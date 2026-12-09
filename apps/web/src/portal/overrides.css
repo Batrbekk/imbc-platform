@@ -1207,3 +1207,72 @@ nav.review-section-actions > button:last-child { justify-self: end; flex-directi
   .review-contacts .review-remark-trigger { width: 32px; height: 32px; }
 }
 @media (hover: none) { .review-contacts [data-contact-add] { opacity: 1; } }
+
+/* FORMS-01 (owner, 10.12): ordinary controls follow F.input and the SME Due Diligence form.
+ * Base UI keeps its semantics; an input group owns its one border (never frame its inner input). */
+:is(input,button)[data-slot]:is(.form-input,.portal-form-select),
+textarea[data-slot].form-textarea {
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  padding-inline: var(--space-3);
+  color: var(--foreground);
+  background-color: var(--card);
+  border-color: var(--border);
+  border-radius: var(--radius-control);
+}
+:is(input,button)[data-slot]:is(.form-input,.portal-form-select) { min-height: var(--control-height); }
+:is(input,button)[data-slot]:is(.form-input,.portal-form-select):focus-visible,
+textarea[data-slot].form-textarea:focus-visible,
+.portal-combobox-input:has(input:focus-visible) {
+  outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px var(--focus-ring);
+}
+:is(input,button,textarea):is(.form-input,.portal-form-select,.form-textarea)[aria-invalid="true"],
+:is(input,button,textarea):is(.form-input,.portal-form-select,.form-textarea)[aria-invalid="true"]:focus-visible,
+.portal-combobox-input:has(input[aria-invalid="true"]) {
+  border-color: var(--destructive);
+  box-shadow: 0 0 0 2px color-mix(in srgb,var(--destructive) 15%,transparent);
+}
+:is(input,button)[data-slot]:is(.form-input,.portal-form-select):disabled, textarea[data-slot].form-textarea:disabled {
+  color: var(--muted-foreground); background-color: var(--muted); cursor: not-allowed;
+}
+.portal-combobox-input { min-width: 0; }
+.portal-combobox-input input[data-slot="input-group-control"] {
+  font-size: var(--text-sm); padding-inline-start: var(--space-3); min-width: 0;
+}
+[data-slot="select-content"], [data-slot="combobox-content"] {
+  animation: none; transition: none;
+}
+[data-slot="combobox-content"] { min-width:0; }
+.faceted-popover:has(.choice-list, [data-pop-scroll]):not(:has([data-row-actions])) { animation: none; }
+[data-slot="field"]:has(:is(.form-input,.portal-form-select,.form-textarea)) > [data-slot="field-label"] {
+  font-size: var(--text-sm); font-weight: 500; color: var(--foreground);
+}
+[data-slot="select-content"] {
+  border: 1px solid var(--border); border-radius: var(--radius-control);
+  background: var(--card); box-shadow: var(--shadow-lg);
+}
+[data-slot="select-content"] [data-slot="select-item"] {
+  padding: 7px 32px 7px 10px; font-size: var(--text-sm); line-height: 1.4;
+}
+/* Keep a centred form and its trigger still while an open picker uses the viewport below.
+   The popup ends above the existing footer. Closing returns the dialog to its intrinsic size. */
+[data-picker-dialog][data-picker-expanded] {
+  top: calc(50% + var(--picker-room) / 2);
+}
+[data-picker-dialog][data-picker-expanded] > [data-picker-body]::after {
+  content: ""; display: block; height: var(--picker-room);
+}
+/* Floating UI still measures at full size; don't paint stale coordinates from before dialog layout. */
+[data-portal-positioner][data-open]:not([data-portal-placed]) { opacity: 0; pointer-events: none; }
+
+.portal-help-search { margin-top: 20px; }
+.portal-help-search input[type="search"] { padding-inline-end: 40px; }
+.portal-help-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.portal-search-clear { position:absolute; inset-inline-end:2px; top:50%; transform:translateY(-50%); width:32px; height:32px;
+  display:grid; place-items:center; border-radius:var(--radius-control); color:var(--muted-foreground); }
+.portal-search-clear:hover { background:var(--muted); color:var(--foreground); }
+.portal-search-clear:focus-visible { outline:2px solid var(--primary); }
+@media(max-width:768px) {
+  .portal-help-search input[type="search"], .portal-help-search .portal-search-clear { min-height:var(--control-mobile-height); }
+  .portal-help-search .portal-search-clear { width:var(--control-mobile-height); }
+}
