@@ -317,7 +317,10 @@ export function ProfileAttachments({
       ? t("imageHint")
       : target.purpose === "company_logo"
         ? workspace("logoHint")
-        : t("hint", { size: format.number(25) });
+        : <>
+            {t("hint", { size: format.number(25) })}
+            <strong className="mt-1 block font-bold text-slate-800">{t("saveAfterUpload", { save: editor("save") })}</strong>
+          </>;
   const body = (
     <>
       {hint ? <Note>{hint}</Note> : null}
