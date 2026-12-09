@@ -30,15 +30,18 @@ function mount(closedAt: string | null, role: "expert" | "director" = "expert") 
 
 describe("REV-02, REV-03: просмотр чужой или закрытой проверки", () => {
   it("показывает разделы и решения назначенного; кнопок решения, замечаний и результата нет; запросов на запись нет", async () => {
-    const { api } = mount(null);
+    const { api, user } = mount(null);
     expect(await screen.findByRole("heading", { level: 1, name: new RegExp(REVIEW_NAME) })).toBeTruthy();
     const page = document.querySelector('[data-screen="SME-REVIEW-VIEW"]') as HTMLElement;
     expect(within(page).getByText(en.smeReview.viewOnly)).toBeTruthy();
     expect(within(page).getByText(en.smeReview.viewOnlyHint.replace("{name}", "Demo second SME"))).toBeTruthy();
     // P2-22: the header badge names the assigned employee with the role.
     expect(within(page).getByText(en.smeReview.ownerWithRole.replace("{name}", "Demo second SME"), { selector: ".badge" })).toBeTruthy();
+    const remark = await within(page).findByRole("button", { name: en.smeReview.whole });
+    expect(remark.getAttribute("aria-expanded")).toBe("false");
+    await user.click(remark);
     expect(await within(page).findByText("Synthetic remark of the assignee")).toBeTruthy();
-    for (const name of [en.smeReview.accept, en.smeReview.addRemark, en.smeReview.publish, en.smeReview.return, en.reviewWorkflow.saveDecision])
+    for (const name of [en.smeReview.accept, en.smeReview.addRemark, en.smeReview.editRemark, en.smeReview.delete, en.smeReview.publish, en.smeReview.return, en.reviewWorkflow.saveDecision])
       expect(within(page).queryByRole("button", { name })).toBeNull();
     expect(api.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
     expect(api.mock.calls.some(([path]) => String(path).endsWith("/open"))).toBe(false);

@@ -1069,6 +1069,10 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .review-saved-decision { background: var(--card); }
 .review-saved-heading h3 { font-size: 1rem; font-weight: 600; }
 .review-saved-decision [data-outcome="verified"] { background: var(--success-background, #ecfdf5); color: var(--success-text, #166534); }
+/* DES-17: one card for section remarks; each shared Disclosure is a row of that card. */
+.mfr-card .profile-card-body:has(> .review-remark-list) { padding: 0; }
+.review-remark-list .portal-disclosure { border: 0; border-radius: 0; }
+.review-remark-list [data-slot="collapsible-trigger"]:focus-visible { outline-offset: -2px; }
 /* DES-16: the photo and its decision share the gallery tile; only the preview button opens the viewer. */
 .review-page .profile-gallery-grid > .profile-card > .profile-gallery-preview { display: block; border: 0; border-radius: 0; }
 .review-page .profile-gallery-grid > .profile-card > [data-review-item-slot] { padding: 0 var(--space-3) var(--space-3); }

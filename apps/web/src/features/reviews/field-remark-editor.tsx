@@ -1,11 +1,12 @@
 import { useTranslations } from "use-intl";
 import { useState } from "react";
 import type { ReviewFieldRemark, ReviewFieldTarget } from "@imbc/contracts";
-import { Button } from "@/portal/ui/button";
+import { Button, GhostButton } from "@/portal/ui/button";
+import { Disclosure } from "@/portal/ui/disclosure";
+import { ProfileCard } from "@/features/profile/profile-card";
 import { Field, inputClass } from "@/portal/ui/field";
 import { fieldInvalidProps } from "@/portal/ui/field-a11y";
 import { FormGrid } from "@/portal/ui/form-grid";
-import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import { Choice } from "@/portal/ui/choice";
 import { useFormat } from "@/i18n/format";
@@ -30,34 +31,32 @@ export function FieldRemarkList({
   remove?: (path: string) => void;
 }) {
   const r = useTranslations("smeReview"),
-    label = useTargetLabel();
+    label = useTargetLabel(),
+    format = useFormat();
+  if (notes.length === 0) return null;
+
   return (
-    <>
-      {notes.map((n) => {
-        const field = targets.find((f) => f.path === n.path);
-        return (
-          <aside key={n.path} className="review-note" data-review-note={n.path}>
-            <Icon name="chat-text" />
-            <div>
-              {n.path === WHOLE_SECTION ? <strong>{r("whole")}: </strong> : field && <strong>{label(field)}: </strong>}
-              <p>{n.text}</p>
-            </div>
-            <div className="review-note-actions">
-              {edit && (
-                <button type="button" className="icon-btn" aria-label={r("editRemark")} onClick={() => edit(n.path)}>
-                  <Icon name="pencil-simple" />
-                </button>
-              )}
-              {remove && (
-                <button type="button" className="icon-btn" aria-label={r("delete")} onClick={() => remove(n.path)}>
-                  <Icon name="trash" />
-                </button>
-              )}
-            </div>
-          </aside>
-        );
-      })}
-    </>
+    <ProfileCard title={r("noteListTitle", { count: format.number(notes.length) })}>
+      <ul className="review-remark-list divide-y divide-border">
+        {notes.map((note, index) => {
+          const field = targets.find((target) => target.path === note.path);
+          const title = note.path === WHOLE_SECTION ? r("whole") : field ? label(field) : r("remark") + " " + format.number(index + 1);
+          return (
+            <li key={note.path} data-review-note={note.path}>
+              <Disclosure title={title}>
+                <p className="whitespace-pre-wrap wrap-anywhere text-sm">{note.text}</p>
+                {(edit || remove) && (
+                  <div className="mfr-action-row mt-2">
+                    {edit && <GhostButton icon="pencil-simple" label={r("editRemark")} onClick={() => edit(note.path)} />}
+                    {remove && <GhostButton icon="trash" label={r("delete")} onClick={() => remove(note.path)} />}
+                  </div>
+                )}
+              </Disclosure>
+            </li>
+          );
+        })}
+      </ul>
+    </ProfileCard>
   );
 }
 /**

@@ -232,6 +232,7 @@
     "diff": "Profile change review",
     "reviewed": "Sections reviewed: {count} of 7",
     "notes": "Comments: {count}",
+    "noteListTitle": "Comments ({count})",
     "sectionsChanged": "Changed sections: {count}",
     "fieldsChanged": "Changed fields: {count}",
     "preview": "Preview as an operator",

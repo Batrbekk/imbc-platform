@@ -232,6 +232,7 @@
     "diff": "Профиль түзетулерін тексеру",
     "reviewed": "Тексерілген бөлімдер: {count} / 7",
     "notes": "Ескертулер: {count}",
+    "noteListTitle": "Ескертулер ({count})",
     "sectionsChanged": "Өзгерген бөлімдер: {count}",
     "fieldsChanged": "Өзгерген өрістер: {count}",
     "preview": "Операторларға қалай көрінеді",

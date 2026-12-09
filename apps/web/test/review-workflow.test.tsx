@@ -46,6 +46,11 @@ async function choose(
   await user.click(container.getByRole("combobox", { name }));
   await user.click(await screen.findByRole("option", { name: value }));
 }
+async function expandRemark(user: ReturnType<typeof mount>["user"], panel: ReturnType<typeof within>, name: string = en.smeReview.whole) {
+  const trigger = await panel.findByRole("button", { name });
+  if (trigger.getAttribute("aria-expanded") !== "true") await user.click(trigger);
+  return trigger;
+}
 async function noteDialog(user:ReturnType<typeof mount>["user"], panel:ReturnType<typeof within>, edit=false) {
   await user.click(panel.getByRole("button",{name:edit ? en.smeReview.editRemark : en.smeReview.addRemark}));
   return within(await screen.findByRole("dialog",{name:en.smeReview.addRemark}));
@@ -75,10 +80,17 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
     expect(drawer.getByText(en.smeReview.required)).toBeTruthy();
     await user.click(drawer.getByRole("button",{name:en.smeReview.field}));
-    await user.click(await screen.findByRole("option",{name:/Website/i}));
+    const websiteOption = await screen.findByRole("option",{name:/Website/i});
+    const websiteTitle = websiteOption.textContent!;
+    await user.click(websiteOption);
     await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"First website comment");
     await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
-    expect(await area.findByText("First website comment",{exact:false})).toBeTruthy();
+    const website = await area.findByRole("button", {name: websiteTitle});
+    expect(website.getAttribute("aria-expanded")).toBe("false");
+    expect(within(website.closest("li")!).queryByText("First website comment")).toBeNull();
+    website.focus();
+    await user.keyboard("{Enter}");
+    expect(await area.findByText("First website comment")).toBeTruthy();
     await user.click(area.getByRole("button",{name:en.smeReview.editRemark}));
     drawer=within(await screen.findByRole("dialog"));await user.clear(drawer.getByRole("textbox",{name:/Comment text/}));
     await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"Please correct the website.");
@@ -86,10 +98,21 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.click(area.getByRole("button",{name:en.smeReview.addRemark}));
     drawer=within(await screen.findByRole("dialog"));
     await user.click(drawer.getByRole("button",{name:en.smeReview.field}));
-    await user.click((await screen.findAllByRole("option")).find(o=>!/Website|Entire section/i.test(o.textContent??""))!);
+    const secondOption = (await screen.findAllByRole("option")).find(o=>!/Website|Entire section/i.test(o.textContent??""))!;
+    const secondTitle = secondOption.textContent!;
+    await user.click(secondOption);
     await user.type(drawer.getByRole("textbox",{name:/Comment text/}),"Discard phone comment");
     await user.click(drawer.getByRole("button",{name:en.smeReview.save}));
-    await user.click(within(area.getByText("Discard phone comment",{exact:false}).closest("aside")!).getByRole("button",{name:en.smeReview.delete}));
+    const second = await expandRemark(user, area, secondTitle);
+    const first = await expandRemark(user, area, websiteTitle);
+    expect(second.getAttribute("aria-expanded")).toBe("true");
+    expect(first.getAttribute("aria-expanded")).toBe("true");
+    await user.click(first);
+    expect(first.getAttribute("aria-expanded")).toBe("false");
+    expect(second.getAttribute("aria-expanded")).toBe("true");
+    const secondRow = within(second.closest("li")!);
+    expect(secondRow.getByText("Discard phone comment")).toBeTruthy();
+    await user.click(secondRow.getByRole("button",{name:en.smeReview.delete}));
     // Удаление — с подтверждением прототипа «Удалить замечание?».
     const confirmDelete=within(await screen.findByRole("alertdialog",{name:en.smeReview.delete}));
     expect(confirmDelete.getByText(en.smeReview.deleteHint)).toBeTruthy();
@@ -488,6 +511,7 @@ describe("exact submitted SME workbench REV05–09", () => {
         outcome: "rejected",
       },
     ]);
+    await expandRemark(user, panel);
     expect(panel.getAllByText("Demo one section explanation")).toHaveLength(1);
   });
   it("ISO absence is readable without a fictitious certificate item; incomplete optional production can be verified", async () => {
@@ -592,6 +616,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(panel.queryByRole("button", { name: en.smeReview.save })).toBeNull();
     await user.click(panel.getByRole("button", { name: en.reviewWorkflow.reload }));
     await panel.findByText(en.reviewWorkflow.rebased);
+    await expandRemark(user, panel);
     expect(panel.getByText("Demo preserved intent")).toBeTruthy();
     await user.click(panel.getByRole("button",{name:en.smeReview.save}));
     await waitFor(() => expect(bodies).toHaveLength(2));
@@ -680,6 +705,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       expect(panel.getAllByText(messages.reviewWorkflow.outcome.rejected)).toHaveLength(2);
       expect(decision.getByText(messages.reviewWorkflow.retained)).toBeTruthy();
       expect(decision.getByText(messages.reviewWorkflow.retainedHint)).toBeTruthy();
+      await expandRemark(user, decision, messages.smeReview.whole);
       expect(decision.getByText("Demo original unchanged rejection")).toBeTruthy();
       expect(decision.getByText(/Demo original document label/)).toBeTruthy();
       expect(decision.queryByText(messages.reviewWorkflow.outcome.verified)).toBeNull();
@@ -749,6 +775,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.click(screen.getByRole("button", { name: /^Documents ·/ }));
     const panel = within(active(en.profileEditor.sections.documents));
     expect(panel.getByText(en.reviewWorkflow.outcome.rejected)).toBeTruthy();
+    await expandRemark(user, panel);
     expect(panel.getByText("Demo retained section needs a document decision", { selector: "p" })).toBeTruthy();
     expect(panel.getByText("Demo retained section needs a document decision")).toBeTruthy();
     expect(panel.getByRole("combobox", { name: /Demo original document label/ }).textContent).toContain(
@@ -822,6 +849,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: /^Documents ·/ }));
     const panel = within(active(en.profileEditor.sections.documents));
+    await expandRemark(user, panel);
     expect(panel.getByText("Demo final OWN source comment", { selector: "p" })).toBeTruthy();
     expect(panel.getByText(en.reviewWorkflow.outcome.rejected)).toBeTruthy();
     await saveNote(user,await noteDialog(user,panel,true),"Demo completed OWN batch comment");
@@ -834,6 +862,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       comment: "Demo completed OWN batch comment",
       items: [{ subject: section.items[0]!.subject, outcome: "rejected" }],
     });
+    await expandRemark(user, panel);
     await panel.findByText("Demo completed OWN batch comment", { selector: "p" });
     expect(panel.queryByRole("button",{name:en.reviewWorkflow.saveDecision})).toBeNull();
     cleanup();
@@ -888,6 +917,7 @@ describe("exact submitted SME workbench REV05–09", () => {
         name: en.reviewWorkflow.sectionDecision,
       }),
     );
+    await expandRemark(nextUser, retained);
     expect(retained.getByText("Demo completed OWN batch comment")).toBeTruthy();
     expect(retained.queryByText("Demo final OWN source comment")).toBeNull();
     expect(retained.getByText(en.reviewWorkflow.outcome.rejected)).toBeTruthy();
@@ -1236,6 +1266,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       await panel.findByText(
         code === "forbidden" ? en.reviewWorkflow.errors.forbidden : en.reviewWorkflow.errors.changed,
       );
+      await expandRemark(user, panel);
       expect(panel.getByText("Retain intent after terminal scope change")).toBeTruthy();
       expect(panel.queryByRole("button",{name:en.smeReview.editRemark})).toBeNull();
       expect(panel.queryByRole("button", { name: en.smeReview.save })).toBeNull();
@@ -1282,6 +1313,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     changed = true;
     await user.click(panel.getByRole("button", { name: en.reviewWorkflow.reload }));
     await panel.findByText(en.reviewWorkflow.rebased);
+    await expandRemark(user, panel);
     expect(panel.getByText("Demo retained authorized intent")).toBeTruthy();
     expect(panel.getByRole("button", { name: en.smeReview.save })).toHaveProperty("disabled",false);
     expect(screen.getByRole("button",{name:/^Production ·/})).toHaveProperty("disabled",true);
@@ -1374,6 +1406,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     const panel = within(active(en.profileEditor.sections.main_information));
     await saveNote(user,await noteDialog(user,panel),"Exact lost response intent");
     await panel.findByText(en.reviewWorkflow.errors.internal);
+    await expandRemark(user, panel);
     expect(panel.getByText("Exact lost response intent")).toBeTruthy();
     await user.click(panel.getByRole("button",{name:en.portal.shell.retry}));
     await panel.findByText(en.reviewWorkflow.errors.changed);

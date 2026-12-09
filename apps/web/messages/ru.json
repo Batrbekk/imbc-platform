@@ -232,6 +232,7 @@
     "diff": "Проверка правок профиля",
     "reviewed": "Проверено разделов: {count} из 7",
     "notes": "Замечаний: {count}",
+    "noteListTitle": "Замечания ({count})",
     "sectionsChanged": "Изменено разделов: {count}",
     "fieldsChanged": "Изменено полей: {count}",
     "preview": "Как увидят Операторы",
