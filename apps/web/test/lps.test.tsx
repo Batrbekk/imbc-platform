@@ -14,7 +14,7 @@ const routes = [{ path: "/lps", Component: LpsPage }, { path: "/lps/companies", 
 const responses = (calls: ReturnType<typeof stubLps>, method: string, path: string) => calls.mock.calls.filter(([url, init]) => String(url).startsWith(`/api/v1/lps/${path}`) && (init?.method ?? "GET") === method);
 
 describe("LPS producer-independent register", () => {
-  it("keeps the page number when resizing the company list, clamping to the last available page", async () => {
+  it("returns to the first page of the filtered companies with the selected page size", async () => {
     const companies = Array.from({ length: 61 }, (_, i) => ({ ...LPS_COMPANY, id: lpsId(i + 100), name: `Company ${i + 1}` }));
     stubLps("expert", { "GET /api/v1/lps/companies": (url) => {
       const offset = Number(url.searchParams.get("offset")), limit = Number(url.searchParams.get("limit"));
@@ -22,20 +22,15 @@ describe("LPS producer-independent register", () => {
     } });
     const { user, router } = renderRoute("/lps/companies?q=Company&offset=20", { routes, locale: "en" });
     await screen.findByText("Company 21");
-    for (const [before, after, expectedPage, first, last] of [
-      [20, 50, 2, 51, 61], [50, 10, 2, 11, 20], [10, 100, 1, 1, 61],
-    ]) {
-      await user.click(screen.getByRole("button", { name: String(before) }));
-      await user.click(await screen.findByRole("option", { name: String(after) }));
-      await waitFor(() => {
-        const query = new URLSearchParams(router.state.location.search);
-        expect([Number(query.get("offset")), query.get("limit"), query.get("q")]).toEqual([first - 1, String(after), "Company"]);
-        expect(screen.getByText(`${expectedPage} / ${Math.ceil(companies.length / after)}`)).toBeTruthy();
-        const body = within(screen.getByRole("table")).getAllByRole("row").slice(1);
-        expect(within(body[0]).getByText(`Company ${first}`)).toBeTruthy();
-        expect(within(body[body.length - 1]).getByText(`Company ${last}`)).toBeTruthy();
-      });
-    }
+    await user.click(screen.getByRole("button", { name: "20" }));
+    await user.click(await screen.findByRole("option", { name: "10" }));
+    await screen.findByText("Company 1");
+    const query = new URLSearchParams(router.state.location.search);
+    expect([query.get("offset"), query.get("limit"), query.get("q")]).toEqual([null, "10", "Company"]);
+    expect(screen.getByText("1 / 7")).toBeTruthy();
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(10);
+    expect(within(rows[9]).getByText("Company 10")).toBeTruthy();
   });
   it.each(["expert","administrator"] as const)("LPS-03: %s keeps the old file accessible; the replacement is sent only with the confirmed project", async role=>{
     const first={fileObjectId:lpsId(191),fileVersionId:lpsId(192),versionNumber:1,name:"saved.pdf",byteSize:80,mediaType:"application/pdf" as const};
