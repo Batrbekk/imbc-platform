@@ -17,7 +17,7 @@ export function LpsCompanyEditor({ retry, initial, onClose, onSaved, onDirtyChan
 }) {
   const t = useTranslations("lps"), client = useQueryClient(), authority = useLpsAuthority();
   const [name, setName] = useState(initial?.name ?? ""), [countries, setCountries] = useState(initial?.countries.map((value) => value.id) ?? []), [invalid, setInvalid] = useState(false);
-  const formId = useId(), common = useTranslations("profileEditor");
+  const formId = useId(), common = useTranslations("portal.ui");
   const dirty = name !== (initial?.name ?? "") || JSON.stringify(countries) !== JSON.stringify(initial?.countries.map((value) => value.id) ?? []);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   const save = useMutation({ mutationFn: async () => {
