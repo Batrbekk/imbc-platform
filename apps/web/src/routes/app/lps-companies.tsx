@@ -84,7 +84,12 @@ function ScopedCompaniesPage() {
           fields={[{ label: t("columns.countries"), value: countries(row) }, { label: t("savedAt"), value: format.dateTime(row.updatedAt) }]} />)}</MobileCardList>
         : <DataTable columns={columns} rows={result.data.items} rowKey={(row) => row.id} empty={null} rowActions={editable ? actions : undefined}
           columnWidths={editable ? [40, 32, 20, 8] : [44, 34, 22]} />}
-      <Pagination scope="lpsCompanies" page={Math.floor(offset / limit) + 1} pageSize={limit} total={result.data.total} onPage={(page) => keep({ offset: (page - 1) * limit })} onPageSize={(size) => keep({ limit: size, offset: 0 })} />
+      <Pagination scope="lpsCompanies" page={Math.floor(offset / limit) + 1} pageSize={limit} total={result.data.total}
+        onPage={(page) => keep({ offset: (page - 1) * limit })}
+        onPageSize={(size) => {
+          const firstVisibleIndex = Math.min(offset, Math.max(0, result.data.total - 1));
+          keep({ limit: size, offset: Math.floor(firstVisibleIndex / size) * size });
+        }} />
     </>}
     </>}
     {editor !== undefined && editable && <LpsCompanyEditor retry={retry} initial={editor} onDirtyChange={setDirty} onPendingChange={setPending} onClose={() => { setEditor(undefined); setDirty(false); setPending(false); }} onSaved={() => { setEditor(undefined); setDirty(false); setPending(false); toast(t("saved")); }} />}
