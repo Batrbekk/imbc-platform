@@ -14,6 +14,24 @@ const routes = [{ path: "/lps", Component: LpsPage }, { path: "/lps/companies", 
 const responses = (calls: ReturnType<typeof stubLps>, method: string, path: string) => calls.mock.calls.filter(([url, init]) => String(url).startsWith(`/api/v1/lps/${path}`) && (init?.method ?? "GET") === method);
 
 describe("LPS producer-independent register", () => {
+  it("returns to the first page of the filtered companies with the selected page size", async () => {
+    const companies = Array.from({ length: 61 }, (_, i) => ({ ...LPS_COMPANY, id: lpsId(i + 100), name: `Company ${i + 1}` }));
+    stubLps("expert", { "GET /api/v1/lps/companies": (url) => {
+      const offset = Number(url.searchParams.get("offset")), limit = Number(url.searchParams.get("limit"));
+      return Response.json({ total: companies.length, offset, limit, items: companies.slice(offset, offset + limit) });
+    } });
+    const { user, router } = renderRoute("/lps/companies?q=Company&offset=20", { routes, locale: "en" });
+    await screen.findByText("Company 21");
+    await user.click(screen.getByRole("button", { name: "20" }));
+    await user.click(await screen.findByRole("option", { name: "10" }));
+    await screen.findByText("Company 1");
+    const query = new URLSearchParams(router.state.location.search);
+    expect([query.get("offset"), query.get("limit"), query.get("q")]).toEqual([null, "10", "Company"]);
+    expect(screen.getByText("1 / 7")).toBeTruthy();
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(10);
+    expect(within(rows[9]).getByText("Company 10")).toBeTruthy();
+  });
   it.each(["expert","administrator"] as const)("LPS-03: %s keeps the old file accessible; the replacement is sent only with the confirmed project", async role=>{
     const first={fileObjectId:lpsId(191),fileVersionId:lpsId(192),versionNumber:1,name:"saved.pdf",byteSize:80,mediaType:"application/pdf" as const};
     const entry=lpsEntryDetailsForTest(), route="/api/v1/lps/entries/"+entry.id;
