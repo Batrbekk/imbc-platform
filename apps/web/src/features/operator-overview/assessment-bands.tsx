@@ -1,6 +1,6 @@
 import { IMBC_ASSESSMENT_BANDS, IMBC_ASSESSMENT_BOUNDARY, type ImbcAssessmentBand, type ImbcAssessmentDistribution } from "@imbc/contracts";
 import type { ReactNode } from "react";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import { useFormat } from "@/i18n/format";
 import { Icon } from "@/portal/ui/icon";
@@ -31,7 +31,6 @@ export function AssessmentBands({ data, total, chosen, toggle, preview, error }:
 }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
-  const locale = useLocale();
   const max = Math.max(1, ...IMBC_ASSESSMENT_BANDS.map(({ key }) => data.bands[key]));
   const label = (from: number, to: number) => t("assessmentBand", { from: fmt.number(from), to: fmt.number(to) });
   return (
@@ -40,11 +39,6 @@ export function AssessmentBands({ data, total, chosen, toggle, preview, error }:
         <div>
           <h2 className="font-heading text-[15.5px] font-bold text-slate-900 flex flex-wrap items-center gap-2">
             {t("assessmentTitle")}
-            {locale !== "en" && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-medium" lang="en">
-                {t("assessmentTag")}
-              </span>
-            )}
           </h2>
           {/* A-25 (OP-05, OBS-S06b): the widget names its source, which differs from «Обследованы IMBC». */}
           <p className="text-xs text-slate-500 mt-0.5 max-w-[640px]" id="op01-assessment-source">{t("assessmentHint")}</p>

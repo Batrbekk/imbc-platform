@@ -316,7 +316,7 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     const grid = about.querySelector(".profile-info-grid") as HTMLElement;
     expect(grid).toBeTruthy();
     expect(Array.from(grid.querySelectorAll("h2")).map((h) => h.textContent)).toEqual([
-      P.card.company, en.privateWork.quickTitle, P.card.legal, P.card.category, en.portalDiligence.review.title, P.card.eondiris,
+      P.card.company, en.privateWork.quickTitle, P.card.category, en.portalDiligence.review.title, P.card.eondiris,
     ]);
     const k = P.kv;
     expect(kvValue(about, k.legalName).querySelector("[translate=no]")?.textContent).toBe("Synthetic Works LLP");
@@ -343,9 +343,10 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     expect(kvValue(cardOf(P.card.company), k.ownSites).textContent).toBe("1");
     expect(within(about).queryByText(ABSENT.about)).toBeNull();
     // Юридические сведения: ОПФ, ОКЭД, руководитель, учредители, сноска.
-    const legalCard = cardOf(P.card.legal);
+    const legalCard = cardOf(P.card.company);
+    expect(within(about).queryByRole("heading",{name:P.card.legal})).toBeNull();
     expect(kvValue(legalCard, k.legalForm).textContent).toBe("LLP");
-    expect(kvValue(legalCard, k.oked).textContent).toBe("25.11 Metal structures");
+    expect(kvValue(legalCard, k.activity).textContent).toBe("25.11 Metal structures");
     expect(kvValue(legalCard, k.leader).textContent).toBe("Director Person");
     expect(legalCard.querySelector("p.profile-card-footnote")?.textContent).toBe(P.legalProfileSource);
     expect(kvValue(legalCard, en.profileEditor.founders).textContent).toBe("Founder One · Founder Two");
@@ -387,8 +388,8 @@ describe("«Сведения»: карточки (OPR-09, OPR-10)", () => {
     const survey = kvValue(about, k.survey);
     expect(survey.textContent).toContain(en.portal.catalogue.surveyed);
     expect(survey.textContent).toContain(`${en.siteSurvey.visitStartedOn}: 01.09.2026`);
-    expect(survey.textContent).toContain(`${en.siteSurvey.visitEndedOn}: 03.09.2026`);
-    expect(survey.textContent).toContain(`${en.siteSurvey.expiresOn}: ${en.siteSurvey.noExpiry}`);
+    expect(survey.textContent).toContain(`${en.siteSurvey.visitEndLabel}: 03.09.2026`);
+    expect(survey.textContent).toContain(`${en.siteSurvey.expiryLabel}: ${en.siteSurvey.noExpiry}`);
     expect(kvValue(about, k.largeOperators).textContent).toBe("2 of 3");
     expect(kvValue(about, k.profileUpdates).textContent).toContain(en.portal.catalogue.freshActive);
     expect(kvValue(about, k.profileUpdates).textContent).toContain("Updated 12.11.2026");
@@ -712,7 +713,8 @@ describe("«Контакты» (GEN-08, GEN-13)", () => {
     expect(within(root).getByRole("button", { name: P.collapse }).getAttribute("aria-expanded")).toBe("true");
     // Адрес на example.com: «Контакт недоступен», без «Написать».
     const bad = cards().find((c) => c.querySelector("h3")?.textContent === "Contact Person 2")!;
-    expect(bad.textContent).toContain(P.contactUnavailable);
+    expect(bad.textContent).not.toContain(P.contactUnavailable);
+    expect(bad.querySelector("a[href^=mailto]")).toBeNull();
     expect(within(bad as HTMLElement).queryByText(P.write)).toBeNull();
     const good = cards().find((c) => c.querySelector("h3")?.textContent === "Contact Person 1")!;
     expect(within(good as HTMLElement).getByText(P.write).closest("a")?.getAttribute("href")).toBe("mailto:person1@works.local");

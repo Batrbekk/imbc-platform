@@ -6,7 +6,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { reviewsApi } from "./api";
@@ -53,7 +52,7 @@ export function ReviewDecisionEditor({
   section: Section;
   disabled: boolean;
   blocked: (kind: Section["kind"], value: boolean) => void;
-  saved: () => void;
+  saved: () => void | Promise<void>;
   reload: () => Promise<ReviewWorkbench>;
   unverifiable: ReadonlySet<string>;
   fileBlocked: boolean;
@@ -68,7 +67,9 @@ export function ReviewDecisionEditor({
     [baseline, setBaseline] = useState(() => draftFrom(section)),
     [token, setToken] = useState(section.decision?.id ?? null);
   const [notePath,setNotePath]=useState<string|null>(null),
-    [removing,setRemoving]=useState<string|null>(null);
+    [removing,setRemoving]=useState<string|null>(null),
+    [editing,setEditing]=useState(false),
+    beforeItemRemark=useRef<Draft | null>(null);
   const [failure, setFailure] = useState<unknown>(null),
     [pending, setPending] = useState(false),
     [needsReload, setNeedsReload] = useState(false),
@@ -89,13 +90,18 @@ export function ReviewDecisionEditor({
   const serverChanged = !pending && (section.decision?.id ?? null) !== token;
   const stale = needsReload || serverChanged;
   useEffect(() => {
-    blocked(section.kind, dirty || pending || stale);
-  }, [blocked, section.kind, dirty, pending, stale]);
+    blocked(section.kind, dirty || pending || stale || !!notePath);
+  }, [blocked, section.kind, dirty, pending, stale, notePath]);
   if (serverChanged && !dirty) {
     const next = draftFrom(section);
     setDraft(next);
     setBaseline(next);
     setToken(section.decision?.id ?? null);
+  }
+  function stage(next: Draft) {
+    current.current = next;
+    setDraft(next);
+    setRebased(false);
   }
   function update(patch: Partial<Draft>) {
     setDraft((current) => ({ ...current, ...patch }));
@@ -164,7 +170,7 @@ export function ReviewDecisionEditor({
       setRebased(false);
       // A delayed acknowledgement only marks its captured draft as saved; later typing remains dirty.
       setDraft(current.current);
-      saved();
+      await saved();
     } catch (error) {
       if (mounted.current) {
         setFailure(error);
@@ -214,19 +220,17 @@ export function ReviewDecisionEditor({
       if (
         readOnly ||
         disabled ||
-        dirty ||
         stale ||
         pending ||
         !section.reviewRequired ||
         window.matchMedia(SMALL_SCREEN_QUERY).matches
       )
         return;
-      if (draft.outcome === "rejected" || draft.fieldRemarks.length || draft.comment.trim() || Object.values(draft.items).includes("rejected")) {setFailure(new ApiError(409,"review_items_incomplete","")); return;}
+      if (draft.fieldRemarks.length || draft.comment.trim() || Object.values(draft.items).includes("rejected")) {setFailure(new ApiError(409,"review_items_incomplete","")); return;}
       const items = {...draft.items};
       for (const item of section.items) if (item.subject.kind==="document" || item.subject.kind==="certificate") items[reviewSubjectKey(item.subject)] = "verified";
       const next = { ...draft, items, outcome: "verified" as const };
-      current.current = next;
-      setDraft(next);
+      stage(next);
       void submit(next);
     },
     remark(field) {
@@ -241,51 +245,42 @@ export function ReviewDecisionEditor({
         return;
       // js/sme-profile-review.js `chooseNote`: из карточки правки — её поле, из «Замечание к разделу / полю» — «Раздел целиком».
       const target=field ? targets.find(f=>f.diffKey===field) : undefined;
+      setEditing(!!target && draft.fieldRemarks.some(note => note.path === target.path));
       setNotePath(target ? target.path : WHOLE_SECTION);
     },
   }));
+  const displayedNotes = [...(draft.comment ? [{path:WHOLE_SECTION,text:draft.comment}] : []), ...draft.fieldRemarks];
+  const lastRemark = displayedNotes.length===1 && !Object.values(draft.items).includes("rejected");
+  const editable = !readOnly && !disabled && !stale && !pending && section.reviewRequired;
   const choices = [
     { value: null, label: t("chooseDecision") },
     ...(["verified", "rejected"] as const).map((value) => ({ value, label: t(`outcome.${value}`) })),
   ];
   const id = `review-decision-${section.kind}`;
   return (
-    <section aria-label={t("sectionDecision")} className="review-saved-decision imbc-card min-w-0 space-y-4 p-4">
-      <div className="review-saved-heading flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium">{t("sectionDecision")}</h3>
-        <div className="flex flex-wrap gap-2">
-          <Badge data-outcome={dirty ? undefined : section.decision?.outcome} variant={section.decision?.outcome === "rejected" ? "destructive" : "secondary"}>
-            {section.reviewRequired && dirty
-              ? t("unsaved")
-              : section.decision
-                ? t(`outcome.${section.decision.outcome}`)
-                : t("decisionMissing")}
-          </Badge>
-          {!section.reviewRequired && <Badge variant="outline">{t("retained")}</Badge>}
-        </div>
-      </div>
-      {notePath && !disabled && !readOnly && !stale && !pending && section.reviewRequired && <FieldRemarkEditor start={notePath} notes={draft.fieldRemarks} comment={draft.comment} options={targets} onClose={()=>setNotePath(null)} onSave={(note,previousPath)=>{
-        if(note.path===WHOLE_SECTION) update({outcome:"rejected",comment:note.text,fieldRemarks:draft.fieldRemarks.filter(n=>n.path!==previousPath)});
-        else update({outcome:"rejected",fieldRemarks:[...draft.fieldRemarks.filter(n=>n.path!==note.path&&n.path!==previousPath),note]});
+    <div role="region" aria-label={t("sectionDecision")} className="min-w-0 space-y-3" data-review-annotations={section.kind}>
+      {notePath && !disabled && !readOnly && !stale && !pending && section.reviewRequired && <FieldRemarkEditor start={notePath} editing={editing} notes={draft.fieldRemarks} comment={draft.comment} options={targets} onClose={()=>{if(beforeItemRemark.current) stage(beforeItemRemark.current); beforeItemRemark.current=null; setNotePath(null);}} onSave={(note,previousPath)=>{
+        beforeItemRemark.current=null;
+        const fieldRemarks=draft.fieldRemarks.filter(n=>n.path!==note.path && n.path!==previousPath);
+        if(note.path!==WHOLE_SECTION) fieldRemarks.push(note);
+        const comment = note.path===WHOLE_SECTION ? note.text : previousPath===WHOLE_SECTION ? "" : draft.comment;
+        const next={...draft,outcome:"rejected" as const,comment,fieldRemarks};
+        stage(next); void submit(next);
         setNotePath(null);
       }}/>}
       {/* js/sme-profile-review.js `sme-review-delete-note`: удаление замечания — с подтверждением. */}
-      <Panel open={removing!==null && draft.fieldRemarks.some(n=>n.path===removing)} alert kind="sme-review-remove" icon="trash" title={r("delete")} onClose={()=>setRemoving(null)}
-        footer={<><PortalButton label={editor("cancel")} data-fa="close-panel"/><PortalButton danger label={r("removeRemark")} onClick={()=>{update({fieldRemarks:draft.fieldRemarks.filter(n=>n.path!==removing)});setRemoving(null);}}/></>}>
-        <p>{r("deleteHint")}</p>
+      <Panel open={removing!==null} alert kind="sme-review-remove" icon="trash" title={r("delete")} onClose={()=>setRemoving(null)}
+        footer={<><PortalButton label={editor("cancel")} data-fa="close-panel"/><PortalButton danger label={r(lastRemark ? "removeAndAccept" : "removeRemark")} disabled={disabled || stale || pending || (displayedNotes.length===1 && (!lastRemark || fileBlocked))} onClick={()=>{
+          const fieldRemarks=draft.fieldRemarks.filter(n=>n.path!==removing), comment=removing===WHOLE_SECTION?"":draft.comment;
+          const next={...draft, fieldRemarks, comment, outcome:lastRemark ? "verified" as const : "rejected" as const};
+          stage(next); void submit(next); setRemoving(null);
+        }}/></>}>
+        <p>{r(lastRemark ? "lastRemarkHint" : "deleteHint")}</p>
       </Panel>
-      <FieldRemarkList notes={draft.fieldRemarks} targets={targets} edit={!readOnly&&!disabled&&!stale&&!pending&&section.reviewRequired?setNotePath:undefined} remove={!readOnly&&!disabled&&!stale&&!pending&&section.reviewRequired?setRemoving:undefined}/>
-      {section.decision && (
-        <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">
-            {t("savedDecision", { date: format.dateTime(section.decision.decidedAt) })}
-          </p>
-          {section.decision.comment && <p className="whitespace-pre-wrap break-words text-sm">{section.decision.comment}</p>}
-        </div>
-      )}
+      <FieldRemarkList notes={displayedNotes} targets={targets} edit={editable?(path)=>{setEditing(true);setNotePath(path);}:undefined} remove={editable?setRemoving:undefined}/>
       {!section.reviewRequired || readOnly ? (
         <>
-          {!section.reviewRequired && <p className="text-sm text-muted-foreground">{t("retainedHint")}</p>}
+          {!section.reviewRequired && <p className="text-sm text-muted-foreground"><strong>{t("retained")}</strong> · <span>{t("retainedHint")}</span></p>}
           {section.items.length > 0 && (
             <ul className="review-saved-items">
               {section.items.map((item) => {
@@ -314,37 +309,7 @@ export function ReviewDecisionEditor({
           )}
         </>
       ) : (
-        <form
-          className="min-w-0 space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <Field className="min-w-0">
-            <FieldLabel htmlFor={id}>{t("sectionOutcome")}</FieldLabel>
-            <Select
-              items={choices}
-              value={draft.outcome}
-              disabled={disabled || pending}
-              onValueChange={(value) => update({ outcome: value as Outcome | null })}
-            >
-              <SelectTrigger id={id} className="w-full min-w-0">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                {choices.map((choice) => (
-                  <SelectItem
-                    key={choice.value ?? "none"}
-                    value={choice.value}
-                    disabled={choice.value === "verified" && (fileBlocked || !!draft.fieldRemarks.length)}
-                  >
-                    {choice.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
+        <div className="min-w-0 space-y-3">
           {section.items.map((item) => {
             const key = reviewSubjectKey(item.subject),
               label = item.label;
@@ -363,10 +328,15 @@ export function ReviewDecisionEditor({
                 <Select
                   items={choices}
                   value={draft.items[key] ?? null}
-                  disabled={disabled || pending}
-                  onValueChange={(value) =>
-                    update({ items: { ...current.current.items, [key]: value as Outcome | null } })
-                  }
+                  disabled={disabled || pending || stale}
+                  onValueChange={(value) => {
+                    const items={...current.current.items,[key]:value as Outcome | null};
+                    const next={...current.current,items};
+                    if(value==="rejected" && !next.comment.trim()) { beforeItemRemark.current=current.current; setEditing(false); stage(next); setNotePath(WHOLE_SECTION); }
+                    else if(value==="rejected") { const rejected={...next,outcome:"rejected" as const}; stage(rejected); void submit(rejected); }
+                    else if(next.outcome && (next.outcome==="verified" || displayedNotes.length)) { stage(next); void submit(next); }
+                    else update({items});
+                  }}
                 >
                   <SelectTrigger id={`${id}-${key}`} className="w-full min-w-0">
                     <SelectValue />
@@ -391,20 +361,7 @@ export function ReviewDecisionEditor({
               </Field>
             );
           })}
-          <Field className="min-w-0">
-            <FieldLabel htmlFor={`${id}-comment`}>{t("sectionComment")}</FieldLabel>
-            <Textarea
-              id={`${id}-comment`}
-              className="min-w-0"
-              rows={5}
-              maxLength={10000}
-              value={draft.comment}
-              disabled={disabled || pending}
-              onChange={(event) => update({ comment: event.target.value })}
-            />
-            <p className="text-xs text-muted-foreground">{t("oneCommentHint")}</p>
-          </Field>
-          {failure !== null && <ReviewFailure error={failure} />}
+          {failure !== null && <ReviewFailure error={failure} retry={editable && dirty && draft.outcome ? () => void submit(draft) : undefined} />}
           {stale && (
             <div className="space-y-2">
               <p role="status" className="text-sm">
@@ -430,11 +387,9 @@ export function ReviewDecisionEditor({
               </p>
             </details>
           )}
-          <Button type="submit" disabled={disabled || pending || stale || !dirty}>
-            {pending ? t("saving") : t("saveDecision")}
-          </Button>
-        </form>
+          {rebased && dirty && !stale && <Button type="button" onClick={()=>void submit(draft)}>{r("save")}</Button>}
+        </div>
       )}
-    </section>
+    </div>
   );
 }

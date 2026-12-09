@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
+import type { ReactNode } from "react";
 
 import { Missing } from "@/features/catalogue/catalogue-cells";
 import { Icon } from "@/portal/ui/icon";
@@ -60,7 +60,7 @@ export function KvNote({ children }: { children: ReactNode }) {
 
 /** `profileContactLink`: безопасная ссылка или значение с пометкой «Контакт недоступен». */
 export function ContactLink({ value, kind, bare = false }: { value: string; kind: "email" | "website"; bare?: boolean }) {
-  const t = useTranslations("portal.company");
+  const t=useTranslations("portal.company");
   const href = contactHref(value, kind);
   return href ? (
     <a
@@ -75,7 +75,7 @@ export function ContactLink({ value, kind, bare = false }: { value: string; kind
   ) : (
     <span className="profile-contact-unavailable">
       {value}
-      <span className="block">{t("contactUnavailable")}</span>
+      {kind === "website" && <span className="block">{t("contactUnavailable")}</span>}
     </span>
   );
 }

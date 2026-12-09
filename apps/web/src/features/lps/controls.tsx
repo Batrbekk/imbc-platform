@@ -50,7 +50,7 @@ export function LpsReferencePicker({ kind, label, value, selected = [], onChange
     </Select>{hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}{error && <FieldError id={`${id}-error`}>{error}</FieldError>}</Field>
     {result.isError ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">{t("referenceError")}<Button type="button" variant="outline" size="sm" onClick={() => void result.refetch()}>{t("retry")}</Button></div>
       : empty ? <p role="status" className="text-sm text-muted-foreground">{t("referenceEmpty")}</p>
-      : <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Button type="button" size="sm" variant="outline" disabled={disabled || result.isFetching || page === 1} onClick={() => setPage(page - 1)}>{t("previous")}</Button>
+      : pages <= 1 ? null : <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Button type="button" size="sm" variant="outline" disabled={disabled || result.isFetching || page === 1} onClick={() => setPage(page - 1)}>{t("previous")}</Button>
         <span>{t("page", { page: format.number(page), pages: format.number(pages) })}</span><Button type="button" size="sm" variant="outline" disabled={disabled || result.isFetching || page >= pages} onClick={() => setPage(page + 1)}>{t("next")}</Button></div>}
   </div>;
 }

@@ -141,6 +141,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
   });
   const data = records.isSuccess ? records.data : undefined,
     lines = products.isSuccess ? products.data : undefined,
+    requestLines = lines?.items.filter(line => !data?.items.some(record => record.kind === "agar" && record.productLineIdentityId === line.productLineIdentityId)) ?? [],
     noVerifiedProducts = lines === null,
     survey = surveys.isSuccess ? surveys.data : undefined,
     latest = survey?.items[0],
@@ -275,11 +276,10 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
             )}
           </div>
         </section>
-        {(!lines || noVerifiedProducts || lines.items.length > 0) && (
-          <section className="imbc-card">
+        {(!lines || (data && requestLines.length > 0)) && (
+          <section className="imbc-card" data-agar-request-options>
             <header className="mfr-dev-table-head">
               <h2 className="section-title">{t("development.agar")}</h2>
-              {v.agarProgramme && <AgarBadge status={v.agarProgramme.status} label={roster(v.agarProgramme.status)} />}
             </header>
             <div className="mfr-dev-products">
               {noVerifiedProducts ? (
@@ -303,7 +303,7 @@ export function Development({ view: v }: { view: ManufacturerPortal }) {
               ) : !lines.items.length ? (
                 <EmptyState variant="inline" title={t("development.noProducts")} />
               ) : (
-                lines.items.map((line) => (
+                requestLines.map((line) => (
                   <Product
                     key={line.productLineIdentityId + lines.revisionId + lines.mainRevisionId}
                     view={v}
@@ -519,6 +519,7 @@ function Product({
       if (!c.signal.aborted) setBusy(false);
     }
   }
+  if (d?.status === "already_recorded") return null;
   return (
     <div className="mfr-dev-product">
       {/* P2-21 (QA 02.12): пояснение, почему «Запросить AGAR» недоступна, — под позицией, слева, а не в правой части

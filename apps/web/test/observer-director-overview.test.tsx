@@ -66,7 +66,7 @@ describe("B: shared published overview / director metrics", () => {
     await waitFor(() => expect(document.getElementById("kpi-manufacturers")?.textContent).toBe("4"));
     expect(document.getElementById("op01-unknown-region")?.textContent).toContain("1");
     expect(document.querySelector("#kpi-tier3-badge,[data-executive-overview]")).toBeNull();
-    expect(document.querySelector('[data-agar-kpi="under_assessment"]')?.getAttribute("href")).toContain(
+    expect(document.querySelector('[data-agar-segment="under_assessment"]')?.getAttribute("href")).toContain(
       "agarStatus=under_assessment",
     );
     expect(
@@ -171,8 +171,8 @@ describe("B: shared published overview / director metrics", () => {
       },
     });
     const { user, router } = renderRoute("/dashboard", { locale: "en" });
-    await waitFor(() => expect(document.querySelector('[data-agar-kpi="under_assessment"]')).toBeTruthy());
-    await user.click(document.querySelector('[data-agar-kpi="under_assessment"]')!);
+    await waitFor(() => expect(document.querySelector('[data-agar-segment="under_assessment"]')).toBeTruthy());
+    await user.click(document.querySelector('[data-agar-segment="under_assessment"]')!);
     await waitFor(() =>
       expect(
         api.mock.calls.some(([u]) => String(u).includes("/catalog/search?agarYear=2026&agarStatus=under_assessment")),

@@ -91,3 +91,9 @@ export function reviewSectionFileBlocked(section: ReviewSectionRead) {
 
 /** Вариант «Раздел целиком» окна замечания (js/sme-profile-review.js `fieldOptions`: первый пункт `section`) — комментарий раздела. */
 export const WHOLE_SECTION = "@section";
+
+/** Some seed accounts have the role itself as their display name. */
+export function reviewOwnerName(value: string | null | undefined) {
+  const name = value?.trim();
+  return name && !/^(специалист IMBC|IMBC маманы|IMBC specialist)$/i.test(name) ? name : null;
+}

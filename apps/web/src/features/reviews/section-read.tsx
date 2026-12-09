@@ -1,4 +1,5 @@
 import type { ReviewSectionRead, SectionKind } from "@imbc/contracts";
+import { CompactReviewNotes } from "@/features/profile/field-remark-context";
 import { StaffFileScope } from "@/features/profile/staff-file-scope";
 import {
   CertificatesView,
@@ -28,7 +29,7 @@ export function ReviewSectionView({ section, graph }: { section: ReviewSectionRe
       case "main_information":
         return <MainInformationView data={section.data} />;
       case "contacts":
-        return <ContactsView data={section.data} selectedRoles={section.selectedContactRoles} />;
+        return <ContactsView review data={section.data} selectedRoles={section.selectedContactRoles} />;
       case "personnel":
         return <PersonnelView data={section.data} />;
       case "products":
@@ -71,7 +72,7 @@ export function ReviewSectionView({ section, graph }: { section: ReviewSectionRe
   return (
     <StaffFileScope>
       <div className="mfr-stack" data-review-section-view={section.kind}>
-        {body}
+        <CompactReviewNotes.Provider value>{body}</CompactReviewNotes.Provider>
       </div>
     </StaffFileScope>
   );

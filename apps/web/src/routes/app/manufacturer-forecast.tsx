@@ -423,7 +423,7 @@ function ForecastContent({
             },
           }}
           end={
-            !small && (
+            !small && role !== "manufacturer" && (
               <div className="forecast-order">
                 <ForecastOrder admin={role === "administrator"} sort={sort.key} direction={sort.dir} onSort={selectSort} />
               </div>

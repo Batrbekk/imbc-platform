@@ -238,7 +238,7 @@ describe("ячейки по прототипу (OPR-06)", () => {
     stub(OPERATOR, publicPage([withoutSummary]));
     renderRoute("/catalog", { locale: "ru" });
     const row = await rowOf("ТОО Сталь");
-    const cell = row.querySelectorAll("td")[3]!;
+    const cell = row.querySelectorAll("td")[2]!;
     expect(cell.textContent).toBe("—");
   });
 
@@ -253,7 +253,7 @@ describe("ячейки по прототипу (OPR-06)", () => {
   it("без ответа — отдельная плашка, дата — «Обновлено» из verifiedAt", async () => {
     stub(OPERATOR, publicPage([{ ...ITEM, updateStatus: "unresponsive", pendingChanges: true }]));
     renderRoute("/catalog", { locale: "ru" });
-    const cell = (await rowOf("ТОО Сталь")).querySelectorAll("td")[6] as HTMLElement;
+    const cell = (await rowOf("ТОО Сталь")).querySelectorAll("td")[5] as HTMLElement;
     expect(within(cell).getByText(ru.portal.catalogue.freshUnresponsive)).toBeTruthy();
     expect(cell.textContent).toContain("Обновлено 12.11.2026");
     expect(cell.querySelectorAll(".catalogue-update-date")).toHaveLength(2);
@@ -270,7 +270,7 @@ describe("сортировка по заголовкам (OPR-06)", () => {
     // «Рекомендуемые» по умолчанию: у столбцов направления нет, в API — sort=recommended.
     for (const key of ["name", "region", "product", "verification", "certificates", "fresh"] as const)
       expect(header(en.portal.catalogue.columns[key]).getAttribute("aria-sort")).toBe("none");
-    expect(within(header(en.portal.catalogue.columns.legalForm)).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("columnheader", {name:en.portal.catalogue.columns.legalForm})).toBeNull();
     expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?updateStatus=active,outdated&sort=recommended&pageSize=20");
 
     await actor.click(within(header(en.portal.catalogue.columns.region)).getByRole("button"));
@@ -475,7 +475,7 @@ describe("справочники недоступны", () => {
     renderRoute("/catalog", { locale: "ru" });
     const row = await rowOf("ТОО Сталь");
     expect(within(row).queryByText("KZ-ATY")).toBeNull();
-    expect(row.querySelectorAll("td")[2]!.textContent).toMatch(/^—/);
+    expect(row.querySelectorAll("td")[1]!.textContent).toMatch(/^—/);
     expect(within(row).getByRole("link", { name: "ST-KZ" }).getAttribute("href")).toBe(`/companies/${ID}?tab=docs`);
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -522,24 +522,18 @@ describe("форма собственности отдельной колонк�
   const KAZ = { ...ITEM, nameRu: "КазСтрой", nameEn: "KazStroy", legalForm: "LLP" };
   const NONE = { ...ITEM, profileId: "00000000-0000-4000-8000-000000000012", bin: "980540000385", nameRu: "Без формы", nameEn: "Без формы", legalForm: null };
 
-  it("колонка «Форма» сразу после названия: короткая запись на языке интерфейса, без формы — «—»", async () => {
-    for (const [locale, messages, form] of [["ru", ru, "ТОО"], ["kk", kk, "ЖШС"], ["en", en, "LLP"]] as const) {
-      stub(OPERATOR, publicPage([KAZ, NONE]));
-      renderRoute("/catalog", { locale });
+  it("QA-12: external readers keep the name but have no separate legal form column in any locale", async () => {
+    for (const [locale,messages] of [["ru",ru],["kk",kk],["en",en]] as const) {
+      stub(OPERATOR, publicPage([KAZ,NONE]));
+      renderRoute("/catalog",{locale});
       const row = await rowOf("КазСтрой");
-      const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
-      expect(headers.indexOf(messages.portal.catalogue.columns.legalForm)).toBe(1);
-      expect(headers.indexOf(messages.portal.catalogue.columns.name)).toBe(0);
-      const cell = row.querySelectorAll("td")[1] as HTMLElement;
-      expect(cell.textContent).toBe(form);
-      expect(cell.querySelector("[data-legal-form='LLP']")?.getAttribute("title")).toContain(form);
-      // Название — без формы: она не повторяется ни в ссылке, ни в ячейке названия.
-      expect(within(row.querySelectorAll("td")[0] as HTMLElement).getByRole("link", { name: "КазСтрой" })).toBeTruthy();
-      expect((await rowOf("Без формы")).querySelectorAll("td")[1]?.textContent).toBe("—");
+      expect(screen.queryByRole("columnheader",{name:messages.portal.catalogue.columns.legalForm})).toBeNull();
+      expect(screen.getAllByRole("columnheader")).toHaveLength(7);
+      expect(within(row).getByRole("link",{name:"КазСтрой"})).toBeTruthy();
+      expect(within(await rowOf("Без формы")).getAllByRole("cell")).toHaveLength(7);
       cleanup();
     }
   });
-
   it("у внутренней выдачи эксперта та же колонка", async () => {
     stub(EXPERT, {
       contractVersion: 2, view: "internal", total: 1, page: 1, pageSize: 20,

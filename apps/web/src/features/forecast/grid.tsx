@@ -34,8 +34,8 @@ type CompactColumn = "Codes";
 type GridColumn = Omit<ForecastBookColumnConfig, "key"> & { key: ForecastBookColumn | CompactColumn };
 const COMPACT_COLUMNS: readonly GridColumn[] = [
   { key: "Commodity_group", sort: "group", width: 116 },
-  { key: "Sub_commodity_name", sort: "subcommodity", width: 230 },
-  { key: "Full_Description", sort: "description", width: 330, long: true },
+  { key: "Sub_commodity_name", sort: "subcommodity", width: 195 },
+  { key: "Full_Description", sort: "description", width: 250, long: true },
   { key: "Codes", sort: "kpved", width: 128 },
   { key: "Total_Estimated_until_2031", sort: "quantity", width: 140, numeric: true },
 ];
@@ -151,16 +151,8 @@ export function ForecastGrid({
       ? t("throughYear", { year: String(page.edition.horizonEndYear) })
       : t(key);
   const mapping = (v: Row) => v.groups.map((g) => g.name).join(", ");
-  // Решение IMBC 04.12.2026: every column of the book, in the order of FORECAST_BOOK_COLUMNS (book-columns.ts).
-  // FPAL: the server sends it to IMBC staff only; a manufacturer item has no such key, so the column is not there.
-  const staff = page.items.some((v) => v.fpalCode !== undefined);
-  // P1-№3 (дизайнер, 06.12.2026): у SME и Администратора — компактная таблица из шести столбцов (группа, позиция с
-  // направлением, описание, коды КПВЭД / ТН ВЭД / FPAL, итог с единицей, «Действия»); все столбцы книги остаются в
-  // карточке позиции и на телефоне. У производителя — столбцы книги, как решено IMBC 04.12.2026.
-  const compact = staff;
-  const columns: readonly GridColumn[] = compact
-    ? (admin ? ADMIN_COMPACT_COLUMNS : COMPACT_COLUMNS)
-    : FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || staff);
+  // DES-02: the same six columns for every reader. Details retain all fields allowed for the role.
+  const columns = admin ? ADMIN_COMPACT_COLUMNS : COMPACT_COLUMNS;
   const ownColumns = (v: Row) => FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || v.fpalCode !== undefined);
   const text = (v: Row, key: ForecastBookColumn): string =>
     ({
@@ -209,7 +201,7 @@ export function ForecastGrid({
     ));
   };
   const cell = (v: Row, key: ForecastBookColumn | CompactColumn, long?: boolean): ReactNode => {
-    if (compact && (key === "Sub_commodity_name" || key === "Commodity_name"))
+    if (key === "Sub_commodity_name" || key === "Commodity_name")
       return (
         <>
           <button className="forecast-open" type="button" onClick={() => primary(v)}>
@@ -226,7 +218,7 @@ export function ForecastGrid({
           {v.fpalCode ? <small title={t("FPAL_code")}>FPAL {v.fpalCode}</small> : null}
         </>
       );
-    if (compact && key === "Total_Estimated_until_2031")
+    if (key === "Total_Estimated_until_2031")
       return (
         <>
           <span>{f.decimal(v.totalQuantity)}</span> <small>{v.unit.name}</small>
@@ -238,12 +230,6 @@ export function ForecastGrid({
           <Badge label={text(v, key)} />
           {!v.sourceGroup && mapping(v) ? <small>{t("classified")}</small> : null}
         </>
-      );
-    if (key === "Sub_commodity_name")
-      return (
-        <button className="forecast-open" type="button" onClick={() => primary(v)}>
-          {v.subcommodity.name}
-        </button>
       );
     const value = text(v, key);
     if (long) return <span className="forecast-clamp" title={value}>{value}</span>;

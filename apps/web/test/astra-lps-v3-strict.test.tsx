@@ -64,7 +64,8 @@ describe("Astra LPS v3 StrictMode and response generation",()=>{
   await waitFor(()=>expect(cancelled).toBeGreaterThan(0));
   await waitFor(()=>expect(document.body.textContent).toContain(shape.marker));
   await screen.findByRole("table");
-  await user.click(screen.getByRole("button",{name:en.lps.edit}));
+  if (shape.path === "/lps/companies") await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+  await user.click(screen.getByRole(shape.path === "/lps/companies" ? "menuitem" : "button",{name:en.lps.edit}));
   const field=await screen.findByRole("textbox",{name:shape.label});await user.type(field," strict dirty memory");
   failMe=true;await act(()=>queryClient.invalidateQueries({queryKey:meKey}));
   await waitFor(()=>expect(screen.queryByRole("textbox",{name:shape.label})).toBeNull());failMe=false;

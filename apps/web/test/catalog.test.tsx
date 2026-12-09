@@ -372,7 +372,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     const row = (await screen.findByText("ТОО Сталь")).closest("tr")!;
     const cells = within(row).getAllByRole("cell");
     // Портал пишет дату цифрами dd.MM.yyyy (правило фазы 0а, LANG-04): «Обновлено» — в ячейке «Актуальность».
-    const fresh = cells[6]!;
+    const fresh = cells[5]!;
     expect(fresh.textContent).toContain("Updated 12.11.2026");
     expect(within(row).queryByText("Steel LLP")).toBeNull(); // OPR-06: одно название, как в прототипе
     expect(within(row).getByText("980540000384")).toBeTruthy();
@@ -495,7 +495,7 @@ describe("каталог (OPR-04, OPR-05)", () => {
     expect(await screen.findByText("ТОО Труба")).toBeTruthy();
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     const column = headers.indexOf(ru.portal.catalogue.columns.verification);
-    expect(column).toBe(4);
+    expect(column).toBe(3);
     const tierCell = (name: string) => within(screen.getByText(name).closest("tr")!).getAllByRole("cell")[column]!;
     expect(within(tierCell("ТОО Сталь")).getByText(ru.portal.catalogue.tier.tier_1)).toBeTruthy();
     const unresponsive = tierCell("ТОО Труба");

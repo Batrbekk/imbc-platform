@@ -125,14 +125,11 @@ describe("read-only director forecast", () => {
     const slot = toolbar.querySelector(".filter-reset-slot")!;
     // Room for «Reset» is reserved before it is needed (the toolbar does not jump).
     expect(slot.getAttribute("data-reset-visible")).toBe("false");
-    expect(toolbar.querySelector(".list-toolbar-end #forecast-order")).toBeTruthy();
+    expect(toolbar.querySelector(".list-toolbar-end #forecast-order")).toBeNull();
     await user.click(screen.getByRole("button", { name: /total through 2031/i }));
     await waitFor(() => expect(requests.at(-1)?.searchParams.get("sort")).toBe("quantity"));
     expect(slot.getAttribute("data-reset-visible")).toBe("true");
-    // The sort button names the field; the direction is the arrow and the full accessible name.
-    const order = document.getElementById("forecast-order")!;
-    expect(order.querySelector("[data-choice-label]")?.textContent).not.toContain(en.forecastGrid.ascending);
-    expect(order.getAttribute("aria-label")).toContain(en.forecastGrid.sortBy);
+    expect(screen.getByRole("columnheader", {name:/total through 2031/i}).getAttribute("aria-sort")).not.toBe("none");
     await user.click(within(toolbar).getByRole("button", { name: en.portal.ui.reset }));
     await waitFor(() => expect(requests.at(-1)?.searchParams.get("sort")).toBe("row"));
     expect(requests.at(-1)?.searchParams.get("direction")).toBe("asc");
@@ -607,7 +604,7 @@ describe("every column of the approved book", () => {
     expect([...panel.querySelectorAll("[data-column]")].map((x) => x.getAttribute("data-column"))).toEqual(book);
     expect(panel.textContent).toContain(line.description);
   });
-  it("gives a manufacturer the nine columns without FPAL", async () => {
+  it("gives a manufacturer six columns with units beside the total, without FPAL", async () => {
     stubApi({
       "GET /api/auth/me": { body: session },
       [`GET ${forecast}`]: () => Response.json({ ...published, items: [line] }),
@@ -615,8 +612,8 @@ describe("every column of the approved book", () => {
     renderRoute(route, { locale: "ru" });
     const table = await screen.findByRole("table");
     const headers = within(table).getAllByRole("columnheader");
-    expect(headers.map((h) => h.getAttribute("data-column"))).toEqual([...book.filter((k) => k !== "FPAL_code"), null]);
-    expect(headers[book.indexOf("KPVED_name")]!.textContent).toBe(ru.forecastGrid.KPVED_name);
+    expect(headers.map((h) => h.getAttribute("data-column"))).toEqual(["Commodity_group","Sub_commodity_name","Full_Description","Codes","Total_Estimated_until_2031",null]);
+    expect(table.querySelector('td[data-column="Total_Estimated_until_2031"]')?.textContent).toContain(line.unit.name);
     expect(table.querySelector('[data-column="FPAL_code"]')).toBeNull();
   });
   it("shows every book field on a phone card and in its panel, FPAL to IMBC staff only", async () => {

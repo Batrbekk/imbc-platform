@@ -89,7 +89,7 @@ it("ADM-14: the current release shows which commodities have no PDF and attaches
     },
   });
   const { user } = renderRoute("/imbc/forecast/publication", { locale: "en" });
-  await user.click(await screen.findByRole("button", { name: "PDFs by commodity" }));
+  await user.click(await screen.findByRole("button", { name: "PDFs by product category" }));
   const panel = await screen.findByRole("dialog");
   await within(panel).findByText("Without PDF");
   expect(within(panel).getByText("PDF not attached")).toBeTruthy();

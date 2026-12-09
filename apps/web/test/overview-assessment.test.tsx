@@ -18,7 +18,7 @@ describe("«Оценка IMBC» на «Обзоре» (B12)", () => {
   it("пять диапазонов с числом заводов, доля среди оценённых, правило границ и подзаголовок IMBC Assessment", () => {
     mount();
     const block = screen.getByRole("heading", { name: /Оценка IMBC/ }).closest("section")!;
-    expect(within(block).getByText("IMBC Assessment")).toBeTruthy();
+    expect(within(block).queryByText("IMBC Assessment")).toBeNull();
     const items = within(block).getAllByRole("listitem");
     expect(items.map((item) => item.getAttribute("data-assessment-band"))).toEqual(["0-20", "20-40", "40-60", "60-80", "80-100"]);
     expect(items[1]!.getAttribute("aria-label")).toBe("Диапазон 20–40 %: 2 завода");

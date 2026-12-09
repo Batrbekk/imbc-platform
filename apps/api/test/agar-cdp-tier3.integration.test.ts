@@ -17,6 +17,7 @@ import { CatalogService } from '../src/modules/catalog/catalog.service.js';
 import { CatalogController } from '../src/modules/catalog/catalog.controller.js';
 import type { AuthUser } from '../src/modules/auth/auth.types.js';
 import { DiligenceService } from '../src/modules/due-diligence/diligence.service.js';
+import { ProfileTierService } from '../src/modules/profiles/profile-tier.service.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
@@ -248,8 +249,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ]);
       expect(await membership()).toEqual([product]);
     });
-    it('A-01 (OBS-01): Tier 3 product lines leave the Observer projection of all six roles; the company and its level stay', async () => {
+    it('QA-01 / OBS-01: a Tier 3 company stays in the catalogue; Observer product visibility follows each line’s own Tier 3 status', async () => {
       await w.green(g);
+      await new ProfileTierService(app, new AuditService(db)).change(w.expert, g.profile, { tier: 'tier_3' });
       current = await records.update(w.expert, g.profile, current.id, statusInput('report_issued', '0.00'), randomUUID());
       expect(await membership()).toEqual([product]);
       const imbc = w.expert.organizationId;
@@ -270,7 +272,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
 
       // Observer: the company is found by the Tier 3 filter, its level is shown, no Tier 3 line, code, capacity or counter.
       const observer = catalogObserverCompanySchema.parse(await catalog.company(g.profile, 'observer', actors.observer));
-      expect(observer.tier).toBe(operator.tier);
+      expect(observer.tier).toBe('tier_3');
+      expect(operator.tier).toBe('tier_3');
       expect(observer.nameRu).toBe(operator.nameRu);
       expect(observer).not.toHaveProperty('tier3Products');
       expect(observer.verifiedSections.products.lines).toEqual([]);
@@ -280,13 +283,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(body).not.toContain(product);
       expect(body).not.toContain(code);
       if (line.capacityText) expect(body).not.toContain(line.capacityText);
-      const seen = await catalog.search(filter({ tier: 'tier_3,tier_1,tier_2' }), 'visible', actors.observer);
+      const seen = await catalog.search(filter({ tier: 'tier_3' }), 'visible', actors.observer);
       const row = seen.items.find((i) => i.profileId === g.profile) as { productSummary?: { count: number; first: unknown }; mainTnved: string | null };
       expect(row).toBeDefined();
       expect(row.productSummary).toEqual({ count: 0, first: null });
       expect(row.mainTnved).not.toBe(code);
       expect((await catalog.search(filter({ tnved: code }), 'visible', actors.observer)).total).toBe(0);
-      const opRow = (await catalog.search(filter({}), 'visible', actors.operator)).items.find((i) => i.profileId === g.profile) as { productSummary?: { count: number } };
+      const opRow = (await catalog.search(filter({ tier: 'tier_3' }), 'visible', actors.operator)).items.find((i) => i.profileId === g.profile) as { productSummary?: { count: number } };
       expect(opRow.productSummary?.count).toBe(1);
       expect((await catalog.search(filter({ tnved: code }), 'visible', actors.operator)).total).toBe(1);
       const seenOverview = await catalog.overview(filter({}), actors.observer, 'en');
@@ -317,8 +320,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       current = await records.update(w.expert, g.profile, current.id, statusInput('requested', null), randomUUID());
       expect(await membership()).toEqual([]);
       const back = catalogObserverCompanySchema.parse(await catalog.company(g.profile, 'observer', actors.observer));
+      expect(back.tier).toBe('tier_3');
       expect(back.verifiedSections.products.lines.map((l) => l.identityId)).toEqual([product]);
       expect(back.tnvedCodes).toContain(code);
+      const publicLine = back.verifiedSections.products.lines[0]!;
+      for (const reader of [actors.observer, actors.operator]) {
+        const listed = await catalog.search(filter({ tier: 'tier_3' }), 'visible', reader);
+        expect(listed.items.find((i) => i.profileId === g.profile)).toMatchObject({
+          tier: 'tier_3', mainTnved: code,
+          productSummary: { count: 1, first: { nameRu: publicLine.nameRu, nameEn: publicLine.nameEn } },
+        });
+      }
       expect((await catalog.search(filter({ tnved: code }), 'visible', actors.observer)).total).toBe(1);
       expect((await catalog.overview(filter({}), actors.observer, 'en')).production.products).toBe(opOverview.production.products);
       expect(await offered(actors.observer)).toContain(kind);

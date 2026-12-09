@@ -63,13 +63,16 @@ export function CatalogueTable({
   const agar = useTranslations("portal.overview.agar");
   const small = useSmallScreen();
 
+  const external = role === "operator" || role === "observer";
+  const columns = external ? COLUMNS.filter(c => c.id !== "legalForm") : COLUMNS;
+  const widths = external ? [24,13,18,14,12,13,6] : WIDTHS;
   if (error)
     return (
       <div className="imbc-card overflow-hidden">
         <ErrorState onRetry={onRetry} />
       </div>
     );
-  if (!data) return small ? <MobileCardSkeleton cards={3} /> : view === "cards" ? <SkeletonCards /> : <SkeletonTable rows={6} columns={8} />;
+  if (!data) return small ? <MobileCardSkeleton cards={3} /> : view === "cards" ? <SkeletonCards /> : <SkeletonTable rows={6} columns={widths.length} />;
 
   const footer = (
     <Pagination
@@ -120,13 +123,13 @@ export function CatalogueTable({
       <div className="w-full overflow-x-auto thin-scroll">
         <table className="data-table catalogue-table w-full border-collapse text-left">
           <colgroup>
-            {WIDTHS.map((width, index) => (
+            {widths.map((width, index) => (
               <col key={index} style={{ width: `${width}%` }} />
             ))}
           </colgroup>
           <thead>
             <tr className="border-b border-border bg-slate-50/80 text-[12px] font-medium text-slate-500">
-              {COLUMNS.map((column) => {
+              {columns.map((column) => {
                 const name = t(`columns.${column.id}`);
                 if (!("sort" in column))
                   return (
@@ -171,7 +174,7 @@ export function CatalogueTable({
               ))
             ) : (
               <tr>
-                <td colSpan={8}>{empty}</td>
+                <td colSpan={widths.length}>{empty}</td>
               </tr>
             )}
           </tbody>

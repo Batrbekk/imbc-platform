@@ -31,14 +31,14 @@ export function ProfileCard({
   const heading = useId();
   const Heading = headingLevel === 4 ? "h4" : "h3";
   const card = (
-    <section id={id} className="profile-card mfr-card" aria-labelledby={heading}>
-      <header className="profile-card-header">
+    <section id={id} className="profile-card mfr-card" aria-labelledby={title ? heading : undefined}>
+      {(title || action || description) && <header className="profile-card-header">
         <div>
           <Heading id={heading}>{title}</Heading>
           {description ? <p className="section-subtitle">{description}</p> : null}
         </div>
         {action}
-      </header>
+      </header>}
       <div className="profile-card-body">{children}</div>
     </section>
   );

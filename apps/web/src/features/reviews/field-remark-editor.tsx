@@ -38,10 +38,10 @@ export function FieldRemarkList({
         return (
           <aside key={n.path} className="review-note" data-review-note={n.path}>
             <Icon name="chat-text" />
-            <span>
-              {field && <strong>{label(field)}: </strong>}
-              {n.text}
-            </span>
+            <div>
+              {n.path === WHOLE_SECTION ? <strong>{r("whole")}: </strong> : field && <strong>{label(field)}: </strong>}
+              <p>{n.text}</p>
+            </div>
             <div className="review-note-actions">
               {edit && (
                 <button type="button" className="icon-btn" aria-label={r("editRemark")} onClick={() => edit(n.path)}>
@@ -86,6 +86,7 @@ export function FieldRemarkSummary({ notes, targets }: { notes: ReviewFieldRemar
 }
 export function FieldRemarkEditor({
   start,
+  editing,
   options,
   notes,
   comment,
@@ -93,6 +94,7 @@ export function FieldRemarkEditor({
   onSave,
 }: {
   start: string;
+  editing: boolean;
   options: ReviewFieldTarget[];
   notes: ReviewFieldRemark[];
   /** Сохранённый в черновике комментарий раздела («Раздел целиком»). */
@@ -103,13 +105,13 @@ export function FieldRemarkEditor({
   const r = useTranslations("smeReview"),
     editor = useTranslations("profileEditor"),
     label = useTargetLabel();
-  const initial = start === WHOLE_SECTION ? comment : (notes.find((n) => n.path === start)?.text ?? "");
-  const [path, setPath] = useState(start),
+  const initial = start === WHOLE_SECTION ? (editing ? comment : "") : (notes.find((n) => n.path === start)?.text ?? "");
+  const [path, setPath] = useState(start===WHOLE_SECTION && comment && !editing ? options.find(f=>!notes.some(n=>n.path===f.path))?.path ?? start : start),
     [text, setText] = useState(initial),
     [tried, setTried] = useState(false);
   const previous = start === WHOLE_SECTION ? undefined : notes.find((n) => n.path === start);
   const choices = [
-    { value: WHOLE_SECTION, label: r("whole") },
+    ...(!comment || (editing && start===WHOLE_SECTION) ? [{ value: WHOLE_SECTION, label: r("whole") }] : []),
     ...options
       .filter((f) => f.path === start || !notes.some((n) => n.path === f.path))
       .map((f) => ({ value: f.path, label: label(f) })),
@@ -142,7 +144,7 @@ export function FieldRemarkEditor({
             document.getElementById("sme-review-text")?.focus();
             return;
           }
-          onSave({ path, text: text.trim() }, previous?.path);
+          onSave({ path, text: text.trim() }, editing ? start : previous?.path);
         }}
       >
         <FormGrid cols={1}>

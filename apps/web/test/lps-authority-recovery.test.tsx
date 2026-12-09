@@ -37,7 +37,8 @@ describe("LPS real shell authority and recovery", () => {
   it.each(shapes.flatMap(shape => [401, 404].map(status => ({ ...shape, status }))))("$path write$status hides table and private draft after a fresh Me success", async shape => {
     const calls = stubLps("expert", { [`PUT /api/v1/lps/${shape.api}/${shape.id}`]: () => refusal(shape.status) });
     const { user } = renderRoute(shape.path, { routes, locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.lps.edit }));
+    if (shape.path === "/lps/companies") await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+    await user.click(await screen.findByRole(shape.path === "/lps/companies" ? "menuitem" : "button", { name: en.lps.edit }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.save }));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: shape.label })).toBeNull());
     expect(screen.queryByRole("table")).toBeNull();
@@ -51,7 +52,8 @@ describe("LPS real shell authority and recovery", () => {
   it.each(shapes)("$path delete403 hides the retained name and all further actions", async shape => {
     stubLps("expert", { [`DELETE /api/v1/lps/${shape.api}/${shape.id}`]: problem(403, "forbidden") });
     const { user } = renderRoute(shape.path, { routes, locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.lps.delete }));
+    if (shape.path === "/lps/companies") await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+    await user.click(await screen.findByRole(shape.path === "/lps/companies" ? "menuitem" : "button", { name: en.lps.delete }));
     // The delete confirmation is the prototype's alert panel.
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: en.lps.delete }));
     await within(screen.getByRole("alertdialog")).findByText(en.lps.errors.forbidden);
@@ -71,7 +73,8 @@ describe("LPS real shell authority and recovery", () => {
       [`GET /api/v1/lps/${shape.api}/${shape.id}`]: { body: shape.record },
     });
     const { user } = renderRoute(shape.path, { routes, locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.lps.edit }));
+    if (shape.path === "/lps/companies") await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+    await user.click(await screen.findByRole(shape.path === "/lps/companies" ? "menuitem" : "button", { name: en.lps.edit }));
     const field = screen.getByRole("textbox", { name: shape.label });
     await user.clear(field); await user.type(field, "Unsaved private draft");
     meBusy = true;
@@ -99,7 +102,8 @@ describe("LPS real shell authority and recovery", () => {
       [`PUT /api/v1/lps/${shape.api}/${shape.id}`]: () => new Promise(resolve => { complete = resolve; }),
     });
     const { user } = renderRoute(shape.path, { routes, locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.lps.edit }));
+    if (shape.path === "/lps/companies") await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+    await user.click(await screen.findByRole(shape.path === "/lps/companies" ? "menuitem" : "button", { name: en.lps.edit }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.save }));
     currentMarker = "New organisation current record";
     const me = lpsMe("expert");

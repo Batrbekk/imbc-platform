@@ -17,7 +17,8 @@ export function VerifyPage() {
   const [params] = useSearchParams();
   const t = useTranslations("verify");
   // Пояснение `auth.twoFactorHint` прототипа называет адрес, на который ушёл код; пока сеанс не прочитан, его нет.
-  const email = useMe().data?.user.email;
+  const session = useMe().data;
+  const email = session?.otpDelivery === "development_code" ? null : session?.user.email;
   return (
     <AuthCard title={t("title")} hint={email ? t("hint", { email }) : undefined} lead={<AuthExit changeAccount />}>
       <PageTitle title={t("title")} />

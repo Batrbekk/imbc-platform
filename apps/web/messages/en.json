@@ -282,6 +282,8 @@
       "files": "Some files of the section are not checked yet or are unavailable, so it cannot be accepted now",
       "unsaved": "Save the decisions on this section first"
     },
+    "removeAndAccept": "Remove and accept section",
+    "lastRemarkHint": "This is the last remark. Removing it will accept the section.",
     "removeRemark": "Delete"
   },
   "smeTasks": {
@@ -1260,7 +1262,7 @@
     "viewPdf": "Open PDF",
     "forecast": "Demand Forecast",
     "import": "Import a new version",
-    "byCommodity": "PDFs by commodity",
+    "byCommodity": "PDFs by product category",
     "versionInfo": "Version dated {date}, {count} items, {pdfs} commodity PDFs",
     "history": "Version history",
     "noHistory": "No previous versions yet",
@@ -3428,7 +3430,7 @@
     "replace": "Replace file",
     "uploading": "Uploading…",
     "choose": "Choose a file: {label}",
-    "hint": "PDF, JPG, PNG, DOCX or XLSX, up to {size} MB. Save the section to keep your changes",
+    "hint": "PDF, JPG, PNG, DOCX or XLSX, up to {size} MB. After uploading, select “Save draft”",
     "empty": "No files selected",
     "unsaved": "Not saved",
     "unsavedHint": "The file is uploaded but not attached to the section yet. Press “{save}”, otherwise it will be lost",
@@ -4328,6 +4330,8 @@
     "noRecords": "No surveys have been recorded",
     "recordSaved": "Survey saved — view the acknowledged record",
     "visitOn": "Visit: {date}",
+    "visitEndLabel": "Visit end date",
+    "expiryLabel": "Expiry date",
     "visitStartedOn": "Visit start date",
     "visitEndedOn": "Visit end date (optional)",
     "expiresOn": "Expiry date (optional)",

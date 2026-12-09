@@ -336,7 +336,7 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
 }
 
 /** PP:547 `contacts`: таблица контактов с меню «Просмотреть». */
-export function ContactsView({ data, selectedRoles }: { data: ContactsRead; selectedRoles?: MainInformationRead["selectedRegions"] }) {
+export function ContactsView({ data, selectedRoles, review = false }: { data: ContactsRead; review?: boolean; selectedRoles?: MainInformationRead["selectedRegions"] }) {
   const t = useView(),
     e = useTranslations("profileEditor"),
     // Проверка анкеты (REV-05) передаёт роли, сохранённые с редакцией: снятая со справочника роль всё равно подписана.
@@ -352,27 +352,28 @@ export function ContactsView({ data, selectedRoles }: { data: ContactsRead; sele
           <Badge tone="info" label={t("focal")} />
         </div>
       ) : null}
-      <ProfileFieldRemark path={`contacts.${index}.roleId`} />
+      <ProfileFieldRemark compact={review} path={`contacts.${index}.roleId`} />
+      <ProfileFieldRemark compact={review} path={`contacts.${index}.isFocalPoint`} />
     </>
   );
   const columns: Column<(typeof rows)[number]>[] = [
-    { id: "contactName", header: t("contactName"), cell: ({ contact, index }) => <>{contact.fullName}<ProfileFieldRemark path={`contacts.${index}.fullName`} /></> },
+    { id: "contactName", header: t("contactName"), cell: ({ contact, index }) => <>{contact.fullName}<ProfileFieldRemark compact={review} path={`contacts.${index}.fullName`} /></> },
     { id: "category", header: t("role"), cell: roleCell },
-    { id: "role", header: t("position"), cell: ({ contact, index }) => <>{contact.position}<ProfileFieldRemark path={`contacts.${index}.position`} /></> },
-    { id: "email", header: t("email"), cell: ({ contact, index }) => <>{contact.email}<ProfileFieldRemark path={`contacts.${index}.email`} /></> },
-    { id: "phone", header: t("phone"), cell: ({ contact, index }) => <><span className="tabular-nums">{contact.phone ? formatPhone(contact.phone) : null}</span><ProfileFieldRemark path={`contacts.${index}.phone`} /></> },
+    { id: "role", header: t("position"), cell: ({ contact, index }) => <>{contact.position}<ProfileFieldRemark compact={review} path={`contacts.${index}.position`} /></> },
+    { id: "email", header: t("email"), cell: ({ contact, index }) => <>{contact.email}<ProfileFieldRemark compact={review} path={`contacts.${index}.email`} /></> },
+    { id: "phone", header: t("phone"), cell: ({ contact, index }) => <><span className="tabular-nums">{contact.phone ? formatPhone(contact.phone) : null}</span><ProfileFieldRemark compact={review} path={`contacts.${index}.phone`} /></> },
   ];
   return (
     <div className="mfr-stack" data-profile-view="contacts">
-      <Card title={e("sections.contacts")} description={t("contactsHint")}>
+      <Card title={review ? null : e("sections.contacts")} description={review ? undefined : t("contactsHint")}>
         <Rows
           group="contacts"
           rows={rows}
           rowKey={({ index }) => String(index)}
           title={({ contact }) => contact.fullName ?? ""}
-          widths={[21, 15, 17, 21, 16, 10]}
+          widths={review ? [23,18,18,25,16] : [21, 15, 17, 21, 16, 10]}
           columns={columns}
-          menu={(row) => [
+          menu={review ? undefined : (row) => [
             {
               id: "manufacturer-profile-details",
               icon: "eye",
@@ -383,7 +384,7 @@ export function ContactsView({ data, selectedRoles }: { data: ContactsRead; sele
           ]}
           empty={t("emptyContacts")}
         />
-        <ProfileFieldRemark path="contacts" />
+        <ProfileFieldRemark compact={review} path="contacts" />
       </Card>
       {details.panel}
     </div>

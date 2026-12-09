@@ -241,9 +241,9 @@ export function CatalogueRowCells({
           </div>
         </div>
       </td>
-      <td className={`${TD} catalogue-legal-form text-slate-700`}>
+      {role !== "operator" && role !== "observer" && <td className={`${TD} catalogue-legal-form text-slate-700`}>
         {row.legalForm ? <LegalFormText code={row.legalForm} /> : <Missing />}
-      </td>
+      </td>}
       <td className={`${TD} text-slate-800`}>
         <RegionCellContent row={row} labels={labels} />
       </td>

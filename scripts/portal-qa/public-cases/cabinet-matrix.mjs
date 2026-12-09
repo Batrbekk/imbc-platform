@@ -133,7 +133,6 @@ const roleMenus = {
     v('/admin/accounts', 'admin/accounts', result('admin-accounts')),
     v('/admin/catalog', 'catalog/search', screen('OP-02') + ' #catalogue-page-size', undefined, ['/api/v1/admin/portal/manufacturers?state=archived']),
     // IMBC remark 03.12.2026: the localization projects are the administrator's own menu item, no longer a catalogue tab.
-    lps('administrator'),
     // P1-10 (owner decision 05.12.2026): «Content» opens on the administrator's Demand Forecast import, as in the prototype.
     v('/admin/content/forecast', 'admin/forecast/editions', '[data-publication=forecast] .pub-section'),
     v('/admin/system', 'admin/portal/operators', result('admin-operator-list')),
@@ -191,6 +190,7 @@ const extra = {
     v('/imbc/forecast?tab=standards', 'staff/technical-requirements', '[data-screen=SME-06] [data-cabinet-result=technical-requirements-staff]'),
   ],
   administrator: [
+    {...lps('administrator'),path:'/admin/catalog/localization'},
     sqlOrg,
     adminQueue,
     reviews('/admin/reviews?archive=1', 'reviews/assignment-queue'),

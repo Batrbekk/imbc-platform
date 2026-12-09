@@ -21,6 +21,7 @@ import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { DataTable, type DataTableColumn } from "@/portal/ui/data-table";
 import { EmptyFiltered, EmptyState } from "@/portal/ui/empty-state";
 import { Icon } from "@/portal/ui/icon";
+import { RowMenu } from "@/portal/ui/row-menu";
 import { ListToolbar } from "@/portal/ui/list-toolbar";
 import { MobileCardList, MobileRowCard } from "@/portal/ui/mobile-cards";
 import { PortalPageTitle } from "@/portal/ui/page-title";
@@ -35,11 +36,11 @@ function ScopedCompaniesPage() {
   const [editor, setEditor] = useState<LpsCompanyRead | null | undefined>(), [deleted, setDeleted] = useState<LpsCompanyRead | null>(null), [dirty, setDirty] = useState(false), [pending, setPending] = useState(false);
   const q = search.get("q") ?? "", parsed = lpsCompanyQuerySchema.safeParse({ q, offset: search.get("offset") ?? 0, locale }), offset = parsed.success ? parsed.data.offset : 0;
   const allowed = authority.visible, editable = !authority.readOnlyViewport && Boolean(isLpsStaff(me.data) && can(me.data.user.role, "lps.edit"));
-  // C-06 (SYS-05): the shared «На странице» control (10/20/50/100, 50 by default); the size lives in the address.
-  const limit = PAGE_SIZES.find((n) => n === Number(search.get("limit"))) ?? 50;
+  // C-06 (SYS-05): the shared «На странице» control (10/20/50/100, 20 by default); the size lives in the address.
+  const limit = PAGE_SIZES.find((n) => n === Number(search.get("limit"))) ?? 20;
   const keep = (next: { q?: string; offset?: number; limit?: number }) => {
     const size = next.limit ?? limit, text = next.q ?? q;
-    setSearch({ ...(text ? { q: text } : {}), ...(size !== 50 ? { limit: String(size) } : {}), ...(next.offset ? { offset: String(next.offset) } : {}) });
+    setSearch({ ...(text ? { q: text } : {}), ...(size !== 20 ? { limit: String(size) } : {}), ...(next.offset ? { offset: String(next.offset) } : {}) });
   };
   const queryKey = [...authority.key, "companies-page", locale, q, offset, limit];
   const params = new URLSearchParams({ q, offset: String(offset), limit: String(limit), locale }).toString();
@@ -65,10 +66,10 @@ function ScopedCompaniesPage() {
     { id: "savedAt", header: t("savedAt"), cell: (row) => <span className="tabular-nums">{format.dateTime(row.updatedAt)}</span> },
   ];
   const actions = (row: LpsCompanyRead) => (
-    <div className="lps-company-actions">
-      <PortalButton small icon="pencil-simple" label={t("edit")} onClick={() => { setEditor(row); setDirty(false); }} />
-      <PortalButton small icon="trash" label={t("delete")} onClick={() => setDeleted(row)} />
-    </div>
+    <RowMenu name={row.name} items={[
+      { id: "edit", icon: "pencil-simple", label: t("edit"), onSelect: () => {setEditor(row); setDirty(false);} },
+      { id: "delete", icon: "trash", danger: true, label: t("delete"), onSelect: () => setDeleted(row) },
+    ]}/>
   );
   return <section className="space-y-5" data-screen="LPS-CO">{title}<LpsLeaveGuard dirty={dirty} pending={pending} />{!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <>
     <PortalPageTitle title={t("companies")} subtitle={t("companyDescription")} actions={<>
@@ -82,7 +83,7 @@ function ScopedCompaniesPage() {
         : small ? <MobileCardList label={t("companies")}>{result.data.items.map((row) => <MobileRowCard key={row.id} title={row.name}
           fields={[{ label: t("columns.countries"), value: countries(row) }, { label: t("savedAt"), value: format.dateTime(row.updatedAt) }]} />)}</MobileCardList>
         : <DataTable columns={columns} rows={result.data.items} rowKey={(row) => row.id} empty={null} rowActions={editable ? actions : undefined}
-          columnWidths={editable ? [34, 26, 18, 22] : [44, 34, 22]} />}
+          columnWidths={editable ? [40, 32, 20, 8] : [44, 34, 22]} />}
       <Pagination scope="lpsCompanies" page={Math.floor(offset / limit) + 1} pageSize={limit} total={result.data.total} onPage={(page) => keep({ offset: (page - 1) * limit })} onPageSize={(size) => keep({ limit: size, offset: 0 })} />
     </>}
     </>}

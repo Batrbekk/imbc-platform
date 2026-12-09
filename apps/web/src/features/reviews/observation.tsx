@@ -13,6 +13,8 @@ import { useMe } from "@/lib/session";
 import { Badge } from "@/portal/ui/badge";
 import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
+import { FieldNotes } from "@/features/profile/field-remark-context";
+import { reviewOwnerName } from "./data";
 import { reviewKeys, reviewsApi } from "./api";
 import { ReviewDecisionEditor } from "./decision-editor";
 import { compareSection } from "./comparison";
@@ -75,9 +77,10 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
   const diffs = Object.fromEntries(Object.entries(graph).map(([k, v]) => [k, compareSection(v, msg, locale, format)]));
   const title = exact?.organizationName ? t("reviewTitle", { name: exact.organizationName }) : t("workbenchTitle");
   const bin = graph.main_information?.kind === "main_information" ? graph.main_information.data.bin : null;
-  const owner = exact?.assignment.expertName ?? (exact?.assignment.expertId ? r("ownerUnnamed") : r("ownerNone"));
+  const name = reviewOwnerName(exact?.assignment.expertName);
+  const owner = name ?? (exact?.assignment.expertId ? r("ownerUnnamed") : r("ownerNone"));
   // P2-22: the header names the assigned employee together with the role, not a bare account name.
-  const ownerLabel = exact?.assignment.expertName ? r("ownerWithRole", { name: exact.assignment.expertName }) : owner;
+  const ownerLabel = name ? r("ownerWithRole", { name }) : owner;
   return (
     <section className="review-page" data-screen="SME-REVIEW-VIEW" data-review-readonly="">
       <PageTitle title={title} />
@@ -107,6 +110,7 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                   tone={exact.assignment.closedAt ? "neutral" : "info"}
                   label={exact.assignment.closedAt ? r("viewClosed") : profile(`statusValue.${exact.profileStatus}`)}
                 />
+                <span>{t("receivedDate", { date: format.dateTime(exact.assignment.receivedAt) })}</span>
                 <Badge label={ownerLabel} />
                 <Badge label={r("viewOnly")} tone="warning" />
               </div>
@@ -161,11 +165,14 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
           <article className="review-workspace mfr-stack">
             {listed.map((metadata) => {
               const query = sections[SECTION_KINDS.indexOf(metadata.kind)],
-                v = query?.data;
+                v = query?.data,
+                targets = v ? reviewFieldTargets(v.kind, "editable" in v.data ? v.data.editable : v.data) : [],
+                fieldNotes = new Map(targets.flatMap(f => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===f.path); return note ? [[f.formPath,note.text] as const] : []; }));
               return (
                 <section key={metadata.revisionId} hidden={active !== metadata.kind} className="mfr-stack" aria-label={sectionName(metadata.kind)}>
                   <div className="review-section-title">
                     <h2>{sectionName(metadata.kind)}</h2>
+                    <Badge label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} />
                   </div>
                   {query?.isError ? (
                     <ReviewFailure error={query.error} retry={() => void query.refetch()} />
@@ -176,18 +183,18 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                       <ReviewDiffCards delta={diffs[metadata.kind]} />
                       <details>
                         <summary>{r("allData")}</summary>
-                        <ReviewSectionView section={v} graph={graph} />
+                        <FieldNotes.Provider value={fieldNotes}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
                       </details>
                     </>
                   ) : (
-                    <ReviewSectionView section={v} graph={graph} />
+                    <FieldNotes.Provider value={fieldNotes}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
                   )}
                   <ReviewDecisionEditor
                     readOnly
                     disabled
                     assignmentId={assignmentId}
                     section={metadata}
-                    targets={v ? reviewFieldTargets(v.kind, "editable" in v.data ? v.data.editable : v.data) : []}
+                    targets={targets}
                     unverifiable={new Set()}
                     fileBlocked
                     blocked={nothing}
@@ -209,9 +216,6 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                 onClick={() => setPicked(listed[pos + 1]!.kind)}
               />
             </nav>
-            <aside className="review-footnote">
-              <span>{t("receivedDate", { date: format.dateTime(exact.assignment.receivedAt) })}</span>
-            </aside>
           </article>
         </div>
       )}

@@ -28,8 +28,7 @@ export function OperatorCardPreview({ company, hidden, banner, cooperation, life
   /** Счётчик «Работают крупные операторы» пришёл с сервера (решение владельца 30.11.2026: показывать). */
   cooperation: boolean;
 }) {
-  const t = useTranslations("portal.company"),
-    docs = useTranslations("profileDocuments");
+  const t = useTranslations("portal.company");
   const rights = { ...NO_RIGHTS, focalPoint: Boolean(company.focalPoint) };
   const view = profileView(company, useLocale() as Locale, rights, lifecycle);
   const logo = company.verifiedSections?.main_information.logo;
@@ -58,15 +57,6 @@ export function OperatorCardPreview({ company, hidden, banner, cooperation, life
                   profileId={company.profileId}
                   savedPreview={!published}
                   items={documentItems(company, view.verified)}
-                  // Предпросмотр не читает реестр от имени Оператора: ZIP здесь не собирается — объясняем почему (B-03).
-                  archiveNote={
-                    <>
-                      {docs("archivePreview")}{" "}
-                      {!embedded && <Link to="/profile/documents">
-                        {docs("archivePreviewLink")}
-                      </Link>}
-                    </>
-                  }
                 />
               ) : null}
               {tab === "contacts" ? <ProfileContacts company={company} view={view} rights={rights} canRequestData={false} /> : null}

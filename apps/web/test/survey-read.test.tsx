@@ -353,7 +353,7 @@ describe("Site Survey exact read projections", () => {
       );
       expect(report.getByText("Demo signed report v11.pdf")).toBeTruthy();
       expect(report.getByRole("link").getAttribute("href")).toBe(`/api/v1/files/${file().fileId}/content?version=11`);
-      expect(screen.getByText(`${messages[locale].expiresOn}: ${messages[locale].noExpiry}`)).toBeTruthy();
+      expect(screen.getByText(`${messages[locale].expiryLabel}: ${messages[locale].noExpiry}`)).toBeTruthy();
       expect(screen.queryByRole("link", { name: messages[locale].openSurveys })).toBeNull();
       expect(screen.queryByRole("button", { name: messages[locale].newRecord })).toBeNull();
       expect(screen.queryByRole("button", { name: messages[locale].editRecord })).toBeNull();

@@ -91,9 +91,8 @@ for (const locale of locales) {
     renderOverview(locale, 3);
     await waitFor(() => expect(document.querySelector("#op01-agar-title")).not.toBeNull());
     const text = (selector: string) => document.querySelector(selector)?.textContent;
-    expect(text("[data-agar-kpi=all] .agar-kpi-caption")).toBe(expectedPercent(locale, 1));
-    expect(text("[data-agar-kpi=ceased] .agar-kpi-caption")).toBe(expectedPercent(locale, 0));
-    expect(text("[data-agar-kpi=under_assessment] .agar-kpi-caption")).toBe(expectedPercent(locale, 2 / 3));
+    expect(document.querySelectorAll("[data-agar-kpi]")).toHaveLength(1);
+    expect(text("[data-agar-kpi=all] .kpi-number")).toBe("3");
     expect(text("#agar-tip-under_assessment")).toBe(`2 (${expectedPercent(locale, 2 / 3)})`);
     expect(text('.agar-breakdown-row[href*="under_assessment"] span.tabular-nums')).toBe(
       expectedPercent(locale, 2 / 3),

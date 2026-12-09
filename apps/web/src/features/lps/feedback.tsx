@@ -26,13 +26,13 @@ export function LpsLeaveGuard({ dirty, pending = false }: { dirty: boolean; pend
   if (pending) return <AlertDialog open={blocker.state === "blocked"} onOpenChange={(value) => { if (!value && blocker.state === "blocked") blocker.reset(); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t("saving")}</AlertDialogTitle><AlertDialogDescription>{t("savingDescription")}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><Button type="button" onClick={() => { if (blocker.state === "blocked") blocker.reset(); }}>{t("keepEditing")}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>;
   return <Discard open={blocker.state === "blocked"} keep={() => { if (blocker.state === "blocked") blocker.reset(); }} discard={() => { if (blocker.state === "blocked") blocker.proceed(); }} />;
 }
-export function LpsDialog({ title, description, dirty, pending, onClose, children }: {
-  title: string; description: string; dirty: boolean; pending: boolean; onClose: () => void; children: ReactNode;
+export function LpsDialog({ title, description, dirty, pending, onClose, children, footer }: {
+  title: string; description: string; dirty: boolean; pending: boolean; onClose: () => void; children: ReactNode; footer?: (cancel: () => void) => ReactNode;
 }) {
   const t = useTranslations("lps"), [discard, setDiscard] = useState(false);
   useEffect(() => { if (!dirty && !pending) return; const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); }; window.addEventListener("beforeunload", beforeUnload); return () => window.removeEventListener("beforeunload", beforeUnload); }, [dirty, pending]);
   const close = () => { if (pending) return; if (dirty) setDiscard(true); else onClose(); };
-  return <><Dialog open onOpenChange={(open) => { if (!open) close(); }}><DialogContent showCloseButton={false} className="min-w-0 grid-cols-[minmax(0,1fr)] max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-3xl [&>*]:min-w-0"><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
-    {children}<Button type="button" variant="outline" disabled={pending} onClick={close}>{t("close")}</Button></DialogContent></Dialog>
+  return <><Dialog open onOpenChange={(open) => { if (!open) close(); }}><DialogContent showCloseButton={false} className={"min-w-0 grid-cols-[minmax(0,1fr)] max-h-[calc(100svh-2rem)] sm:max-w-3xl [&>*]:min-w-0 " + (footer ? "grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" : "overflow-y-auto")}><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
+    {footer ? <div className="min-h-0 overflow-y-auto">{children}</div> : children}{footer ? <div className="flex justify-end gap-2 border-t bg-background pt-3">{footer(close)}</div> : <Button type="button" variant="outline" disabled={pending} onClick={close}>{t("close")}</Button>}</DialogContent></Dialog>
     <Discard open={discard} keep={() => setDiscard(false)} discard={() => { setDiscard(false); onClose(); }} /></>;
 }

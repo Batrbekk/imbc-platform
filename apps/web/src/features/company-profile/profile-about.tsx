@@ -59,7 +59,6 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
   const oked = legal ? joinParts(legal.oked.map((item) => joinParts([item.code, item.name], " ")), " · ") : null;
   const sites = main?.sites ?? [];
   const surveyReport = company.siteSurvey ?? null;
-  const hasLegal = legal ? Boolean(legal.legalForm || oked || legal.directorFullName) : false;
 
   const breakdown = personnel
     ? [personnel.engineersCount, personnel.productionWorkersCount, personnel.managersCount, personnel.nonresidentCount,personnel.citizenCount].some(
@@ -110,6 +109,9 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
           <Kv label={t("kv.leader")}>
             {source(legal.directorFullName)}
           </Kv>
+          {legal.legalForm && <Kv label={t("kv.legalForm")}>{legal.legalForm}</Kv>}
+          {(legal.legalForm || oked || legal.directorFullName) && <p className="profile-card-footnote">{t("legalProfileSource")}</p>}
+          {legal.founders.length > 0 && <Kv label={editor("founders")}>{legal.founders.join(" · ")}</Kv>}
           <Kv label={t("kv.registeredOn")}>{legal.stateRegisteredOn ? portal.date(legal.stateRegisteredOn) : null}</Kv>
           <Kv label={t("kv.activity")}>{oked}</Kv>
           <Kv label={t("kv.legalAddress")}>
@@ -189,11 +191,9 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
           <>
             <Badge label={catalogue("surveyed")} tone="success" />
             <KvNote>{survey("visitStartedOn")}: {portal.date(surveyReport.visitStartedOn)}</KvNote>
+            {surveyReport.visitEndedOn && <KvNote>{survey("visitEndLabel")}: {portal.date(surveyReport.visitEndedOn)}</KvNote>}
             <KvNote>
-              {survey("visitEndedOn")}: {surveyReport.visitEndedOn === null ? survey("notProvided") : portal.date(surveyReport.visitEndedOn)}
-            </KvNote>
-            <KvNote>
-              {survey("expiresOn")}: {surveyReport.expiresOn === null ? survey("noExpiry") : portal.date(surveyReport.expiresOn)}
+              {survey("expiryLabel")}: {surveyReport.expiresOn === null ? survey("noExpiry") : portal.date(surveyReport.expiresOn)}
             </KvNote>
           </>
         ) : company.siteSurveyed ? (
@@ -211,16 +211,6 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
       </Kv>
     </>
   );
-
-  const legalBody: ReactNode = legal ? (
-    <>
-      <Kv label={t("kv.legalForm")}>{legal.legalForm}</Kv>
-      <Kv label={t("kv.oked")}>{oked}</Kv>
-      <Kv label={t("kv.leader")}>{legal.directorFullName}</Kv>
-      {legal.founders.length ? <Kv label={editor("founders")}>{legal.founders.join(" · ")}</Kv> : null}
-      {hasLegal ? <p className="profile-card-footnote">{t("legalProfileSource")}</p> : null}
-    </>
-  ) : null;
 
   // Строки `registryBody` прототипа по позициям подтверждённой «Продукции» из e-Ondiris или с номером записи реестра: номера записей и коды без повторов.
   const registryLines = (verified?.products.lines ?? []).filter((line) => line.source === "e_ondiris" || !!line.unifiedRegisterRegistrationNumber);
@@ -272,7 +262,6 @@ export function ProfileAbout({ company, view, work, cooperation = true, assessme
           {companyBody}
         </ProfileCard>
         {work}
-        {legalBody ? <ProfileCard title={t("card.legal")}>{legalBody}</ProfileCard> : null}
       </div>
       <div className="profile-column">
         <ProfileCard title={t("card.category")}>{categoryBody}</ProfileCard>

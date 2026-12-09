@@ -1099,3 +1099,10 @@ nav.review-section-actions > button:last-child { justify-self: end; flex-directi
   position: static;
   align-self: start;
 }
+
+/* DES-17/21/25: reviewer annotations, legible AGAR statuses and compact coverage. */
+.review-remark-trigger { display:inline-flex; margin-inline-start:.3rem; color:#84551a; vertical-align:middle; }
+.review-page td:has(.review-remark-trigger) { background:#fff8e8; }
+[data-screen="AGAR-REG"] .agar-badge { white-space:nowrap; }
+.agar-dashboard .agar-kpis:has(> :only-child) { grid-template-columns:minmax(140px,240px); }
+@media (min-width:769px) and (max-width:1279px) { #kpi-region-name.overview-coverage { font-size:18px; } }

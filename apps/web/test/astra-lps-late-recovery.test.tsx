@@ -42,7 +42,8 @@ describe("Astra LPS recovery request generation",()=>{
       [`GET /api/v1/lps/${shape.api}/${shape.id}`]:{body:shape.record},
     });
     const {user}=renderRoute(shape.path,{routes,locale:"en"});
-    await user.click(await screen.findByRole("button",{name:en.lps.edit}));
+    if (shape.path === "/lps/companies") await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+    await user.click(await screen.findByRole(shape.path === "/lps/companies" ? "menuitem" : "button",{name:en.lps.edit}));
     await user.type(screen.getByRole("textbox",{name:shape.label})," old private draft");
     failMe=true;await act(()=>client.invalidateQueries({queryKey:meKey}));
     await waitFor(()=>expect(screen.queryByRole("textbox",{name:shape.label})).toBeNull());

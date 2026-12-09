@@ -86,3 +86,5 @@
 }
 .mfr-dev-checks a:hover { background: var(--surface-muted); }
 .mfr-dev-checks a .ph:last-child { margin-inline-start: auto; }
+
+[data-agar-request-options]:has(.mfr-dev-products:empty) { display: none; }

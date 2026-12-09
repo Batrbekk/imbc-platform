@@ -252,7 +252,7 @@ export function ProfileDocuments({ items, profileId, session, archiveNote, saved
           ? t("documentCount", { count: items.length, total: format.number(items.length) })
           : t("documentsAvailable", { count: format.number(available), total: format.number(items.length) })}
       </span>
-      <CompanyDocumentArchive items={items} profileId={profileId} session={session} unavailableNote={archiveNote} />
+      {(session || archiveNote) && <CompanyDocumentArchive items={items} profileId={profileId} session={session} unavailableNote={archiveNote} />}
       <ClarifySection profileId={profileId} section="documents" />
     </div>
   );

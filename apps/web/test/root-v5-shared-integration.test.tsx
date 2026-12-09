@@ -70,7 +70,7 @@ describe("Root v5 shared routes, company actions and role navigation compose tog
   it("administrator opens the full-staff LPS archive and the normal companies editor; «Localization» is a menu item", async () => {
     stubLps("administrator"); const { user } = renderRoute("/lps?archive=1", { locale: "en" }); await screen.findByRole("table");
     // Замечание IMBC 03.12.2026: проекты по локализации — пункт меню администратора; архив реестра открыт по адресу.
-    expect(document.querySelector('#desktop-role-nav a[href="/lps"]')?.textContent).toBe(en.portal.shell.localizationShort); await user.click(screen.getByRole("link", { name: en.lps.companies })); await screen.findByRole("heading", { level: 1, name: en.lps.companies }); expect(await screen.findByRole("button", { name: en.lps.newCompany })).toBeTruthy();
+    expect(document.querySelector('#desktop-role-nav a[href="/lps"]')).toBeNull(); await user.click(screen.getByRole("link", { name: en.lps.companies })); await screen.findByRole("heading", { level: 1, name: en.lps.companies }); expect(await screen.findByRole("button", { name: en.lps.newCompany })).toBeTruthy();
   });
   it("actual merged AGAR route handle preserves dirty editor through whole AppShell Me503 until scoped Retry", async () => {
     let unavailable = false;

@@ -221,8 +221,8 @@ describe("Phase B localization projects", () => {
       { user } = renderRoute("/lps", { locale: "en" });
     const table = await screen.findByRole("table");
     expect(screen.getByRole("heading", { level: 1, name: en.lpsProjects.title })).toBeTruthy();
-    expect(screen.getByRole("link", { name: en.portal.shell.localizationShort }).getAttribute("aria-current")).toBe("page");
-    expect(screen.queryByRole("tab", { name: en.adminRegistry.localization })).toBeNull();
+    expect(screen.getByRole("link", { name: en.portal.shell.catalog }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("tab", {name:en.adminRegistry.localization}).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("button", { name: en.lpsProjects.addProject })).toBeTruthy();
     expect(api.mock.calls.some(([url]) => String(url).startsWith("/api/v1/lps/administrator/projects"))).toBe(true);
     expect(api.mock.calls.some(([url]) => String(url).startsWith("/api/v1/lps/director/"))).toBe(false);

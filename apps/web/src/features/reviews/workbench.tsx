@@ -17,7 +17,6 @@ import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import { linkClass } from "@/portal/ui/field";
 import { toast } from "@/portal/ui/toast-store";
 import { reviewKeys, reviewsApi } from "./api";
 import { ReviewFailure } from "./feedback";
@@ -27,7 +26,7 @@ import { FieldNotes } from "@/features/profile/field-remark-context";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
 import { InitialApprovalPanel } from "./initial-approval-panel";
 const PROTOTYPE_ORDER: readonly SectionKind[] = ["main_information", "contacts", "personnel", "certificates", "documents", "products", "production"];
-import { reviewAuthorityLost, reviewSectionFileBlocked, reviewUnverifiableItems } from "./data";
+import { reviewOwnerName, reviewAuthorityLost, reviewSectionFileBlocked, reviewUnverifiableItems } from "./data";
 import { ReviewRegistrationContact } from "./registration-contact";
 
 export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) {
@@ -232,6 +231,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
     const d=v.decision, fields=d?.outcome==="rejected" ? d.fieldRemarks??[] : [];
     return fields.length+Number(d?.outcome==="rejected" && !!d.comment && d.comment!==fields[0]?.text)+v.items.filter(item=>item.decision?.outcome==="rejected").length;
   };
+  const ownerName = exact?.assignment.expertId === actor?.id ? reviewOwnerName(actor?.fullName) : null;
   const nav = (v: NonNullable<typeof exact>["sections"][number]) => (
     <button
       key={v.kind}
@@ -241,6 +241,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
         sectionName(v.kind) + " · " + (v.decision ? t(`outcome.${v.decision.outcome}`) : t("decisionMissing"))
       }
       aria-current={v.kind === active ? "page" : undefined}
+      disabled={dirty && v.kind !== active}
       onClick={() => setPicked(v.kind)}
     >
       <Icon
@@ -296,7 +297,8 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   }
                 />
                 {/* P2-22: the assigned employee (the workbench opens only for them) with the role. */}
-                {actor?.fullName && <Badge label={r("ownerWithRole", { name: actor.fullName })} />}
+                <Badge label={ownerName ? r("ownerWithRole", {name:ownerName}) : r("ownerUnnamed")} />
+                <span>{t("receivedDate", {date: format.dateTime(exact.assignment.receivedAt)})}</span>
               </div>
             )}
           </div>
@@ -439,6 +441,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   >
                     <div className="review-section-title">
                       <h2>{sectionName(metadata.kind)}</h2>
+                      <Badge label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} tone={metadata.decision?.outcome === "rejected" ? "warning" : metadata.decision ? "success" : "neutral"} />
                       {!small && metadata.reviewRequired && (
                         <div className="review-section-actions">
                           <PortalButton
@@ -447,12 +450,10 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                             label={r("accept")}
                             disabled={
                               locked ||
-                              !!blockedKinds[metadata.kind] ||
-                              !!metadata.decision?.comment ||
-                              metadata.decision?.outcome === "verified" ||
+                                      metadata.decision?.outcome === "verified" ||
                               !v ||
                               reviewSectionFileBlocked(v) ||
-                              rejectedItems > 0 || metadata.decision?.outcome === "rejected"
+                              rejectedItems > 0 || (!!metadata.decision?.comment && !blockedKinds[metadata.kind])
                             }
                             onClick={() => editorCommands.current?.accept()}
                           />
@@ -509,8 +510,8 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                       unverifiable={v ? reviewUnverifiableItems(v) : new Set()}
                       fileBlocked={v ? reviewSectionFileBlocked(v) : true}
                       blocked={blocked}
-                      saved={() => {
-                        void client.invalidateQueries({ queryKey: reviewKeys.workbench(assignmentId) });
+                      saved={async () => {
+                        await client.invalidateQueries({ queryKey: reviewKeys.workbench(assignmentId) });
                       }}
                       reload={reload}
                       authorityLost={authorityLost}
@@ -523,7 +524,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   small
                   label={r("previous")}
                   icon="caret-left"
-                  disabled={pos <= 0}
+                  disabled={dirty || pos <= 0}
                   onClick={() => setPicked(ordered[pos - 1]!.kind)}
                 />
                 <span>{r("page", { current: format.number(pos + 1), total: format.number(ordered.length) })}</span>
@@ -531,22 +532,10 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   small
                   label={r("next")}
                   icon="caret-right"
-                  disabled={pos < 0 || pos + 1 >= ordered.length}
+                  disabled={dirty || pos < 0 || pos + 1 >= ordered.length}
                   onClick={() => setPicked(ordered[pos + 1]!.kind)}
                 />
               </nav>
-              <aside className="review-footnote">
-                <p>{t("frozenHint")}</p>
-                <p>{t("contactReminder")}</p>
-                <span>{t("receivedDate", { date: format.dateTime(exact.assignment.receivedAt) })}</span> ·{" "}
-                <Link
-                  className={linkClass}
-                  to={`/imbc/profiles/${exact.profileId}/agar-cdp`}
-                  state={{ from: location.pathname }}
-                >
-                  AGAR / CDP
-                </Link>
-              </aside>
             </article>
           </div>
           {submit.isError && <ReviewFailure error={submit.error} retry={() => void workbench.refetch()} />}

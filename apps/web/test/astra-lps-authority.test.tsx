@@ -18,7 +18,8 @@ describe('ASTRA LPS authority boundaries',()=>{
  it.each(shapes)('$path hides private editor and blocks Save after confirmed write403',async shape=>{
   stubLps('expert',{[`PUT ${shape.url}`]:problem(403,'forbidden')});
   const {user}=renderRoute(shape.path,{routes,locale:'en'});
-  await user.click(await screen.findByRole('button',{name:en.lps.edit}));
+  if (shape.path === "/lps/companies") await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+  await user.click(await screen.findByRole(shape.path === "/lps/companies" ? "menuitem" : "button",{name:en.lps.edit}));
   const dialog=await screen.findByRole('dialog');
   expect((within(dialog).getByRole('textbox',{name:shape.label}) as HTMLInputElement).value).toBe(shape.marker);
   await user.click(within(dialog).getByRole('button',{name:en.lps.save}));
@@ -42,7 +43,8 @@ describe('ASTRA LPS safety controls',()=>{
  it.each(shapes)('$path preserves a recoverable editor on ordinary write503',async shape=>{
   stubLps('expert',{[`PUT ${shape.url}`]:problem(503,'busy')});
   const {user}=renderRoute(shape.path,{routes,locale:'en'});
-  await user.click(await screen.findByRole('button',{name:en.lps.edit}));
+  if (shape.path === "/lps/companies") await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+  await user.click(await screen.findByRole(shape.path === "/lps/companies" ? "menuitem" : "button",{name:en.lps.edit}));
   const dialog=await screen.findByRole('dialog');
   await user.click(within(dialog).getByRole('button',{name:en.lps.save}));
   await waitFor(()=>expect((within(dialog).getByRole('button',{name:en.lps.save}) as HTMLButtonElement).disabled).toBe(false));

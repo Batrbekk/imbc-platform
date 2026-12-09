@@ -367,7 +367,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
     const { user } = renderRoute(companyPath(), { locale: "en" });
     // Разделы профиля по прототипу: пять якорных разделов вместо семи карточек Release 2 (OPR-09).
     const company = en.portal.company;
-    for (const name of [company.card.company, company.card.category, company.card.legal, company.card.eondiris,
+    for (const name of [company.card.company, company.card.category, company.card.eondiris,
       company.tab.products, company.card.production, company.card.documents, company.tab.contacts])
       expect(await screen.findByRole("heading", { name, level: 2 })).toBeTruthy();
     for (const marker of [

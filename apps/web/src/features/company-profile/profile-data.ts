@@ -407,7 +407,7 @@ export function productRows(
     const capacity =
       line.capacityQuantity === null
         ? line.capacityText
-        : joinParts([decimal(line.capacityQuantity), refLabel(unit, locale)], " ");
+        : joinParts([decimal(line.capacityQuantity), unit?.code.toLowerCase() === "pieces" ? ({ru:"шт.",kk:"дана",en:"pcs"} as const)[locale] : refLabel(unit, locale)], " ");
     return {
       id: line.identityId,
       kind: "line",

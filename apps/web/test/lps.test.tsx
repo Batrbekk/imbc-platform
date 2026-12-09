@@ -210,7 +210,8 @@ describe("LPS producer-independent register", () => {
   it("company deletion conflict is explicit and keeps the confirmation open", async () => {
     stubLps("expert", { [`DELETE /api/v1/lps/companies/${LPS_COMPANY.id}`]: problem(409, "lps_company_in_use") });
     const { user } = renderRoute("/lps/companies", { routes, locale: "en" });
-    await user.click(await screen.findByRole("button", { name: en.lps.delete }));
+    await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+    await user.click(await screen.findByRole("menuitem", { name: en.lps.delete }));
     // Prototype `sme-project-delete`: the confirmation is an alert panel.
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: en.lps.delete }));
     await screen.findByText(en.lps.errors.companyInUse);
@@ -272,7 +273,8 @@ describe("LPS producer-independent register", () => {
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.save }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(JSON.parse(String(responses(calls, "POST", "companies")[0][1]?.body))).toEqual({ name: LPS_COMPANY.name, countryIds: [] });
-    await user.click(screen.getByRole("button", { name: en.lps.edit }));
+    await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+    await user.click(screen.getByRole("menuitem", { name: en.lps.edit }));
     await user.type(screen.getByRole("textbox", { name: en.lps.companyNameRequired }), " renamed");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.lps.save }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

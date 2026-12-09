@@ -51,7 +51,8 @@ describe("Astra direct LPS recovery",()=>{
     let denied=false;
     stubLps("expert",{"GET /api/v1/dictionaries/country/choices":()=>denied?refusal(403):response({total:0,page:1,pageSize:100,items:[]})});
     const {user}=renderRoute("/lps/companies",{routes,locale:"en"});
-    await user.click(await screen.findByRole("button",{name:en.lps.edit}));
+    await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+    await user.click(await screen.findByRole("menuitem",{name:en.lps.edit}));
     await screen.findByRole("textbox",{name:en.lps.companyNameRequired});
     denied=true;await act(()=>client.refetchQueries({predicate:q=>q.queryKey.includes("reference")}));
     await waitFor(()=>expect(screen.queryByRole("textbox")).toBeNull());
@@ -66,7 +67,8 @@ describe("Astra direct LPS recovery",()=>{
       [`GET /api/v1/lps/${shape.api}/${shape.id}`]:{body:shape.record},
     });
     const {user}=renderRoute(shape.path,{routes,locale:"en"});
-    await user.click(await screen.findByRole("button",{name:en.lps.edit}));
+    if (shape.path === "/lps/companies") await user.click(await screen.findByRole("button", {name:/^Actions for /}));
+    await user.click(await screen.findByRole(shape.path === "/lps/companies" ? "menuitem" : "button",{name:en.lps.edit}));
     const field=screen.getByRole("textbox",{name:shape.label});
     await user.clear(field);await user.type(field,"Astra retained dirty draft");
     failMe=true;await act(()=>client.invalidateQueries({queryKey:meKey}));

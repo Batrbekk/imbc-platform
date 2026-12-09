@@ -252,7 +252,7 @@ function Roster() {
           rows={listed.items}
           rowKey={(v) => v.profileId}
           empty={t("empty", { year: String(data.year) })}
-          columnWidths={[32, 14, 8, 18, 13, 15]}
+          columnWidths={[24, 14, 7, 24, 17, 14]}
           columns={[
             { id: "company", header: t("company"), cell: company },
             { id: "bin", header: t("bin"), cell: (v) => <span className="tabular-nums">{v.bin ?? "—"}</span> },

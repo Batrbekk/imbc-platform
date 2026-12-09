@@ -14,7 +14,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { keepPreviousWithin } from "@/lib/keep-previous";
 import { useRef, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Navigate, Link, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
 import { SessionStatus } from "@/components/auth/session-status";
@@ -54,7 +54,7 @@ export function RoleProjectsPage() {
   const { user, gates } = me.data;
   // Замечание IMBC 03.12.2026: у Администратора «Локализация» — пункт меню с тем же реестром проектов, что у ГД и SME;
   // архив реестра (`?archive=1`) — как у них.
-  if (user.role === "administrator") return search.get("archive") === "1" ? <LpsPage /> : <AdministratorProjects />;
+  if (user.role === "administrator") return search.get("archive") === "1" ? <LpsPage /> : <Navigate replace to={"/admin/catalog/localization" + (search.size ? "?" + search : "")} />;
   // SME «Проекты по локализации» (prototype `localization`): the expert works in the same register as the director.
   if (user.role !== "director" && user.role !== "observer" && user.role !== "expert") return <LpsPage />;
   const staffRole = user.role === "observer" ? null : user.role;

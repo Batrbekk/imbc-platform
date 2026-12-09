@@ -31,19 +31,10 @@ export function AgarOverview({ data, publishedRegister = false, publishedOnly = 
       {publishedOnly ? <p className="section-subtitle">{t("publishedDrilldown")}</p> : null}
       {/* OP-01: the guide is static. Withhold unmeasured counts and drilldowns until the roster arrives. */}
       {data.total>0 && <div className="agar-kpis">
-        {(["all", ...ORDER] as const).map((status) => {
-          const count = status === "all" ? data.total : data.counts[status];
-          const label = status === "all" ? t("total") : t(`status.${status}`);
-          const body = <>
-            <span className="agar-kpi-label">{status !== "all" && <span className="agar-dot" aria-hidden="true" />}{label}</span>
-            <strong className="kpi-number tabular-nums">{format.number(count)}</strong>
-            <span className="agar-kpi-caption">{pct(count)}</span>
-          </>;
-          const cls = `agar-kpi agar-tone-${status === "all" ? "all" : TONE[status]}`;
-          return count > 0
-            ? <Link key={status} className={cls} data-agar-kpi={status} to={drilldown(status === "all" ? undefined : status)}>{body}</Link>
-            : <div key={status} className={cls} data-agar-kpi={status}>{body}</div>;
-        })}
+        <Link className="agar-kpi agar-tone-all" data-agar-kpi="all" to={drilldown()}>
+          <span className="agar-kpi-label">{t("total")}</span>
+          <strong className="kpi-number tabular-nums">{format.number(data.total)}</strong>
+        </Link>
       </div>}
       <div className="agar-details">
         <section className="agar-distribution" aria-labelledby="agar-distribution-title">

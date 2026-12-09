@@ -172,9 +172,6 @@ const NAV: Record<Role, Entry[]> = {
       show: (role) => !!can(role, "accounts.manage"),
     },
     {id:"catalog",labelKey:"portal.shell.catalog",icon:"buildings",to:"/admin/catalog",active:["/admin/catalog","/companies"],show:(r,c)=>c.organizationType==="imbc"&&!!can(r,"accounts.manage")},
-    // Замечание IMBC 03.12.2026: проекты по локализации — свой пункт меню Администратора, а не вкладка «Каталога»
-    // (ADM-03, LPS-03). Экран и права те же, что у SME и ГД: lps.read / lps.edit администратора в policy.ts.
-    {...localization("/lps", "portal.shell.localizationShort"),show:(r,c)=>c.organizationType==="imbc"&&!!can(r,"lps.read")},
     {
       id: "content",
       labelKey: "portal.shell.content",
