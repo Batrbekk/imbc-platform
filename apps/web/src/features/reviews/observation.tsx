@@ -174,24 +174,10 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                     <h2>{sectionName(metadata.kind)}</h2>
                     <Badge label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} />
                   </div>
-                  {query?.isError ? (
-                    <ReviewFailure error={query.error} retry={() => void query.refetch()} />
-                  ) : !v ? (
-                    <p role="status">{t("loading")}</p>
-                  ) : diff && metadata.reviewRequired ? (
-                    <>
-                      <ReviewDiffCards delta={diffs[metadata.kind]} />
-                      <details>
-                        <summary>{r("allData")}</summary>
-                        <FieldNotes.Provider value={fieldNotes}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
-                      </details>
-                    </>
-                  ) : (
-                    <FieldNotes.Provider value={fieldNotes}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
-                  )}
                   <ReviewDecisionEditor
                     readOnly
                     disabled
+                    evidenceLoaded={!!v && !query?.isError}
                     assignmentId={assignmentId}
                     section={metadata}
                     targets={targets}
@@ -200,8 +186,23 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                     blocked={nothing}
                     saved={nothing}
                     reload={never}
-                    authorityLost={nothing}
-                  />
+                    authorityLost={nothing}>
+                    {query?.isError ? (
+                      <ReviewFailure error={query.error} retry={() => void query.refetch()} />
+                    ) : !v ? (
+                      <p role="status">{t("loading")}</p>
+                    ) : diff && metadata.reviewRequired ? (
+                      <>
+                        <ReviewDiffCards delta={diffs[metadata.kind]} />
+                        <details open={metadata.items.length > 0}>
+                          <summary>{r("allData")}</summary>
+                          <FieldNotes.Provider value={fieldNotes}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
+                        </details>
+                      </>
+                    ) : (
+                      <FieldNotes.Provider value={fieldNotes}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
+                    )}
+                  </ReviewDecisionEditor>
                 </section>
               );
             })}

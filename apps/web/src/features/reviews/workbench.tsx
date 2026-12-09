@@ -472,37 +472,10 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                         {acceptHint}
                       </p>
                     )}
-                    {workbench.isError ? null : query?.isError ? (
-                      <ReviewFailure error={query.error} retry={() => void query.refetch()} />
-                    ) : !v ? (
-                      <p role="status">{t("loading")}</p>
-                    ) : diff && metadata.reviewRequired ? (
-                      <>
-                        <ReviewDiffCards
-                          delta={delta}
-                          action={(field) =>
-                            !small && (
-                              <PortalButton
-                                small
-                                icon="chat-text"
-                                label={r("remark")}
-                                disabled={locked || !targets.some((target) => target.diffKey === field.key)}
-                                onClick={() => editorCommands.current?.remark(field.key)}
-                              />
-                            )
-                          }
-                        />
-                        <details>
-                          <summary>{r("allData")}</summary>
-                          <FieldNotes.Provider value={new Map(targets.flatMap(target => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===target.path); return note ? [[target.formPath, r("savedRemark")+": "+note.text] as const] : []; }))}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
-                        </details>
-                      </>
-                    ) : (
-                      <FieldNotes.Provider value={new Map(targets.flatMap(target => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===target.path); return note ? [[target.formPath, r("savedRemark")+": "+note.text] as const] : []; }))}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
-                    )}
                     <ReviewDecisionEditor
                       commands={active === metadata.kind ? editorCommands : undefined}
                       readOnly={small}
+                      evidenceLoaded={!!v && !query?.isError}
                       assignmentId={assignmentId}
                       section={metadata}
                       targets={targets}
@@ -514,8 +487,36 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                         await client.invalidateQueries({ queryKey: reviewKeys.workbench(assignmentId) });
                       }}
                       reload={reload}
-                      authorityLost={authorityLost}
-                    />
+                      authorityLost={authorityLost}>
+                      {workbench.isError ? null : query?.isError ? (
+                        <ReviewFailure error={query.error} retry={() => void query.refetch()} />
+                      ) : !v ? (
+                        <p role="status">{t("loading")}</p>
+                      ) : diff && metadata.reviewRequired ? (
+                        <>
+                          <ReviewDiffCards
+                            delta={delta}
+                            action={(field) =>
+                              !small && (
+                                <PortalButton
+                                  small
+                                  icon="chat-text"
+                                  label={r("remark")}
+                                  disabled={locked || !targets.some((target) => target.diffKey === field.key)}
+                                  onClick={() => editorCommands.current?.remark(field.key)}
+                                />
+                              )
+                            }
+                          />
+                          <details open={metadata.items.length > 0}>
+                            <summary>{r("allData")}</summary>
+                            <FieldNotes.Provider value={new Map(targets.flatMap(target => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===target.path); return note ? [[target.formPath, r("savedRemark")+": "+note.text] as const] : []; }))}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
+                          </details>
+                        </>
+                      ) : (
+                        <FieldNotes.Provider value={new Map(targets.flatMap(target => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===target.path); return note ? [[target.formPath, r("savedRemark")+": "+note.text] as const] : []; }))}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
+                      )}
+                    </ReviewDecisionEditor>
                   </section>
                 );
               })}

@@ -1,3 +1,4 @@
+import { ReviewItemSlot, ReviewItemSlots } from "./review-item-slot";
 import { useAnnualCapacityLabel } from "./annual-capacity";
 /**
  * MFR-02, режим просмотра разделов профиля (PP:267 `scalarForm`, ветка `!editable()`; PP:391 `rowList`;
@@ -32,6 +33,7 @@ import { Property } from "@/portal/ui/property";
 import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { formatPhone } from "@/portal/ui/validate";
+import { ProfileFileLine } from "./file-line";
 import { DocumentArchive } from "./document-archive";
 import { ProfileCard as Card, ProfileNotice as Notice, Note } from "./profile-card";
 import { commodityTypeLabel } from "./commodity-label";
@@ -197,6 +199,7 @@ export function MainInformationView({ data }: { data: MainInformationRead }) {
             <img className="mfr-logo" alt={w("logo")} src={`/api/v1/files/${logo.fileId}/content?version=${logo.versionNumber}`} />
           </div>
         ) : null}
+        <ReviewItemSlot file={data.logo} />
         <div>
           <Property label={t("description")}>
             {value.description ? <span className="whitespace-pre-wrap">{value.description}</span> : null}
@@ -429,6 +432,7 @@ export function PersonnelView({ data }: { data: PersonnelRead }) {
                   <ViewButton file={file} open={files.open} />
                 </div>
                 <ProfileReviewNote kind="file" id={file.fileId} />
+                <ReviewItemSlot file={file} />
               </div>
             ))
           : <Note>{empty}</Note>}
@@ -544,6 +548,7 @@ export function CertificatesView({ data }: { data: CertificatesRead }) {
           <div className="mfr-action-row">
             <ViewButton file={entry.record?.file} open={files.open} />
           </div>
+          <ReviewItemSlot certificateId={entry.row.identityId} file={entry.record?.file} />
         </div>
       ))
     ) : (
@@ -556,7 +561,7 @@ export function CertificatesView({ data }: { data: CertificatesRead }) {
       <Notice title={t("isoRequired")} text={t("isoHint")} />
       {required.map((type) => {
         const entry = rows.find((item) => item.row.certificateTypeId === type.id && hasFile(item)),
-          absent = rows.some((item) => item.row.certificateTypeId === type.id && item.row.notHeld);
+          absent = rows.find((item) => item.row.certificateTypeId === type.id && item.row.notHeld);
         const name = entryDisplayName(type.names, locale, type.code);
         return (
           <Card
@@ -594,10 +599,11 @@ export function CertificatesView({ data }: { data: CertificatesRead }) {
               {/* В прототипе флажок отсутствия виден и в просмотре, но недоступен. */}
               {COMPANY_ISO_CODES.some((iso) => iso.toLowerCase() === type.code.toLowerCase()) ? (
                 <label className="mfr-check">
-                  <input type="checkbox" checked={absent} disabled readOnly />
+                  <input type="checkbox" checked={!!absent} disabled readOnly />
                   {t("declareAbsence")}
                 </label>
               ) : null}
+              <ReviewItemSlot certificateId={(entry ?? absent)?.row.identityId} file={entry?.record?.file} />
             </div>
           </Card>
         );
@@ -645,6 +651,7 @@ export function DocumentsView({ data }: { data: DocumentsRead }) {
             <div className="mfr-file" data-profile-item={entry?.row.identityId}>
               <span>{has ? entry.record?.file?.originalName : t("missing")}</span>
               <div className="mfr-action-row">{has ? <ViewButton file={entry.record?.file} open={files.open} /> : null}</div>
+              <ReviewItemSlot documentId={entry?.row.identityId} file={entry?.record?.file} />
             </div>
             {entry ? <ProfileReviewNote kind="document" id={entry.row.identityId} /> : null}
           </Card>
@@ -671,6 +678,7 @@ export function DocumentsView({ data }: { data: DocumentsRead }) {
                 <div className="mfr-action-row">
                   <ViewButton file={entry.record?.file} open={files.open} />
                 </div>
+                <ReviewItemSlot documentId={entry.row.identityId} file={entry.record?.file} />
               </div>
             ))
           : <Note>{t("emptyDocuments")}</Note>}
@@ -798,6 +806,7 @@ export function ProductsView({ data }: { data: ProductsRead }) {
         ) : (
           <Note>{t("missing")}</Note>
         )}
+        <ReviewItemSlot file={data.extract} />
         <ProfileFieldRemark path="unifiedRegisterExtractId" />
       </Card>
       {details.panel}
@@ -814,6 +823,7 @@ export function ProductionView({ data }: { data: ProductionRead }) {
     details = useDetails(),
     files = useFileViewer();
   const v = data.editable;
+  const reviewing = useContext(ReviewItemSlots) !== null;
   const refName = (list: ProductionRead["selectedReferences"]["processes"], id: string | null) => {
     const entry = id ? list.find((item) => item.id === id) : undefined;
     return entry ? entryDisplayName(entry.names, locale, entry.code) : null;
@@ -875,6 +885,12 @@ export function ProductionView({ data }: { data: ProductionRead }) {
           ]}
           empty={t("emptyEquipment")}
         />
+        {reviewing && data.equipmentPhotos.map((photo, index) => photo && (
+          <ProfileFileLine key={index} id={photo.fileId} title={v.equipment[index]?.name} details={[photo.originalName]}
+            actions={<ViewButton file={photo} open={files.open} />}>
+            <ReviewItemSlot file={photo} />
+          </ProfileFileLine>
+        ))}
         <ProfileFieldRemark path="equipment" />
       </Card>
       <Card title={t("gallery")} description={t("galleryCount", { count: format.number(photos.length), limit: format.number(PRODUCTION_GALLERY_LIMIT) })}>
@@ -912,6 +928,7 @@ export function ProductionView({ data }: { data: ProductionRead }) {
                             <Icon name="arrows-out" />
                           </span>
                         </button>
+                        <ReviewItemSlot file={file} />
                       </li>
                     );
                   })}

@@ -471,7 +471,10 @@ describe("exact submitted SME workbench REV05–09", () => {
     await screen.findAllByText("Demo city, Demo submitted factory address");
     await user.click(screen.getByRole("button", { name: /^Documents ·/ }));
     const panel = within(active(en.profileEditor.sections.documents));
-    await choose(user, panel, /Demo original document label/, en.reviewWorkflow.outcome.rejected);
+    // DES-16: the decision belongs to the document being reviewed, including when its file is optional.
+    const row = panel.getByText("Demo original document label", { selector: "b" }).closest<HTMLElement>("[data-profile-item]")!;
+    expect(row).toBeTruthy();
+    await choose(user, within(row), /Demo original document label/, en.reviewWorkflow.outcome.rejected);
     await saveNote(user,within(await screen.findByRole("dialog")),"Demo one section explanation");
     await waitFor(() => expect(payloads).toHaveLength(1));
     expect(payloads[0]).toMatchObject({

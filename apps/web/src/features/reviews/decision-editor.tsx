@@ -1,8 +1,11 @@
-import { Icon } from "@/portal/ui/icon";
+import { createPortal } from "react-dom";
+import { ReviewItemSlots } from "@/features/profile/review-item-slot";
+import { ProfileCard, Note } from "@/features/profile/profile-card";
+import { FormGrid, FormGridFieldFoot } from "@/portal/ui/form-grid";
 import { reviewSectionDecisionInputSchema, type ReviewWorkbench, type ReviewFieldTarget, type ReviewFieldRemark } from "@imbc/contracts";
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useLocale, useTranslations } from "use-intl";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -32,6 +35,8 @@ function draftFrom(section: Section): Draft {
 }
 export type ReviewShortcuts = { accept: () => void; remark: (field?: string) => void };
 export function ReviewDecisionEditor({
+  children,
+  evidenceLoaded,
   commands,
   targets=[],
   readOnly,
@@ -45,6 +50,8 @@ export function ReviewDecisionEditor({
   fileBlocked,
   authorityLost,
 }: {
+  children: ReactNode;
+  evidenceLoaded: boolean;
   commands?: Ref<ReviewShortcuts>;
   targets?:ReviewFieldTarget[];
   readOnly?: boolean;
@@ -256,9 +263,88 @@ export function ReviewDecisionEditor({
     { value: null, label: t("chooseDecision") },
     ...(["verified", "rejected"] as const).map((value) => ({ value, label: t(`outcome.${value}`) })),
   ];
-  const id = `review-decision-${section.kind}`;
+  // A document and its exact attachment version can have different review outcomes.
+  // Route both to their original row, even when two uploads have the same visible name.
+  const [slots, setSlots] = useState<Map<string, HTMLDivElement[]>>(() => new Map());
+  const register = useCallback((keys: string[], node: HTMLDivElement) => {
+    setSlots(old => {
+      const next = new Map(old);
+      for (const key of keys) next.set(key, [...(old.get(key) ?? []), node]);
+      return next;
+    });
+    return () => setSlots(old => {
+      const next = new Map(old);
+      for (const key of keys) {
+        const rest = (old.get(key) ?? []).filter(value => value !== node);
+        if (rest.length) next.set(key, rest); else next.delete(key);
+      }
+      return next;
+    });
+  }, []);
+  type Item = Section["items"][number];
+  const groups = new Map<HTMLDivElement, Item[]>();
+  const unplaced: Item[] = [];
+  for (const item of section.items) {
+    const address = item.subject.kind === "file"
+      ? `file:${item.fileObjectId}:${item.subject.fileVersionId}`
+      : `${item.subject.kind}:${item.stableIdentityId}`;
+    const slot = slots.get(address)?.[0];
+    if (slot) groups.set(slot, [...(groups.get(slot) ?? []), item]); else unplaced.push(item);
+  }
+  const itemControl = (item: Item, fallback = false) => {
+    const key = reviewSubjectKey(item.subject);
+    const kind = item.subject.kind;
+    if (kind === "section") return null;
+    const title = reviewItemTitle(item.label, locale, t("file"));
+    const label = t(`itemDecision.${kind}`);
+    const id = `review-decision-${section.revisionId}-${kind}-${kind === "file" ? item.subject.fileVersionId : kind === "document" ? item.subject.documentId : item.subject.certificateId}`;
+    const help = t(kind === "file" ? "optionalFileDecision" : "requiredItemDecision");
+    return (
+      <Field key={key} className="min-w-0" data-review-item-decision={kind}>
+        {fallback && <strong className="wrap-anywhere">{title}</strong>}
+        {!section.reviewRequired || readOnly ? <>
+          <span className="text-sm font-medium">{label}</span>
+          <div className="mfr-action-row">
+            <Badge tone={item.decision?.outcome === "rejected" ? "warning" : item.decision ? "success" : "neutral"}
+              label={item.decision ? t(`outcome.${item.decision.outcome}`) : t("decisionMissing")} />
+            {item.decision && <Note>{format.dateTime(item.decision.decidedAt)}</Note>}
+          </div>
+        </> : <>
+          <FieldLabel htmlFor={id}>{label}<span className="sr-only"> · {title}</span></FieldLabel>
+          <div className="w-full max-w-64">
+            <Select items={choices} value={draft.items[key] ?? null} disabled={disabled || pending || stale}
+              onValueChange={(value) => {
+                const items={...current.current.items,[key]:value as Outcome | null};
+                const next={...current.current,items};
+                if(value==="rejected" && !next.comment.trim()) { beforeItemRemark.current=current.current; setEditing(false); stage(next); setNotePath(WHOLE_SECTION); }
+                else if(value==="rejected") { const rejected={...next,outcome:"rejected" as const}; stage(rejected); void submit(rejected); }
+                else if(next.outcome && (next.outcome==="verified" || displayedNotes.length)) { stage(next); void submit(next); }
+                else update({items});
+              }}>
+              <SelectTrigger id={id} className="w-full min-w-0" aria-describedby={id+"-hint"}><SelectValue /></SelectTrigger>
+              <SelectContent alignItemWithTrigger={false}>
+                {choices.map(choice => <SelectItem key={choice.value ?? "none"} value={choice.value}
+                  disabled={choice.value === "verified" && unverifiable.has(key)}>{choice.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <FormGridFieldFoot>
+            <p id={id+"-hint"} className="text-xs text-muted-foreground">{help}</p>
+            {item.decision && <Note>{t(`outcome.${item.decision.outcome}`)} · {format.dateTime(item.decision.decidedAt)}</Note>}
+          </FormGridFieldFoot>
+        </>}
+      </Field>
+    );
+  };
   return (
-    <div role="region" aria-label={t("sectionDecision")} className="min-w-0 space-y-3" data-review-annotations={section.kind}>
+    <div role="region" aria-label={t("sectionDecision")} className="mfr-stack min-w-0" data-review-annotations={section.kind}>
+      <ReviewItemSlots.Provider value={register}>{children}</ReviewItemSlots.Provider>
+      {[...groups].map(([node, items]) => createPortal(
+        <FormGrid alignRows={items.length > 1 && section.reviewRequired && !readOnly} cols={items.length > 1 ? 2 : 1} className="border-t pt-3">{items.map(item => itemControl(item))}</FormGrid>,
+        node, reviewSubjectKey(items[0]!.subject)))}
+      {evidenceLoaded && unplaced.length > 0 && <ProfileCard title={t("unplacedEvidence")}>
+        {unplaced.map(item => itemControl(item, true))}
+      </ProfileCard>}
       {notePath && !disabled && !readOnly && !stale && !pending && section.reviewRequired && <FieldRemarkEditor start={notePath} editing={editing} notes={draft.fieldRemarks} comment={draft.comment} options={targets} onClose={()=>{if(beforeItemRemark.current) stage(beforeItemRemark.current); beforeItemRemark.current=null; setNotePath(null);}} onSave={(note,previousPath)=>{
         beforeItemRemark.current=null;
         const fieldRemarks=draft.fieldRemarks.filter(n=>n.path!==note.path && n.path!==previousPath);
@@ -281,86 +367,9 @@ export function ReviewDecisionEditor({
       {!section.reviewRequired || readOnly ? (
         <>
           {!section.reviewRequired && <p className="text-sm text-muted-foreground"><strong>{t("retained")}</strong> · <span>{t("retainedHint")}</span></p>}
-          {section.items.length > 0 && (
-            <ul className="review-saved-items">
-              {section.items.map((item) => {
-                const label = item.label;
-                const fallback =
-                  label?.kind === "document"
-                    ? t("documentNumber", { number: format.number(label.positionInList + 1) })
-                    : label?.kind === "certificate"
-                      ? t("certificateNumber", { number: format.number(label.positionInList + 1) })
-                      : t("file");
-                return (
-                  <li key={reviewSubjectKey(item.subject)}><Icon name="file-text" />
-                    <p className="whitespace-pre-wrap wrap-anywhere text-sm font-medium">
-                      {reviewItemTitle(label, locale, fallback)}
-                    </p>
-                    <Badge data-outcome={item.decision?.outcome} variant={item.decision?.outcome === "rejected" ? "destructive" : "secondary"}>
-                      {item.decision ? t(`outcome.${item.decision.outcome}`) : t("decisionMissing")}
-                    </Badge>
-                    {item.decision && (
-                      <p className="text-xs text-muted-foreground">{format.dateTime(item.decision.decidedAt)}</p>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
         </>
       ) : (
-        <div className="min-w-0 space-y-3">
-          {section.items.map((item) => {
-            const key = reviewSubjectKey(item.subject),
-              label = item.label;
-            const fallback =
-              label?.kind === "document"
-                ? t("documentNumber", { number: format.number(label.positionInList + 1) })
-                : label?.kind === "certificate"
-                  ? t("certificateNumber", { number: format.number(label.positionInList + 1) })
-                  : t("file");
-            return (
-              <Field key={key} className="min-w-0">
-                <FieldLabel htmlFor={`${id}-${key}`}>{reviewItemTitle(label, locale, fallback)}</FieldLabel>
-                <p className="text-xs text-muted-foreground">
-                  {t(item.subject.kind === "file" ? "optionalFileDecision" : "requiredItemDecision")}
-                </p>
-                <Select
-                  items={choices}
-                  value={draft.items[key] ?? null}
-                  disabled={disabled || pending || stale}
-                  onValueChange={(value) => {
-                    const items={...current.current.items,[key]:value as Outcome | null};
-                    const next={...current.current,items};
-                    if(value==="rejected" && !next.comment.trim()) { beforeItemRemark.current=current.current; setEditing(false); stage(next); setNotePath(WHOLE_SECTION); }
-                    else if(value==="rejected") { const rejected={...next,outcome:"rejected" as const}; stage(rejected); void submit(rejected); }
-                    else if(next.outcome && (next.outcome==="verified" || displayedNotes.length)) { stage(next); void submit(next); }
-                    else update({items});
-                  }}
-                >
-                  <SelectTrigger id={`${id}-${key}`} className="w-full min-w-0">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent alignItemWithTrigger={false}>
-                    {choices.map((choice) => (
-                      <SelectItem
-                        key={choice.value ?? "none"}
-                        value={choice.value}
-                        disabled={choice.value === "verified" && unverifiable.has(key)}
-                      >
-                        {choice.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {item.decision && (
-                  <p className="text-xs text-muted-foreground">
-                    {t(`outcome.${item.decision.outcome}`)} · {format.dateTime(item.decision.decidedAt)}
-                  </p>
-                )}
-              </Field>
-            );
-          })}
+        <div className="min-w-0 space-y-3 empty:hidden">
           {failure !== null && <ReviewFailure error={failure} retry={editable && dirty && draft.outcome ? () => void submit(draft) : undefined} />}
           {stale && (
             <div className="space-y-2">

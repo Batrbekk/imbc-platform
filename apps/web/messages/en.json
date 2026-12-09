@@ -4266,6 +4266,12 @@
     "retained": "Kept unchanged",
     "retainedHint": "This exact section has not changed. Its previous decision and comment are kept; no new decision is needed",
     "savedDecision": "Saved decision: {date}",
+    "itemDecision": {
+      "document": "Document decision",
+      "certificate": "Certificate decision",
+      "file": "File decision"
+    },
+    "unplacedEvidence": "Evidence without a row in this version",
     "optionalFileDecision": "Optional file decision. A rejected file prevents section verification",
     "requiredItemDecision": "A decision is required for this document or held certificate",
     "sectionComment": "Comment on this section",

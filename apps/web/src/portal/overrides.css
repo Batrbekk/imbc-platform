@@ -1069,18 +1069,12 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 .review-saved-decision { background: var(--card); }
 .review-saved-heading h3 { font-size: 1rem; font-weight: 600; }
 .review-saved-decision [data-outcome="verified"] { background: var(--success-background, #ecfdf5); color: var(--success-text, #166534); }
-.review-saved-items { list-style: none; margin: 0; padding: 0; }
-.review-saved-items > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding-block: 12px; border-top: 1px solid var(--border); }
-.review-saved-items > li > .ph { color: var(--muted-foreground); }
-.review-saved-items > li > p:last-child:not(:first-of-type) { grid-column: 2 / -1; }
 nav.review-section-actions { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 12px 16px; }
 nav.review-section-actions > button { justify-self: start; }
 nav.review-section-actions > button:last-child { justify-self: end; flex-direction: row-reverse; }
 @media (max-width: 768px) {
   nav.review-section-actions { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 10px; gap: 8px; }
   nav.review-section-actions > button { width: 100%; min-width: 0; height: auto; min-height: 36px; padding: 4px 6px; white-space: normal; }
-  .review-saved-items > li { grid-template-columns: auto minmax(0,1fr); row-gap: 4px; }
-  .review-saved-items > li > [data-slot="badge"] { grid-column: 2; justify-self: start; }
 }
 
 
