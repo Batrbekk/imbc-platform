@@ -150,7 +150,7 @@ function payload(url, role, locale, width) {
       gates: { mfa: true, responsibility: true },
       homePath: '/dashboard',
     },
-    [base]: { items: [item], total: 1, offset: 0, limit: width === 390 ? 10 : 20 },
+    [base]: { items: [item], total: 1, offset: 0, limit: width <= 390 ? 10 : 20 },
     [base + '/overview']: arr,
     [base + '/' + projectId]: item,
     ...(!observer ? { ['/api/v1/lps/entries/' + projectId]: staff } : {}),
@@ -183,9 +183,9 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   for (const role of ['operator'])
     for (const lang of ['ru', 'kk', 'en'])
-      for (const width of [1440, 1152, 390]) {
+      for (const width of [1440, 1280, 1152, 390, 360]) {
         const ctx = await browser.newContext({
-          viewport: { width, height: width === 390 ? 812 : 900 },
+          viewport: { width, height: width === 390 ? 844 : (width===360||width===1280?800:900) },
           deviceScaleFactor: 1,
           locale: lang,
           reducedMotion: 'reduce',

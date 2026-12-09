@@ -40,8 +40,7 @@ it("ADM-04: mobile navigation opens each real scoped workspace without upload, p
     const strip = await screen.findByRole("tablist", { name: "Content" });
     await user.click(within(strip).getByRole("tab", { name }));
     await waitFor(() => expect(router.state.location.pathname).toBe(path));
-    const current = await screen.findByRole("tablist", { name: "Content" });
-    expect(within(current).getByRole("tab", { name }).getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(within(screen.getByRole("tablist", { name: "Content" })).getByRole("tab", { name }).getAttribute("aria-selected")).toBe("true"));
     const evidence = {
       forecast: '[data-publication="forecast"]',
       nda: '[data-cabinet-result="nda-versions"]',

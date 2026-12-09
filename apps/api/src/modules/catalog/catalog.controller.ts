@@ -1,4 +1,4 @@
-import { CATALOG_AGAR_ROSTER_HEADER, CATALOG_DOWNLOAD_CONTEXT_HEADER, CATALOG_OVERVIEW_ROSTER_HEADER, LOCALES, catalogFilterSchema } from '@imbc/contracts';
+import { CATALOG_TIER_MATCH_HEADER, CATALOG_AGAR_ROSTER_HEADER, CATALOG_DOWNLOAD_CONTEXT_HEADER, CATALOG_OVERVIEW_ROSTER_HEADER, LOCALES, catalogFilterSchema } from '@imbc/contracts';
 import { Controller, Get, Header, Headers, Inject, Param, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -19,11 +19,11 @@ export class CatalogController {
   /** Поиск по видимым верифицированным профилям; фильтры — те же, что в адресе страницы (OPR-01…08). */
   // NFR-11 / OPR-04: preserve the common no-store response; Vary describes only the negotiated representation.
   @Get('catalog/search')
-  @Header('Vary',CATALOG_AGAR_ROSTER_HEADER)
+  @Header('Vary',CATALOG_AGAR_ROSTER_HEADER+', '+CATALOG_TIER_MATCH_HEADER)
   @Can('catalog.search')
   search(@Query() query: Record<string, unknown>, @Auth() auth: AuthContext,
     @Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER) expected?: string,
-    @Headers(CATALOG_AGAR_ROSTER_HEADER) rosterVersion?: string, @Headers('x-imbc-tier-match') matchVersion?:string) {
+    @Headers(CATALOG_AGAR_ROSTER_HEADER) rosterVersion?: string, @Headers(CATALOG_TIER_MATCH_HEADER) matchVersion?:string) {
     requireCatalogContext(auth, expected);
     const parsed=parseOrThrow(catalogFilterSchema,query),normalized=catalogFilterSchema.parse(Object.fromEntries(Object.entries(parsed).filter(([,value])=>value!==undefined)));
     // OP-01: a pre-roster tab has a strict decoder. Its wire envelope must remain unchanged.

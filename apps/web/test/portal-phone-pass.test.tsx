@@ -194,27 +194,27 @@ describe("перенесённые экраны на телефоне не ри�
 });
 
 describe("действия только для компьютера помечены (NFR-14)", () => {
-  it("каталог: «Выгрузить» и «Создать подписку» — data-mobile-desktop-only; меню строки без «Запросить данные»", async () => {
+  it("каталог: «Выгрузить» и «Создать подписку» доступны оператору на телефоне; меню строки без «Запросить данные»", async () => {
     mockSmallScreen(true);
     stubCatalogue("operator", page([row]));
     const { user } = renderRoute("/catalog", { locale: "en" });
     const exportButton = await screen.findByRole("button", { name: en.portal.catalogue.export });
-    expect(exportButton.hasAttribute("data-mobile-desktop-only")).toBe(true);
-    expect(screen.getByRole("button", { name: en.portal.catalogue.subscribe }).hasAttribute("data-mobile-desktop-only")).toBe(true);
+    expect(exportButton.hasAttribute("data-mobile-desktop-only")).toBe(false);
+    expect(screen.getByRole("button", { name: en.portal.catalogue.subscribe }).hasAttribute("data-mobile-desktop-only")).toBe(false);
 
     await user.click(await screen.findByRole("button", { name: en.portal.ui.rowActions.forRow.replace("{name}", "ТОО Синтетик") }));
     expect(await screen.findByRole("menuitem", { name: en.portal.ui.rowActions.profile })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: en.portal.ui.rowActions.requestData })).toBeNull();
   });
 
-  it("профиль: «Запросить данные» — .profile-primary без data-fa профильного PDF (его прячет mobile-cards.css), PDF — нет", async () => {
+  it("профиль: «Запросить данные» остаётся самостоятельным действием рядом с отдельным PDF профиля", async () => {
     mockSmallScreen(true);
     openProfile("operator");
     await screen.findByRole("heading", { level: 1 });
     const request = screen.getAllByRole("button", { name: en.portal.company.requestData })[0]!;
     expect(request.classList.contains("profile-primary")).toBe(true);
     expect(request.getAttribute("data-fa")).not.toBe("profile-pdf-download");
-    // OPR-13, прототип 06.12.2026: у Оператора в шапке только «Запросить данные», PDF-профиля нет.
-    expect(screen.queryAllByRole("button", { name: en.portal.company.downloadPdf, hidden: true })).toHaveLength(0);
+    // OPUX-02: PDF профиля и запрос данных — разные действия.
+    expect(screen.queryAllByRole("button", { name: en.portal.company.downloadPdf, hidden: true }).length).toBeGreaterThan(0);
   });
 });

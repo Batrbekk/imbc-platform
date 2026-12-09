@@ -176,7 +176,8 @@ describe("B-13: PDFs by commodity", () => {
     const { user } = renderRoute("/manufacturer/forecast", { locale: "en" });
     await user.click(await screen.findByRole("button", { name: en.portalForecastEditions.byCommodity }, { timeout: 5000 }));
     const panel = await screen.findByRole("dialog", { name: en.portalForecastEditions.byCommodity });
-    const lines = () => [...panel.querySelectorAll(".pub-pdf-line strong")].map((n) => n.textContent);
+    await user.click(within(panel).getByRole("button", { name: en.portalForecastEditions.sourcePdfs }));
+    const lines = () => [...panel.querySelectorAll(".pub-pdf-directory .pub-pdf-line strong")].map((n) => n.textContent);
     await waitFor(() => expect(lines()).toEqual(["Electric Motors / Drives", "Bearings", "Cables"]));
     expect(within(panel).getByText("1 commodity with a PDF of 3")).toBeTruthy();
     await user.click(within(panel).getByRole("checkbox", { name: en.portalForecastEditions.onlyWithPdf }));

@@ -1,6 +1,6 @@
 // Поиск каталога: фильтры в адресе, запрос к API и условие готовности выгрузки (OPR-05, OPR-06).
 // Размер страницы зависит от экрана, если он не закреплён в адресе.
-import { CATALOG_AGAR_ROSTER_HEADER, catalogFilterSchema, type CatalogPage, type InternalCatalogPage } from "@imbc/contracts";
+import { CATALOG_TIER_MATCH_HEADER, CATALOG_AGAR_ROSTER_HEADER, catalogFilterSchema, type CatalogPage, type InternalCatalogPage } from "@imbc/contracts";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createLoader, debounce, useQueryStates } from "nuqs";
 import { useEffect } from "react";
@@ -76,7 +76,7 @@ export function useCatalogueSearch({ identity, proof, authority, operator=false 
   const result = useQuery({
     queryKey: ["catalog", identity, proof, query],
     queryFn: ({ signal }) => readCatalog<CatalogPage | InternalCatalogPage>(client, requestAuthority, `/v1/catalog/search${query}`, signal,
-      {headers:{[CATALOG_AGAR_ROSTER_HEADER]:"1",...(operator?{"x-imbc-tier-match":"1"}:{})}}), // OP-01: pre-roster APIs safely ignore the header.
+      {headers:{[CATALOG_AGAR_ROSTER_HEADER]:"1",...(operator?{[CATALOG_TIER_MATCH_HEADER]:"1"}:{})}}), // OP-01: pre-roster APIs safely ignore the header.
     // Owner's remarks 03.12.2026: a new filter, page or Me recheck of the same account keeps the shown rows (dimmed) until
     // the answer. A new proof still rereads (the key holds it); export waits for that answer (`ready` excludes placeholders).
     placeholderData: keepPreviousWithin(["catalog", identity]),

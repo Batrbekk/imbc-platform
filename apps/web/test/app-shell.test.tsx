@@ -319,6 +319,16 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     expect(screen.queryByRole("link", { name: kk.portal.shell.users })).toBeNull();
   });
 
+  it("manufacturer can open account settings and reach the same company profile as the navigation",async()=>{
+    stubWorkspace(me("manufacturer"));
+    const {router,user}=renderRoute("/manufacturer/overview",{locale:"en"});
+    await screen.findByRole("heading",{level:1,name:en.manufacturerPortal.overview});
+    const account=await openAccountMenu(user);
+    await user.click(within(account).getByRole("button",{name:en.portal.shell.settings}));
+    await screen.findByRole("dialog",{name:en.portal.shell.myProfile});await user.keyboard("{Escape}");
+    await user.click(within(await openAccountMenu(user)).getByRole("button",{name:en.portal.shell.myProfile}));
+    await waitFor(()=>expect(router.state.location.pathname).toBe("/profile"));
+  });
   it("меню администратора: шесть разделов, «Локализация» — во вкладке (замечание IMBC 03.12.2026); на /admin/accounts активен только «Пользователи»", async () => {
     stubWorkspace(me("administrator"));
     const { router, user } = renderRoute("/admin/accounts", { locale: "en" });
@@ -676,10 +686,10 @@ describe("оболочка рабочих страниц (GEN-08, GEN-10)", () =
     await user.click(screen.getByRole("button", { name: en.common.retry }));
 
     const surveyed = await screen.findByRole("link", { name: en.portal.overview.showAudited });
-    expect(surveyed.getAttribute("href")).toBe("/catalog?surveyed=true");
+    expect(surveyed.getAttribute("href")).toBe("/catalog?updateStatus=active%2Coutdated&surveyed=true");
     const map = screen.getByRole("group", { name: en.portal.overview.map });
     await user.click(within(map).getByRole("button", { name: "Atyrau Region: 7" }));
-    expect((await screen.findByRole("link", { name: "Show selection (7)" })).getAttribute("href")).toBe("/catalog?region=KZ-ATY");
+    expect((await screen.findByRole("link", { name: "Show selection (7)" })).getAttribute("href")).toBe("/catalog?region=KZ-ATY&updateStatus=active%2Coutdated");
     expect(screen.queryByText(en.common.error)).toBeNull();
   });
 

@@ -221,7 +221,7 @@ export function ForecastGrid({
     if (key === "Total_Estimated_until_2031")
       return (
         <>
-          <span>{f.decimal(v.totalQuantity)}</span> {!fullBook && <small>{v.unit.name}</small>}
+          <span>{f.decimal(v.totalQuantity)}</span>{!fullBook && ` ${v.unit.name}`}
         </>
       );
     if (key === "Commodity_group")

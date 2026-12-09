@@ -43,9 +43,9 @@ export function SearchInput({
   value,
   onChange,
   placeholder,
-  className, id, autoFocus, label,
+  className, id, autoFocus, label, fullWidth=false,
 }: {
-  id?: string; autoFocus?: boolean; label?: string;
+  fullWidth?:boolean; id?: string; autoFocus?: boolean; label?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
@@ -55,7 +55,7 @@ export function SearchInput({
   // P2-17: поле не уже подсказки — на любом языке она видна целиком (не шире контейнера).
   const [input, fitStyle] = usePlaceholderFit(placeholder);
   return (
-    <div className={`toolbar-search relative w-full sm:w-[280px]${className ? ` ${className}` : ""}`} style={fitStyle}>
+    <div className={`toolbar-search relative w-full${fullWidth ? "" : " sm:w-[280px]"}${className ? ` ${className}` : ""}`} style={fitStyle}>
       <Icon
         name="magnifying-glass"
         className="text-[16px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"

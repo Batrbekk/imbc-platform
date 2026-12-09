@@ -6231,6 +6231,7 @@
     "empty": "No notifications",
     "error": "Could not load notifications",
     "loading": "Loading…",
+    "targetUnavailable": "The item in this notification is no longer available.",
     "openError": "This notification could not be opened. Refresh the list and try again",
     "settings": "Notification settings",
     "readAll": "Mark all as read",

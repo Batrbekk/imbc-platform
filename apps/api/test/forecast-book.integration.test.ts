@@ -1,5 +1,8 @@
 import 'reflect-metadata';
 import { readFile } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
+import type { Response } from 'express';
+import { ManufacturerForecastController } from '../src/modules/forecast/forecast-read.controller.js';
 import { randomUUID } from 'node:crypto';
 import { forecastPreparationStatement, forecastPublicationStatement, forecastResolutionStatement } from '@imbc/contracts';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -226,6 +229,22 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('FC-10: the approved single-sheet book
 
     // Subcategory filter by its text; A–E by the book's group.
     const editionId = made.edition!.id;
+    const controller=new ManufacturerForecastController(forecast);
+    const pdfFor=(conditions:Record<string,unknown>)=>controller.selection({user:maker.actor,sessionId:randomUUID(),mfaPassed:true,responsibilityAccepted:true},
+      {...scope(maker.actor),editionId,locale:'en',...conditions},new EventEmitter() as Response);
+    const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+    for(const conditions of [{},{sourceGroups:'B',commodityIds:made.items[1]!.commodity.id}]){
+      const file=await pdfFor(conditions),chunks:Buffer[]=[];
+      for await(const c of file.getStream())chunks.push(Buffer.from(c));
+      const task=getDocument({data:new Uint8Array(Buffer.concat(chunks)),useSystemFonts:true});
+      try{const pdf=await task.promise;let text='';
+        for(let p=1;p<=pdf.numPages;p++)text+=(await (await pdf.getPage(p)).getTextContent()).items.map(i=>'str' in i?i.str:'').join(' ');
+        expect(text).toContain('Gate valve');expect(text).not.toContain('FP-SYN');
+        if('sourceGroups' in conditions){expect(text).toContain('Records: 1');expect(text).not.toContain('Ball valve DN50');expect(text).not.toContain('Platform grating');}
+        else{expect(text).toContain('Records: 4');expect(text).toContain('Stair tread');}
+      }finally{await task.destroy()}
+    }
+    await expect(pdfFor({sourceGroups:'no such group'})).rejects.toMatchObject({status:404});
     const parent = {...scope(maker.actor),editionId,sourceGroups:['C']};
     const subset = await forecast.workspace(maker.actor,parent,ip);
     const groups = await forecast.workspaceValues(maker.actor,{...parent,dimension:'commodity'},ip);

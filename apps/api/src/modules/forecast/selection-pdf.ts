@@ -4,7 +4,7 @@ import {Readable} from 'node:stream';
 import type {ForecastWorkspacePage} from '@imbc/contracts';
 
 const labels = {
-  kk: ['Сұраныс болжамы','Жазбалар','Тауар тобы','КПВЭД','ТН ВЭД'],
+  kk: ['Сұраныс болжамы','Жазбалар','Тауар тобы','ЭҚТӨЖ','СЭҚ ТН'],
   ru: ['Прогноз спроса','Записей','Товарная группа','КПВЭД','ТН ВЭД'],
   en: ['Demand forecast','Records','Commodity group','KPVED','HS'],
 } as const;

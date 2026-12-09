@@ -14,7 +14,18 @@ const raw = await fs.readFile(ref + '/js/shared-views.js', 'utf8'),
   end = raw.indexOf('function createForecastPdfViewer(', begin);
 if (begin < 0 || end < begin) throw Error('Source bounds');
 const block = raw.slice(begin, end);
-const referenceJS =
+// Exercise the original account-menu renderer, using the same signed-in fixture as the local header.
+const shell = await fs.readFile(path.join(ref, 'js/app.js'), 'utf8');
+function sliceShell(from,to) {
+  const a=shell.indexOf(from), b=shell.indexOf(to,a+from.length);
+  if(a<0||b<=a)throw Error('Shell renderer changed');return shell.slice(a,b);
+}
+const renderAccount=sliceShell("I18N.register('shell'",'  const languages =')+
+  'window.drawAccount=()=>{const t=k=>I18N.t("shell."+k),byId=k=>document.getElementById(k),name="QA",role="manufacturer",user={email:"anonymous@fixture.local"},context="",label=name;'+
+  sliceShell('function shellOption(','  function roleOptions(')+
+  sliceShell("byId('account-menu').innerHTML =", '    document.body.dataset.role')+
+  '};';
+const referenceJS = renderAccount +
   '(()=>{const createForecastPdfViewer=()=>()=>{};' +
   block +
   ';window.drawForecast=()=>{const F=window.FinalUI;F.role=window.fixtureRole;RBAC.activate(F.role);RBAC.setManufacturerPublished(true);F.state.view=F.role==="admin"?"content":"forecast";document.getElementById("view-final").innerHTML=renderForecast(F);I18N.localize(document.body);};})();';
@@ -233,6 +244,27 @@ try {
             const scroll=block.locator('.forecast-table-scroll');
             await scroll.evaluate(el=>el.scrollLeft=el.scrollWidth);
             await block.screenshot({path:path.join(out,'right-'+f),animations:'disabled'});
+          }
+          if(width===1152) {
+            if(side==='reference') {
+              await page.evaluate(()=>{const ui=window.FinalUI;ui.refresh=window.drawForecast;ui.actions['forecast-filters']();});
+            } else await forecast.locator('.forecast-more').click();
+            const filters=forecast.locator('.forecast-filters');
+            await filters.locator('.forecast-more[aria-expanded=true]').waitFor();
+            await filters.screenshot({path:path.join(out,'expanded-'+f),animations:'disabled'});
+          }
+          if(role==='manufacturer' && width===1152) {
+            if(side==='reference') await page.evaluate(()=>{
+              const anchor=document.createElement('div');
+              anchor.className='shell-account-control';
+              anchor.style.cssText='position:fixed;right:32px;top:60px';
+              anchor.innerHTML='<div id="account-menu" class="shell-menu"></div>';
+              document.body.append(anchor);window.drawAccount();
+            });
+            else await page.locator('#shell-account-btn').click();
+            const account=page.locator('#account-menu:visible');
+            await account.locator('[data-shell-action=profile]').waitFor();
+            await account.screenshot({path:path.join(out,'account-'+f),animations:'disabled'});
           }
           await page.close();
         }

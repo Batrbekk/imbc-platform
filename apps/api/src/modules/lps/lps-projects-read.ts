@@ -35,7 +35,7 @@ export async function readLpsProjects(tx: Database, ids: string[], locale: strin
 }
 
 export async function readLpsProjectOverview(tx: Database, query: LpsProjectOverviewQuery, selection: boolean) {
-  // Chart keeps all stages and all potential segments available while it narrows on search, types and region.
+  // Operators see the filtered portfolio; the staff overview keeps its existing stage and potential context.
   const filters = selection ? query : { ...query, statusIds: [], potentials: [] };
   const { rows: potentialByStatus } = await tx.execute<{ statusId: string; potential: LpsPotential | null; count: number }>(sql`
     select e.status_id "statusId", e.localization_potential potential, count(*)::int count

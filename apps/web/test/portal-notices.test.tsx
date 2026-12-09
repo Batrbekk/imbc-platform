@@ -74,6 +74,20 @@ describe("personal notifications",()=>{
  const bell=within(await screen.findByRole("dialog",{name:"Notifications"}));await user.click(bell.getByRole("tab",{name:"Unread"}));
  await waitFor(()=>expect(urls.some(u=>u.searchParams.get("limit")==="12"&&u.searchParams.get("unread")==="true")).toBe(true));
  });
+ it("director: the bell row and centre action keep the event fragment; the footer opens the centre and a revoked event stays there",async()=>{
+ mockSmallScreen(false);const id="11000000-0000-4000-8000-000000000010",target="/admin/audit#audit="+id,
+ notice={...item,event:"critical",category:"accounts",kind:"account.blocked",titles:null,destination:target};let refused=false;
+ stubApi({"GET /api/auth/me":{body:meOf("director")},[FEED]:{body:{items:[notice],total:1,unread:1}},
+ [`POST /api/v1/notifications/${item.id}/read`]:()=>refused?Response.json({code:"not_found"},{status:404}):Response.json({ok:true})});
+ const {router,user}=renderRoute("/notifications",{locale:"en"});
+ const bell=async()=>{await user.click(await screen.findByRole("button",{name:"Notifications: 1 unread"}));return within(await screen.findByRole("dialog",{name:"Notifications"}))};
+ await user.click((await bell()).getByRole("button",{name:/Critical audit event/}));
+ await waitFor(()=>expect(router.state.location.pathname+router.state.location.hash).toBe(target));
+ await user.click((await bell()).getByRole("link",{name:/All notifications/i}));await waitFor(()=>expect(router.state.location.pathname).toBe("/notifications"));
+ const open=async()=>user.click(within((await screen.findByRole("heading",{name:"Critical audit event"})).closest("article")!).getByRole("button",{name:"Open"}));
+ refused=true;await open();expect((await screen.findByRole("alert")).textContent).toMatch(/no longer available/i);
+ expect(router.state.location.pathname).toBe("/notifications");refused=false;await open();await waitFor(()=>expect(router.state.location.pathname+router.state.location.hash).toBe(target));
+ });
  it("distinguishes the standard publications and shows the actual earliest certificate expiry",async()=>{
  mockSmallScreen(false);
  const notices=[

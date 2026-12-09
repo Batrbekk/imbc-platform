@@ -290,6 +290,21 @@ describe("каталог (OPR-04, OPR-05)", () => {
     await waitFor(() => expect(searches(api).at(-1)).toBe("/api/v1/catalog/search?group=A,C&sort=recommended&pageSize=20"));
   });
 
+  it("administrator sees a loading state for group C and can clear Tier alone after the new answer",async()=>{
+    const admin:Me={...OPERATOR,user:{...OPERATOR.user,role:"administrator",organizationType:"imbc"}};
+    let finish:(r:Response)=>void=()=>{};const pending=new Promise<Response>(resolve=>{finish=resolve});
+    const api=stubApi({"GET /api/auth/me":{body:admin},"GET /api/v1/catalog/search":u=>u.searchParams.get("group")==="C"?pending:Response.json({items:[ITEM],total:1,page:1,pageSize:20})});
+    const {router,user}=renderRoute("/admin/catalog?tier=tier_2",{locale:"en"});await screen.findByText(ITEM.nameRu);
+    await user.click(document.getElementById("catalogue-tier-select")!);await user.click(await screen.findByRole("option",{name:en.portal.catalogue.tierAll}));
+    await waitFor(()=>expect(new URLSearchParams(router.state.location.search).has("tier")).toBe(false));
+    await router.navigate("/admin/catalog?group=C&tier=tier_2");
+    await waitFor(()=>expect(searches(api).at(-1)).toContain("group=C"));
+    expect(screen.queryByText(ITEM.nameRu)).toBeNull();expect(screen.queryByText(en.portal.catalogue.emptyTitle)).toBeNull();
+    await act(async()=>finish(Response.json({items:[],total:0,page:1,pageSize:20})));
+    await screen.findByText(en.portal.catalogue.emptyTitle);
+    await user.click(document.getElementById("catalogue-tier-select")!);await user.click(await screen.findByRole("option",{name:en.portal.catalogue.tierAll}));
+    await waitFor(()=>expect(router.state.location.search).toBe("?group=C"));
+  });
   it("ADM-03: the administrator's company-work filter selects published cooperation without requesting private notes or visits", async () => {
     const admin:Me = {...OPERATOR,user:{...OPERATOR.user,role:"administrator",organizationType:"imbc"}};
     const api=stubApi({"GET /api/auth/me":{body:admin},"GET /api/v1/catalog/search":()=>Response.json({items:[],total:0,page:1,pageSize:20})});

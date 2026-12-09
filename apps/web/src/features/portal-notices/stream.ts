@@ -34,17 +34,17 @@ export function useStream(me:Me,query:FeedQuery,clock=false) {
 }
 export function useNoticeActions(me:Me) {
  const ctx=scope(me), qc=useQueryClient(), navigate=useNavigate(),active=useRef(true),lock=useRef(false);
- const [busy,B]=useState(false),[failed,F]=useState(false);
+ const [busy,B]=useState(false),[failed,F]=useState<"openError"|"targetUnavailable"|null>(null);
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);
  async function run(request:()=>Promise<unknown>,to?:string){
- if(lock.current)return;lock.current=true;B(true);F(false);
+ if(lock.current)return;lock.current=true;B(true);F(null);
  try{await request();
  // A toast can outlive its bell when the page changes. Open the exact destination
  // for the same logged-in person, even after that bell instance has unmounted.
  if(!active.current){const current=qc.getQueryData<Me>(meKey);if(!to||!current||scope(current)!==ctx)return;}
  if(to)void navigate(destinationFor(me.user.role,to));
  await qc.invalidateQueries({queryKey:key(ctx)});return true;
- }catch{if(active.current){F(true);void qc.invalidateQueries({queryKey:key(ctx)})}}finally{lock.current=false;if(active.current)B(false)}
+ }catch(e){if(active.current){F(to&&e instanceof ApiError&&[403,404].includes(e.status)?"targetUnavailable":"openError");void qc.invalidateQueries({queryKey:key(ctx)})}}finally{lock.current=false;if(active.current)B(false)}
  }
  /** «Открыть» отмечает уведомление прочитанным и ведёт к объекту; без `id` — «Прочитать все». */
  const mark=(id?:string,to?:string)=>run(()=>api(base+(id?"/"+id+"/read":"/read-all"),{method:"POST",headers:hdr(ctx)}),to);

@@ -67,13 +67,15 @@ function renderOverview(locale: (typeof locales)[number], total: number) {
   renderRoute("/dashboard", { locale });
 }
 for (const locale of locales) {
-  it(`OP-01: explains AGAR in the loaded ${locale} programme and retains the response year and entry tier`, async () => {
+  it(`OP-01: explains AGAR in the loaded ${locale} programme with its actual year, nationwide scope and current tier`, async () => {
     renderOverview(locale, 3);
     await screen.findByText(purpose[locale], { exact: false });
     const subtitle = document.querySelector("#op01-agar > header > .section-subtitle")!;
     expect(subtitle.textContent?.endsWith(purpose[locale])).toBe(true);
     expect(subtitle.textContent).toContain("2031");
-    expect(subtitle.textContent).toContain("Tier 3");
+    expect(subtitle.textContent).toContain({ru:"по всему Казахстану",kk:"бүкіл Қазақстан",en:"across Kazakhstan"}[locale]);
+    expect(subtitle.textContent).toContain({ru:"текущий уровень",kk:"ағымдағы деңгейі",en:"current tier"}[locale]);
+    expect(subtitle.textContent).not.toContain("Tier 3");
     expect(subtitle.textContent).not.toContain("2026");
   });
   it(`OP-01: explains AGAR without claiming intake tier or an import outcome for zero visible participants (${locale})`, async () => {

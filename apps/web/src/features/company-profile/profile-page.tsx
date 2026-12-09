@@ -116,8 +116,7 @@ function ProfileFrame({
   // Одно скачивание PDF на страницу: обе кнопки (шапка, панель) делят его; сообщение — у той, что на виду.
   const download = useCatalogDownload(session, "company", company.profileId, true, onCardUnavailable);
   const canRequestData = canSendProfileRequest(session) && !internal;
-  // OP-03, решение владельца 06.12.2026 (флоу по прототипу): «Скачать PDF-профиль» — у Наблюдателя и ГД; у Оператора в
-  // шапке только «Запросить данные» (`profileHeaderAction` прототипа). Право OPR-13 на сервере не меняется.
+  // OPUX-02: the operator can request information and read the PDF of the same authorized public card.
   const pdf = !(internal && (session?.user.role !== "director" || unpublished));
   const actions = (compact: boolean) => (
     <ProfileHeaderActions profileId={company.profileId} download={pdf ? download : null}

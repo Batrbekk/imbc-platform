@@ -133,6 +133,11 @@ describe('Human-approved LPS7 operator route',()=>{
     expect(table.querySelector('th [data-op04-sort="updated"]')?.textContent).toBe("Updated");
     await user.keyboard("{Escape}");await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
   });
+  it("opens the exact project linked by an operator news article",async()=>{
+    const calls=stub("operator",projectEndpoints);renderRoute("/lps/operator#project="+project.id,{locale:"en"});
+    const panel=await screen.findByRole("dialog",{name:row.company.name});expect(within(panel).getByText("01.11.2026")).toBeTruthy();
+    expect(calls.mock.calls.some(([url])=>String(url).includes("/projects/"+project.id+"?"))).toBe(true);
+  });
   it("keeps the accessible profile action in the project menu for a visible linked manufacturer",async()=>{
     stub("operator",{...projectEndpoints,"GET /api/v1/lps/operator/projects":{body:{...list,items:[{...project,manufacturerProfileId:id}]}}});
     const {user,router}=renderRoute("/lps/operator",{locale:"en"});const table=await screen.findByRole("table");

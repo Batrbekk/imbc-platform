@@ -270,6 +270,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   };
   const drilldown = (filter: string) => {
     const params = new URLSearchParams(filter); if (role === "director" || role === "expert" || role === "administrator") params.set("register", "published");
+    if(role==="operator" && !params.has("updateStatus")) params.set("updateStatus","active,outdated");
     return params.size ? "?" + params.toString() : "";
   };
   const href = (role === "administrator" ? "/admin/catalog" : "/catalog") + drilldown(address);

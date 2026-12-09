@@ -96,7 +96,7 @@ export function CommodityTypesPanel({
         ) : (
           <div className="commodity-types-dialogbody">
             <SearchInput autoFocus id="commodity-types-search" value={query} onChange={setQuery}
-              label={t("findType")} placeholder={p("placeholder")} className="sm:w-full" />
+              label={t("findType")} placeholder={p("placeholder")} fullWidth />
             <div className="commodity-type-groups" role="group" aria-label={t("group")}>
               {["", ...COMMODITY_GROUPS].map((code) => (
                 <button

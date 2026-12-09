@@ -199,6 +199,7 @@ export function ReaderForecastDocuments({ scope, editionId, selection }: { scope
           title={t("byCommodity")}
           onClose={() => {
             set(false);
+            setReport(false);
             pick(null);
           }}
           dirty={false}
@@ -220,7 +221,7 @@ export function ReaderForecastDocuments({ scope, editionId, selection }: { scope
         </Panel>
       )}
       {opened && report && selection && <Panel open title={t("selectionPdf",{total:format.number(selection.total)})} kind="forecast-pdf" icon="file-pdf" dirty={false} onClose={()=>setReport(false)}>
-        <FileViewer queryKey={["forecast-selection",params.toString()]} mediaType="application/pdf" name={t("forecast")}
+        <FileViewer queryKey={["forecast-selection",scope,params.toString()]} mediaType="application/pdf" name={t("forecast")}
           read={signal=>readFileBytes("/api/v1/forecast/selection.pdf?"+params,null,signal)} />
       </Panel>}
       {opened && item && data?.releaseId && (

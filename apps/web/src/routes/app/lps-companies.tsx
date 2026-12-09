@@ -94,7 +94,9 @@ function ScopedCompaniesPage() {
 function CompanySearch({ initial, search }: { initial: string; search: (value: string) => void }) {
   const t = useTranslations("lps"), [value, setValue] = useState(initial), small = useSmallScreen();
   const timer=useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(()=>{setValue(initial);return ()=>clearTimeout(timer.current)},[initial]);
+  const [lastSearch,setLastSearch]=useState(initial);
+  if(lastSearch!==initial){setLastSearch(initial);setValue(initial)}
+  useEffect(()=>()=>clearTimeout(timer.current),[initial]);
   const submit=(next:string)=>{clearTimeout(timer.current);if(next.trim()!==initial) search(next.trim())};
   const change=(next:string)=>{setValue(next);clearTimeout(timer.current);if(!next) submit("");else timer.current=setTimeout(()=>submit(next),250)};
   return <ListToolbar id="lps-companies-toolbar" reset={small ? undefined : { scope: "lps-companies", filtersActive: !!initial||!!value, onReset: () => { setValue(""); submit(""); } }}

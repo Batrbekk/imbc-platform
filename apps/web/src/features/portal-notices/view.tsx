@@ -148,7 +148,7 @@ export function NoticeBell({me,open,onToggle,onClose}:{me:Me;open:boolean;onTogg
    {variant==="operator"?<>{text.body(n)&&<span className="notification-row-sub">{text.body(n)}</span>}{text.meta(n)&&<span className="notification-row-context">{text.meta(n)}</span>}</>:text.copy(n)&&<span className="notification-row-sub">{text.copy(n)}</span>}
    <span className="notification-row-date">{variant==="operator"?text.short(n.createdAt):text.date(n.createdAt)} {n.emailDelivered&&<EmailBadge/>}</span></span></button></div>)}
  {!items.length&&<p className="notification-empty" role="status">{feed.isError?t("error"):!data?t("loading"):empty}</p>}</div>
- {actions.failed&&<p role="alert">{t("openError")}</p>}
+ {actions.failed&&<p role="alert">{t(actions.failed)}</p>}
  <div className="notification-footer">{variant==="operator"
   ?<button type="button" className="section-nav-btn" onClick={()=>{onClose();void navigate("/notifications")}}><span>{t("all")}</span><Icon name="arrow-right"/></button>
   :<Link className={buttonClass()} onClick={onClose} to="/notifications"><span>{t("all")}</span><Icon name="arrow-right"/></Link>}</div></section>);
@@ -192,13 +192,13 @@ function Inbox({me}:{me:Me}){
  </MobileFilterDrawer>;
  const empty=variant==="operator"
   ?<div className="imbc-card"><EmptyState icon="bell" title={t(filters.tab==="unread"&&!unread?"noUnread":"notFound")} subtitle={selected&&unread?t("changeFilters"):""} action={selected?<ResetButton scope="notificationsPage" onReset={reset}/>:undefined}/></div>
-  :variant==="manufacturer"?<div className="imbc-card"><EmptyState icon="bell" title={t("empty")}/></div>:<EmptyState icon="bell" title={t("emptyYet")}/>;
+  :variant==="manufacturer"?<div className="imbc-card"><EmptyState icon="bell" title={t("empty")}/></div>:<EmptyState icon="tray" title={t("emptyYet")}/>;
  return <section className={variant==="manufacturer"?"notification-page space-y-5":"notification-page space-y-4"} data-screen={variant==="operator"?"NOTIFICATIONS":variant==="manufacturer"?"MFR-04":code[role]+"-notifications"}>
  <PortalPageTitle title={t("title")} subtitle={variant==="business"?undefined:t("subtitle."+variant)} actions={actionsBar}/>
  {variant==="operator"&&<div className="notification-page-controls"><TabsBar current={filters.tab} onChange={tab=>change({tab})}/><p className="notification-unread-total" role="status">{t("unreadTotal")} <strong>{text.number(unread)}</strong></p></div>}
  {variant!=="operator" && <ReadTabs current={filters.tab==="unread"?"unread":"all"} onChange={tab=>change({tab})}/>}
  {toolbar}
- {actions.failed&&<p role="alert">{t("openError")}</p>}
+ {actions.failed&&<p role="alert">{t(actions.failed)}</p>}
  {!data?(feed.isError?<ErrorState title={t("error")} onRetry={()=>void feed.refetch()}/>:<SkeletonCards/>):
  <><div className="notification-page-list" data-cabinet-result="personal-notices">{data.items.map(n=><NoticeCard key={n.id} n={n} variant={variant} text={text} busy={actions.busy} onOpen={()=>void actions.mark(n.id,n.destination)} onToggle={()=>void actions.toggle(n.id,!n.read)}/>)}{!data.items.length&&empty}</div>
  {data.total>PAGE&&<Pagination scope="notificationsPage" page={page} pageSize={PAGE} total={data.total} onPage={setPage}/>}</>}

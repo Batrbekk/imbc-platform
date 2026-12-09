@@ -48,14 +48,14 @@ describe("operator overview OP-01", () => {
     const atyrau = within(map).getByRole("button", { name: "Atyrau Region: 3" });
     expect(atyrau.getAttribute("aria-pressed")).toBe("false");
     await user.click(atyrau);
-    expect((await screen.findByRole("link", { name: "Show selection (3)" })).getAttribute("href")).toBe("/catalog?region=KZ-ATY");
+    expect((await screen.findByRole("link", { name: "Show selection (3)" })).getAttribute("href")).toBe("/catalog?region=KZ-ATY&updateStatus=active%2Coutdated");
     await waitFor(() => expect(api.mock.calls.some(([url, request]) =>
       String(url) === "/api/v1/dashboard/overview?region=KZ-ATY&updateStatus=active%2Coutdated&lang=en" &&
       new Headers(request?.headers).get(CATALOG_DOWNLOAD_CONTEXT_HEADER) === catalogDownloadContext(OPERATOR.user),
     )).toBe(true));
     expect(within(screen.getByRole("group", { name: en.portal.overview.map })).getByRole("button", { name: "Astana: 4" }).getAttribute("aria-pressed")).toBe("false");
     // «Tier 3: N» (прототип metrics.tier3): уровень компании Tier 3 или продукция Tier 3 — каталог с обоими признаками (OR).
-    expect(screen.getByRole("link", { name: "Tier 3: 1" }).getAttribute("href")).toBe("/catalog?region=KZ-ATY&productTier3=true&tier=tier_3");
+    expect(screen.getByRole("link", { name: "Tier 3: 1" }).getAttribute("href")).toBe("/catalog?region=KZ-ATY&updateStatus=active%2Coutdated&productTier3=true&tier=tier_3");
   });
 
   it("computes the share relative to all companies allowed by the inactive toggle", async () => {
@@ -94,7 +94,7 @@ describe("operator overview OP-01", () => {
     expect(thumb()).toContain("translate-x-[3px]");
     expect(router.state.location.search).toBe("");
     await waitFor(() => expect(overviews()).toContain("/api/v1/dashboard/overview?updateStatus=active%2Coutdated&lang=en"));
-    expect(screen.getByRole("link", { name: en.portal.overview.catalogue }).getAttribute("href")).toBe("/catalog");
+    expect(screen.getByRole("link", { name: en.portal.overview.catalogue }).getAttribute("href")).toBe("/catalog?updateStatus=active%2Coutdated");
     await user.click(toggle);
     await screen.findByRole("link", { name: "Show selection (7)" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");

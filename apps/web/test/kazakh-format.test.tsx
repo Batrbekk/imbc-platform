@@ -124,7 +124,7 @@ describe("казахский интерфейс без данных kk в ICU б
     stubWorkspace();
     renderRoute("/catalog");
 
-    expect(await screen.findByText(kk.portal.catalogue.updated.replace("{date}", "15.10.2026"))).toBeTruthy();
+    expect(await screen.findByText(kk.portal.catalogue.verificationDate + ": 15.10.2026")).toBeTruthy();
     expect(spaces(screen.getByText(/компания іріктелді/).textContent)).toBe("1 234 компания іріктелді");
     expect(kazakhRequests).toEqual([]);
   });
