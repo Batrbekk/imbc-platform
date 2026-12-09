@@ -93,13 +93,14 @@ export type Placement = { top: number; left: number; width: number; maxHeight: n
  * иначе сверху, если там места больше; высота ограничена свободным местом (содержимое прокручивается внутри);
  * по горизонтали — от левого края кнопки со сдвигом внутрь области.
  */
-export function placeOverlay(anchor: Element, natural: number, width: number, bounds = overlayBounds(anchor)): Placement {
+export function placeOverlay(anchor: Element, natural: number, width: number, bounds = overlayBounds(anchor), minHeightBelow = natural): Placement {
   const rect = anchor.getBoundingClientRect();
   const inner = { top: bounds.top + OVERLAY_MARGIN, bottom: bounds.bottom - OVERLAY_MARGIN, left: bounds.left + OVERLAY_MARGIN, right: bounds.right - OVERLAY_MARGIN };
   const below = Math.max(0, inner.bottom - rect.bottom - OVERLAY_GAP);
   const above = Math.max(0, rect.top - OVERLAY_GAP - inner.top);
   // `positionFieldChoice` прототипа: вверх, только если снизу не помещается, а сверху места больше.
-  const side = natural <= below || below >= above ? "bottom" : "top";
+  // A scrollable picker may need only a few visible rows below; its actual height still uses all available room.
+  const side = Math.min(natural, minHeightBelow) <= below || below >= above ? "bottom" : "top";
   const room = side === "bottom" ? below : above;
   const height = Math.min(natural, room);
   const fitWidth = Math.max(0, Math.min(width, inner.right - inner.left));

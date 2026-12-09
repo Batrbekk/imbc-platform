@@ -1072,7 +1072,11 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 /* DES-17: one card for the remarks. A height transition can reverse mid-click without restarting a keyframe. */
 .mfr-card .profile-card-body:has(> .review-remark-list) { padding: 0; }
 /* A full-width trigger must not pull its left-aligned label towards the centre on press. */
-.review-remark-list [data-slot="accordion-trigger"]:active { transform: none; }
+.review-remark-list [data-slot="accordion-trigger"]:active,
+#sme-review-field:active,
+[data-choice-for="sme-review-field"] .choice-option:active { transform: none; }
+/* Keep the menu aligned with its field from the first frame as well. */
+#final-popover > [data-choice-for="sme-review-field"] { animation-name: operator-backdrop-in; }
 .review-remark-list [data-slot="accordion-content"] {
   animation: none;
   height: var(--accordion-panel-height, auto);

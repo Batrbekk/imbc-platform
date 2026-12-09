@@ -18,6 +18,8 @@ export type ChoicePanelProps = {
   ariaLabel?: string;
   /** Список шириной с поле. Теперь так у всех списков; признак оставлен для вызовов из прототипа. */
   fieldPopover?: boolean;
+  /** Minimum usable height below a trigger for a scrollable list. */
+  minHeightBelow?: number;
   filterTitle?: string;
   filterLabels?: string[];
   markers?: Record<string, string>;
@@ -52,6 +54,7 @@ export function ChoicePanel(props: ChoicePanelProps) {
     remoteSearch,
     footer,
     fieldPopover,
+    minHeightBelow,
   } = props;
   const t = useTranslations("portal.ui");
   const locale = useLocale();
@@ -77,7 +80,14 @@ export function ChoicePanel(props: ChoicePanelProps) {
       ? root?.querySelector("input[type=search]")
       : root?.querySelector('[aria-selected="true"]');
     (target as HTMLElement | null)?.focus({ preventScroll: true });
-  }, [searchLabel]);
+    // Reveal the selected row in the shortened list without scrolling the surrounding dialog.
+    const list = target?.closest<HTMLElement>("[data-pop-scroll]");
+    if (minHeightBelow !== undefined && target && list) {
+      const row = target.getBoundingClientRect(), view = list.getBoundingClientRect();
+      if (row.top < view.top) list.scrollTop += row.top - view.top;
+      else if (row.bottom > view.bottom) list.scrollTop += row.bottom - view.bottom;
+    }
+  }, [searchLabel, minHeightBelow]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
@@ -132,9 +142,10 @@ export function ChoicePanel(props: ChoicePanelProps) {
       anchor={anchor}
       onClose={onClose}
       width={width}
+      minHeightBelow={minHeightBelow}
       fit
       closeOnTab
-      panelProps={{ "data-field-choice": "" }}
+      panelProps={{ "data-field-choice": "", "data-choice-for": anchor?.id ?? "" }}
       panelRef={panel}
       onKeyDown={onKeyDown}
     >

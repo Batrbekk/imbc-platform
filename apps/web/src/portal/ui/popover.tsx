@@ -33,7 +33,7 @@ function placedByCss(pop: HTMLElement): boolean {
  * SYS-01: позиция панели у кнопки по общей геометрии (`overlay-geometry.ts`) — граница окна, прокручиваемых предков
  * и подвала диалога; вверх, если снизу тесно; высота по свободному месту с прокруткой внутри. false — кнопка ушла из вида.
  */
-function place(pop: HTMLElement, anchor: HTMLElement, width: number): boolean {
+function place(pop: HTMLElement, anchor: HTMLElement, width: number, minHeightBelow?: number): boolean {
   const bounds = overlayBounds(anchor);
   if (!anchorVisible(anchor, bounds)) return false;
   if (placedByCss(pop)) {
@@ -45,7 +45,7 @@ function place(pop: HTMLElement, anchor: HTMLElement, width: number): boolean {
   pop.style.maxHeight = "";
   // Естественная высота с дробной частью вверх: иначе список на 1 px ниже содержимого и прокручивается.
   const natural = Math.ceil(pop.getBoundingClientRect().height) || pop.offsetHeight;
-  const spot = placeOverlay(anchor, natural, width, roomyBounds(anchor, bounds, natural));
+  const spot = placeOverlay(anchor, natural, width, roomyBounds(anchor, bounds, natural), minHeightBelow);
   pop.style.width = `${spot.width}px`;
   pop.style.maxHeight = `${spot.maxHeight}px`;
   pop.style.left = `${spot.left}px`;
@@ -88,6 +88,7 @@ export function PopoverPanel({
   anchor,
   onClose,
   width = 288,
+  minHeightBelow,
   closeOnTab = false,
   panelProps,
   panelRef,
@@ -98,6 +99,8 @@ export function PopoverPanel({
   anchor: HTMLElement | null;
   onClose: () => void;
   width?: number;
+  /** Prefer opening below once this much room remains, scrolling any extra content inside. */
+  minHeightBelow?: number;
   /** Прежний признак `positionFieldChoice`: теперь так размещаются все панели. */
   fit?: boolean;
   closeOnTab?: boolean;
@@ -114,7 +117,7 @@ export function PopoverPanel({
   const reposition = useEffectEvent(() => {
     const pop = panel.current;
     if (!pop || !anchor) return;
-    if (!place(pop, anchor, width)) close();
+    if (!place(pop, anchor, width, minHeightBelow)) close();
   });
   // Содержимое меняется с каждым рендером (поиск, подгрузка вариантов): размер и сторона — заново.
   useLayoutEffect(() => reposition());

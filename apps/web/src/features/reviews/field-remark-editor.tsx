@@ -151,7 +151,8 @@ export function FieldRemarkEditor({
       >
         <FormGrid cols={1}>
           <Field id="sme-review-field" label={r("field")}>
-            <Choice id="sme-review-field" value={path} options={choices} ariaLabel={r("field")} onChange={setPath} />
+            {/* Three rows fit below the field in the standard remark dialog; the rest scroll above the footer. */}
+            <Choice id="sme-review-field" fieldPopover minHeightBelow={120} value={path} options={choices} ariaLabel={r("field")} onChange={setPath} />
           </Field>
           <Field id="sme-review-text" label={r("remarkText")} required error={tried && missing ? r("required") : undefined}>
             <textarea

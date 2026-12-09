@@ -57,6 +57,15 @@ describe("overlay-geometry (SYS-01)", () => {
     expect(capped).toMatchObject({ side: "bottom", maxHeight: 800 - 8 - 336 - 6 });
   });
 
+  it("список полей замечания помещает несколько строк под кнопкой и переворачивается только при тесноте", () => {
+    const anchor = document.createElement("button");
+    const bounds = { top: 0, left: 0, right: 1152, bottom: 678 }; // низ тела диалога, перед кнопками
+    box(anchor, 472, 300, 590, 36);
+    expect(placeOverlay(anchor, 480, 590, bounds, 120)).toMatchObject({ side: "bottom", top: 514, maxHeight: 156 });
+    box(anchor, 610, 300, 590, 36);
+    expect(placeOverlay(anchor, 480, 590, bounds, 120).side).toBe("top");
+  });
+
   it("сдвигается внутрь по горизонтали и не шире области", () => {
     const anchor = document.createElement("button");
     document.body.append(anchor);
