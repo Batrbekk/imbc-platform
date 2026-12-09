@@ -1,3 +1,4 @@
+import {useLinkedRecord} from "@/lib/use-linked-record";
 import {
   AUDIT_EXPORT_MAX_ROWS,
   CATALOG_DOWNLOAD_CONTEXT_HEADER,
@@ -109,7 +110,7 @@ function Workspace({ authority }: { authority: CatalogAuthority }) {
     mobile = useSmallScreen(),
     client = useQueryClient(),
     [params, set] = useSearchParams();
-  const [selected, select] = useState<string | null>(null),
+  const [selected, select] = useLinkedRecord("audit"),
     [download, setDownload] = useState<"idle" | "pending" | "failed" | "tooLarge">("idle");
   const current = useRef<AbortController | null>(null);
   const signature = params.toString();

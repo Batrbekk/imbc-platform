@@ -5,6 +5,7 @@ import {Link,useLocation,useNavigate,useSearchParams} from "react-router";
 import {useLocale,useTranslations} from "use-intl";
 import {almatyIsoDate,useFormat} from "@/i18n/format";
 import {useMe,type Me} from "@/lib/session";
+import {Tabs} from "@/portal/ui/tabs";
 import {Badge} from "@/portal/ui/badge";
 import {Button,GhostButton,buttonClass} from "@/portal/ui/button";
 import {Choice} from "@/portal/ui/choice";
@@ -118,7 +119,7 @@ const announcedNotices=new Map<string,Set<string>>();
 export function NoticeBell({me,open,onToggle,onClose}:{me:Me;open:boolean;onToggle:()=>void;onClose:()=>void}){
  const t=useTranslations("portalNotices"),variant=variantOf(me.user.role),[tab,setTab]=useState<"all"|"unread">("all");
  const feed=useStream(me,{limit:12,offset:0,unread:tab==="unread"},true),actions=useNoticeActions(me),text=useNoticeText(me.user.role),panel=useRef<HTMLElement>(null),loc=useLocation(),navigate=useNavigate();
- const data=feed.isError?undefined:feed.data,small=useSmallScreen(),ts=useTranslations("portal.shell"),drawer=useRef<HTMLDialogElement>(null),[settings,setSettings]=useState(false);
+ const data=feed.isError||feed.isPlaceholderData?undefined:feed.data,small=useSmallScreen(),ts=useTranslations("portal.shell"),drawer=useRef<HTMLDialogElement>(null),[settings,setSettings]=useState(false);
  useEffect(()=>{const dialog=drawer.current;if(small&&dialog){if(open&&!dialog.open)dialog.showModal();else if(!open&&dialog.open)dialog.close()}if(open){const p=panel.current;(p?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')??p?.querySelector<HTMLElement>(".mobile-notification-close")??p?.querySelector<HTMLElement>("button,a"))?.focus({preventScroll:true})}},[open,small]);
  // `announced` прототипа: новое непрочитанное событие после первой загрузки — важный тост с «Открыть» в общей стопке
  // (правый нижний угол, как у собственных действий). P1-12: показанные id живут в модуле на вкладку и получателя, так что
@@ -130,13 +131,13 @@ export function NoticeBell({me,open,onToggle,onClose}:{me:Me;open:boolean;onTogg
   for(const n of data.items)known.add(n.id)},[data,ctx,text,actions]);
  const items=(data?.items??[]).slice(0,variant==="manufacturer"?6:12),unread=data?.unread??0;
  const openNotice=(n:NoticeFeedItem)=>void actions.mark(n.id,n.destination).then(ok=>{if(ok)onClose()});
- const tabs=variant!=="business"&&<div className="notification-tabs" role="tablist" aria-label={t(variant==="operator"?"listLabel":"title")}>{(["all","unread"] as const).map(k=><button key={k} type="button" role="tab" aria-selected={tab===k} tabIndex={tab===k?0:-1} onClick={()=>setTab(k)}>{t("tabs."+k)}</button>)}</div>;
+ const tabs=<ReadTabs current={tab} onChange={setTab} bell/>;
  const header=<div className="notification-header"><div className="notification-header-line"><h2 id={small?"mobile-notification-title":undefined} className="notification-title">{t("title")}</h2>
   {variant!=="business"&&<div className="notification-header-actions">
    {variant==="operator"&&<button type="button" className="notification-read-all" disabled={!unread||actions.busy} onClick={()=>void actions.mark().then(ok=>{if(ok)toast(t("allRead"))})}><Icon name="checks"/><span>{t("readAll")}</span></button>}
    <GhostButton icon="gear-six" label={t("settings")} onClick={()=>{onClose();setSettings(true)}}/></div>}
   {small&&<button type="button" className="button button--ghost mobile-notification-close" aria-label={ts("close")} onClick={onClose}><Icon name="x"/></button>}</div>{tabs}</div>;
- const empty=t(variant==="operator"?"noUnread":variant==="manufacturer"?(tab==="unread"?"noUnread":"empty"):"emptyYet");
+ const empty=t(tab==="unread"?"noUnread":variant==="business"?"emptyYet":"empty");
  const content=( <section id="notifications-popover" className="notification-popover" hidden={!open} ref={panel} role={small?undefined:"dialog"} aria-label={t("title")} data-business-bell={variant==="business"?"":undefined}>
  {header}
  <div className="notification-list thin-scroll" role="list">{items.map(n=>variant==="manufacturer"
@@ -169,8 +170,8 @@ function Inbox({me}:{me:Me}){
  const t=useTranslations("portalNotices"),role=me.user.role,variant=variantOf(role),small=useSmallScreen(),[search,setSearch]=useSearchParams(),text=useNoticeText(role);
  const [filters,setFilters]=useState<Filters>(DEFAULTS),[draft,setDraft]=useState<Filters|null>(null),[page,setPage]=useState(1),deferred=useDeferredValue(filters.q);
  const settings=search.get("settings")==="1",closeSettings=()=>setSearch(p=>{p.delete("settings");return p},{replace:true}),openSettings=()=>setSearch(p=>{p.set("settings","1");return p});
- const query:FeedQuery=variant==="operator"?{limit:PAGE,offset:(page-1)*PAGE,events:GROUPS[filters.tab],unread:filters.tab==="unread",from:filters.from||undefined,to:filters.to||undefined,sort:filters.sort,q:deferred,qEvents:text.matching(deferred)}:{limit:PAGE,offset:(page-1)*PAGE};
- const feed=useStream(me,query),actions=useNoticeActions(me),data=feed.isError?undefined:feed.data;
+ const query:FeedQuery=variant==="operator"?{limit:PAGE,offset:(page-1)*PAGE,events:GROUPS[filters.tab],unread:filters.tab==="unread",from:filters.from||undefined,to:filters.to||undefined,sort:filters.sort,q:deferred,qEvents:text.matching(deferred)}:{limit:PAGE,offset:(page-1)*PAGE,unread:filters.tab==="unread"};
+ const feed=useStream(me,query),actions=useNoticeActions(me),data=feed.isError||feed.isPlaceholderData?undefined:feed.data;
  const change=(next:Partial<Filters>)=>{setPage(1);setFilters(f=>({...f,...next}))};
  const selected=!!(filters.q.trim()||filters.from||filters.to||filters.sort!=="recent"||filters.tab!=="all");
  const reset=()=>{setPage(1);setFilters(DEFAULTS);setDraft(d=>d?DEFAULTS:d)};
@@ -195,6 +196,7 @@ function Inbox({me}:{me:Me}){
  return <section className={variant==="manufacturer"?"notification-page space-y-5":"notification-page space-y-4"} data-screen={variant==="operator"?"NOTIFICATIONS":variant==="manufacturer"?"MFR-04":code[role]+"-notifications"}>
  <PortalPageTitle title={t("title")} subtitle={variant==="business"?undefined:t("subtitle."+variant)} actions={actionsBar}/>
  {variant==="operator"&&<div className="notification-page-controls"><TabsBar current={filters.tab} onChange={tab=>change({tab})}/><p className="notification-unread-total" role="status">{t("unreadTotal")} <strong>{text.number(unread)}</strong></p></div>}
+ {variant!=="operator" && <ReadTabs current={filters.tab==="unread"?"unread":"all"} onChange={tab=>change({tab})}/>}
  {toolbar}
  {actions.failed&&<p role="alert">{t("openError")}</p>}
  {!data?(feed.isError?<ErrorState title={t("error")} onRetry={()=>void feed.refetch()}/>:<SkeletonCards/>):
@@ -202,6 +204,10 @@ function Inbox({me}:{me:Me}){
  {data.total>PAGE&&<Pagination scope="notificationsPage" page={page} pageSize={PAGE} total={data.total} onPage={setPage}/>}</>}
  {settings&&<SettingsPanel me={me} onClose={closeSettings}/>}
  </section>
+}
+function ReadTabs({current,onChange,bell=false}:{current:"all"|"unread";onChange:(v:"all"|"unread")=>void;bell?:boolean}){
+ const t=useTranslations("portalNotices");
+ return <Tabs className={bell?"notification-tabs":undefined} scope={t("listLabel")} current={current} items={[["all",t("tabs.all")],["unread",t("tabs.unread")]]} onChange={v=>onChange(v==="unread"?"unread":"all")}/>;
 }
 function TabsBar({current,onChange}:{current:Tab;onChange:(t:Tab)=>void}){
  const t=useTranslations("portalNotices"),list=useRef<HTMLDivElement>(null);

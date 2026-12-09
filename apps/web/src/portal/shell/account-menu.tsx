@@ -113,10 +113,13 @@ export function AccountMenu({
           {context ? <span>{t(`portal.shell.${context}`)}</span> : me.organizationName && <span>{me.organizationName}</span>}
           <span translate="no">{email}</span>
         </div>
-        <button className="shell-menu-option" type="button" data-shell-action="profile" onClick={()=>{onClose();onOpenProfile()}}>
+        <button className="shell-menu-option" type="button" data-shell-action="profile" onClick={()=>{if(role==="manufacturer")go("/profile");else {onClose();onOpenProfile()}}}>
           <Icon name="user-circle" />
           <span>{t("portal.shell.myProfile")}</span>
         </button>
+        {role==="manufacturer" && <button className="shell-menu-option" type="button" onClick={()=>{onClose();onOpenProfile()}}>
+          <Icon name="gear-six"/><span>{t("portal.shell.settings")}</span>
+        </button>}
         <button className="shell-menu-option" type="button" data-shell-action="home" onClick={() => go(roleHome(role))}>
           <Icon name="squares-four" />
           <span>{t("portal.shell.overview")}</span>

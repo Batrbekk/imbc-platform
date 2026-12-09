@@ -1,3 +1,4 @@
+import {useLinkedRecord} from "@/lib/use-linked-record";
 import {ProjectAttachmentLink} from "@/features/lps/project-attachment";
 import {
   can,
@@ -118,7 +119,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
   const [search, setSearch] = useSearchParams(),
     mobile = useSmallScreen(),
     trigger = useRef<HTMLElement | null>(null);
-  const [selected, select] = useState<string | null>(null),
+  const [selected, select] = useLinkedRecord("project"),
     [editor, edit] = useState<LpsEntryRead | null | undefined>(),
     [remove, del] = useState<LpsEntryRead | null>(null);
   // sme.js / admin.js `projectMenuItems`: «Редактировать проект» (and «Удалить проект») from the row menu open the staff

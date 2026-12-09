@@ -120,6 +120,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('personal notifications on nativ
    await migrateThrough(pool);
    const publication=(await pool.query(`select public.portal_notice_context(n,'en') context from portal_notice n
      where n.event='standard' order by created_at desc limit 1`)).rows[0];
+   const critical=(await pool.query(`select portal_notice_destination(n) destination,substring(n.dedup_key from 10) id from portal_notice n where role='director' and event='critical' limit 1`)).rows[0];
+   expect(critical?.destination).toBe('/admin/audit#audit='+critical.id);
    expect(publication?.context).toEqual({subject:'Synthetic valve',kind:'str'});
  });
  it('defaults news to off independently of operator surveys and keeps the explicit choice',async()=>{

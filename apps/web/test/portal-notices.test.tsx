@@ -64,6 +64,16 @@ describe("personal notifications",()=>{
  expect(urls.at(-1)?.searchParams.get("qEvents")?.split(",")).toContain("reply");
  expect(fetch.mock.calls.every(([,i])=>i?.method!=="POST")).toBe(true);
  });
+ it("filters the expert centre and the bell independently using the same unread condition",async()=>{
+ mockSmallScreen(false);const urls:URL[]=[];
+ stubApi({"GET /api/auth/me":{body:meOf("expert")},[FEED]:u=>{urls.push(u);const items=u.searchParams.get("unread")==="true"?[item]:[item,{...reply,read:true}];return Response.json({items,total:items.length,unread:1})}});
+ const {user}=renderRoute("/notifications",{locale:"en"});
+ const page=within(await screen.findByRole("main"));await user.click(await page.findByRole("tab",{name:"Unread"}));
+ await waitFor(()=>expect(urls.some(u=>u.searchParams.get("unread")==="true"&&u.searchParams.get("limit")!=="12")).toBe(true));
+ await user.click(await screen.findByRole("button",{name:"Notifications: 1 unread"}));
+ const bell=within(await screen.findByRole("dialog",{name:"Notifications"}));await user.click(bell.getByRole("tab",{name:"Unread"}));
+ await waitFor(()=>expect(urls.some(u=>u.searchParams.get("limit")==="12"&&u.searchParams.get("unread")==="true")).toBe(true));
+ });
  it("distinguishes the standard publications and shows the actual earliest certificate expiry",async()=>{
  mockSmallScreen(false);
  const notices=[

@@ -49,7 +49,7 @@ function Registry({authority,catalogue}:{authority:CatalogAuthority;catalogue:bo
  const canSync=can('administrator','external_sync.run')!==null;
  const refresh=()=>client.invalidateQueries({predicate:q=>q.queryKey[0]==='catalog'});
  // ADM-03, прототип `#admin/catalog`: вкладки «Производители / Локализация» под заголовком (решение владельца 06.12.2026).
- // Пункт меню «Локализация» (/lps, замечание IMBC 03.12.2026) остаётся: вкладка показывает тот же реестр проектов.
+ // IMBC № 2 / DES-28 отменяет B10: один вход из каталога; старая ссылка /lps перенаправляет на вкладку.
  if(search.get('tab')==='localization')return <Navigate to="/admin/catalog/localization" replace/>;
  const tabs=<CatalogTabs current={localization?'localization':'manufacturers'}/>;
  if(localization)return <Suspense fallback={<SessionStatus/>}><AdministratorProjects navigation={tabs}/></Suspense>;
