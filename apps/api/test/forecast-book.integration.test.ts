@@ -226,6 +226,12 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('FC-10: the approved single-sheet book
 
     // Subcategory filter by its text; A–E by the book's group.
     const editionId = made.edition!.id;
+    const parent = {...scope(maker.actor),editionId,sourceGroups:['C']};
+    const subset = await forecast.workspace(maker.actor,parent,ip);
+    const groups = await forecast.workspaceValues(maker.actor,{...parent,dimension:'commodity'},ip);
+    expect(groups.items).toEqual(expect.arrayContaining(subset.items.map(row=>row.commodity)));
+    expect(groups.total).toBe(new Set(subset.items.map(row=>row.commodity.id)).size);
+    expect((await forecast.workspaceValues(maker.actor,{...parent,dimension:'subcommodity',commodityIds:[randomUUID()]},ip)).items).toEqual([]);
     expect((await forecast.workspaceValues(maker.actor, { expectedAccountId: maker.actor.id, expectedOrganizationId: maker.org, editionId, dimension: 'subcommodity', q: 'valve' }, ip)).items)
       .toEqual(['Ball valve DN50', 'Gate valve']);
     expect((await forecast.workspace(maker.actor, { ...scope(maker.actor), subcommodityNames: ['Gate valve'] }, ip)).items.map((i) => i.description))

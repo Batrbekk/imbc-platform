@@ -1057,14 +1057,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         const typed=await forecast.workspaceValues(expert,{...gridScope,editionId:published.versionId,dimension:'source',q:'declared',offset:0,size:1},null,'staff');
         expect(typed).toEqual({items:['Declared grouping'],total:2,offset:0,limit:1});
         expect((await forecast.workspaceValues(expert,{...gridScope,editionId:published.versionId,dimension:'source',q:'declared',offset:1,size:1},null,'staff')).items).toEqual(['Other declared group']);
-        // IMBC № 7: child facets must come from the same rows as the selected workbook group.
-        const subset = await grid({sourceGroups:['Declared grouping'],size:100});
-        expect(subset.items.length).toBeGreaterThan(0);
-        const parents = {...gridScope,editionId:published.versionId,sourceGroups:['Declared grouping']};
-        const categories = await forecast.workspaceValues(expert,{...parents,dimension:'commodity'},null,'staff');
-        expect(categories.items).toEqual([...new Map(subset.items.map(row=>[row.commodity.id,row.commodity])).values()]);
-        const empty = await forecast.workspaceValues(expert,{...parents,dimension:'subcommodity',commodityIds:[randomUUID()]},null,'staff');
-        expect(empty.items).toEqual([]);
         expect((await grid({sourceGroups:['Declared grouping','Other declared group'],size:10})).total).toBe(2);
         const oldEntity=await forecast.workspace(expert,{...gridScope,tnVedPrefix:'0848',sort:'quantity',size:10},null,'staff');
         expect(oldEntity.items.map(v=>v.totalQuantity)).toEqual([exact,exact]);

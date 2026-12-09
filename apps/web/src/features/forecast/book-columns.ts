@@ -37,7 +37,7 @@ export type ForecastBookColumnConfig = {
  * сотрудникам IMBC (решение IMBC 01.12.2026, сервер). Первый столбец списка закреплён при прокрутке.
  */
 export const FORECAST_BOOK_COLUMNS: readonly ForecastBookColumnConfig[] = [
-  { key: "Commodity_group", sort: "group", width: 88 },
+  { key: "Commodity_group", sort: "group", width: 130 },
   { key: "KPVED_code", sort: "kpved", width: 100 },
   { key: "KPVED_name", sort: "kpvedName", width: 164, long: true },
   { key: "TNVED_code", sort: "tnVed", width: 112 },
