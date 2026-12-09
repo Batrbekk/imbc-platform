@@ -1266,6 +1266,8 @@
     "deleteKeep": "Дайын файлдар экспорт тарихында сақталады"
   },
   "portalForecastEditions": {
+    "selectionPdf": "Іріктеу PDF-і · жазбалар: {total}",
+    "sourcePdfs": "Бүкіл басылымның түпнұсқа PDF құжаттары",
     "viewPdf": "PDF файлын ашу",
     "forecast": "Сұраныс болжамы",
     "import": "Жаңа нұсқаны импорттау",

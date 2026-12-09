@@ -39,10 +39,14 @@ export function ForecastFacet({
   const [picked, setPicked] = useState<ForecastChoice[]>(choices[dimension] ?? []);
   const [search, setSearch] = useState(""),
     [pages, setPages] = useState<(string | null)[]>([null]);
-  const isLiteral = literal(dimension),
+  const isLiteral = literal(dimension) || (dimension === "commodity" && !!choices.source?.length),
     index = pages.length - 1,
     size = 30;
   const params = new URLSearchParams({ ...expected, editionId, locale, dimension, size: String(size) });
+  if (dimension === "commodity" || dimension === "subcommodity") {
+    choices.source?.forEach(item => params.append("sourceGroups", item.id));
+    if (dimension === "subcommodity" && choices.commodity?.length) params.set("commodityIds", choices.commodity.map(item => item.id).join(","));
+  }
   if (search.trim()) params.set("q", search.trim());
   if (isLiteral) params.set("offset", String(index * size));
   else {
@@ -63,7 +67,7 @@ export function ForecastFacet({
       if (isLiteral) {
         const p = forecastWorkspaceValuesSchema.parse(raw);
         return {
-          items: p.items.map((name) => ({ id: name, name })),
+          items: p.items.map(value => typeof value === "string" ? { id: value, name: value } : value),
           next: p.offset + p.limit < p.total ? String(p.offset + p.limit) : null,
         };
       }

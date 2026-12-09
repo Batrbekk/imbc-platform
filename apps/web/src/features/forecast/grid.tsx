@@ -40,9 +40,6 @@ const COMPACT_COLUMNS: readonly GridColumn[] = [
   { key: "Total_Estimated_until_2031", sort: "quantity", width: 140, numeric: true },
 ];
 /** Compact headings: the group and the codes column keep their short labels (`forecastGrid.groupHeading`, `codesHeading`). */
-const ADMIN_COMPACT_COLUMNS: readonly GridColumn[] = COMPACT_COLUMNS.map(column =>
-  column.key === "Sub_commodity_name" ? { ...column, key: "Commodity_name", sort: "commodity" } : column
-);
 const heading = (key: GridColumn["key"]) =>
   key === "Commodity_group" ? "groupHeading" : key === "Codes" ? "codesHeading" : key;
 /** Phone sort choices: workbook order and the sortable columns of FORECAST_BOOK_COLUMNS, in their order. */
@@ -113,6 +110,7 @@ function useScrollEdges() {
 }
 export function ForecastGrid({
   page,
+  fullBook = false,
   admin = false,
   sort,
   direction,
@@ -121,6 +119,7 @@ export function ForecastGrid({
   onSize,
   documentScope,
 }: {
+  fullBook?: boolean;
   documentScope?:ForecastScope;
   page: ForecastWorkspacePage;
   admin?: boolean;
@@ -151,8 +150,8 @@ export function ForecastGrid({
       ? t("throughYear", { year: String(page.edition.horizonEndYear) })
       : t(key);
   const mapping = (v: Row) => v.groups.map((g) => g.name).join(", ");
-  // DES-02: the same six columns for every reader. Details retain all fields allowed for the role.
-  const columns = admin ? ADMIN_COMPACT_COLUMNS : COMPACT_COLUMNS;
+  // IMBC № 1/4 overrides the compact presentation for the administrator and expert.
+  const columns: readonly GridColumn[] = fullBook ? FORECAST_BOOK_COLUMNS : COMPACT_COLUMNS;
   const ownColumns = (v: Row) => FORECAST_BOOK_COLUMNS.filter((c) => !c.staffOnly || v.fpalCode !== undefined);
   const text = (v: Row, key: ForecastBookColumn): string =>
     ({
@@ -201,13 +200,14 @@ export function ForecastGrid({
     ));
   };
   const cell = (v: Row, key: ForecastBookColumn | CompactColumn, long?: boolean): ReactNode => {
+    if (fullBook && key === "Commodity_name") return v.commodity.name;
     if (key === "Sub_commodity_name" || key === "Commodity_name")
       return (
         <>
           <button className="forecast-open" type="button" onClick={() => primary(v)}>
-            {admin ? v.commodity.name : v.subcommodity.name}
+            {v.subcommodity.name}
           </button>
-          <small>{admin ? v.subcommodity.name : v.commodity.name}</small>
+          {!fullBook && <small>{v.commodity.name}</small>}
         </>
       );
     if (key === "Codes")
@@ -221,7 +221,7 @@ export function ForecastGrid({
     if (key === "Total_Estimated_until_2031")
       return (
         <>
-          <span>{f.decimal(v.totalQuantity)}</span> <small>{v.unit.name}</small>
+          <span>{f.decimal(v.totalQuantity)}</span> {!fullBook && <small>{v.unit.name}</small>}
         </>
       );
     if (key === "Commodity_group")

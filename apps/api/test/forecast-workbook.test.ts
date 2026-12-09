@@ -677,3 +677,23 @@ describe('approved 2026-12-01 forecast book', () => {
     expect(parsed.acceptedLines).toHaveLength(2);
   });
 });
+
+describe('IMBC № 8: selection PDF', () => {
+  it('renders all selected workspace pages, preserving exact quantities and never printing staff fields', async () => {
+    const { forecastSelectionPdf } = await import('../src/modules/forecast/selection-pdf.js');
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const row = (n:number) => ({id:String(n), commodity:{id:'1',name:'Category B'}, subcommodity:{id:null,name:'Valve '+n},
+      description:'Selected item '+n, groups:[],sourceGroup:'B', kpvedCode:null,kpvedName:null,tnVedCode:'01',hasApprovedManufacturerClassification:false,
+      unit:{id:'1',name:'kg'},totalQuantity:'123456789012345678.0001',fpalCode:'STAFF-ONLY'});
+    const page=(offset:number)=>({edition:{id:'edition',publishedAt:'2026-12-09T00:00:00Z',horizonEndYear:2031},total:101,offset,limit:100,
+      items:Array.from({length:Math.min(100,101-offset)},(_,i)=>row(i+offset+1))});
+    const offsets:number[]=[];const chunks:Buffer[]=[];
+    for await(const chunk of forecastSelectionPdf(page(0), async offset=>{offsets.push(offset);return page(offset);},'en',new AbortController().signal))chunks.push(chunk);
+    const task=getDocument({data:Uint8Array.from(Buffer.concat(chunks)),useSystemFonts:true}); const pdf=await task.promise;
+    try {
+      let text='';for(let i=1;i<=pdf.numPages;i++)text+=(await (await pdf.getPage(i)).getTextContent()).items.map(item=>'str' in item?item.str:'').join(' ')+' ';
+      expect(offsets).toEqual([100]);expect(text.match(/Selected item \d+/g)).toHaveLength(101);
+      expect(text).toContain('Selected item 101');expect(text).toContain('123456789012345678.0001');expect(text).not.toContain('STAFF-ONLY');
+    }finally{await task.destroy();}
+  });
+});

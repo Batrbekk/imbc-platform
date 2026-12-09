@@ -254,6 +254,10 @@ function ForecastContent({
   function choose(key: Dimension, values: ForecastChoice[]) {
     if (!editionId) return;
     const items = { ...selected, [key]: values };
+    if (key === "source" && (selected.source ?? []).map(i => i.id).join("\n") !== values.map(i => i.id).join("\n")) {
+      delete items.commodity;
+      delete items.subcommodity;
+    }
     if (
       key === "commodity" &&
       (selected.commodity ?? []).map((i) => i.id).join(",") !== values.map((i) => i.id).join(",")
@@ -386,7 +390,7 @@ function ForecastContent({
         {!embedded&&<PortalPageTitle
           title={t("title")}
           subtitle={gridT("published", { date: formatter.dateNumeric(result.edition.publishedAt) })}
-          actions={documents&&role!=="director"?<ReaderForecastDocuments key={result.edition.id} scope={expected} editionId={result.edition.id}/>:undefined}
+          actions={documents&&role!=="director"?<ReaderForecastDocuments key={result.edition.id + query} scope={expected} editionId={result.edition.id} selection={manufacturer && !forecast.isPlaceholderData ? { query, total:result.total } : undefined}/>:undefined}
         />}
       </div>
       {changed && <p role="status">{t("changed")}</p>}
@@ -510,6 +514,7 @@ function ForecastContent({
         {invalid && <Status message={t("invalidFilters")} />}
       </form>
       <ForecastGrid
+        fullBook={role === "administrator" || role === "expert"}
         admin={role === "administrator"}
         documentScope={documents&&role!=="director"?expected:undefined}
         page={result}

@@ -162,10 +162,11 @@ export const forecastWorkspacePageSchema=z.strictObject({
 export type ForecastWorkspaceQuery=z.infer<typeof forecastWorkspaceQuerySchema>;
 export type ForecastWorkspacePage=z.infer<typeof forecastWorkspacePageSchema>;
 
-export const forecastWorkspaceValueDimensions=['source','kpvedCode','tnVedCode','subcommodity'] as const;
+export const forecastWorkspaceValueDimensions=['source','kpvedCode','tnVedCode','subcommodity','commodity'] as const;
 export const forecastWorkspaceValuesQuerySchema=z.strictObject({
   layout:z.literal('workspace').optional(),locale:z.enum(LOCALES).optional(),expectedAccountId:normalizedId,expectedOrganizationId:normalizedId,
   editionId:normalizedId,dimension:z.enum(forecastWorkspaceValueDimensions),q:optionalText(160),
+  sourceGroups:labels(500),commodityIds:ids,
   offset:queryNumber(z.number().int().min(0).max(2147483647),/^[0-9]{1,10}$/).default(0),size:querySize.default(30),
 });
-export const forecastWorkspaceValuesSchema=z.strictObject({items:z.array(z.string()).max(100),total:z.number().int().nonnegative(),offset:z.number().int().nonnegative(),limit:boundSize});
+export const forecastWorkspaceValuesSchema=z.strictObject({items:z.array(z.union([z.string(),forecastLabel])).max(100),total:z.number().int().nonnegative(),offset:z.number().int().nonnegative(),limit:boundSize});

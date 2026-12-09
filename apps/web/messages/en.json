@@ -1266,6 +1266,8 @@
     "deleteKeep": "Generated files will stay in export history"
   },
   "portalForecastEditions": {
+    "selectionPdf": "Selection PDF · records: {total}",
+    "sourcePdfs": "Original PDFs for the full edition",
     "viewPdf": "Open PDF",
     "forecast": "Demand Forecast",
     "import": "Import a new version",

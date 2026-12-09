@@ -5,6 +5,8 @@ import { portalForecastReadSchema, type PortalForecastDesk } from "@imbc/contrac
 import { Panel } from "@/portal/ui/panel";
 import { useFormat } from "@/i18n/format";
 import { Button } from "@/portal/ui/button";
+import { FileViewer, readFileBytes } from "@/portal/ui/file-viewer";
+import { Disclosure } from "@/portal/ui/disclosure";
 import { ProtectedPageViewer } from "@/portal/ui/page-viewer";
 import { Icon } from "@/portal/ui/icon";
 import { SearchInput } from "@/portal/ui/search-input";
@@ -169,10 +171,14 @@ export function RowForecastDocument({
     </Panel>
   );
 }
-export function ReaderForecastDocuments({ scope, editionId }: { scope: ForecastScope; editionId: string }) {
+export function ReaderForecastDocuments({ scope, editionId, selection }: { scope: ForecastScope; editionId: string; selection?: {query:string;total:number} }) {
   const t = useTranslations("portalForecastEditions"),
     [opened, set] = useState(false),
     [id, pick] = useState<string | null>(null);
+  const [report, setReport] = useState(false);
+  const format=useFormat();
+  const params=new URLSearchParams(selection?.query);
+  params.set("editionId",editionId); params.delete("offset"); params.delete("size");
   const q = useQuery({
     queryKey: ["forecast-documents", scope, editionId],
     queryFn: ({ signal }) =>
@@ -199,13 +205,24 @@ export function ReaderForecastDocuments({ scope, editionId }: { scope: ForecastS
           kind="forecast-documents"
           icon="files"
         >
-          {!data ? (
+          {selection && <div className="pub-pdf-line">
+            <span className="pub-pdf-icon"><Icon name="file-pdf" /></span>
+            <div><strong>{t("selectionPdf", {total:format.number(selection.total)})}</strong>
+              <Button disabled={!selection.total} label={t("view")} onClick={()=>setReport(true)} />
+            </div>
+          </div>}
+          {selection ? <Disclosure title={t("sourcePdfs")}>{data ? <CommodityDirectory items={data.items} open={pick} /> :
+            <p role="status">{t(q.isError || !!q.data ? "error" : "load")}</p>}</Disclosure> : !data ? (
             <p role={q.isError ? "alert" : "status"}>{t(q.isError || !!q.data ? "error" : "load")}</p>
           ) : (
             <CommodityDirectory items={data.items} open={(commodityId) => pick(commodityId)} />
           )}
         </Panel>
       )}
+      {opened && report && selection && <Panel open title={t("selectionPdf",{total:format.number(selection.total)})} kind="forecast-pdf" icon="file-pdf" dirty={false} onClose={()=>setReport(false)}>
+        <FileViewer queryKey={["forecast-selection",params.toString()]} mediaType="application/pdf" name={t("forecast")}
+          read={signal=>readFileBytes("/api/v1/forecast/selection.pdf?"+params,null,signal)} />
+      </Panel>}
       {opened && item && data?.releaseId && (
         <PdfPanel
           key={data.releaseId + id}

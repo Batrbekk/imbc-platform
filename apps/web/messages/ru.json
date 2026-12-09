@@ -1266,6 +1266,8 @@
     "deleteKeep": "Готовые файлы сохранятся в истории выгрузок"
   },
   "portalForecastEditions": {
+    "selectionPdf": "PDF по выборке · записей: {total}",
+    "sourcePdfs": "Оригиналы PDF всей редакции",
     "viewPdf": "Открыть PDF",
     "forecast": "Прогноз спроса",
     "import": "Импортировать новую версию",
