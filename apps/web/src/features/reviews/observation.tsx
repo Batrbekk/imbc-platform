@@ -11,11 +11,12 @@ import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { Badge } from "@/portal/ui/badge";
-import { Button as PortalButton, buttonClass } from "@/portal/ui/button";
+import { buttonClass } from "@/portal/ui/button";
 import { Icon } from "@/portal/ui/icon";
 import { FieldNotes } from "@/features/profile/field-remark-context";
 import { reviewOwnerName } from "./data";
 import { reviewKeys, reviewsApi } from "./api";
+import { ReviewSectionPager } from "./section-pager";
 import { ReviewDecisionEditor } from "./decision-editor";
 import { compareSection } from "./comparison";
 import { ReviewDiffCards } from "./diff-cards";
@@ -81,6 +82,9 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
   const owner = name ?? (exact?.assignment.expertId ? r("ownerUnnamed") : r("ownerNone"));
   // P2-22: the header names the assigned employee together with the role, not a bare account name.
   const ownerLabel = name ? r("ownerWithRole", { name }) : owner;
+  const pager = <ReviewSectionPager index={pos} total={listed.length}
+    previous={pos > 0 ? () => setPicked(listed[pos - 1]!.kind) : undefined}
+    next={pos >= 0 && pos + 1 < listed.length ? () => setPicked(listed[pos + 1]!.kind) : undefined} />;
   return (
     <section className="review-page" data-screen="SME-REVIEW-VIEW" data-review-readonly="">
       <PageTitle title={title} />
@@ -167,9 +171,11 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
               return (
                 <section key={metadata.revisionId} hidden={active !== metadata.kind} className="mfr-stack" aria-label={sectionName(metadata.kind)}>
                   <ReviewDecisionEditor
+                    contactRows={v?.kind === "contacts" ? v.data.contacts : undefined}
+                    footer={active === "contacts" && metadata.kind === active ? pager : undefined}
                     header={{
                       title: sectionName(metadata.kind),
-                      status: <Badge label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} />,
+                      status: <Badge tone={metadata.kind === "contacts" && metadata.decision ? (metadata.decision.outcome === "verified" ? "success" : "warning") : "neutral"} label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} />,
                     }}
                     readOnly
                     disabled
@@ -202,17 +208,7 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                 </section>
               );
             })}
-            <nav className="review-section-actions" aria-label={r("navigation")}>
-              <PortalButton small label={r("previous")} icon="caret-left" disabled={pos <= 0} onClick={() => setPicked(listed[pos - 1]!.kind)} />
-              <span>{r("page", { current: format.number(pos + 1), total: format.number(listed.length) })}</span>
-              <PortalButton
-                small
-                label={r("next")}
-                icon="caret-right"
-                disabled={pos < 0 || pos + 1 >= listed.length}
-                onClick={() => setPicked(listed[pos + 1]!.kind)}
-              />
-            </nav>
+            {active !== "contacts" && pager}
           </article>
         </div>
       )}

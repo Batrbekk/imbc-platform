@@ -334,7 +334,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     const heading = within(section).getByRole("heading", { name: en.profileEditor.sections.contacts, level: 2 });
     const card = heading.closest(".profile-card") as HTMLElement;
     expect(card.querySelector("header")?.contains(heading)).toBe(true);
-    expect(within(card).getByRole("button", { name: en.smeReview.addRemark })).toBeTruthy();
+    expect(within(card.querySelector("header")!).getByRole("button", { name: en.smeReview.remark })).toBeTruthy();
     expect(within(card).getByRole("button", { name: en.smeReview.accept })).toBeTruthy();
     const allData = card.querySelector("details")!;
     expect(allData.open).toBe(false);
@@ -345,6 +345,33 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(screen.queryByRole("button", { name: /Personnel/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: /unchanged/i }));
     expect(screen.getByRole("button", { name: /Personnel/ })).toBeTruthy();
+  });
+  it("links a saved contact marker to its own accordion and opens a new remark on the chosen contact field", async () => {
+    const f = reviewFixture();
+    const contacts = f.workbench.sections.find(section => section.kind === "contacts")!;
+    contacts.decision = { id: uuid(1947), outcome: "rejected", comment: "Check the department",
+      fieldRemarks: [{ path: "contacts.1.email", text: "Use the work mailbox" }], decidedAt: REVIEW_TIME };
+    const api = stubReview("expert", {}, f);
+    const { user } = mount();
+    await screen.findAllByText("Demo city, Demo submitted factory address");
+    await user.click(screen.getByRole("button", { name: /^Contacts ·/ }));
+    const area = within(active(en.profileEditor.sections.contacts));
+    const table = await area.findByRole("table");
+    const cell = within(table).getAllByRole("row")[2]!;
+    const marker = within(cell).getByRole("button", { name: /Use the work mailbox/ });
+    const sectionNote = await expandRemark(user, area);
+    await user.click(marker);
+    const fieldNote = area.getByRole("button", { name: /Contact 2.*Email/i });
+    expect(document.activeElement).toBe(fieldNote);
+    expect(sectionNote.getAttribute("aria-expanded")).toBe("true");
+    expect(fieldNote.getAttribute("aria-expanded")).toBe("true");
+    expect(within(fieldNote.closest("li")!).getByText("Use the work mailbox")).toBeTruthy();
+    await user.click(fieldNote);
+    expect(sectionNote.getAttribute("aria-expanded")).toBe("true");
+    await user.click(within(cell).getByRole("button", { name: /Add a comment:.*phone/i }));
+    const form = within(await screen.findByRole("dialog"));
+    expect(form.getByRole("button", { name: en.smeReview.field }).textContent).toMatch(/Contact 2.*Phone/i);
+    expect(api.mock.calls.some(([url]) => String(url).endsWith("/section-decision"))).toBe(false);
   });
   it("opens the assigned submitted profile on a 768px device without a write or a decision form", async () => {
     const original = window.matchMedia.bind(window);
@@ -409,7 +436,7 @@ describe("exact submitted SME workbench REV05–09", () => {
       ]),
     );
     await user.click(screen.getByRole("button", { name: en.smeReview.next }));
-    await user.click(screen.getByRole("button", { name: en.smeReview.addRemark }));
+    await user.click(screen.getByRole("button", { name: en.smeReview.remark }));
     const notePanel=within(await screen.findByRole("dialog"));
     expect(notePanel.getByRole("textbox",{name:/Comment text/})).toBeTruthy();
     // Окно открывается на «Раздел целиком», поля раздела — в списке «Поле анкеты».
@@ -670,7 +697,7 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.click(screen.getByRole("button", { name: en.smeReview.unchanged }));
     await user.click(screen.getByRole("button", { name: /^Main information ·/ }));
     const panel = within(active(en.profileEditor.sections.main_information));
-    await panel.findByText(en.reviewWorkflow.retainedHint);
+    expect(panel.getByText(en.reviewWorkflow.outcome.verified)).toBeTruthy();
     expect(panel.queryByRole("textbox")).toBeNull();
     await user.click(screen.getByRole("button", { name: /^Production ·/ }));
     expect(
@@ -715,8 +742,6 @@ describe("exact submitted SME workbench REV05–09", () => {
         decision = within(panel.getByRole("region", { name: messages.reviewWorkflow.sectionDecision }));
       expect(decision.getByText(messages.reviewWorkflow.outcome.rejected)).toBeTruthy();
       expect(panel.getAllByText(messages.reviewWorkflow.outcome.rejected)).toHaveLength(2);
-      expect(decision.getByText(messages.reviewWorkflow.retained)).toBeTruthy();
-      expect(decision.getByText(messages.reviewWorkflow.retainedHint)).toBeTruthy();
       await expandRemark(user, decision, messages.smeReview.whole);
       expect(decision.getByText("Demo original unchanged rejection")).toBeTruthy();
       expect(decision.getByText(/Demo original document label/)).toBeTruthy();
@@ -933,7 +958,6 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(retained.getByText("Demo completed OWN batch comment")).toBeTruthy();
     expect(retained.queryByText("Demo final OWN source comment")).toBeNull();
     expect(retained.getByText(en.reviewWorkflow.outcome.rejected)).toBeTruthy();
-    expect(retained.getByText(en.reviewWorkflow.retained)).toBeTruthy();
     expect(retained.queryByRole("button", { name: /(?:Document|File) decision/ })).toBeNull();
     expect(retained.queryByRole("button", { name: en.reviewWorkflow.saveDecision })).toBeNull();
     await waitFor(() =>

@@ -1,4 +1,4 @@
-import { CompactReviewNotes, FieldNotes, useFieldRemarkLookup } from "./field-remark-context";
+import { ContactReviewControls, CompactReviewNotes, FieldNotes, useFieldRemarkLookup } from "./field-remark-context";
 import {
   entryDisplayName,
   reviewFieldSpec,
@@ -12,6 +12,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
 import { api } from "@/lib/api";
+import { GhostButton } from "@/portal/ui/button";
 import { Tooltip as FieldTip } from "@base-ui/react/tooltip";
 import { Icon } from "@/portal/ui/icon";
 import { useOwnProfileAuthority } from "./scope";
@@ -209,9 +210,13 @@ export function FieldRemarkScope({kind,editable,original,revisionId,children}:{k
  return <Corrections.Provider value={corrected}><FieldNotes.Provider value={notes}>{children}</FieldNotes.Provider></Corrections.Provider>;
 }
 /** Замечание SME к полю (`review-note`); поле с замечанием подсвечено рамкой (`overrides.css`, `[data-review-field]`). */
-export function ProfileFieldRemark({path, compact=false}:{path:string;compact?:boolean}){
+export function ProfileFieldRemark({path, compact=false, quickAdd=false}:{path:string;compact?:boolean;quickAdd?:boolean}){
  const value=useFieldRemarkLookup()?.get(path), corrected=useContext(Corrections).has(path), t=useTranslations("manufacturerProfileWorkspace");
  const inReview = useContext(CompactReviewNotes);
- if ((inReview || compact) && value) return <FieldTip.Root><FieldTip.Trigger type="button" className="review-remark-trigger" aria-label={value} data-review-field={path}><Icon name="chat-text"/></FieldTip.Trigger><FieldTip.Portal><FieldTip.Positioner sideOffset={5} className="z-50"><FieldTip.Popup className="max-w-xs rounded-md bg-slate-900 px-3 py-2 text-xs text-white wrap-anywhere">{value}</FieldTip.Popup></FieldTip.Positioner></FieldTip.Portal></FieldTip.Root>;
+ const controls = useContext(ContactReviewControls), target = compact ? controls?.target(path) : undefined;
+ const msg = useTranslations();
+ if (!value && quickAdd && target && controls?.add) return <GhostButton data-contact-add="" icon="plus"
+   label={msg("smeReview.addFieldRemark", { field: msg(target.label) })} onClick={() => controls.add?.(target)} />;
+ if ((inReview || compact) && value) return <FieldTip.Root><FieldTip.Trigger type="button" className="review-remark-trigger" aria-label={value} data-review-field={path} onClick={target && controls ? () => controls.reveal(target) : undefined}><Icon name="chat-text"/></FieldTip.Trigger><FieldTip.Portal><FieldTip.Positioner sideOffset={5} className="z-50"><FieldTip.Popup className="max-w-xs rounded-md bg-slate-900 px-3 py-2 text-xs text-white wrap-anywhere">{value}</FieldTip.Popup></FieldTip.Positioner></FieldTip.Portal></FieldTip.Root>;
  return value ? <aside className="mfr-feedback review-note" role="note" data-review-field={path}><Icon name="chat-text"/><span>{value}{corrected && <small className="mfr-corrected-field">{t("correctedField")}</small>}</span></aside>:null;
 }

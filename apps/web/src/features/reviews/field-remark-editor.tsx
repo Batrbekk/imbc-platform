@@ -1,5 +1,5 @@
 import { useTranslations } from "use-intl";
-import { useState } from "react";
+import { useState, useRef, useImperativeHandle, type Ref } from "react";
 import type { ReviewFieldRemark, ReviewFieldTarget } from "@imbc/contracts";
 import { Button, GhostButton } from "@/portal/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -20,11 +20,14 @@ function useTargetLabel() {
       : t(field.label);
 }
 export function FieldRemarkList({
+  ref, embedded = false,
   notes,
   targets,
   edit,
   remove,
 }: {
+  ref?: Ref<{ reveal: (path: string) => void }>;
+  embedded?: boolean;
   notes: ReviewFieldRemark[];
   targets: ReviewFieldTarget[];
   edit?: (path: string) => void;
@@ -33,17 +36,23 @@ export function FieldRemarkList({
   const r = useTranslations("smeReview"),
     label = useTargetLabel(),
     format = useFormat();
+  const [open, setOpen] = useState<string[]>([]);
+  const triggers = useRef(new Map<string, HTMLButtonElement>());
+  useImperativeHandle(ref, () => ({ reveal(path) {
+    const trigger = triggers.current.get(path);
+    if (!trigger) return;
+    setOpen(current => current.includes(path) ? current : [...current, path]);
+    trigger.focus();
+  } }));
   if (notes.length === 0) return null;
-
-  return (
-    <ProfileCard title={r("noteListTitle", { count: format.number(notes.length) })}>
-      <Accordion render={<ul />} multiple className="review-remark-list divide-y divide-border">
+  const title = r(embedded ? "contactNotesTitle" : "noteListTitle", { count: format.number(notes.length) });
+  const accordion = <Accordion render={<ul />} multiple value={open} onValueChange={setOpen} className="review-remark-list divide-y divide-border">
         {notes.map((note, index) => {
           const field = targets.find((target) => target.path === note.path);
           const title = note.path === WHOLE_SECTION ? r("whole") : field ? label(field) : r("remark") + " " + format.number(index + 1);
           return (
-            <AccordionItem render={<li />} key={note.path} value={note.path} data-review-note={note.path}>
-              <AccordionTrigger className="min-h-11 items-center gap-3 rounded-none border-0 px-4 py-3 font-sans font-semibold text-slate-900 transition-colors hover:bg-slate-50 hover:no-underline focus-visible:ring-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+            <AccordionItem render={<li />} key={note.path} value={note.path} data-review-note={note.path} data-whole={note.path === WHOLE_SECTION ? "" : undefined}>
+              <AccordionTrigger ref={node => { if (node) triggers.current.set(note.path, node); else triggers.current.delete(note.path); }} className="min-h-11 items-center gap-3 rounded-none border-0 px-4 py-3 font-sans font-semibold text-slate-900 transition-colors hover:bg-slate-50 hover:no-underline focus-visible:ring-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
                 <span className="min-w-0 wrap-anywhere">{title}</span>
               </AccordionTrigger>
               <AccordionContent className="h-auto border-t border-border px-4 pt-3 pb-4">
@@ -58,9 +67,10 @@ export function FieldRemarkList({
             </AccordionItem>
           );
         })}
-      </Accordion>
-    </ProfileCard>
-  );
+      </Accordion>;
+  return embedded
+    ? <section className="review-contact-remarks"><h3>{title}</h3>{accordion}</section>
+    : <ProfileCard title={title}>{accordion}</ProfileCard>;
 }
 /**
  * «Замечание к разделу / полю» (js/sme-profile-review.js `chooseNote`): «Поле анкеты» — «Раздел целиком» и поля

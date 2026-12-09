@@ -10,6 +10,7 @@ import { Icon } from "@/portal/ui/icon";
 export function ProfileCard({
   title,
   description,
+  titleAside,
   action,
   children,
   id,
@@ -19,6 +20,7 @@ export function ProfileCard({
 }: {
   title: ReactNode;
   description?: ReactNode;
+  titleAside?: ReactNode;
   action?: ReactNode;
   children?: ReactNode;
   id?: string;
@@ -36,7 +38,7 @@ export function ProfileCard({
     <Container id={id} className="profile-card mfr-card" aria-labelledby={Container === "section" && title ? heading : undefined}>
       {(title || action || description) && <header className="profile-card-header">
         <div>
-          <Heading id={heading}>{title}</Heading>
+          {titleAside ? <div className="profile-card-title-line"><Heading id={heading}>{title}</Heading>{titleAside}</div> : <Heading id={heading}>{title}</Heading>}
           {description ? <p className="section-subtitle">{description}</p> : null}
         </div>
         {action}

@@ -21,6 +21,7 @@ import { toast } from "@/portal/ui/toast-store";
 import { reviewKeys, reviewsApi } from "./api";
 import { ReviewFailure } from "./feedback";
 import { FieldRemarkSummary } from "./field-remark-editor";
+import { ReviewSectionPager } from "./section-pager";
 import { ReviewDecisionEditor, type ReviewShortcuts } from "./decision-editor";
 import { FieldNotes } from "@/features/profile/field-remark-context";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
@@ -260,6 +261,9 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
   // js/sme-profile-review.js: «Замечаний: N» и «Вернуть на доработку (N)» — замечания к полям и к разделу целиком.
   const remarkCount = (exact?.sections ?? []).reduce((count,v)=>count+notesIn(v),0);
   const bin = !changed && graph.main_information?.kind === "main_information" ? graph.main_information.data.bin : null;
+  const pager = <ReviewSectionPager index={pos} total={ordered.length}
+    previous={!dirty && pos > 0 ? () => setPicked(ordered[pos - 1]!.kind) : undefined}
+    next={!dirty && pos >= 0 && pos + 1 < ordered.length ? () => setPicked(ordered[pos + 1]!.kind) : undefined} />;
   return (
     <section className="review-page" data-screen={diff ? "SME-REVIEW-DIFF" : "SME-REVIEW-INITIAL"}>
       <PageTitle title={title} />
@@ -432,6 +436,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                           : rejectedItems
                               ? r("acceptHint.rejected", { count: rejectedItems, total: format.number(rejectedItems) })
                               : null;
+                const remarkAction = <PortalButton small icon="plus" label={metadata.kind === "contacts" ? r("remark") : r("addRemark")} disabled={locked} onClick={() => editorCommands.current?.remark()} />;
                 return (
                   <section
                     key={metadata.revisionId}
@@ -440,14 +445,18 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                     aria-label={sectionName(metadata.kind)}
                   >
                     <ReviewDecisionEditor
+                      contactRows={v?.kind === "contacts" ? v.data.contacts : undefined}
+                      footer={active === "contacts" && metadata.kind === active ? pager : undefined}
                       header={{
                         title: sectionName(metadata.kind),
                         status: <Badge label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} tone={metadata.decision?.outcome === "rejected" ? "warning" : metadata.decision ? "success" : "neutral"} />,
                         actions: !small && metadata.reviewRequired && (
                           <div className="review-section-actions">
+                            {metadata.kind === "contacts" && remarkAction}
                             <PortalButton
                               small
                               icon="check"
+                              data-contact-accept={metadata.kind === "contacts" ? "" : undefined}
                               label={r("accept")}
                               disabled={
                                 locked ||
@@ -458,13 +467,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                               }
                               onClick={() => editorCommands.current?.accept()}
                             />
-                            <PortalButton
-                              small
-                              icon="plus"
-                              label={r("addRemark")}
-                              disabled={locked}
-                              onClick={() => editorCommands.current?.remark()}
-                            />
+                            {metadata.kind !== "contacts" && remarkAction}
                           </div>
                         ),
                         hint: !small && metadata.reviewRequired && acceptHint && (
@@ -520,23 +523,7 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                   </section>
                 );
               })}
-              <nav className="review-section-actions" aria-label={r("navigation")}>
-                <PortalButton
-                  small
-                  label={r("previous")}
-                  icon="caret-left"
-                  disabled={dirty || pos <= 0}
-                  onClick={() => setPicked(ordered[pos - 1]!.kind)}
-                />
-                <span>{r("page", { current: format.number(pos + 1), total: format.number(ordered.length) })}</span>
-                <PortalButton
-                  small
-                  label={r("next")}
-                  icon="caret-right"
-                  disabled={dirty || pos < 0 || pos + 1 >= ordered.length}
-                  onClick={() => setPicked(ordered[pos + 1]!.kind)}
-                />
-              </nav>
+              {active !== "contacts" && pager}
             </article>
           </div>
           {submit.isError && <ReviewFailure error={submit.error} retry={() => void workbench.refetch()} />}

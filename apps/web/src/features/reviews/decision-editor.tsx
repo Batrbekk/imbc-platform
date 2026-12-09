@@ -1,8 +1,10 @@
+import { Icon } from "@/portal/ui/icon";
 import { createPortal } from "react-dom";
+import { ContactReviewControls } from "@/features/profile/field-remark-context";
 import { ReviewItemSlots } from "@/features/profile/review-item-slot";
 import { ProfileCard, Note } from "@/features/profile/profile-card";
 import { FormGrid, FormGridFieldFoot } from "@/portal/ui/form-grid";
-import { reviewSectionDecisionInputSchema, type ReviewWorkbench, type ReviewFieldTarget, type ReviewFieldRemark } from "@imbc/contracts";
+import { reviewSectionDecisionInputSchema, type ContactsRead, type ReviewWorkbench, type ReviewFieldTarget, type ReviewFieldRemark } from "@imbc/contracts";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Badge } from "@/portal/ui/badge";
@@ -35,7 +37,7 @@ function draftFrom(section: Section): Draft {
 }
 export type ReviewShortcuts = { accept: () => void; remark: (field?: string) => void };
 export function ReviewDecisionEditor({
-  header,
+  header, contactRows, footer,
   children,
   evidenceLoaded,
   commands,
@@ -51,6 +53,8 @@ export function ReviewDecisionEditor({
   fileBlocked,
   authorityLost,
 }: {
+  contactRows?: ContactsRead["contacts"];
+  footer?: ReactNode;
   header: { title: string; status: ReactNode; actions?: ReactNode; hint?: ReactNode };
   children: ReactNode;
   evidenceLoaded: boolean;
@@ -337,24 +341,9 @@ export function ReviewDecisionEditor({
   };
   const contacts = section.kind === "contacts";
   const evidence = <ReviewItemSlots.Provider value={register}>{children}</ReviewItemSlots.Provider>;
-  return (
-    <>
-      {!contacts && (
-        <>
-          <div className="review-section-title">
-            <h2>{header.title}</h2>
-            {header.status}
-            {header.actions}
-          </div>
-          {header.hint}
-        </>
-      )}
-      <div role="region" aria-label={t("sectionDecision")} className="mfr-stack min-w-0" data-review-annotations={section.kind}>
-        {contacts ? (
-          <ProfileCard as="div" headingLevel={2} title={header.title} action={<div className="mfr-action-row">{header.status}{header.actions}</div>}>
-            <div className="mfr-stack">{header.hint}{evidence}</div>
-          </ProfileCard>
-        ) : evidence}
+  const list = useRef<{ reveal: (path: string) => void } | null>(null);
+  const sectionBody = <>
+        {evidence}
         {[...groups].map(([node, items]) => createPortal(
           <FormGrid alignRows={items.length > 1 && section.reviewRequired && !readOnly} cols={items.length > 1 ? 2 : 1} className="border-t pt-3">{items.map(item => itemControl(item))}</FormGrid>,
           node, reviewSubjectKey(items[0]!.subject)))}
@@ -379,12 +368,8 @@ export function ReviewDecisionEditor({
           }}/></>}>
           <p>{r(lastRemark ? "lastRemarkHint" : "deleteHint")}</p>
         </Panel>
-        <FieldRemarkList notes={displayedNotes} targets={targets} edit={editable?(path)=>{setEditing(true);setNotePath(path);}:undefined} remove={editable?setRemoving:undefined}/>
-        {!section.reviewRequired || readOnly ? (
-          <>
-            {!section.reviewRequired && <p className="text-sm text-muted-foreground"><strong>{t("retained")}</strong> · <span>{t("retainedHint")}</span></p>}
-          </>
-        ) : (
+        <FieldRemarkList ref={list} embedded={contacts} notes={displayedNotes} targets={targets} edit={editable?(path)=>{setEditing(true);setNotePath(path);}:undefined} remove={editable?setRemoving:undefined}/>
+        {section.reviewRequired && !readOnly && (
           <div className="min-w-0 space-y-3 empty:hidden">
             {failure !== null && <ReviewFailure error={failure} retry={editable && dirty && draft.outcome ? () => void submit(draft) : undefined} />}
             {stale && (
@@ -415,7 +400,32 @@ export function ReviewDecisionEditor({
             {rebased && dirty && !stale && <Button type="button" onClick={()=>void submit(draft)}>{r("save")}</Button>}
           </div>
         )}
-      </div>
-    </>
-  );
+      </>;
+  if (contacts) {
+    const controls = {
+      target: (formPath: string) => targets.find(field => field.formPath === formPath),
+      reveal: (field: ReviewFieldTarget) => list.current?.reveal(field.path),
+      add: editable ? (field: ReviewFieldTarget) => { setEditing(false); setNotePath(field.path); } : undefined,
+    };
+    const hasPrimary = contactRows?.some(row => row.isFocalPoint);
+    return <div role="region" aria-label={t("sectionDecision")} data-review-annotations="contacts" className="review-contacts min-w-0">
+      <ProfileCard as="div" headingLevel={2} title={header.title} titleAside={header.status} action={header.actions}
+        description={contactRows && <span className="review-contact-summary">
+          {r("contactCount", { count: contactRows.length, total: format.number(contactRows.length) })}
+          {hasPrimary && <span className="review-primary-specified"><Icon name="check-circle" />{r("primarySpecified")}</span>}
+        </span>}>
+        {header.hint}
+        {section.decision?.outcome === "verified" && !displayedNotes.length && <p className="review-contact-approved">{r("contactsApproved")}</p>}
+        <ContactReviewControls.Provider value={controls}>{sectionBody}</ContactReviewControls.Provider>
+        {footer}
+      </ProfileCard>
+    </div>;
+  }
+  return <>
+    <div className="review-section-title"><h2>{header.title}</h2>{header.status}{header.actions}</div>
+    {header.hint}
+    <div role="region" aria-label={t("sectionDecision")} className="mfr-stack min-w-0" data-review-annotations={section.kind}>
+      {sectionBody}
+    </div>
+  </>;
 }

@@ -39,6 +39,7 @@ import { ProfileCard as Card, ProfileNotice as Notice, Note } from "./profile-ca
 import { commodityTypeLabel } from "./commodity-label";
 import { canDownloadFile } from "./file-capabilities";
 import { useProfileChoices } from "./form-data";
+import { ContactReviewControls, useFieldRemarkLookup } from "./field-remark-context";
 import { ProfileFieldRemark, ProfileReviewNote } from "./review-notes";
 import { StaffFilePreview } from "./staff-file-preview";
 import { FileThumbnail } from "@/portal/ui/file-viewer";
@@ -69,6 +70,7 @@ function Rows<Row>({
   rowKey,
   title,
   columns,
+  mobileTitleCell = false,
   widths,
   menu,
   empty,
@@ -78,6 +80,7 @@ function Rows<Row>({
   rowKey: (row: Row) => string;
   title: (row: Row) => string;
   columns: Column<Row>[];
+  mobileTitleCell?: boolean;
   widths?: number[];
   menu?: (row: Row) => RowMenuItem[];
   empty: string;
@@ -92,7 +95,7 @@ function Rows<Row>({
           return (
             <li key={rowKey(row)} className="mobile-row-card card" data-manufacturer-profile-row={rowKey(row)}>
               <header className="mobile-card-header">
-                <h3 className="mobile-card-heading">{title(row)}</h3>
+                <h3 className="mobile-card-heading">{mobileTitleCell ? columns[0]?.cell(row) : title(row)}</h3>
                 {items.length ? <RowMenu name={title(row)} items={items} fa="manufacturer-profile-row-menu" fv={rowKey(row)} /> : null}
               </header>
               <dl className="mobile-card-fields">
@@ -347,24 +350,22 @@ export function ContactsView({ data, selectedRoles, review = false }: { data: Co
     details = useDetails();
   const role = (id: string | null) => (id && roles.choices.find((choice) => choice.value === id)?.label) || null;
   const rows = data.contacts.map((contact, index) => ({ contact, index }));
-  const roleCell = ({ contact, index }: (typeof rows)[number]) => (
-    <>
-      {role(contact.roleId)}
-      {contact.isFocalPoint ? (
-        <div>
-          <Badge tone="info" label={t("focal")} />
-        </div>
-      ) : null}
-      <ProfileFieldRemark compact={review} path={`contacts.${index}.roleId`} />
-      <ProfileFieldRemark compact={review} path={`contacts.${index}.isFocalPoint`} />
-    </>
-  );
-  const columns: Column<(typeof rows)[number]>[] = [
-    { id: "contactName", header: t("contactName"), cell: ({ contact, index }) => <>{contact.fullName}<ProfileFieldRemark compact={review} path={`contacts.${index}.fullName`} /></> },
-    { id: "category", header: t("role"), cell: roleCell },
-    { id: "role", header: t("position"), cell: ({ contact, index }) => <>{contact.position}<ProfileFieldRemark compact={review} path={`contacts.${index}.position`} /></> },
-    { id: "email", header: t("email"), cell: ({ contact, index }) => <>{contact.email}<ProfileFieldRemark compact={review} path={`contacts.${index}.email`} /></> },
-    { id: "phone", header: t("phone"), cell: ({ contact, index }) => <><span className="tabular-nums">{contact.phone ? formatPhone(contact.phone) : null}</span><ProfileFieldRemark compact={review} path={`contacts.${index}.phone`} /></> },
+  const controls = useContext(ContactReviewControls), notes = useFieldRemarkLookup(), r = useTranslations("smeReview");
+  const hasMarkedField = review && Array.from(notes?.keys() ?? []).some(path => path.startsWith("contacts."));
+  type Contact = (typeof rows)[number];
+  const cell = ({ index }: Contact, field: keyof Contact["contact"], value: ReactNode, extra?: ReactNode) => {
+    const marks = <><ProfileFieldRemark path={`contacts.${index}.${field}`} compact={review} quickAdd={review} />{extra}</>;
+    return review ? <span className="review-contact-cell"><span className="review-contact-value">{value}</span>
+      <span className="review-contact-cell-actions">{marks}</span></span> : <>{value}{marks}</>;
+  };
+  const columns: Column<Contact>[] = [
+    { id: "contactName", header: t("contactName"), cell: row => cell(row, "fullName", row.contact.fullName) },
+    { id: "category", header: t("role"), cell: row => cell(row, "roleId", <>{role(row.contact.roleId)}
+      {row.contact.isFocalPoint && <span className="block"><Badge tone="info" label={t("focal")} /></span>}</>,
+      <ProfileFieldRemark compact={review} path={`contacts.${row.index}.isFocalPoint`} />) },
+    { id: "role", header: t("position"), cell: row => cell(row, "position", row.contact.position) },
+    { id: "email", header: t("email"), cell: row => cell(row, "email", row.contact.email) },
+    { id: "phone", header: t("phone"), cell: row => cell(row, "phone", <span className="tabular-nums">{row.contact.phone ? formatPhone(row.contact.phone) : null}</span>) },
   ];
   const content = (
     <>
@@ -373,7 +374,8 @@ export function ContactsView({ data, selectedRoles, review = false }: { data: Co
         rows={rows}
         rowKey={({ index }) => String(index)}
         title={({ contact }) => contact.fullName ?? ""}
-        widths={review ? [23,18,18,25,16] : [21, 15, 17, 21, 16, 10]}
+        mobileTitleCell={review}
+        widths={review ? [20, 17, 18, 24, 21] : [21, 15, 17, 21, 16, 10]}
         columns={columns}
         menu={review ? undefined : (row) => [
           {
@@ -387,6 +389,9 @@ export function ContactsView({ data, selectedRoles, review = false }: { data: Co
         empty={t("emptyContacts")}
       />
       <ProfileFieldRemark compact={review} path="contacts" />
+      {review && rows.length > 0 && (controls?.add || hasMarkedField) && <p className="review-contact-hint">
+        <Icon name="info" /><span>{[controls?.add && r("contactFieldsHint"), hasMarkedField && r("contactNotesHint")].filter(Boolean).join(" ")}</span>
+      </p>}
     </>
   );
   return (
