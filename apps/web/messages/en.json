@@ -5240,7 +5240,7 @@
     "stale": "The batch, eligibility or your session changed. Reload the report and review it again before requesting invitations",
     "failed": "The invitation report could not be loaded",
     "summary": "Invitation summary",
-    "batch": "Accepted batch: {batch}",
+    "batch": "Latest accepted manufacturer import · companies: {count}",
     "total": "Total profiles",
     "ready": "Ready to invite",
     "requested": "Invitation requested",

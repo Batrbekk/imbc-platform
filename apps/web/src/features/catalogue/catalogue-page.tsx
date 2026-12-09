@@ -118,7 +118,7 @@ function CatalogueWorkspace({ identity, session, refresh, authority, sessionErro
   const { after } = use(Embedding);
 
   // SYS-07: пока справочники регионов и сертификатов не ответили, строки не показываются (скелет), а не коды.
-  const rows = result.isError || !labels.ready ? undefined : result.data;
+  const rows = result.isError || (role === "administrator" && result.isPlaceholderData) || !labels.ready ? undefined : result.data;
 
   // Порядок действий шапки — как в прототипе: подписка, выгрузка. «Скопировать ссылку» убрана (CAT-01, wave 2 дизайнера
   // 04.12.2026): ссылку даёт адресная строка, фильтры по-прежнему в адресе (OPR-05). «Подписки» отсюда убраны: тот же

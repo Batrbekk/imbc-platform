@@ -1,6 +1,6 @@
 import { can, entryDisplayName, lpsCompanyQuerySchema, type LpsCompanyRead } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { PageTitle } from "@/components/app/page-title";
@@ -76,7 +76,7 @@ function ScopedCompaniesPage() {
       <Link to="/lps" className={buttonClass()}><Icon name="arrow-left" /><span>{t("title")}</span></Link>
       {editable && <PortalButton primary icon="plus" label={t("newCompany")} onClick={() => { setEditor(null); setDirty(false); }} />}
     </>} />
-    <CompanySearch key={q} initial={q} search={(q) => keep({ q, offset: 0 })} />
+    <CompanySearch initial={q} search={(q) => keep({ q, offset: 0 })} />
     {result.isError ? <LpsError error={result.error} retry={() => void result.refetch()} /> : result.isPending ? <p role="status">{t("loading")}</p> : result.data && <>
       <p data-cabinet-result="lps-companies" role="status" className="section-subtitle">{t("foundCompanies", { count: result.data.total, total: format.number(result.data.total) })}</p>
       {!result.data.items.length ? <div className="imbc-card">{q ? <EmptyFiltered scope="lps-companies" title={t("noMatches")} onReset={() => keep({ q: "", offset: 0 })} /> : <EmptyState icon="buildings" title={t("emptyCompanies")} />}</div>
@@ -93,11 +93,13 @@ function ScopedCompaniesPage() {
 }
 function CompanySearch({ initial, search }: { initial: string; search: (value: string) => void }) {
   const t = useTranslations("lps"), [value, setValue] = useState(initial), small = useSmallScreen();
-  // Общий тулбар реестров: поиск по Enter (B-44: скрытая кнопка только для неявной отправки), один «Сбросить»; на
-  // телефоне, как в других реестрах, «Сбросить» нет — очищенное поле само снимает поиск.
-  return <ListToolbar id="lps-companies-toolbar" reset={small ? undefined : { scope: "lps-companies", filtersActive: !!initial, onReset: () => { setValue(""); search(""); } }}
-    search={<form role="search" aria-label={t("companySearch")} className="w-full" onSubmit={(event) => { event.preventDefault(); search(value.trim()); }}>
-      <SearchInput value={value} onChange={(next) => { setValue(next); if (!next && initial) search(""); }} placeholder={t("companySearch")} />
+  const timer=useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(()=>{setValue(initial);return ()=>clearTimeout(timer.current)},[initial]);
+  const submit=(next:string)=>{clearTimeout(timer.current);if(next.trim()!==initial) search(next.trim())};
+  const change=(next:string)=>{setValue(next);clearTimeout(timer.current);if(!next) submit("");else timer.current=setTimeout(()=>submit(next),250)};
+  return <ListToolbar id="lps-companies-toolbar" reset={small ? undefined : { scope: "lps-companies", filtersActive: !!initial||!!value, onReset: () => { setValue(""); submit(""); } }}
+    search={<form role="search" aria-label={t("companySearch")} className="w-full" onSubmit={(event) => { event.preventDefault(); submit(value); }}>
+      <SearchInput value={value} onChange={change} placeholder={t("companySearch")} />
       <button className="sr-only" type="submit" tabIndex={-1} aria-hidden="true">{t("searchAction")}</button>
     </form>} />;
 }

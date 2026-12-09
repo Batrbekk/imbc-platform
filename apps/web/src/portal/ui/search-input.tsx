@@ -43,8 +43,9 @@ export function SearchInput({
   value,
   onChange,
   placeholder,
-  className,
+  className, id, autoFocus, label,
 }: {
+  id?: string; autoFocus?: boolean; label?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
@@ -60,12 +61,12 @@ export function SearchInput({
         className="text-[16px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
       />
       <input
-        ref={input}
+        ref={input} id={id} autoFocus={autoFocus}
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        aria-label={placeholder}
+        aria-label={label ?? placeholder}
         // Длинная подсказка (kk, ru) не помещается в 280 px: полный текст — во всплывающей подсказке.
         title={placeholder}
         className="w-full h-9 pl-9 pr-3 rounded-[8px] bg-white border border-border text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"

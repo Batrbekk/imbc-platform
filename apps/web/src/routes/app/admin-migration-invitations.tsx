@@ -174,7 +174,7 @@ function InvitationReport({ account }: { account: Me["user"] }) {
       <div className="imbc-card admin-section flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="section-title">{t("summary")}</h3>
-          <p className="admin-secondary wrap-anywhere">{t("batch", { batch: report.batchId })}</p>
+          <p className="admin-secondary wrap-anywhere">{t("batch", { count: report.companies.length })}</p>
         </div>
         <div className="admin-toolbar">
           {!mobile && <Button primary icon="envelope-simple" disabled={submitting || ready === 0} onClick={() => setProposal(report)}
@@ -211,7 +211,7 @@ function InvitationReport({ account }: { account: Me["user"] }) {
         >
           <div className="space-y-2">
             <p>{t("confirmText", { count: format.number(ready) })}</p>
-            <p className="admin-secondary wrap-anywhere">{t("batch", { batch: report.batchId })}</p>
+            <p className="admin-secondary wrap-anywhere">{t("batch", { count: report.companies.length })}</p>
           </div>
         </Panel>
       )}

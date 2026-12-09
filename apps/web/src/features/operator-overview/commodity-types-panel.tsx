@@ -2,7 +2,7 @@ import { COMMODITY_GROUPS, type CatalogOverview } from "@imbc/contracts";
 import { useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/portal/ui/button";
-import { inputClass } from "@/portal/ui/field";
+import { SearchInput } from "@/portal/ui/search-input";
 import { Icon } from "@/portal/ui/icon";
 import { Panel } from "@/portal/ui/panel";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
@@ -95,22 +95,8 @@ export function CommodityTypesPanel({
           <p role="status">{common("loading")}</p>
         ) : (
           <div className="commodity-types-dialogbody">
-            <div className="relative">
-              <Icon
-                name="magnifying-glass"
-                className="text-[16px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              />
-              <input
-                autoFocus
-                id="commodity-types-search"
-                type="search"
-                className={inputClass + " pl-9"}
-                aria-label={t("findType")}
-                placeholder={p("placeholder")}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </div>
+            <SearchInput autoFocus id="commodity-types-search" value={query} onChange={setQuery}
+              label={t("findType")} placeholder={p("placeholder")} className="sm:w-full" />
             <div className="commodity-type-groups" role="group" aria-label={t("group")}>
               {["", ...COMMODITY_GROUPS].map((code) => (
                 <button
