@@ -2,7 +2,7 @@ import { useTranslations } from "use-intl";
 import { useState } from "react";
 import type { ReviewFieldRemark, ReviewFieldTarget } from "@imbc/contracts";
 import { Button, GhostButton } from "@/portal/ui/button";
-import { Disclosure } from "@/portal/ui/disclosure";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { ProfileCard } from "@/features/profile/profile-card";
 import { Field, inputClass } from "@/portal/ui/field";
 import { fieldInvalidProps } from "@/portal/ui/field-a11y";
@@ -37,13 +37,16 @@ export function FieldRemarkList({
 
   return (
     <ProfileCard title={r("noteListTitle", { count: format.number(notes.length) })}>
-      <ul className="review-remark-list divide-y divide-border">
+      <Accordion render={<ul />} multiple className="review-remark-list divide-y divide-border">
         {notes.map((note, index) => {
           const field = targets.find((target) => target.path === note.path);
           const title = note.path === WHOLE_SECTION ? r("whole") : field ? label(field) : r("remark") + " " + format.number(index + 1);
           return (
-            <li key={note.path} data-review-note={note.path}>
-              <Disclosure title={title}>
+            <AccordionItem render={<li />} key={note.path} value={note.path} data-review-note={note.path}>
+              <AccordionTrigger className="min-h-11 items-center gap-3 rounded-none border-0 px-4 py-3 font-sans font-semibold text-slate-900 transition-colors hover:bg-slate-50 hover:no-underline focus-visible:ring-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+                <span className="min-w-0 wrap-anywhere">{title}</span>
+              </AccordionTrigger>
+              <AccordionContent className="h-auto border-t border-border px-4 pt-3 pb-4">
                 <p className="whitespace-pre-wrap wrap-anywhere text-sm">{note.text}</p>
                 {(edit || remove) && (
                   <div className="mfr-action-row mt-2">
@@ -51,11 +54,11 @@ export function FieldRemarkList({
                     {remove && <GhostButton icon="trash" label={r("delete")} onClick={() => remove(note.path)} />}
                   </div>
                 )}
-              </Disclosure>
-            </li>
+              </AccordionContent>
+            </AccordionItem>
           );
         })}
-      </ul>
+      </Accordion>
     </ProfileCard>
   );
 }
