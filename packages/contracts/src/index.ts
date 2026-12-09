@@ -4,6 +4,7 @@ export * from './dictionaries.js';
 export * from './bin.js';
 export * from './normalize.js';
 export * from './legal-form.js';
+export * from './catalog-profile-fields.js';
 export * from './catalog.js';
 export * from './director-summary.js';
 export * from './export-subscriptions.js';

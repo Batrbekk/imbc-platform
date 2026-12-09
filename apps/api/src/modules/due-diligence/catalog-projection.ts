@@ -1,5 +1,4 @@
-import { catalogCompanyNames } from '../catalog/catalog-company-name.js';
-import { COMMODITY_GROUPS, SECTION_KINDS, type SectionKind } from '@imbc/contracts';
+import { catalogCommodityGroups, catalogCompanyNames, SECTION_KINDS, type SectionKind } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 import { MainInformationHandler } from '../profiles/main-information.handler.js';
@@ -122,9 +121,7 @@ export async function rebuildVerifiedCatalogProjection(
       return [type, applicable.some((c) => c.expiresOn === null) ? null : (dates.at(-1) ?? null)];
     }),
   );
-  const commodityGroups = unique(products.selectedReferences.commodityTypes.map((t) => t.group?.code)).filter(
-    (g): g is (typeof COMMODITY_GROUPS)[number] => COMMODITY_GROUPS.includes(g as (typeof COMMODITY_GROUPS)[number]),
-  );
+  const commodityGroups = catalogCommodityGroups(products.selectedReferences.commodityTypes);
   const headcount = personnel.totalHeadcount;
   if (await catalogV2Available(tx)) {
     const sections = await readCatalogVerifiedSections(tx, Object.fromEntries(SECTION_KINDS.map(kind=>[kind,context(kind)])) as Record<SectionKind, ReturnType<typeof context>>);
