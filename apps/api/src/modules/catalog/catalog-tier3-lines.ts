@@ -1,4 +1,4 @@
-import { COMMODITY_GROUPS, type CatalogProductSummary, type CommodityGroup } from '@imbc/contracts';
+import { catalogCommodityGroups, COMMODITY_GROUPS, type CatalogProductSummary } from '@imbc/contracts';
 import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
 
@@ -74,12 +74,11 @@ export function withoutLines<L extends Line, P extends Products<L>>(products: P,
 }
 
 const unique = <T,>(items: (T | null | undefined)[]) => [...new Set(items.filter((item): item is T => item !== null && item !== undefined && item !== ''))];
-const isGroup = (value: string | undefined): value is CommodityGroup => COMMODITY_GROUPS.some((group) => group === value);
 
 /** Row facts derived from product lines (the projection writer's rule, `catalog-projection.ts`), for the visible lines. */
 export function lineFacts<L extends Line>(products: Products<L>) {
   return {
-    commodityGroups: unique(products.selectedReferences.commodityTypes.map((kind) => kind.group?.code)).filter(isGroup).sort(),
+    commodityGroups: catalogCommodityGroups(products.selectedReferences.commodityTypes).sort(),
     tnvedCodes: unique(products.lines.map((line) => line.tnVedCode)),
     mainTnved: products.lines.find((line) => line.tnVedCode?.trim())?.tnVedCode ?? null,
   };

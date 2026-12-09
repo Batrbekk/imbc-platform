@@ -1,5 +1,7 @@
 // Данные карточки OP-03 для предпросмотра производителя (P:187): опубликованная редакция разделов и признаки кабинета.
 import {
+  catalogCommodityGroups,
+  catalogCompanyNames,
   type CatalogPublicCompany,
   type CatalogVerifiedSections,
   type ManufacturerPortal,
@@ -28,6 +30,9 @@ export function operatorCard(
   const sections: CatalogVerifiedSections = { ...emptySections, ...preview.sections };
   const main = sections.main_information;
   const legal = main.legalInformation;
+  // MFR-PREVIEW / DES-03.1: match the catalogue header; the legal information below keeps the supplied full names.
+  const { nameRu, nameEn, legalForm } = catalogCompanyNames(preview.bin ?? "", preview.organizationName,
+    legal.legalName, legal.alternativeName, legal.legalForm);
   const registered = portal?.history.find((event) => event.kind === "registered")?.at;
   const verifiedAt = portal?.verifiedAt ?? portal?.updatedAt ?? "";
   const tnved = [...new Set(sections.products.lines.flatMap((line) => (line.tnVedCode ? [line.tnVedCode] : [])))];
@@ -36,13 +41,14 @@ export function operatorCard(
     view: "public",
     profileId: preview.profileId,
     bin: preview.bin ?? "",
-    nameRu: legal.legalName ?? preview.organizationName,
-    nameEn: legal.alternativeName ?? legal.legalName ?? preview.organizationName,
+    nameRu,
+    nameEn,
+    legalForm,
     legalName: legal.legalName,
     suppliedNameEn: legal.alternativeName,
     region: "",
     regions: [],
-    commodityGroups: [],
+    commodityGroups: catalogCommodityGroups(sections.products.selectedReferences.commodityTypes),
     tnvedCodes: tnved,
     mainTnved: null,
     headcountTotal: sections.personnel.totalHeadcount,
