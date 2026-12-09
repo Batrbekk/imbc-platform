@@ -312,7 +312,8 @@ try {
           await form.waitFor();
           if (
             (await root.locator(isAgar ? '#fr-plan' : '#fr-visit').inputValue()) !==
-            (isAgar ? 'Synthetic action plan' : '2026-11-22')
+            // DatePicker renders the persisted ISO date as dd.MM.yyyy after blur/remount.
+            (isAgar ? 'Synthetic action plan' : '22.11.2026')
           )
             throw Error('rotation lost draft');
           const back = root.locator('.field-review-nav a');
