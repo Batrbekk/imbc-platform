@@ -117,7 +117,7 @@ export function AccountMenu({
           <Icon name="user-circle" />
           <span>{t("portal.shell.myProfile")}</span>
         </button>
-        {role==="manufacturer" && <button className="shell-menu-option" type="button" onClick={()=>{onClose();onOpenProfile()}}>
+        {role==="manufacturer" && <button className="shell-menu-option" type="button" data-shell-action="settings" onClick={()=>{onClose();onOpenProfile()}}>
           <Icon name="gear-six"/><span>{t("portal.shell.settings")}</span>
         </button>}
         <button className="shell-menu-option" type="button" data-shell-action="home" onClick={() => go(roleHome(role))}>

@@ -264,6 +264,10 @@ try {
             else await page.locator('#shell-account-btn').click();
             const account=page.locator('#account-menu:visible');
             await account.locator('[data-shell-action=profile]').waitFor();
+            if(side==='candidate'){
+              const left=action=>account.locator('[data-shell-action="'+action+'"] span').last().evaluate(e=>e.getBoundingClientRect().left);
+              if(Math.abs(await left('profile')-await left('settings'))>1)throw Error('Account menu labels are not aligned');
+            }
             await account.screenshot({path:path.join(out,'account-'+f),animations:'disabled'});
           }
           await page.close();
