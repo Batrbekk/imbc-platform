@@ -117,14 +117,10 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
             )}
           </div>
         </div>
-        {exact && (
+        {exact?.assignment.closedAt && (
           <div className="review-counters" data-review-view-notice="">
             <Icon name="eye" />
-            <span>
-              {exact.assignment.closedAt
-                ? r("viewOnlyClosedHint", { date: format.dateTime(exact.assignment.closedAt) })
-                : r("viewOnlyHint", { name: owner })}
-            </span>
+            <span>{r("viewOnlyClosedHint", { date: format.dateTime(exact.assignment.closedAt) })}</span>
           </div>
         )}
       </header>

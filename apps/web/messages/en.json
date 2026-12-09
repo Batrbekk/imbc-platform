@@ -221,7 +221,6 @@
     "registrationHeard": "Heard about us:",
     "viewOnly": "View only",
     "viewClosed": "Review closed",
-    "viewOnlyHint": "{name} is reviewing this profile. Section decisions, remarks and the Tier stay with the assigned specialist",
     "viewOnlyClosedHint": "The review was closed on {date}. Sections and decisions are shown as they were decided",
     "ownerUnnamed": "IMBC specialist",
     "ownerNone": "No assignee",

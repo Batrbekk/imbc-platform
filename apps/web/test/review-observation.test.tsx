@@ -34,7 +34,9 @@ describe("REV-02, REV-03: просмотр чужой или закрытой п
     expect(await screen.findByRole("heading", { level: 1, name: new RegExp(REVIEW_NAME) })).toBeTruthy();
     const page = document.querySelector('[data-screen="SME-REVIEW-VIEW"]') as HTMLElement;
     expect(within(page).getByText(en.smeReview.viewOnly)).toBeTruthy();
-    expect(within(page).getByText(en.smeReview.viewOnlyHint.replace("{name}", "Demo second SME"))).toBeTruthy();
+    const header = page.querySelector("header")!;
+    expect(within(header).getAllByText(/Demo second SME/)).toHaveLength(1);
+    expect(header.querySelector(".review-counters")).toBeNull();
     // P2-22: the header badge names the assigned employee with the role.
     expect(within(page).getByText(en.smeReview.ownerWithRole.replace("{name}", "Demo second SME"), { selector: ".badge" })).toBeTruthy();
     const remark = await within(page).findByRole("button", { name: en.smeReview.whole });
