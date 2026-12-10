@@ -1298,6 +1298,9 @@ textarea[data-slot].form-textarea:focus-visible,
 /* DES-07: the visible mark supplements the native required state without changing the accessible name. */
 .auth-required-mark::after { content: " *"; }
 
+/* DES-04: a note or wrapped value determines the height of both legal details in that row. */
+.mfr-legal-grid { align-items: stretch; }
+
 /* ABAY-OP-01: stretch the existing catalogue link across the operator tile. Keep the Tier 3
    link above its hit area so both destinations remain native, independent keyboard stops. */
 #op01-kpi-grid [data-kpi-drilldown] { position: relative; isolation: isolate; }
