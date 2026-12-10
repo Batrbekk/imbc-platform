@@ -1,9 +1,8 @@
 import { useTranslations } from "use-intl";
-import { useState, useRef, useImperativeHandle, type Ref } from "react";
+import { useState, useRef, useId, useImperativeHandle, type Ref } from "react";
 import type { ReviewFieldRemark, ReviewFieldTarget } from "@imbc/contracts";
 import { Button, GhostButton } from "@/portal/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { ProfileCard } from "@/features/profile/profile-card";
 import { Field, inputClass } from "@/portal/ui/field";
 import { fieldInvalidProps } from "@/portal/ui/field-a11y";
 import { FormGrid } from "@/portal/ui/form-grid";
@@ -36,6 +35,7 @@ export function FieldRemarkList({
   const r = useTranslations("smeReview"),
     label = useTargetLabel(),
     format = useFormat();
+  const headingId = useId();
   const [open, setOpen] = useState<string[]>([]);
   const triggers = useRef(new Map<string, HTMLButtonElement>());
   useImperativeHandle(ref, () => ({ reveal(path) {
@@ -68,9 +68,11 @@ export function FieldRemarkList({
           );
         })}
       </Accordion>;
-  return embedded
-    ? <section className="review-contact-remarks"><h3>{title}</h3>{accordion}</section>
-    : <ProfileCard title={title}>{accordion}</ProfileCard>;
+  return <section className={embedded ? "review-remarks review-contact-remarks" : "review-remarks profile-card"}
+    aria-labelledby={headingId}>
+    <h3 id={headingId}>{title}</h3>
+    {accordion}
+  </section>;
 }
 /**
  * «Замечание к разделу / полю» (js/sme-profile-review.js `chooseNote`): «Поле анкеты» — «Раздел целиком» и поля

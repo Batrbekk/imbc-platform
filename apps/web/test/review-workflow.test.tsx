@@ -373,6 +373,25 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(form.getByRole("button", { name: en.smeReview.field }).textContent).toMatch(/Contact 2.*Phone/i);
     expect(api.mock.calls.some(([url]) => String(url).endsWith("/section-decision"))).toBe(false);
   });
+  it("links a personnel field marker to its own remark without changing the saved review", async () => {
+    const f = reviewFixture();
+    const personnel = f.workbench.sections.find(row => row.kind === "personnel")!;
+    personnel.decision = { id: uuid(1948), outcome: "rejected", comment: null, decidedAt: REVIEW_TIME,
+      fieldRemarks: [{ path: "managersCount", text: "Check the manager count" },
+        { path: "engineersCount", text: "Check the engineer count" }] };
+    const api = stubReview("expert", {}, f);
+    const { user } = mount();
+    await user.click(await screen.findByRole("button", { name: /^Personnel ·/ }));
+    const scope = within(active(en.profileEditor.sections.personnel));
+    const marker = await scope.findByRole("button", { name: /Check the manager count/ });
+    marker.focus();
+    await user.keyboard("{Enter}");
+    const manager = scope.getByRole("button", { name: en.profilePersonnel.managersCount });
+    expect(document.activeElement).toBe(manager);
+    expect(manager.getAttribute("aria-expanded")).toBe("true");
+    expect(scope.getByRole("button", { name: en.profilePersonnel.engineersCount }).getAttribute("aria-expanded")).toBe("false");
+    expect(api.mock.calls.some(([url]) => String(url).endsWith("/section-decision"))).toBe(false);
+  });
   it("opens the assigned submitted profile on a 768px device without a write or a decision form", async () => {
     const original = window.matchMedia.bind(window);
     const mobile = vi

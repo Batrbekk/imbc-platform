@@ -39,7 +39,7 @@ import { ProfileCard as Card, ProfileNotice as Notice, Note } from "./profile-ca
 import { commodityTypeLabel } from "./commodity-label";
 import { canDownloadFile } from "./file-capabilities";
 import { useProfileChoices } from "./form-data";
-import { CompactReviewNotes, ContactReviewControls, useFieldRemarkLookup } from "./field-remark-context";
+import { CompactReviewNotes, ReviewRemarkControls, useFieldRemarkLookup } from "./field-remark-context";
 import { ProfileFieldRemark, ProfileReviewNote } from "./review-notes";
 import { StaffFilePreview } from "./staff-file-preview";
 import { FileThumbnail } from "@/portal/ui/file-viewer";
@@ -179,6 +179,16 @@ function expiry(expiresOn: string | null): "expired" | "expiring" | null {
   return (Date.parse(expiresOn) - Date.parse(now)) / 86400000 <= 45 ? "expiring" : null;
 }
 
+/** A saved field remark stays attached to its own value in the review. */
+function ReviewableProperty({ path, label, children }: { path: string; label: string; children: ReactNode }) {
+  const compact = useContext(CompactReviewNotes);
+  const note = <ProfileFieldRemark path={path} />;
+  return <div className={compact ? "review-property" : undefined}>
+    <Property label={label} suffix={compact ? note : undefined}>{children}</Property>
+    {!compact && note}
+  </div>;
+}
+
 /** PP:458 `general`: «Бренд и описание», «Юридические сведения», «Связь и производственные площадки». */
 export function MainInformationView({ data }: { data: MainInformationRead }) {
   const t = useView(),
@@ -203,30 +213,18 @@ export function MainInformationView({ data }: { data: MainInformationRead }) {
           </div>
         ) : null}
         <ReviewItemSlot file={data.logo} />
-        <div>
-          <Property label={t("description")}>
-            {value.description ? <span className="whitespace-pre-wrap">{value.description}</span> : null}
-          </Property>
-          <ProfileFieldRemark path="description" />
-        </div>
+        <ReviewableProperty label={t("description")} path="description">
+          {value.description ? <span className="whitespace-pre-wrap">{value.description}</span> : null}
+        </ReviewableProperty>
       </Card>
       <LegalDetailsCard data={data} />
       <Card title={w("connection")}>
         <div className="mfr-field-grid">
-          <div>
-            <Property label={t("website")}>{text(value.website)}</Property>
-            <ProfileFieldRemark path="website" />
-          </div>
-          <div>
-            <Property label={t("companyPhone")}>
-              {value.companyPhone ? <span className="tabular-nums">{formatPhone(value.companyPhone)}</span> : null}
-            </Property>
-            <ProfileFieldRemark path="companyPhone" />
-          </div>
-          <div>
-            <Property label={t("companyEmail")}>{text(value.contactEmail)}</Property>
-            <ProfileFieldRemark path="contactEmail" />
-          </div>
+          <ReviewableProperty label={t("website")} path="website">{text(value.website)}</ReviewableProperty>
+          <ReviewableProperty label={t("companyPhone")} path="companyPhone">
+            {value.companyPhone ? <span className="tabular-nums">{formatPhone(value.companyPhone)}</span> : null}
+          </ReviewableProperty>
+          <ReviewableProperty label={t("companyEmail")} path="contactEmail">{text(value.contactEmail)}</ReviewableProperty>
           {/* Решение владельца 03.12.2026 (REV-05): Специалист IMBC в проверке анкеты видит адрес входа производителя рядом
               с контактами компании, только для чтения. Сервер отдаёт его лишь в проекции проверки, роли SME. */}
           {staff ? (
@@ -350,7 +348,7 @@ export function ContactsView({ data, selectedRoles, review = false }: { data: Co
     details = useDetails();
   const role = (id: string | null) => (id && roles.choices.find((choice) => choice.value === id)?.label) || null;
   const rows = data.contacts.map((contact, index) => ({ contact, index }));
-  const controls = useContext(ContactReviewControls), notes = useFieldRemarkLookup(), r = useTranslations("smeReview");
+  const controls = useContext(ReviewRemarkControls), notes = useFieldRemarkLookup(), r = useTranslations("smeReview");
   const hasMarkedField = review && Array.from(notes?.keys() ?? []).some(path => path.startsWith("contacts."));
   type Contact = (typeof rows)[number];
   const cell = ({ index }: Contact, field: keyof Contact["contact"], value: ReactNode, extra?: ReactNode) => {
@@ -411,14 +409,6 @@ export function PersonnelView({ data }: { data: PersonnelRead }) {
   const v = data.editable,
     total = data.totalHeadcount;
   const count = (value: number | null | undefined) => (value == null ? null : <span className="tabular-nums">{format.number(value)}</span>);
-  const compactNotes = useContext(CompactReviewNotes);
-  const staffCount = (path: string, label: string, value: number | null | undefined) => {
-    const note = <ProfileFieldRemark path={path} />;
-    return <div key={path}>
-      <Property label={label} suffix={compactNotes ? note : undefined}>{count(value)}</Property>
-      {!compactNotes && note}
-    </div>;
-  };
   const share = data.citizenSharePct ?? null;
   // Доля граждан РК (UPD-08): в прототипе выводится из числа не-граждан; здесь число граждан хранится отдельно.
   const nonCitizens = total !== null && v.citizenCount != null && v.citizenCount <= total ? total - v.citizenCount : null;
@@ -465,13 +455,15 @@ export function PersonnelView({ data }: { data: PersonnelRead }) {
               ["engineersCount", t("engineeringStaff")],
               ["managersCount", t("managementStaff")],
             ] as const
-          ).map(([path, label]) => staffCount(path, label, v[path]))}
+          ).map(([path, label]) => (
+            <ReviewableProperty key={path} path={path} label={label}>{count(v[path])}</ReviewableProperty>
+          ))}
           {metric("total", t("total"), total === null ? "—" : format.number(total))}
         </div>
         <section className="mfr-staff-citizenship">
           <h4>{t("foreignStaff")}</h4>
           <div className="mfr-staff-grid">
-            {staffCount("citizenCount", t("nonCitizens"), nonCitizens)}
+            <ReviewableProperty path="citizenCount" label={t("nonCitizens")}>{count(nonCitizens)}</ReviewableProperty>
             {metric(
               "citizen-share",
               t("citizenShare"),
@@ -868,10 +860,7 @@ export function ProductionView({ data }: { data: ProductionRead }) {
               ["processEntryIds", t("processes"), processes || null],
             ] as const
           ).map(([path, label, value]) => (
-            <div key={path}>
-              <Property label={label}>{value}</Property>
-              <ProfileFieldRemark path={path} />
-            </div>
+            <ReviewableProperty key={path} path={path} label={label}>{value}</ReviewableProperty>
           ))}
         </div>
       </Card>

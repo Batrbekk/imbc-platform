@@ -1,6 +1,6 @@
 import { Icon } from "@/portal/ui/icon";
 import { createPortal } from "react-dom";
-import { ContactReviewControls } from "@/features/profile/field-remark-context";
+import { ReviewRemarkControls } from "@/features/profile/field-remark-context";
 import { ReviewItemSlots } from "@/features/profile/review-item-slot";
 import { ProfileCard, Note } from "@/features/profile/profile-card";
 import { FormGrid, FormGridFieldFoot } from "@/portal/ui/form-grid";
@@ -401,12 +401,12 @@ export function ReviewDecisionEditor({
           </div>
         )}
       </>;
+  const controls = {
+    target: (formPath: string) => targets.find(field => field.formPath === formPath),
+    reveal: (field: ReviewFieldTarget) => list.current?.reveal(field.path),
+    add: editable ? (field: ReviewFieldTarget) => { setEditing(false); setNotePath(field.path); } : undefined,
+  };
   if (contacts) {
-    const controls = {
-      target: (formPath: string) => targets.find(field => field.formPath === formPath),
-      reveal: (field: ReviewFieldTarget) => list.current?.reveal(field.path),
-      add: editable ? (field: ReviewFieldTarget) => { setEditing(false); setNotePath(field.path); } : undefined,
-    };
     const hasPrimary = contactRows?.some(row => row.isFocalPoint);
     return <div role="region" aria-label={t("sectionDecision")} data-review-annotations="contacts" className="review-contacts min-w-0">
       <ProfileCard as="div" headingLevel={2} title={header.title} titleAside={header.status} action={header.actions}
@@ -416,7 +416,7 @@ export function ReviewDecisionEditor({
         </span>}>
         {header.hint}
         {section.decision?.outcome === "verified" && !displayedNotes.length && <p className="review-contact-approved">{r("contactsApproved")}</p>}
-        <ContactReviewControls.Provider value={controls}>{sectionBody}</ContactReviewControls.Provider>
+        <ReviewRemarkControls.Provider value={controls}>{sectionBody}</ReviewRemarkControls.Provider>
         {footer}
       </ProfileCard>
     </div>;
@@ -425,7 +425,7 @@ export function ReviewDecisionEditor({
     <div className="review-section-title"><h2>{header.title}</h2>{header.status}{header.actions}</div>
     {header.hint}
     <div role="region" aria-label={t("sectionDecision")} className="mfr-stack min-w-0" data-review-annotations={section.kind}>
-      {sectionBody}
+      <ReviewRemarkControls.Provider value={controls}>{sectionBody}</ReviewRemarkControls.Provider>
     </div>
   </>;
 }

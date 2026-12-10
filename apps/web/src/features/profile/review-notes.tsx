@@ -1,4 +1,4 @@
-import { ContactReviewControls, CompactReviewNotes, FieldNotes, useFieldRemarkLookup } from "./field-remark-context";
+import { ReviewRemarkControls, CompactReviewNotes, FieldNotes, useFieldRemarkLookup } from "./field-remark-context";
 import {
   entryDisplayName,
   reviewFieldSpec,
@@ -213,7 +213,7 @@ export function FieldRemarkScope({kind,editable,original,revisionId,children}:{k
 export function ProfileFieldRemark({path, compact=false, quickAdd=false}:{path:string;compact?:boolean;quickAdd?:boolean}){
  const value=useFieldRemarkLookup()?.get(path), corrected=useContext(Corrections).has(path), t=useTranslations("manufacturerProfileWorkspace");
  const inReview = useContext(CompactReviewNotes);
- const controls = useContext(ContactReviewControls), target = compact ? controls?.target(path) : undefined;
+ const controls = useContext(ReviewRemarkControls), target = controls?.target(path);
  const msg = useTranslations();
  if (!value && quickAdd && target && controls?.add) return <GhostButton data-contact-add="" icon="plus"
    label={msg("smeReview.addFieldRemark", { field: msg(target.label) })} onClick={() => controls.add?.(target)} />;
