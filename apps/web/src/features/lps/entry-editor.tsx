@@ -102,7 +102,6 @@ function CompanyCombo({ id, value, selected, disabled, invalid, onChange }: {
   id: string; value: string; selected: LpsCompanyRead | null; disabled: boolean; invalid: boolean; onChange: (value: LpsCompanyRead | null) => void;
 }) {
   const t = useTranslations("lpsProjects.form"),
-    l = useTranslations("lps"),
     locale = useLocale(),
     authority = useLpsAuthority();
   const [input, setInput] = useState(selected?.name ?? ""),
@@ -131,7 +130,7 @@ function CompanyCombo({ id, value, selected, disabled, invalid, onChange }: {
   const countries = (item: LpsCompanyRead) =>
     item.countries.length
       ? item.countries.map((country) => entryDisplayName(country.names, locale as "en" | "ru" | "kk", country.code)).join(", ")
-      : l("unknown");
+      : "—";
   return (
     <>
       <SearchCombobox<LpsCompanyRead>

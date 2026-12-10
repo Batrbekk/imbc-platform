@@ -6,7 +6,6 @@ import { Fragment, type ReactNode, type MouseEvent, type CSSProperties, useEffec
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { Panel } from "@/portal/ui/panel";
-import { Badge } from "@/portal/ui/badge";
 import { Button, buttonClass } from "@/portal/ui/button";
 import { RowMenu, type RowMenuItem } from "@/portal/ui/row-menu";
 import { useFormat } from "@/i18n/format";
@@ -234,7 +233,7 @@ export function LocalizationProjects({ selection, query, items, total, overview,
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), launch=useLaunchText(), locale=useLocale(), format=useFormat();
   const isMobile=useSmallScreen(), navigate=useNavigate(), actionLabel=useTranslations("portal.ui.rowActions");
   const visibleColumns=columns.filter(column=>!hideBusinessDate||column!=="lastUpdatedOn");
-  const references=(values:LpsOperatorReference[])=>values.map(value=>operatorLpsName(value,locale)).join(", ");
+  const references=(values:LpsOperatorReference[])=>values.map(value=>operatorLpsName(value,locale)).join(", ") || "—";
   const scopeButton=(row:ProjectDisplay)=><button id={"project-open-"+row.id} type="button" className="text-left text-slate-900 font-medium" onClick={event=>open(row.id,event.currentTarget)} aria-label={legacy("openDetails",{company:row.company.name})}>{row.scopeDescription}</button>;
   const onRowClick=(event:MouseEvent<HTMLElement>,row:ProjectDisplay)=>{
     if(!(event.target instanceof Element)||event.target.closest("a,button,[role=menu]"))return;
@@ -255,7 +254,7 @@ export function LocalizationProjects({ selection, query, items, total, overview,
     switch(column){
       case "company": return <div className="flex items-center gap-3"><Monogram name={row.company.name}/><CompanyName row={row}/></div>;
       case "scopeDescription": return scopeButton(row);
-      case "regions": return <><div className="text-slate-800 font-medium">{references(row.regions)||t("notSpecified")}</div><div className="text-xs text-slate-500 mt-0.5 leading-snug">{references(row.commodityTypes)}</div></>;
+      case "regions": return <><div className="text-slate-800 font-medium">{references(row.regions)}</div><div className="text-xs text-slate-500 mt-0.5 leading-snug">{references(row.commodityTypes)}</div></>;
       case "status": return <StageBadge status={row.status}/>;
       case "potential": return <PotentialBadge value={row.potential}/>;
       case "plannedLaunch": return launch(row.plannedLaunch);
@@ -276,7 +275,7 @@ export function LocalizationProjects({ selection, query, items, total, overview,
         badges={[<StageBadge key="stage" status={row.status}/>,<PotentialBadge key="potential" value={row.potential}/>]} menu={menu(row)}
         fields={[{label:t("company"),value:<CompanyName row={row}/>},{label:t("regions"),value:field(row,"regions")},{label:t("plannedLaunch"),value:field(row,"plannedLaunch")}]}/>)}</MobileCardList></div>:cards?<div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 bg-slate-50/40">
         {items.map(row=><article key={row.id} data-open-lps={row.id} onClick={e=>onRowClick(e,row)} className="lps-row-trigger bg-white border border-border hover:border-slate-300 hover:shadow-cardHover rounded-[10px] p-4 shadow-xs transition-all flex flex-col justify-between gap-3.5 cursor-pointer">
-          <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5 min-w-0"><Monogram name={row.company.name} card/><div className="min-w-0"><div className="text-[14px] font-semibold"><CompanyName row={row}/></div><div className="text-xs text-slate-500 truncate">{references(row.regions)||t("notSpecified")}</div></div></div>{menu(row)}</div>
+          <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5 min-w-0"><Monogram name={row.company.name} card/><div className="min-w-0"><div className="text-[14px] font-semibold"><CompanyName row={row}/></div><div className="text-xs text-slate-500 truncate">{references(row.regions)}</div></div></div>{menu(row)}</div>
           <div><div className="text-[13px] font-medium text-slate-900">{field(row,"scopeDescription")}</div><div className="text-xs text-slate-500 mt-0.5">{references(row.commodityTypes)}</div></div>
           <div className="flex flex-wrap items-center gap-1.5">{field(row,"status")}{field(row,"potential")}</div>
           <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-500 tabular-nums"><span>{t("plannedLaunch")}: {field(row,"plannedLaunch")}</span>{!hideBusinessDate&&<span>{t("lastUpdatedOn")}: {field(row,"lastUpdatedOn")}</span>}</div>
@@ -322,7 +321,7 @@ function ProjectPagination({query,total,change}:{query:LpsProjectQuery;total:num
  */
 export function ProjectDetails({ row, close, status, audience="operator", internal, actions, attachment }: { row:ProjectDisplay|null; close:()=>void; status:ReactNode; audience?:"observer"|"operator"|"director"; internal?:ReactNode; actions?:ReactNode; attachment?:ReactNode }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), launch=useLaunchText(), locale=useLocale(), format=useFormat();
-  const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ");
+  const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ") || "—";
   return <Panel open onClose={close} title={row?.company.name??legacy("details")} kind="lps-detail" eyebrow={t("projectDetail")} icon="factory"
     footer={<><Button label={legacy("close")} data-fa="close-panel"/>{actions}{row&&(row.manufacturerProfileId
       ?<Link to={`/companies/${row.manufacturerProfileId}`} className={buttonClass({primary:true})} data-fa="lps-open-profile" data-fv={row.id}>{t("profileLookup.open")}<Icon name="arrow-right"/></Link>
@@ -330,17 +329,17 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
     {status??(row?<div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <StageBadge status={row.status} detail/>
-        {row.potential ? <PotentialBadge value={row.potential}/> : <Badge label={t("unrated")}/>}
+        <PotentialBadge value={row.potential}/>
       </div>
       <div className="rounded-[10px] border border-border bg-slate-50/70 p-4 space-y-3">
         <div><div className="text-xs text-slate-500">{t("scopeDescription")}</div><div className="text-sm font-semibold text-slate-900 mt-0.5">{row.scopeDescription}</div></div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200/70">
-          <div><div className="text-xs text-slate-500">{t("regions")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5">{row.regions.length?refs(row.regions):t("notSpecified")}</div></div>
+          <div><div className="text-xs text-slate-500">{t("regions")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5">{refs(row.regions)}</div></div>
           <div><div className="text-xs text-slate-500">{t("plannedLaunch")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5 tabular-nums">{launch(row.plannedLaunch)}</div></div>
         </div>
       </div>
       {/* OP-04/LPS-09: no absent field is evidence of an empty internal record. */}
-      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)||t("classificationNotSpecified")],...(audience==="operator"?[["site",t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
+      <dl className="space-y-3.5 text-[13px]">{[["classification",refs(row.commodityTypes)],...(audience==="operator"?[["site",t("siteUnavailable")]]:[]),...(audience!=="observer"?[["lastUpdatedOn",format.dateNumeric(row.lastUpdatedOn??null)]]:[])].map(([key,value])=><div key={key} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100"><dt className="text-slate-500">{t(key!)}</dt><dd className={`font-medium text-slate-900 text-right${key==="lastUpdatedOn"?" tabular-nums":""}`}>{value}</dd></div>)}</dl>
       {internal}
       {audience!=="observer"&&<section aria-labelledby="lps-attachments-title" className="space-y-2.5"><h3 id="lps-attachments-title" className="text-[13px] font-semibold text-slate-900">{t("attachments")}</h3>
         <div className="rounded-[10px] border border-border divide-y divide-slate-100 overflow-hidden"><div className="p-4 text-xs text-slate-500">{attachment??t(audience==="operator"?"emptyAttachments":"filesUnavailable")}</div></div>

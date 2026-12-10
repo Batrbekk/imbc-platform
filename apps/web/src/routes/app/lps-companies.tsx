@@ -59,7 +59,7 @@ function ScopedCompaniesPage() {
   // Решение владельца 06.12.2026: экрана нет в прототипе — он остаётся, но выглядит как реестр «Локализация» рядом:
   // заголовок страницы с действиями, общий тулбар поиска, таблица-карточка `DataTable`, на телефоне — карточки строк.
   const countries = (row: LpsCompanyRead) =>
-    row.countries.length ? row.countries.map((item) => entryDisplayName(item.names, locale, item.code)).join(", ") : t("unknown");
+    row.countries.length ? row.countries.map((item) => entryDisplayName(item.names, locale, item.code)).join(", ") : "—";
   const columns: DataTableColumn<LpsCompanyRead>[] = [
     { id: "company", header: t("columns.company"), cell: (row) => <span className="font-medium text-slate-900 wrap-anywhere">{row.name}</span> },
     { id: "countries", header: t("columns.countries"), cell: countries },

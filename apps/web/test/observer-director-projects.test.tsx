@@ -66,6 +66,20 @@ function setup(role: "observer" | "director" | "administrator", extra: Record<st
   });
 }
 describe("Phase B localization projects", () => {
+  it("DES-31: missing region and classification match the detail while an unresolved launch remains a status", async () => {
+    const row = { ...open, company: { id: lpsId(2), name: publicCompany }, commodityGroups: [], lastUpdatedOn: null, plannedLaunch: "TBD" };
+    const { companyName, ...project } = row; void companyName;
+    setup("director", { ["GET " + base("director")]: { body: {items:[project],total:1,offset:0,limit:20} },
+      ["GET " + base("director") + "/" + open.id]: {body:project} });
+    const {user} = renderRoute("/lps", {locale:"ru"});
+    const table = within(await screen.findByRole("table")), cells = within(table.getAllByRole("row")[1]!).getAllByRole("cell");
+    expect(within(cells[2]!).getAllByText("—")).toHaveLength(2);
+    expect(within(cells[5]!).getByText(ru.lpsProjects.launch.tbd)).toBeTruthy();
+    await user.click(table.getByRole("button", {name:ru.lpsOperator.openDetails.replace("{company}",publicCompany)}));
+    const details = within(await screen.findByRole("dialog",{name:publicCompany}));
+    for (const label of [ru.lpsProjects.regions,ru.lpsProjects.classification]) expect(details.getByText(label).nextElementSibling?.textContent).toBe("—");
+    expect(details.getByText(ru.lpsProjects.launch.tbd)).toBeTruthy();
+  });
   it.each([
     { locale: "en", messages: en },
     { locale: "ru", messages: ru },

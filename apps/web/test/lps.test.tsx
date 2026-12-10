@@ -14,6 +14,14 @@ const routes = [{ path: "/lps", Component: LpsPage }, { path: "/lps/companies", 
 const responses = (calls: ReturnType<typeof stubLps>, method: string, path: string) => calls.mock.calls.filter(([url, init]) => String(url).startsWith(`/api/v1/lps/${path}`) && (init?.method ?? "GET") === method);
 
 describe("LPS producer-independent register", () => {
+  it.each([ ["ru", "Казахстан"], ["kk", "Қазақстан"] ] as const)("DES-20.5: blank country is a dash and a real country is localized in %s", async (locale, country) => {
+    const items = [ { ...LPS_COMPANY, name:"A", countries:[] }, { ...LPS_COMPANY,id:lpsId(18), name:"B",countries:[] },
+      { ...LPS_COMPANY,id:lpsId(19),name:"C",countries:[{...LPS_COMPANY.countries[0]!,id:lpsId(13),code:"KZ",names:{ru:"Казахстан",kk:"Қазақстан",en:"Kazakhstan"},retiredAt:null}]} ];
+    stubLps("expert", {"GET /api/v1/lps/companies":{body:{items,total:3,offset:0,limit:20}}});
+    renderRoute("/lps/companies",{routes,locale});
+    const rows = within(await screen.findByRole("table")).getAllByRole("row").slice(1);
+    expect(rows.map(row => within(row).getAllByRole("cell")[1]?.textContent)).toEqual(["—","—",country]);
+  });
   it("returns to the first page of the filtered companies with the selected page size", async () => {
     const companies = Array.from({ length: 61 }, (_, i) => ({ ...LPS_COMPANY, id: lpsId(i + 100), name: `Company ${i + 1}` }));
     stubLps("expert", { "GET /api/v1/lps/companies": (url) => {
