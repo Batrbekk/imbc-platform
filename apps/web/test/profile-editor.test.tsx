@@ -393,6 +393,16 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     expect(api.writes).toHaveLength(1);
   });
 
+  it("DES-04: an empty field from a confirmed response uses the same dash as the profile preview", async () => {
+    const initial=mainSection(); initial.data.source={state:"received",readAt:"2026-11-12T00:00:00Z",provenance:null};
+    initial.data.legalInformation.legalForm=null;
+    // Share the live section fixture with the other source-state scenarios.
+    const api=sectionApi("main_information", initial); renderRoute("/profile/main-information",{locale:"en"});
+    const label=await screen.findByText(en.profileView.legalForm);
+    expect(label.parentElement?.querySelector(".catalogue-missing")?.textContent).toBe("—");
+    expect(api.writes).toEqual([]);
+  });
+
   it("source unavailability is explicit and still allows editable partial data to be saved", async () => {
     const initial = mainSection();
     initial.data.source = { state: "unavailable", readAt: null, provenance: null };

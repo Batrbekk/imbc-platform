@@ -1,3 +1,4 @@
+import { Missing } from "@/features/catalogue/catalogue-cells";
 import { ReviewItemSlot, ReviewItemSlots } from "./review-item-slot";
 import { useAnnualCapacityLabel } from "./annual-capacity";
 /**
@@ -277,7 +278,6 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
     format = useFormat(),
     // Специалист IMBC в проверке анкеты (REV-05) видит адрес входа не здесь, а в карточке «Связь» рядом с контактами.
     staff = useFileScope().staff;
-  const ui = useTranslations("portal.ui");
   const legal = data.legalInformation;
   // Источник Adata: в прототипе плашка без пояснения; пояснение остаётся, только когда сведения не получены.
   const source =
@@ -289,7 +289,7 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
           ? null
           : e("sourceUnavailable");
   const known = data.source.state === "received" || data.source.provenance === "migration";
-  const property = (label: string, value: ReactNode) => value || known ? <Property label={label}>{value}</Property> : null;
+  const property = (label: string, value: ReactNode) => value || known ? <Property label={label}>{value || <Missing />}</Property> : null;
   const text = (value: string | null | undefined) => (value ? <span className="break-words">{value}</span> : null);
   return (
     <Card title={t("legal")}>
@@ -322,7 +322,7 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
                 ))}
                 <br />
               </>
-            ) : ui("notSpecified")}
+            ) : <Missing />}
             <Note>{t("foundersHint")}</Note>
           </Property>}
           {staff ? null : (
