@@ -2,7 +2,8 @@ import 'reflect-metadata';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { catalogFilterSchema } from '@imbc/contracts';
+import { catalogFilterSchema, CATALOG_REGION_UNSPECIFIED } from '@imbc/contracts';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -17,18 +18,24 @@ import { DiligenceService } from '../src/modules/due-diligence/diligence.service
 import { rowPlanSchema } from '../src/modules/initial-import/import-plan.js';
 import { IMPORT_ENRICHMENT_ACTION } from '../src/modules/initial-import/import-enrichment.js';
 import { InitialImportService } from '../src/modules/initial-import/initial-import.service.js';
-import { TEST_PUBLICATION_ACTIONS } from '../src/modules/initial-import/test-publication.js';
+import {
+  publishOne,
+  revertOne,
+  TEST_PUBLICATION_OBJECT,
+  TEST_PUBLICATION_ACTIONS,
+} from '../src/modules/initial-import/test-publication.js';
 import { writeTierSelection } from '../src/modules/profiles/profile-tier.service.js';
 import { importEnrichCli } from '../src/import-enrich-cli.js';
 import { testPublishImportedCli } from '../src/test-publish-imported-cli.js';
 import { migrateThrough, openTestPool, resetDatabase } from './support/database.js';
 import { fixtureWorkbook, inline } from './support/initial-workbook.js';
+import { writeNativeArtifact } from './support/native-artifacts.js';
 import { nativeContext } from './support/native-cohort.js';
 import { seedSubmissionProfile } from './support/profile-submit.js';
 import { createVerifiedFixtureWorkflow } from './support/verified-fixture.js';
 
 // MIG-09/10, MAN-11, MAN-23, owner's decision 01.12.2026: the test-published initial import gets its region (workbook
-// Region column, then the Adata legal address) and commodity group A–E (workbook Commodity group column) through
+// confirmed production sites only) and commodity group A–E (workbook Commodity group column) through
 // revert → enrich → publish. Invented workbook, companies and addresses only; the commands run as the application role.
 const databaseUrl = process.env.TEST_DATABASE_URL;
 describe.skipIf(!databaseUrl)('import-enrich: регион и товарная группа импорта (MIG-09/10, MAN-11, MAN-23)', () => {
@@ -121,6 +128,13 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
 
   /** The regular one-time import: stage → resolve → seal → acceptance → apply (initial-import.service.ts). */
   async function runImport() {
+    // Explicit, synthetic evidence in the accepted site mapping; the other companies have no such confirmation.
+    const confirmedAddress = 'Атырау, тестовая площадка 1';
+    const siteRegion = (
+      await pool.query(
+        "select e.id from dictionary_entry e join dictionary d on d.id=e.dictionary_id where d.code='region' and e.code='KZ-ATY'",
+      )
+    ).rows[0].id;
     const service = new InitialImportService(pool, new AuditService(db));
     const book = fixtureWorkbook(
       'manufacturer',
@@ -132,6 +146,7 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
           (r.type ? inline(`E${n}`, r.type) : '') +
           (r.group ? inline(`F${n}`, r.group) : '') +
           (r.region ? inline(`G${n}`, r.region) : '') +
+          (r.company === 'atyrau' ? inline(`H${n}`, confirmedAddress) : '') +
           inline(`O${n}`, `Invented product ${n}`)
         );
       }),
@@ -148,10 +163,28 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
       const plan = rowPlanSchema.parse({
         outcome: 'flagged',
         reason: 'Invented SME reconciliation; type, group and region stay in the source evidence.',
-        evidenceCells: ['C' + row, 'D' + row],
-        columnDecisions: columns(['E', 'F', 'G'].filter((c) => (c === 'E' ? r.type : c === 'F' ? r.group : r.region))),
+        evidenceCells: ['C' + row, 'D' + row, ...(r.company === 'atyrau' ? ['G' + row, 'H' + row] : [])],
+        columnDecisions: columns(
+          ['E', 'F', 'G'].filter((c) => (c === 'E' ? r.type : c === 'F' ? r.group : r.region)),
+        ).map((d) => (r.company === 'atyrau' && ['G', 'H'].includes(d.column) ? { ...d, disposition: 'mapped' } : d)),
         manufacturer: {
-          company: { bin: companies[r.company], legalName: name(r.company) },
+          company: {
+            bin: companies[r.company],
+            legalName: name(r.company),
+            ...(r.company === 'atyrau'
+              ? {
+                  sites: [
+                    {
+                      scopeKey: 'factory',
+                      address: confirmedAddress,
+                      city: 'Атырау',
+                      regionId: siteRegion,
+                      confirmedProduction: true,
+                    },
+                  ],
+                }
+              : {}),
+          },
           products: [{ scopeKey: `product-${row}`, nameEn: `Invented product ${row}` }],
           identityDecision: 'Invented BIN accepted by the SME.',
         },
@@ -265,6 +298,12 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
        where s.profile_id=$1 and s.kind='main_information' and m.section_revision_id=s.working_revision_id`,
       [profile.adata.profile, 'Казахстан, Мангистауская обл., г. Актау, мкр. Вымышленный, зд. 1'],
     );
+    // ABAY-OP-02: two profiles have exactly the same legal city; only one has a known factory region.
+    await pool.query(
+      `update main_information m set legal_address=$2 from profile_section s
+      where s.profile_id=$1 and s.kind='main_information' and m.section_revision_id=s.working_revision_id`,
+      [profile.atyrau.profile, 'Казахстан, Мангистауская обл., г. Актау'],
+    );
     const diligence = new DiligenceService(pool, new AuditService(db));
     for (const c of Object.keys(companies) as Company[])
       await diligence.override({ actor: actors.expert }, profile[c].profile, {
@@ -306,9 +345,9 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
     await pool?.end();
   });
 
-  it('до исправления у импортных профилей нет региона и группы', async () => {
-    expect(overviewBefore.unknownRegionCount).toBeGreaterThanOrEqual(5);
-    for (const c of ['atyrau', 'adata', 'split', 'abay'] as const) expect((await published(c)).sites).toEqual([]);
+  it('до исправления только подтверждённая площадка даёт регион', async () => {
+    expect(overviewBefore.unknownRegionCount).toBeGreaterThanOrEqual(3);
+    for (const c of ['adata', 'split', 'abay', 'red'] as const) expect((await published(c)).sites).toEqual([]);
     expect((await published('atyrau')).lines).toEqual([
       { type: null, group: null },
       { type: null, group: null },
@@ -323,10 +362,19 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
       mode: 'plan',
       testPublished: 6,
       kept: expect.objectContaining({ tier_selected: 1, edited_by_person: 0 }),
-      toEnrich: 5,
-      unchanged: 0,
-      region: { workbook: 2, adata: 1, ambiguous: 1, unknown: 0, not_in_dictionary: 1, has_site: 0 },
-      byRegion: { 'KZ-AST': 1, 'KZ-ATY': 1, 'KZ-MAN': 1 },
+      toEnrich: 4,
+      unchanged: 1,
+      region: {
+        workbook: 0,
+        adata: 0,
+        ambiguous: 1,
+        unknown: 1,
+        not_in_dictionary: 0,
+        has_site: 1,
+        legacy_unconfirmed_removed: 0,
+        unconfirmed_workbook: 2,
+      },
+      byRegion: {},
       productLines: {
         existing_type: 2,
         provisional_type: 4,
@@ -353,14 +401,14 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
       mode: 'apply',
       testPublished: 6,
       kept: { tier_selected: 1 },
-      enriched: 5,
-      unchanged: 0,
-      region: { workbook: 2, adata: 1, ambiguous: 1, not_in_dictionary: 1 },
-      byRegion: { 'KZ-AST': 1, 'KZ-ATY': 1, 'KZ-MAN': 1 },
+      enriched: 4,
+      unchanged: 1,
+      region: { workbook: 0, adata: 0, ambiguous: 1, unconfirmed_workbook: 2, has_site: 1 },
+      byRegion: {},
       productLines: { existing_type: 2, provisional_type: 4, no_group: 1 },
       byGroup: { A: 2, C: 1, D: 1, E: 2 },
       provisionalTypesAdded: 5,
-      catalogVisible: 4,
+      catalogVisible: 3,
       refused: {},
       failed: {},
     });
@@ -368,23 +416,15 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
     expect(changed.filter(notifying)).toEqual([]);
     // Revert copies every section into new working revisions (content tables grow); nothing that notifies changes.
     expect(changed).toEqual(
-      expect.arrayContaining([
-        'public.test_publication',
-        'public.production_site',
-        'public.dictionary_entry',
-        'public.catalog_profile_facet',
-      ]),
+      expect.arrayContaining(['public.test_publication', 'public.production_site', 'public.dictionary_entry']),
     );
-    // Region only, as imported (legacy_unknown); the unconfirmed workbook address is not written.
+    expect(changed).not.toContain('public.production_site_identity');
+    // Only the explicitly confirmed import site remains. Never invent another site for G or for a legal city.
     expect((await published('atyrau')).sites).toEqual([
-      { region: 'KZ-ATY', address: null, city: null, owner: 'legacy_unknown' },
+      { region: 'KZ-ATY', address: 'Атырау, тестовая площадка 1', city: 'Атырау', owner: 'legacy_unknown' },
     ]);
-    expect((await published('adata')).sites).toEqual([
-      { region: 'KZ-MAN', address: null, city: null, owner: 'legacy_unknown' },
-    ]);
-    expect((await published('red')).sites).toEqual([
-      { region: 'KZ-AST', address: null, city: null, owner: 'legacy_unknown' },
-    ]);
+    expect((await published('adata')).sites).toEqual([]);
+    expect((await published('red')).sites).toEqual([]);
     expect((await published('split')).sites).toEqual([]);
     expect((await published('abay')).sites).toEqual([]);
     expect((await published('atyrau')).lines).toEqual([
@@ -425,7 +465,7 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
       )
     ).rows;
     expect(run).toHaveLength(1);
-    expect(run[0]).toMatchObject({ userId: null, diff: { enriched: 5, catalogVisible: 4 } });
+    expect(run[0]).toMatchObject({ userId: null, diff: { enriched: 4, catalogVisible: 3 } });
     const printed = JSON.stringify(run[0]!.diff);
     for (const c of Object.keys(companies) as Company[]) expect(printed).not.toContain(companies[c]);
   });
@@ -434,9 +474,9 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
     for (const reader of [actors.operator, actors.observer]) {
       const after = await overview(reader);
       expect(after.total).toBe(overviewBefore.total);
-      expect(after.unknownRegionCount).toBe(overviewBefore.unknownRegionCount - 2);
-      expect(regionCount(after, 'KZ-ATY') - regionCount(overviewBefore, 'KZ-ATY')).toBe(1);
-      expect(regionCount(after, 'KZ-MAN') - regionCount(overviewBefore, 'KZ-MAN')).toBe(1);
+      expect(after.unknownRegionCount).toBe(overviewBefore.unknownRegionCount);
+      expect(regionCount(after, 'KZ-ATY') - regionCount(overviewBefore, 'KZ-ATY')).toBe(0);
+      expect(regionCount(after, 'KZ-MAN') - regionCount(overviewBefore, 'KZ-MAN')).toBe(0);
       expect(regionCount(after, 'KZ-AST')).toBe(regionCount(overviewBefore, 'KZ-AST'));
       for (const [group, added] of [
         ['A', 2],
@@ -449,9 +489,24 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
       expect(ids(await catalog.search(filter({ region: 'KZ-ATY' }), 'visible', reader))).toContain(
         profile.atyrau.profile,
       );
-      expect(ids(await catalog.search(filter({ region: 'KZ-MAN' }), 'visible', reader))).toEqual([
+      expect(ids(await catalog.search(filter({ region: 'KZ-MAN' }), 'visible', reader))).toEqual([]);
+      expect(await catalog.overview(filter({ region: 'KZ-ATY' }), reader)).toMatchObject({
+        total: 1,
+        byRegion: [{ region: 'KZ-ATY', count: 1 }],
+      });
+      expect(await catalog.overview(filter({ region: 'KZ-MAN' }), reader)).toMatchObject({ total: 0 });
+      expect(ids(await catalog.search(filter({ region: CATALOG_REGION_UNSPECIFIED }), 'visible', reader))).toContain(
         profile.adata.profile,
-      ]);
+      );
+      expect(await catalog.company(profile.atyrau.profile, reader.role, reader)).toMatchObject({
+        regions: ['KZ-ATY'],
+        verifiedSections: {
+          main_information: {
+            legalInformation: { legalAddress: 'Казахстан, Мангистауская обл., г. Актау' },
+            sites: [{ regionCode: 'KZ-ATY', city: 'Атырау', address: 'Атырау, тестовая площадка 1' }],
+          },
+        },
+      });
       const groupE = ids(await catalog.search(filter({ group: 'E' }), 'visible', reader));
       expect(groupE).toContain(profile.split.profile);
       expect(ids(await catalog.search(filter({ group: 'A' }), 'visible', reader))).toEqual(
@@ -465,8 +520,33 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
         expect.arrayContaining(['A', 'C']),
       );
     }
+    // Local browser replay consumes responses of the actual operator query on this disposable PostgreSQL,
+    // so map/list/drill-down checks do not manufacture their own region counts.
+    const regions = ['', 'KZ-ATY', 'KZ-MAN'];
+    const samples = await Promise.all(
+      regions.map(async (region) => {
+        const f = filter({ ...(region ? { region } : {}), updateStatus: 'active,outdated' });
+        return [
+          region,
+          {
+            overview: await catalog.overview(f, actors.operator, 'ru'),
+            list: await catalog.search(f, 'visible', actors.operator),
+          },
+        ] as const;
+      }),
+    );
+    writeNativeArtifact(
+      'abay-operator-regions.json',
+      JSON.stringify({
+        samples: Object.fromEntries(samples),
+        producer: profile.atyrau.profile,
+        legalOnly: profile.adata.profile,
+        productionRegion: 'KZ-ATY',
+        legalRegion: 'KZ-MAN',
+      }),
+    );
     const all = ids(await catalog.search(filter({ region: 'KZ-AST' }), 'all', actors.expert));
-    expect(all).toContain(profile.red.profile);
+    expect(all).not.toContain(profile.red.profile);
   });
 
   it('повтор ничего не меняет', async () => {
@@ -481,7 +561,7 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
       enriched: 0,
       unchanged: 5,
       kept: { tier_selected: 1 },
-      region: { workbook: 0, adata: 0, ambiguous: 1, not_in_dictionary: 1, has_site: 3 },
+      region: { workbook: 0, adata: 0, ambiguous: 1, not_in_dictionary: 0, has_site: 1, unconfirmed_workbook: 2 },
       productLines: { already_typed: 6, no_group: 1, provisional_type: 0, existing_type: 0 },
       provisionalTypesAdded: 0,
       refused: {},
@@ -496,8 +576,81 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
         TEST_PUBLICATION_ACTIONS.published,
       ])
     ).rows[0].n;
-    expect(perProfile).toBe(6 + 5);
+    expect(perProfile).toBe(6 + 4);
   });
+
+  it.each([
+    ['adata', 'KZ-MAN', 'adata'],
+    ['red', 'KZ-AST', 'workbook'],
+  ] as const)(
+    'ABAY-OP-02: repairs only attested old inference for %s; keeps frozen and confirmed sites',
+    async (key, region, source) => {
+      const run = randomUUID(),
+        scope = { profileId: profile[key].profile, organizationId: profile[key].org },
+        audit = new AuditService(db);
+      const { id: marker } = (
+        await pool.query('select id from test_publication where profile_id=$1 and reverted_at is null', [
+          scope.profileId,
+        ])
+      ).rows[0];
+      // Recreate the persisted evidence produced by the old importer, using the actual revert/publication pipeline.
+      await db.transaction(async (raw) => {
+        const tx = raw as unknown as Database;
+        expect((await revertOne(tx, marker, run, audit)).outcome).toBe('reverted');
+        const { id: main } = (
+          await tx.execute<{ id: string }>(sql`select m.id from main_information m join profile_section s
+        on s.working_revision_id=m.section_revision_id where s.profile_id=${scope.profileId} and s.kind='main_information'`)
+        ).rows[0]!;
+        const { id } = (
+          await tx.execute<{ id: string }>(sql`insert into production_site_identity(profile_id,organization_id)
+        values(${scope.profileId},${scope.organizationId}) returning id`)
+        ).rows[0]!;
+        await tx.execute(sql`insert into production_site(main_information_id,organization_id,identity_id,region_id)
+        select ${main},${scope.organizationId},${id},e.id from dictionary_entry e join dictionary d on d.id=e.dictionary_id
+        where d.code='region' and e.code=${region}`);
+        await tx.execute(sql`insert into main_site_ownership(main_information_id,organization_id,identity_id,address_owner,city_owner,region_owner,deleted)
+        values(${main},${scope.organizationId},${id},'unclaimed','unclaimed','legacy_unknown',false)`);
+        expect((await publishOne(tx, scope, run, audit)).outcome).toBe('published');
+      });
+      expect((await published(key)).sites.map((s) => s.region)).toEqual([region]);
+      if (key === 'adata')
+        expect(ids(await catalog.search(filter({ region }), 'visible', actors.operator))).toContain(scope.profileId);
+      // Looking like the old blank site is not proof. Even a matching previous legal city and revision pair are insufficient.
+      expect(await enrich('plan')).toMatchObject({ toEnrich: 0 });
+      await audit.record({
+        action: IMPORT_ENRICHMENT_ACTION,
+        objectType: TEST_PUBLICATION_OBJECT,
+        objectId: run,
+        diff: { region: { [source]: 1 } },
+      });
+      const before = await tableCounts();
+      expect(await enrich('plan')).toMatchObject({ toEnrich: 1, region: { legacy_unconfirmed_removed: 1 } });
+      expect(changedTables(before, await tableCounts())).toEqual([]);
+      expect(await enrich('apply')).toMatchObject({
+        enriched: 1,
+        failed: {},
+        refused: {},
+        region: { legacy_unconfirmed_removed: 1 },
+      });
+      expect((await published(key)).sites).toEqual([]);
+      expect(ids(await catalog.search(filter({ region }), 'visible', actors.operator))).not.toContain(scope.profileId);
+      if (key === 'adata')
+        expect(
+          ids(await catalog.search(filter({ region: CATALOG_REGION_UNSPECIFIED }), 'visible', actors.operator)),
+        ).toContain(scope.profileId);
+      expect((await published('atyrau')).sites[0]?.region).toBe('KZ-ATY');
+      expect(await enrich('plan')).toMatchObject({ toEnrich: 0, region: { legacy_unconfirmed_removed: 0 } });
+      expect(
+        (
+          await pool.query(
+            `select count(*)::int n from test_publication born join main_information m on m.section_revision_id=(born.revisions->>'main_information')::uuid
+      join production_site s on s.main_information_id=m.id where born.profile_id=$1 and born.run_id=$2 and born.reverted_at is not null`,
+            [scope.profileId, run],
+          )
+        ).rows[0].n,
+      ).toBe(1);
+    },
+  );
 
   it('revert тестовой публикации оставляет исправление в черновике', async () => {
     expect(await testPublish('revert')).toMatchObject({ reverted: 5, kept: { tier_selected: 1 }, failed: {} });

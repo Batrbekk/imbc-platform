@@ -3,12 +3,9 @@
  * 01.12.2026): регион площадки и товарная группа A–E из уже имеющихся источников, без выдумывания.
  *
  * Откуда что берётся:
- * - регион — столбец Region (G) строк книги аналитика, из которых создан профиль (import_target → import_source_link →
- *   import_row.raw), а если там пусто или неоднозначно — юридический адрес Adata (main_information.legal_address
- *   опубликованной редакции, снимок 27.11). Сопоставление — region-match.ts. Регион ставится туда, откуда его берёт
- *   каталог: на производственную площадку раздела «Основная информация» (catalog-projection.ts → sites[].regionCode →
- *   catalog_profile_facet region). Площадка создаётся только у профиля без площадок, только с регионом: адрес и город
- *   книги аналитик не подтвердил как производственные, их не пишем. Владелец значения — legacy_unknown, как у импорта;
+ * - ABAY-OP-02: производственный регион — только у сохранённой площадки. Начальный импорт записывает
+ *   площадки из принятого плана с confirmedProduction. Столбец G и юрадрес не создают площадку;
+ *   старую неподтверждённую запись можно убрать только по истории её создания (historical-region-site.ts);
  * - товарная группа — столбец Commodity group (F) строки книги, из которой создана позиция продукции. Модель хранит
  *   группу только через тип (commodity_type.parent → commodity_group, MAN-23), поэтому позиция получает тип: тот
  *   существующий тип, чьё английское название совпадает со столбцом Commodity type (E) строки и чья группа равна
@@ -23,6 +20,7 @@
  * Писем, уведомлений, заданий и новостей нет — это свойство revert/publish тестовой публикации. В журнал — одно
  * событие на запуск, только числа; в консоль — только числа.
  */
+import { historicalInferredSite } from './historical-region-site.js';
 import { randomUUID } from 'node:crypto';
 import type { ReferenceFile } from '@imbc/contracts';
 import { sql } from 'drizzle-orm';
@@ -37,9 +35,8 @@ import {
   REGION_CODES,
   commodityGroupOf,
   comparableTypeName,
-  decideRegion,
+  classifyWorkbookRegion,
   type GroupCode,
-  type RegionCode,
 } from './region-match.js';
 import {
   KEEP_REASONS,
@@ -53,7 +50,8 @@ import {
 import { workbookTypeCode } from './workbook-commodity-types.js';
 
 export const IMPORT_ENRICHMENT_ACTION = 'migration.import_enriched';
-export const IMPORT_ENRICHMENT_NOTE = 'исправление импорта: регион и товарная группа из книги аналитика и Adata';
+export const IMPORT_ENRICHMENT_NOTE =
+  'исправление импорта: подтверждённые производственные площадки и товарные группы книги';
 
 /** Временные типы «Прочее (группа X)» — расширение справочника до перечня IMBC; существующие значения не меняются. */
 export const PROVISIONAL_COMMODITY_TYPES: ReferenceFile = {
@@ -77,7 +75,16 @@ export function provisionalTypeCode(group: GroupCode) {
   return `other_group_${group.toLowerCase()}`;
 }
 
-export const REGION_OUTCOMES = ['workbook', 'adata', 'ambiguous', 'unknown', 'not_in_dictionary', 'has_site'] as const;
+export const REGION_OUTCOMES = [
+  'workbook',
+  'adata',
+  'ambiguous',
+  'unknown',
+  'not_in_dictionary',
+  'has_site',
+  'legacy_unconfirmed_removed',
+  'unconfirmed_workbook',
+] as const;
 export type RegionOutcome = (typeof REGION_OUTCOMES)[number];
 export const LINE_OUTCOMES = [
   'existing_type',
@@ -103,18 +110,12 @@ export const sqlState = (error: unknown) => {
 export const database = (pool: pg.Pool) => drizzle(pool, { schema, casing: 'snake_case' }) as unknown as Database;
 type Scope = { profileId: string; organizationId: string };
 
-/** Справочники, на которые ссылается исправление: коды регионов и типы товаров с их группой и английским названием. */
+/** Справочники, на которые ссылается исправление: типы товаров с их группой и английским названием. */
 type References = {
-  regions: Map<string, string>;
   types: { id: string; code: string; group: string; en: string | null }[];
   provisional: Map<GroupCode, string>;
 };
 async function references(tx: Database): Promise<References> {
-  const regions = (
-    await tx.execute<{ id: string; code: string }>(sql`
-    select e.id,e.code from dictionary_entry e join dictionary d on d.id=e.dictionary_id and d.code='region'
-    where e.retired_at is null`)
-  ).rows;
   const types = (
     await tx.execute<{ id: string; code: string; group: string; en: string | null }>(sql`
     select e.id,e.code,p.code as "group",t.name as en
@@ -131,7 +132,6 @@ async function references(tx: Database): Promise<References> {
     if (group && t.group === group) provisional.set(group, t.id);
   }
   return {
-    regions: new Map(regions.map((r) => [r.code.toUpperCase(), r.id])),
     types: types.filter((t) => !provisionalCodes.has(t.code.toLowerCase())),
     provisional,
   };
@@ -144,8 +144,8 @@ const cell = (column: string) =>
 type LineChange = { identityId: string; group: GroupCode; typeId: string | null; existing: boolean };
 export type Enrichment = {
   region: RegionOutcome;
-  regionCode: RegionCode | null;
-  regionId: string | null;
+  legacySite: string | null;
+  sourceMain: string;
   lines: { outcome: LineOutcome; group: GroupCode | null }[];
   changes: LineChange[];
 };
@@ -160,8 +160,8 @@ async function enrichmentFor(
   resolveProvisional: boolean,
 ): Promise<Enrichment> {
   const main = (
-    await tx.execute<{ legalAddress: string | null; sites: number }>(sql`
-    select m.legal_address as "legalAddress",
+    await tx.execute<{ sites: number }>(sql`
+    select
       (select count(*)::int from production_site s where s.main_information_id=m.id and s.organization_id=m.organization_id) as sites
     from main_information m where m.section_revision_id=${revisions.main} and m.organization_id=${scope.organizationId}`)
   ).rows[0];
@@ -174,23 +174,16 @@ async function enrichmentFor(
     where t.target_kind='manufacturer_profile' and t.target_id=${scope.profileId} and t.organization_id=${scope.organizationId}
     order by r.excel_row_number`)
   ).rows;
-  let region: RegionOutcome;
-  let regionCode: RegionCode | null = null;
-  let regionId: string | null = null;
-  if (!main || main.sites > 0) region = 'has_site';
-  else {
-    const decision = decideRegion(
-      workbook.map((w) => w.region),
-      main.legalAddress,
-    );
-    if (decision.state !== 'matched') region = decision.state;
-    else if (!refs.regions.has(decision.code)) region = 'not_in_dictionary';
-    else {
-      region = decision.source;
-      regionCode = decision.code;
-      regionId = refs.regions.get(decision.code)!;
-    }
-  }
+  const sourceRegions = workbook.map((w) => w.region);
+  const decision = classifyWorkbookRegion(sourceRegions);
+  const legacySite = main?.sites === 1 ? await historicalInferredSite(tx, scope, revisions.main, sourceRegions) : null;
+  const region: RegionOutcome = legacySite
+    ? 'legacy_unconfirmed_removed'
+    : main?.sites
+      ? 'has_site'
+      : decision.state === 'matched'
+        ? 'unconfirmed_workbook'
+        : decision.state;
   const rows = (
     await tx.execute<{
       identityId: string;
@@ -250,10 +243,10 @@ async function enrichmentFor(
       lines.push({ outcome: 'provisional_type', group });
     } else lines.push({ outcome: 'type_unavailable', group: null });
   }
-  return { region, regionCode, regionId, lines, changes };
+  return { region, legacySite, sourceMain: revisions.main, lines, changes };
 }
 
-const hasChanges = (e: Enrichment) => e.regionId !== null || e.changes.length > 0;
+const hasChanges = (e: Enrichment) => e.legacySite !== null || e.changes.length > 0;
 
 /** Revert, исправление или повторная публикация не прошли: профиль откатывается целиком и остаётся опубликованным как был. */
 export class Refused extends Error {
@@ -262,7 +255,7 @@ export class Refused extends Error {
   }
 }
 
-/** Пишет исправление в рабочие редакции, созданные revert: площадка с регионом и типы позиций. */
+/** Пишет исправление в рабочие редакции, созданные revert: только доказанные записи старого обогащения и типы позиций. */
 async function writeEnrichment(tx: Database, scope: Scope, enrichment: Enrichment) {
   const working = (
     await tx.execute<{ kind: string; revisionId: string }>(sql`
@@ -275,23 +268,25 @@ async function writeEnrichment(tx: Database, scope: Scope, enrichment: Enrichmen
     if (!found) throw new Refused('draft_changed');
     return found;
   };
-  if (enrichment.regionId) {
-    const main = (
-      await tx.execute<{ id: string; sites: number }>(sql`
-      select m.id,(select count(*)::int from production_site s where s.main_information_id=m.id) as sites
-      from main_information m where m.section_revision_id=${revision('main_information')} and m.organization_id=${scope.organizationId}`)
-    ).rows[0];
-    // A system draft written after the publication (source refresh) stays the draft; one with sites is not guessed into.
-    if (!main || main.sites > 0) throw new Refused('draft_changed');
-    const identity = (
-      await tx.execute<{ id: string }>(sql`insert into production_site_identity(profile_id,organization_id)
-        values(${scope.profileId},${scope.organizationId}) returning id`)
-    ).rows[0]!.id;
-    // Region only: the workbook address is not a confirmed production address (row plans, column J).
-    await tx.execute(sql`insert into production_site(main_information_id,organization_id,identity_id,address,city,region_id,position_in_list)
-      values(${main.id},${scope.organizationId},${identity},null,null,${enrichment.regionId},0)`);
-    await tx.execute(sql`insert into main_site_ownership(main_information_id,organization_id,identity_id,address_owner,city_owner,region_owner,deleted)
-      values(${main.id},${scope.organizationId},${identity},'unclaimed','unclaimed','legacy_unknown',false)`);
+  if (enrichment.legacySite) {
+    // Never change the frozen publication or the stable identity. Re-check the actual working copy:
+    // a source refresh may have supplied a different draft since the old test publication.
+    const mainRevision = revision('main_information');
+    const removed = await tx.execute<{
+      id: string;
+    }>(sql`delete from production_site s using main_information m,main_site_ownership o
+      where m.section_revision_id=${mainRevision} and m.organization_id=${scope.organizationId}
+      and s.main_information_id=m.id and s.organization_id=m.organization_id and s.identity_id=${enrichment.legacySite}
+      and s.city is null and s.address is null and s.region_id=(select p.region_id from production_site p join main_information old on old.id=p.main_information_id
+        where old.section_revision_id=${enrichment.sourceMain} and p.identity_id=s.identity_id and p.organization_id=s.organization_id)
+      and not exists(select 1 from production_site other where other.main_information_id=m.id and other.id<>s.id)
+      and o.main_information_id=m.id and o.identity_id=s.identity_id and o.organization_id=m.organization_id and not o.deleted
+      and o.region_owner='legacy_unknown' and o.city_owner='unclaimed' and o.address_owner='unclaimed'
+      and not exists(select 1 from product_line l where l.production_site_identity_id=s.identity_id)
+      returning s.main_information_id as id`);
+    if (removed.rows.length !== 1) throw new Refused('draft_changed');
+    await tx.execute(sql`delete from main_site_ownership where main_information_id=${removed.rows[0]!.id}
+      and organization_id=${scope.organizationId} and identity_id=${enrichment.legacySite}`);
   }
   for (const change of enrichment.changes) {
     if (!change.typeId) throw new Refused('type_unavailable');
@@ -316,7 +311,7 @@ const totals = (): Totals => ({
 });
 function count(t: Totals, e: Enrichment) {
   add(t.region, e.region);
-  if (e.regionCode) add(t.byRegion, e.regionCode);
+  // No region is inferred from G or from a legal address. Keep byRegion for historical CLI consumers.
   for (const line of e.lines) {
     add(t.lines, line.outcome);
     if (line.group) add(t.byGroup, line.group);
@@ -343,9 +338,9 @@ export interface ImportEnrichmentPlan {
   /** Изменены людьми после тестовой публикации: не трогаются. */
   kept: Counts<KeepReason>;
   toEnrich: number;
-  /** Нечего добавить: регион и группы уже есть или не определяются. */
+  /** Исправлений для этого профиля нет. */
   unchanged: number;
-  /** Регион профиля: из книги, из адреса Adata, неоднозначно, неизвестно, кода нет в справочнике, площадка уже есть. */
+  /** Состояние площадки; старые ключи workbook/adata/not_in_dictionary сохранены для читателей отчёта. */
   region: Counts<RegionOutcome>;
   /** Профили, которые получат регион, по кодам справочника. */
   byRegion: Record<string, number>;
