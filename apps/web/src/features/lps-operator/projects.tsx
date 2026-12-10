@@ -72,7 +72,7 @@ function CompanyName({ row }: { row: ProjectDisplay }) {
 function ProjectOverview({ selection, overview, facets, total, query, change, clear }: {
   selection?: LpsProjectOverview; overview: ProjectFigures; facets: ProjectFigures; total: number; query: LpsProjectQuery; change: (patch: Patch) => void; clear: () => void;
 }) {
-  const t = useTranslations("lpsProjects"), stageName = useStageName(), locale=useLocale(), format = useFormat(), mobile=useSmallScreen();
+  const t = useTranslations("lpsProjects"), stageName = useStageName(), format = useFormat(), mobile=useSmallScreen();
   const groups = stages.map(([code, icon]) => {
     const status = (facets.statuses.find(s=>s.reference.code===code) ?? overview.statuses.find(s=>s.reference.code===code))?.reference;
     const buckets = overview.potentialByStatus.filter(x=>x.statusId===status?.id);
@@ -100,10 +100,6 @@ function ProjectOverview({ selection, overview, facets, total, query, change, cl
         <span className="project-kpi-label"><span>{t(label)}</span><Icon name={icon}/></span><span className="kpi-number" data-op04-metric-value="" translate="no">{value}</span>
       </button>)}
     </div>
-    {selection&&<details className="rounded-[9px] border border-border p-3 text-sm">
-      <summary className="cursor-pointer font-medium">{t("selectedCompanies",{count:format.number(selection.totalCompanies)})}</summary>
-      {([["regions",selection.regions],["commodityGroups",selection.commodityGroups]] as const).map(([key,buckets])=><div key={key} className="mt-2"><strong>{t(key==="regions"?"selectionRegions":"selectionGroups")}</strong><ul>{buckets.length?buckets.map(b=><li key={b.reference?.id??"-"}>{b.reference?operatorLpsName(b.reference,locale):t("notSpecified")} · {format.number(b.count)}</li>):<li>0</li>}</ul></div>)}
-    </details>}
     <div className="lps-dashboard-lower">
       <div className="lps-dashboard-chart"><h3 className="font-heading text-[14.5px] font-bold text-slate-900">{t("progress")}</h3><p className="text-xs text-slate-600 mt-1">{t("chartScale")}</p>
         <div id="op04-lps-stacked-chart" className="mt-4 space-y-3">{groups.map(({code,status,count,buckets})=>{
