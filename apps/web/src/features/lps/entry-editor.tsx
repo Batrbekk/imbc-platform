@@ -15,6 +15,7 @@ import { Panel } from "@/portal/ui/panel";
 import { Field, inputClass } from "@/portal/ui/field";
 import { fieldErrorId, fieldInvalidProps, useFocusFirstInvalid } from "@/portal/ui/field-a11y";
 import { FormGrid } from "@/portal/ui/form-grid";
+import { Disclosure } from "@/portal/ui/disclosure";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { Button } from "@/portal/ui/button";
 import { lpsApi } from "./api";
@@ -242,7 +243,15 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
   const [attachment,setAttachment]=useState<File|null>(null);
   const [attachmentError, setAttachmentError]=useState(false);
   const [issues, setIssues] = useState<ReadonlyMap<string, string>>(new Map());
+  const [moreOpen, setMoreOpen] = useState(false);
   const [formRef, focusInvalid] = useFocusFirstInvalid();
+  const showIssues = (errors: ReadonlyMap<string, string>) => {
+    setIssues(errors);
+    if ([...errors.keys()].some(path => !["", "companyId", "outsideCompanyName", "scopeDescription", "statusId", "plannedLaunch", "potential", "commodityTypeIds"].includes(path))) {
+      setMoreOpen(true);
+    }
+    focusInvalid();
+  };
   const [known, setKnown] = useState<LpsChoice[]>(() => [
     ...(initial ? [initial.status, initial.sourceType, ...initial.commodityTypes] : []),
     ...(initial?.locations.flatMap((value) => (value.region ? [value.region] : [])) ?? []),
@@ -270,7 +279,7 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
     if (!parsed.success || phoneIssues.size) {
       const errors = new Map(parsed.success ? [] : parsed.error.issues.map(issue => [fieldPath(issue.path.join(".")), issue.message] as const));
       for (const [path, code] of phoneIssues) errors.set(path, code);
-      setIssues(errors); focusInvalid(); return null;
+      showIssues(errors); return null;
     }
     setIssues(new Map());
     if(attachment && authority.me) {
@@ -281,8 +290,7 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
     return authority.write(() => lpsApi.saveEntry(initial?.id ?? null, parsed.data));
   }, onError: (problem) => {
     if (problem instanceof ApiError && problem.code === "validation" && problem.fieldErrors.length) {
-      setIssues(new Map(problem.fieldErrors.map(issue => [fieldPath(issue.path),issue.code])));
-      focusInvalid();
+      showIssues(new Map(problem.fieldErrors.map(issue => [fieldPath(issue.path),issue.code])));
     }
   }, onSuccess: (entry) => { if (!entry) return; void client.invalidateQueries({ queryKey: ["lps"] }); onSaved(entry); } });
   const error = (path: string) => {
@@ -353,25 +361,24 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
         {!attachment&&currentAttachment&&<ProjectAttachmentLink value={currentAttachment}/>}
         {needsProof&&attachmentProof.isError&&<LpsError error={attachmentProof.error} retry={()=>void attachmentProof.refetch()}/>}
       </Field>
-      <details className="space-y-4" open={[...issues.keys()].some((path) => !["companyId", "outsideCompanyName", "scopeDescription", "statusId", "plannedLaunch"].includes(path)) || undefined}>
-        <summary className="cursor-pointer text-[13px] font-medium text-slate-800">{f("more")}</summary>
+      <Disclosure title={f("more")} open={moreOpen} onOpenChange={setMoreOpen} keepMounted>
+        <div className="space-y-4">
         <p className="text-xs text-slate-500">{f("moreHint")}</p>
         <Field error={error("sourceTypeId")} label={t("columns.sourceType")} id={uid + "-programme"} hint={initial ? undefined : t("defaultLps")}>
           <RefCombo invalid={!!error("sourceTypeId")} kind="programme" id={uid + "-programme"} value={draft.sourceTypeId ?? null} known={known} disabled={disabled}
             onChange={(value, choice) => { remember(choice); patch({ sourceTypeId: value ?? initial?.sourceType.id }); }} />
         </Field>
         {mode === "list" && mayLinkProfile(authority) && <ManufacturerProfilePicker error={error("manufacturerProfileId")} value={draft.manufacturerProfileId} disabled={disabled} onChange={(manufacturerProfileId) => patch({ manufacturerProfileId })} />}
-        <Group title={f("extraTypes")}>
-          <ul className="space-y-2">{draft.commodityTypeIds.slice(1).map((typeId) => {
+        <Field label={f("extraTypes")} id={uid + "-type-more"} hint={t("groupsDerived")}>
+          {draft.commodityTypeIds.length > 1 && <ul className="space-y-2">{draft.commodityTypeIds.slice(1).map((typeId) => {
             const item = known.find((x) => x.id === typeId);
             return <li key={typeId} className="flex items-start justify-between gap-2 text-[13px]"><span className="wrap-anywhere">{item ? entryDisplayName(item.names, locale, item.code) : t("selectedReference")}</span>
               {small(t("remove"), () => patch({ commodityTypeIds: draft.commodityTypeIds.filter((x) => x !== typeId) }))}</li>;
-          })}</ul>
+          })}</ul>}
           <RefCombo key={draft.commodityTypeIds.join()} kind="commodity_type" id={uid + "-type-more"} value={null} known={known} disabled={disabled || !draft.commodityTypeIds.length}
             onChange={(value, choice) => { remember(choice); if (value && !draft.commodityTypeIds.includes(value)) patch({ commodityTypeIds: [...draft.commodityTypeIds, value] }); }} />
-          <p className="text-xs text-slate-500">{t("groupsDerived")}</p>
-        </Group>
-        <FormGrid cols={3}>
+        </Field>
+        <FormGrid cols={3} alignRows>
           <Text id={uid + "-updated"} label={t("columns.lastUpdatedOn")} error={error("lastUpdatedOn")} type="date" value={draft.lastUpdatedOn} hint={t("businessDateHint")} disabled={disabled} onChange={(value) => patch({ lastUpdatedOn: value })} />
           <Text id={uid + "-investment"} label={t("columns.investmentUsd")} error={error("investmentUsd")} value={draft.investmentUsd} inputMode="decimal" hint={t("amountHint")} disabled={disabled} onChange={(value) => patch({ investmentUsd: value })} />
           <Text id={uid + "-jobs"} label={t("columns.newJobs")} error={error("newJobs")} value={draft.newJobs} inputMode="numeric" disabled={disabled} onChange={(value) => patch({ newJobs: value })} />
@@ -407,7 +414,8 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
           </section>)}
           {small(t("addContact"), () => patch({ contacts: [...draft.contacts, { key: crypto.randomUUID(), id: null, fullName: "", roleTitle: "", emails: [], phones: [] }] }))}
         </Group>
-      </details>
+        </div>
+      </Disclosure>
       {issues.has("") && <p className="text-[13px] text-red-700" role="alert">{t("errors.validation")}</p>}{save.isError && !(save.error instanceof ApiError && save.error.code === "validation" && save.error.fieldErrors.length) && <LpsError error={save.error} />}
       </fieldset>
     </form>}

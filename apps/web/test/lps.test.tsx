@@ -128,6 +128,7 @@ describe("LPS producer-independent register", () => {
     await user.click(await screen.findByRole("button",{name:t.edit}));
     const dialog=screen.getByRole("dialog");
     expect(within(dialog).getByRole("combobox",{name:f.company})).toBeTruthy();
+    await user.click(within(dialog).getByRole("button",{name:f.more,expanded:false}));
     expect(within(dialog).getByRole("button",{name:t.addContact})).toBeTruthy();
     expect(within(dialog).getByRole("button",{name:t.addLocation})).toBeTruthy();
     const scope=within(dialog).getByRole("textbox",{name:f.scope});await user.clear(scope);await user.type(scope,`Staff revised ${role} ${locale}`);
@@ -202,11 +203,15 @@ describe("LPS producer-independent register", () => {
     await user.click(await screen.findByRole("button", { name: en.lps.edit }));
     const dialog = screen.getByRole("dialog"), scope = within(dialog).getByRole("textbox", { name: en.lpsProjects.form.scope });
     await user.clear(scope); await user.type(scope, "Demo updated scope");
+    const more = within(dialog).getByRole("button", { name: en.lpsProjects.form.more });
+    await user.click(more);
     const phone = within(dialog).getAllByRole("textbox", {name: en.lps.phoneNumber.replace("{number}", "1")})[0]!;
     await user.clear(phone); await user.paste("+44 20 7946 0958");
     expect((phone as HTMLInputElement).value).toBe("+7"); expect(phone.getAttribute("aria-invalid")).toBe("true");
+    await user.click(more);
     await user.click(within(dialog).getByRole("button", { name: en.lps.save }));
     expect(writes).toBe(0);
+    await waitFor(() => expect(more.getAttribute("aria-expanded")).toBe("true"));
     await user.clear(phone); await user.paste("+77012345678");
     const ext = within(dialog).getAllByLabelText(en.lps.phoneExtension)[0]!;
     await user.type(ext, "007");
@@ -277,6 +282,7 @@ describe("LPS producer-independent register", () => {
       [`PUT /api/v1/lps/entries/${LPS_ENTRY.id}`]:{body:{...LPS_ENTRY,manufacturerProfileId:profile.id}}});
     const {user}=renderRoute("/lps",{routes,locale:"en"});await user.click(await screen.findByRole("button",{name:en.lps.edit}));
     const dialog=await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button",{name:en.lpsProjects.form.more}));
     const search=within(dialog).getByRole("searchbox",{name:"Search manufacturers by name or BIN"});
     await user.type(search,"pump");await user.click(await within(dialog).findByRole("button",{name:/Fixture pump manufacturer/}));
     expect(within(dialog).queryByDisplayValue(profile.id)).toBeNull();

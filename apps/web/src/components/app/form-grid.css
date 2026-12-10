@@ -101,6 +101,21 @@ input[type="number"]::-webkit-outer-spin-button {
   gap: 0.5rem;
 }
 
+/* Portal Field renders its label, control, optional hint and error as siblings.
+   Share their tracks across columns; only present children add their own spacing. */
+@media (min-width: 769px) {
+  .form-grid--rows > .form-field {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    align-self: stretch;
+    align-items: start;
+  }
+  .form-grid--rows > .form-field > * { margin-block: 0; }
+  .form-grid--rows > .form-field > :not(:first-child) { margin-block-start: var(--space-2); }
+}
+
 /* A field owns its column. Apply to both portal fields and the shared Base UI slots;
    standalone action buttons and compact controls (checkboxes/radios) keep their size. */
 .form-grid :is(.form-field, [data-slot="field"]) { min-width: 0; max-width: 100%; }
