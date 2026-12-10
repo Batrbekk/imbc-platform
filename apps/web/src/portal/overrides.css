@@ -1437,3 +1437,7 @@ textarea[data-slot].form-textarea:focus-visible,
   }
   .mobile-filter-detail > [data-pop-scroll] ~ :last-child > button { flex: 1; }
 }
+
+/* DES-29 / A-33: mark the missing audience as one choice group and flag incomplete translations. */
+#editorial-form .editorial-field[aria-invalid="true"] .editorial-check { border-color: var(--destructive); }
+#editorial-form .editorial-tab-error { color: var(--destructive); }

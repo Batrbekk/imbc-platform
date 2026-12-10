@@ -19,7 +19,8 @@ import { useMe } from "@/lib/session";
 import { Button } from "@/portal/ui/button";
 import { Badge } from "@/portal/ui/badge";
 import { Panel } from "@/portal/ui/panel";
-import { Field, inputClass } from "@/portal/ui/field";
+import { fieldInvalidProps, useFocusFirstInvalid } from "@/portal/ui/field-a11y";
+import { Field, FieldErrorText, inputClass } from "@/portal/ui/field";
 import { Filter } from "@/portal/ui/filter";
 import { SearchInput } from "@/portal/ui/search-input";
 import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
@@ -44,12 +45,23 @@ const empty: HelpFields = {
   content: { ru: "", kk: "", en: "" },
 };
 const cols = ["article", "roles", "languages", "status", "updated"] as const;
-/** A-33: the error map without one field (cleared as soon as that field changes). */
-const without = (errors: Record<string, string>, key: string) => {
-  const next = { ...errors };
-  delete next[key];
-  return next;
-};
+// A-33: the contract requires one complete translation in a draft, all three for publication.
+function articleErrors(article: HelpFields, tab: Lang, issues: readonly { path: readonly PropertyKey[] }[]) {
+  const errors: Record<string, "rolesRequired" | "titleRequired" | "bodyRequired"> = {};
+  for (const { path: [field, lang] } of issues) {
+    if (field === "roles") errors.roles = "rolesRequired";
+    else if ((field === "title" || field === "content") && typeof lang === "string") {
+      errors[field + "-" + lang] = field === "title" ? "titleRequired" : "bodyRequired";
+    } else if (field === "title") {
+      const started = langs.filter(l => article.title[l].trim() || article.content[l].trim());
+      for (const l of started.length ? started : [tab]) {
+        if (!article.title[l].trim()) errors["title-" + l] = "titleRequired";
+        if (!article.content[l].trim()) errors["content-" + l] = "bodyRequired";
+      }
+    }
+  }
+  return errors;
+}
 export function HelpEditor() {
   const me = useMe({ revalidateSensitiveView: true }),
     t = useTranslations("portalHelp");
@@ -263,8 +275,8 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
     [failure, F] = useState(""),
     busyRef = useRef(false),
     [busy, B] = useState(false),
-    // A-33: errors under the exact fields (`roles`, `title-ru`, `content-kk`…); valid input is never cleared.
-    [errors, setErrors] = useState<Record<string, string>>({});
+    [submitted, setSubmitted] = useState(false),
+    [formRef, focusInvalid] = useFocusFirstInvalid();
   const kind = modal.kind,
     editing = kind === "edit" || kind === "new",
     visibility = initial?.state === "published" ? "hidden" : "published",
@@ -282,47 +294,28 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                   ? "hide"
                   : "publish"
                 : "view";
+  const art = kind === "visibility" ? { ...a, state: visibility } : a;
+  const invalid = editing && submitted ? helpWrite.safeParse(a).error : undefined;
+  const errors = articleErrors(a, tab, invalid?.issues ?? []);
+  const message = (field: string) => errors[field] ? t(errors[field]) : undefined;
   async function save() {
     if (busyRef.current || window.matchMedia("(max-width: 768px)").matches) return;
-    const art = kind === "visibility" ? { ...a, state: visibility } : a;
     const checked = editing || kind === "visibility" ? helpWrite.safeParse(art) : null;
     if (checked && !checked.success) {
-      const noText = langs.every(l => !art.title[l].trim() && !art.content[l].trim());
-      if (editing && noText) {
-        setErrors({}); F(art.roles.length ? "textRequired" : "emptyArticle");
-        document.getElementById("ed-title-" + tab)?.focus();
-        return;
-      }
-      const next: Record<string, string> = {};
-      for (const issue of checked.error.issues) {
-        const [field, lang] = issue.path.map(String);
-        if (field === "roles") next.roles = t("rolesRequired");
-        else if ((field === "title" || field === "content") && lang)
-          next[field + "-" + lang] = t(field === "title" ? "titleRequired" : "bodyRequired");
-        else if (field === "title") {
-          for (const l of langs) {
-            if (art.title[l].trim() && !art.content[l].trim()) next["content-" + l] = t("bodyRequired");
-            if (art.content[l].trim() && !art.title[l].trim()) next["title-" + l] = t("titleRequired");
-          }
-        }
-      }
-      setErrors(next);
-      F(art.state === "published" ? "translations" : editing && Object.keys(next).length ? "" : "textRequired");
       if (editing) {
-        const first = Object.keys(next)[0],
-          lang = first?.split("-")[1] as Lang | undefined;
-        if (lang) T(lang);
-        setTimeout(() => {
-          const target =
-            first === "roles"
-              ? document.querySelector<HTMLElement>('#editorial-form input[name="roles"]')
-              : document.getElementById("ed-" + (first?.startsWith("content") ? "body" : "title") + "-" + lang);
-          target?.focus();
-        });
+        const next = articleErrors(a, tab, checked.error.issues);
+        setSubmitted(true);
+        F("");
+        if (!next.roles) {
+          const first = [tab, ...langs].find(l => next["title-" + l] || next["content-" + l]);
+          if (first) T(first);
+        }
+        focusInvalid();
+      } else {
+        F(art.state === "published" ? "translations" : "textRequired");
       }
       return;
     }
-    setErrors({});
     busyRef.current = true;
     B(true);
     F("");
@@ -404,6 +397,7 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
         // 01.12.2026: форма статьи по `editorial-form` прототипа — категория выбором портала, роли и статус чипами,
         // языки вкладками портала, поля — классами `F.input`, без нативных select и чекбоксов shadcn.
         <form
+          ref={formRef}
           id="editorial-form"
           className="editorial-form"
           noValidate
@@ -427,7 +421,7 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                   }}
                 />
               </Field>
-              <fieldset className="editorial-field" aria-invalid={!!errors.roles || undefined} aria-describedby={errors.roles ? "ed-help-roles-error" : undefined}>
+              <fieldset className="editorial-field" {...fieldInvalidProps("ed-help-roles", errors.roles)}>
                 <legend>{t("roles")} *</legend>
                 <div className="editorial-chips">
                   {ROLES.map((role) => (
@@ -439,14 +433,13 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                         checked={a.roles.includes(role)}
                         onChange={(e) => {
                           set({ ...a, roles: e.target.checked ? [...a.roles, role] : a.roles.filter((x) => x !== role) });
-                          setErrors((current) => without(current, "roles"));
                         }}
                       />
                       {r(role)}
                     </label>
                   ))}
                 </div>
-                {errors.roles && <p id="ed-help-roles-error" className="admin-error">{errors.roles}</p>}
+                <FieldErrorText id="ed-help-roles">{message("roles")}</FieldErrorText>
               </fieldset>
               <fieldset className="editorial-field">
                 <legend>{t("status")} *</legend>
@@ -490,6 +483,9 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                 }}
               >
                 {{ ru: "РУС", kk: "ҚАЗ", en: "ENG" }[l]}
+                {(errors["title-" + l] || errors["content-" + l]) && (
+                  <i className="ph ph-warning-circle editorial-tab-error" role="img" aria-label={[message("title-" + l), message("content-" + l)].filter(Boolean).join(". ")} />
+                )}
                 {editing && (
                   <i className="ph ph-check-circle" data-ed-complete="" hidden={!a.title[l].trim() || !a.content[l].trim()} aria-hidden="true" />
                 )}
@@ -501,23 +497,20 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
               {editing ? (
                 <>
                   {/* A-33: «*» у полей языка — только для публикации; правило черновика — подсказка у статуса. */}
-                  <Field id={"ed-title-" + l} label={t("title") + (a.state === "published" ? " *" : "")}>
+                  <Field id={"ed-title-" + l} label={t("title")} required={a.state === "published"} error={message("title-" + l)}>
                     <input
                       id={"ed-title-" + l}
                       className={inputClass}
                       lang={l}
                       value={a.title[l]}
                       maxLength={240}
-                      aria-invalid={!!errors["title-" + l] || undefined}
-                      aria-describedby={errors["title-" + l] ? "ed-title-" + l + "-error" : undefined}
+                      {...fieldInvalidProps("ed-title-" + l, tab === l && errors["title-" + l], a.state === "published")}
                       onChange={(e) => {
                         set({ ...a, title: { ...a.title, [l]: e.target.value } });
-                        setErrors((current) => without(current, "title-" + l));
                       }}
                     />
-                    {errors["title-" + l] && <p id={"ed-title-" + l + "-error"} className="admin-error">{errors["title-" + l]}</p>}
                   </Field>
-                  <Field id={"ed-body-" + l} label={t("body") + (a.state === "published" ? " *" : "")}>
+                  <Field id={"ed-body-" + l} label={t("body")} required={a.state === "published"} error={message("content-" + l)}>
                     <textarea
                       id={"ed-body-" + l}
                       className={inputClass + " admin-textarea"}
@@ -525,14 +518,11 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
                       rows={7}
                       value={a.content[l]}
                       maxLength={12000}
-                      aria-invalid={!!errors["content-" + l] || undefined}
-                      aria-describedby={errors["content-" + l] ? "ed-body-" + l + "-error" : undefined}
+                      {...fieldInvalidProps("ed-body-" + l, tab === l && errors["content-" + l], a.state === "published")}
                       onChange={(e) => {
                         set({ ...a, content: { ...a.content, [l]: e.target.value } });
-                        setErrors((current) => without(current, "content-" + l));
                       }}
                     />
-                    {errors["content-" + l] && <p id={"ed-body-" + l + "-error"} className="admin-error">{errors["content-" + l]}</p>}
                   </Field>
                 </>
               ) : (

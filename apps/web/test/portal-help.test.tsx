@@ -91,9 +91,18 @@ describe("Role help", () => {
     await user.type(within(d).getByRole("textbox", { name: "Title" }), "New title");
     await user.click(within(d).getByRole("radio", { name: "Published" }));
     await user.click(within(d).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(within(d).getByRole("alert").textContent).toContain("all three languages"));
+    expect(within(d).getByRole("textbox", { name: "Title" }).getAttribute("aria-invalid")).toBeNull();
+    expect(within(d).getByRole("textbox", { name: "Article text" }).getAttribute("aria-invalid")).toBe("true");
+    expect(d.querySelectorAll(".editorial-tab-error")).toHaveLength(3);
+    await user.click(within(d).getByRole("checkbox", { name: en.portal.roles.operator }));
+    await user.type(within(d).getByRole("textbox", { name: "Article text" }), "English text");
+    await user.click(within(d).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(document.activeElement?.id).toBe("ed-title-ru"));
+    expect(d.querySelectorAll(".editorial-tab-error")).toHaveLength(2);
     expect(fetch.mock.calls.some(([, i]) => i?.method === "PUT")).toBe(false);
-    expect(within(d).getByRole("textbox", { name: "Title *" })).toBeTruthy();
+    await user.click(within(d).getByRole("radio", { name: "Draft" }));
+    expect(d.querySelector("[aria-invalid=true]")).toBeNull();
+    expect(d.querySelectorAll(".editorial-tab-error")).toHaveLength(0);
   });
   it("A-33: an empty draft is refused at the fields — roles first, then the text of the open tab; nothing is sent", async () => {
     mockSmallScreen(false);
@@ -105,14 +114,24 @@ describe("Role help", () => {
     await user.click(await screen.findByRole("button", { name: "Add article" }));
     const d = await screen.findByRole("dialog");
     await user.click(within(d).getByRole("button", { name: "Save" }));
-    expect(within(d).getByRole("alert").textContent).toBe(en.portalHelp.emptyArticle);
-    expect(d.querySelectorAll('.admin-error')).toHaveLength(1);
+    const roles = within(d).getByRole("group", { name: /roles/i });
     const title = within(d).getByRole("textbox", { name: "Title" });
+    const body = within(d).getByRole("textbox", { name: "Article text" });
+    for (const [control, message] of [[roles, en.portalHelp.rolesRequired], [title, en.portalHelp.titleRequired], [body, en.portalHelp.bodyRequired]] as const) {
+      expect(control.getAttribute("aria-invalid")).toBe("true");
+      expect(document.getElementById(control.getAttribute("aria-describedby")!)?.textContent).toBe(message);
+    }
+    await waitFor(() => expect(document.activeElement).toBe(within(roles).getAllByRole("checkbox")[0]));
+    expect(d.querySelectorAll(".editorial-tab-error")).toHaveLength(1);
     expect(fetch.mock.calls.some(([, i]) => i?.method === "PUT")).toBe(false);
     await user.click(within(d).getByRole("checkbox", { name: en.portal.roles.operator }));
+    expect(roles.getAttribute("aria-invalid")).toBeNull();
+    await user.type(title, " ");
+    expect(title.getAttribute("aria-invalid")).toBe("true");
     await user.type(title, "Draft title");
     await user.click(within(d).getByRole("button", { name: "Save" }));
-    expect(d.querySelectorAll('.admin-error')).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    expect(title.getAttribute("aria-invalid")).toBeNull();
     expect(within(d).getByText(en.portalHelp.bodyRequired)).toBeTruthy();
     await user.type(within(d).getByRole("textbox", { name: "Article text" }), "Draft text");
     expect(within(d).queryByText(en.portalHelp.rolesRequired)).toBeNull();
