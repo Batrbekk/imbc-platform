@@ -583,7 +583,15 @@
       "surveyFloor": "Survey sets the minimum level",
       "rowCount": "Rows",
       "manufacturerProfileId": "Manufacturer profile",
-      "requestedAction": "Requested action"
+      "requestedAction": "Requested action",
+      "revoked": "Key revoked",
+      "executionPercent": "Execution (%)",
+      "inspectionPassed": "Inspection passed",
+      "startedOn": "Visit start",
+      "endedOn": "Visit end",
+      "category": "Category",
+      "titleChanged": "Title changed",
+      "bodyChanged": "Text changed"
     },
     "unknownRole": "Unknown role",
     "values": {
@@ -641,7 +649,19 @@
       "manufacturer": "Manufacturer",
       "operator": "Operator",
       "observer": "Observer",
-      "imbc": "IMBC"
+      "imbc": "IMBC",
+      "requested": "Requested",
+      "shortlisted": "Shortlisted",
+      "visit_done": "Visit completed",
+      "technical_assessment_done": "Technical assessment completed",
+      "report_issued": "Report issued",
+      "recommendations_in_progress": "Recommendations in progress",
+      "recommendation_issued": "Recommendation issued",
+      "discontinued": "Discontinued",
+      "audits": "Site surveys",
+      "products": "Products",
+      "company": "Company information",
+      "hidden": "Hidden"
     },
     "category": {
       "access": "Access",

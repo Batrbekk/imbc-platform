@@ -48,6 +48,8 @@ export async function applyOperatorRequestsGrants(
       'portal_inquiry_register_file(uuid,uuid,uuid,text,text,integer,text,text)', 'portal_inquiry_file(uuid,uuid,uuid,uuid)',
       'portal_inquiry_create(uuid,uuid,uuid,jsonb)', 'portal_inquiry_prepare(uuid,uuid,uuid,uuid,jsonb)', 'portal_inquiry_append(uuid,uuid,uuid,uuid,jsonb)',
     ]) await client.query(`GRANT EXECUTE ON FUNCTION ${fn} TO ${q}`);
+    if ((await client.query("select to_regprocedure('public.admin_audit_inquiry_number(uuid,uuid)') is not null installed")).rows[0]?.installed)
+      await client.query(`GRANT EXECUTE ON FUNCTION public.admin_audit_inquiry_number(uuid,uuid) TO ${q}`);
     // P1-03 (0116): the author discards an own unsent upload; installed only after that migration.
     if ((await client.query("select to_regprocedure('public.portal_inquiry_discard_file(uuid,uuid,uuid)') is not null installed")).rows[0]?.installed)
       await client.query(`GRANT EXECUTE ON FUNCTION public.portal_inquiry_discard_file(uuid,uuid,uuid) TO ${q}`);

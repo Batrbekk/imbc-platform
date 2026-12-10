@@ -583,7 +583,15 @@
       "surveyFloor": "Обследование задаёт минимальный уровень",
       "rowCount": "Строк",
       "manufacturerProfileId": "Профиль производителя",
-      "requestedAction": "Запрошенное действие"
+      "requestedAction": "Запрошенное действие",
+      "revoked": "Ключ отозван",
+      "executionPercent": "Выполнение (%)",
+      "inspectionPassed": "Обследование пройдено",
+      "startedOn": "Начало визита",
+      "endedOn": "Окончание визита",
+      "category": "Категория",
+      "titleChanged": "Заголовок изменён",
+      "bodyChanged": "Текст изменён"
     },
     "unknownRole": "Роль неизвестна",
     "values": {
@@ -641,7 +649,19 @@
       "manufacturer": "Производитель",
       "operator": "Оператор",
       "observer": "Наблюдатель",
-      "imbc": "IMBC"
+      "imbc": "IMBC",
+      "requested": "Запрошено",
+      "shortlisted": "Включено в шорт-лист",
+      "visit_done": "Визит завершён",
+      "technical_assessment_done": "Техническая оценка завершена",
+      "report_issued": "Отчёт выпущен",
+      "recommendations_in_progress": "Рекомендации выполняются",
+      "recommendation_issued": "Рекомендация выпущена",
+      "discontinued": "Прекращено",
+      "audits": "Обследования",
+      "products": "Продукция",
+      "company": "Сведения о компании",
+      "hidden": "Скрыта"
     },
     "category": {
       "access": "Доступ",

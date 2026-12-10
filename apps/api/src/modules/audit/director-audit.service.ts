@@ -16,7 +16,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { catalogSnapshot } from '../catalog/catalog-reader.js';
 import { catalogAuthorityStream } from '../catalog/catalog-authority-stream.js';
 import { canReadInternalProfileLink } from '../lps/lps-profile-visibility.js';
-import { toEvent, publicRow, changes, objectName, auditDiff, deniedRequest, type PublicRow } from './director-audit-projection.js';
+import { toEvent, publicRow, changes, objectName, adminOperationDiff, auditDiff, deniedRequest, type PublicRow } from './director-audit-projection.js';
 const route = '/api/v1/audit/director/events';
 /** AUD-03: the director and, by delta v1.4, the administrator read the full journal. Returns whether it is the administrator. */
 function guard(actor: AuthUser, policy?: PolicyEngine): boolean {
@@ -33,7 +33,7 @@ function guard(actor: AuthUser, policy?: PolicyEngine): boolean {
  * director's journal (rows, counts, event types and CSV agree). The administrator's journal keeps it.
  */
 const DIRECTOR_HIDDEN_ACTIONS = ['migration.import_retyped'];
-function where(f: DirectorAuditFilters, admin: boolean): SQL {
+function where(f: DirectorAuditFilters, admin: boolean, actorId: string): SQL {
   const w = [sql`true`];
   if (!admin) w.push(sql`action<>all(${sql.param(DIRECTOR_HIDDEN_ACTIONS)}::text[])`);
   for (const [vals, col] of [
@@ -52,7 +52,7 @@ function where(f: DirectorAuditFilters, admin: boolean): SQL {
   if (f.to) w.push(sql`at<((${f.to}::date+1)::timestamp at time zone 'Asia/Almaty')`);
   for (const term of f.q.split(/\s+/u).filter(Boolean))
     w.push(
-      sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,kind,result,object_type,object_id,search_ip,${objectName})))>0`,
+      sql`position(lower(${term}) in lower(concat_ws(' ',actor_name,organization_name,actor_role,user_id,organization_id,action,category,kind,result,object_type,object_id,search_ip,${objectName(admin ? actorId : undefined)})))>0`,
     );
   // Filter only the reader's projection: rows, counts, facets and CSV membership disclose the same fields.
   return sql`with public_events as (${publicRow(admin)}), scoped as (select p.* from public_events p where ${sql.join(w, sql` and `)})`;
@@ -63,10 +63,10 @@ const orders = {
   person: sql`lower(actor_name) nulls last,user_id nulls last,at desc,id desc`,
   object: sql`object_type,object_id nulls last,at desc,id desc`,
 };
-async function page(tx: Database, w: SQL, sort: DirectorAuditFilters['sort'], offset: number, limit: number, admin = false) {
+async function page(tx: Database, w: SQL, sort: DirectorAuditFilters['sort'], offset: number, limit: number, admin: boolean, actorId: string) {
   // AUD-03: the director reads the whole journal, so the object's display name is given to both readers.
   const rows = sql`${w}, picked as (select * from scoped order by ${orders[sort]} limit ${limit} offset ${offset})
-      select p.*,${objectName} as object_name from picked p order by ${orders[sort]}`;
+      select p.*,${objectName(admin ? actorId : undefined)} as object_name from picked p order by ${orders[sort]}`;
   return (await tx.execute<PublicRow>(rows)).rows.map((r) => toEvent(r, admin));
 }
 function cell(v: string | null): string {
@@ -113,7 +113,7 @@ export class DirectorAuditService {
   list(actor: AuthUser, f: DirectorAuditFilters & { limit: number; offset: number }) {
     return catalogSnapshot(this.db, this.audit, actor, 'audit.read', route, async (tx, a) => {
       const admin = guard(actor, a?.policy);
-      const w = where(f, admin);
+      const w = where(f, admin, actor.id);
       const stats = (
         await tx.execute<{ summary: DirectorAuditPage['summary']; facets: DirectorAuditPage['facets'] }>(sql`${w}
     select jsonb_build_object('entries',count(*),'denied',count(*) filter(where result='denied'),'success',count(*)filter(where result='success'),'failed',count(*)filter(where result='failed'),'users',count(distinct user_id),'organizations',count(distinct organization_id)) summary,
@@ -121,7 +121,7 @@ export class DirectorAuditService {
       'actions',coalesce(array_agg(distinct action order by action),'{}'),'categories',coalesce(array_agg(distinct category order by category),'{}'),'results',coalesce(array_agg(distinct result order by result),'{}')) facets from scoped`)
       ).rows[0]!;
       return directorAuditPageSchema.parse({
-        items: await page(tx, w, f.sort, f.offset, f.limit, admin),
+        items: await page(tx, w, f.sort, f.offset, f.limit, admin, actor.id),
         total: stats.summary.entries,
         limit: f.limit,
         offset: f.offset,
@@ -135,7 +135,7 @@ export class DirectorAuditService {
       const r = (
         await tx.execute<PublicRow>(
           // P1-08 (wave 2): the event card shows the IP to both readers (the list and the CSV keep the reader's projection).
-          sql`with public_events as (${publicRow(true)}) select p.*,raw.diff,${objectName} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid
+          sql`with public_events as (${publicRow(true, admin)}) select p.*,raw.diff,${objectName(admin ? actor.id : undefined)} as object_name from public_events p join audit_entries raw on raw.id=p.id where p.id=${id}::uuid
             ${admin ? sql`` : sql`and p.action<>all(${sql.param(DIRECTOR_HIDDEN_ACTIONS)}::text[])`}`,
         )
       ).rows[0];
@@ -144,12 +144,13 @@ export class DirectorAuditService {
       const derived = r.action === 'lps.edit' || r.action.startsWith('export_subscription.');
       // P1-08 (owner's decision 05.12.2026): the director's card has the applicable «До» / «После» of the administrator's
       // sanitised projection (named business fields only); what a refused call tried stays the administrator's.
+      const operation = admin && r.result === 'success' ? adminOperationDiff(r.action, r.diff) : null;
       return directorAuditDetailSchema.parse({
         ...toEvent(r, true),
         changes: changes(r.category, derived ? auditDiff(r.action, r.diff) : r.diff),
         ...(admin && r.action === 'access.denied'
           ? deniedRequest(r.stored_action)
-          : auditDiff(r.action, r.diff,
+          : operation ?? auditDiff(r.action, r.diff,
               r.object_type === 'lps_entry' && !!a && canReadInternalProfileLink(a.policy, actor.role))),
       });
     });
@@ -163,14 +164,14 @@ export class DirectorAuditService {
       route + '/export',
       async (tx, a) => {
         const admin = guard(actor, a.policy);
-        const w = where(f, admin);
+        const w = where(f, admin, actor.id);
         const count = (await tx.execute<{ n: number }>(sql`${w} select count(*)::int n from scoped`)).rows[0]!.n;
         if (count > AUDIT_EXPORT_MAX_ROWS) throw tooLarge();
         const chunks = [Buffer.from('\uFEFF' + (admin ? adminHeader : directorHeader).map(cell).join(',') + '\r\n')];
         let size = chunks[0]!.length;
         for (let offset = 0; offset < count; offset += 500) {
           if (signal.aborted) throw new ProblemException(503, 'request_aborted', 'Запрос прерван.');
-          const chunk = Buffer.from((await page(tx, w, f.sort, offset, 500, admin)).map((e) => csvLine(e, admin)).join(''));
+          const chunk = Buffer.from((await page(tx, w, f.sort, offset, 500, admin, actor.id)).map((e) => csvLine(e, admin)).join(''));
           size += chunk.length;
           if (size > 16 * 1024 * 1024) throw tooLarge();
           chunks.push(chunk);

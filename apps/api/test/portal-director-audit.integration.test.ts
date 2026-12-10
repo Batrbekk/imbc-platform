@@ -323,6 +323,42 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     }
     expect((await get('administrator', '?kinds=nothing')).status).toBe(400);
   });
+  it('QA-18: admin identifies real event types and a request number, without revealing correspondence, keys, or new director fields', async () => {
+    const secret = 'qa-private-sentinel';
+    const org = actors.operator.organizationId;
+    for (const [action, type, raw, visible] of [
+      ['pull_api.revoked','api_access',{secret},{revoked:true}],
+      ['agar_cdp.updated','agar_cdp_record',{before:{status:'requested'},after:{status:'shortlisted',execution_percent:'24.50',comment:secret},requestFingerprint:secret},{status:'shortlisted',executionPercent:24.5}],
+      ['site_survey.updated','site_survey_record',{before:{result:'no'},after:{result:'yes',visit_started_on:'2026-11-01',comment:secret}},{inspectionPassed:true,startedOn:'2026-11-01'}],
+      ['news.edit','news',{before:{state:'hidden'},after:{state:'published',titleChanged:true,version:2,body:secret}},{state:'published',titleChanged:true,version:2}],
+    ] as const) {
+      const event = randomUUID(), object = randomUUID();
+      await app.query('insert into audit_entries(id,user_id,organization_id,action,object_type,object_id,outcome,diff) values($1,$2,$3,$4,$5,$6,\'ok\',$7)',
+        [event,actors.administrator.id,org,action,type,object,JSON.stringify(raw)]);
+      const admin = directorAuditDetailSchema.parse(await (await get('administrator','/'+event)).json());
+      expect(admin.object.id).toBe(object); expect(admin.object.type).not.toBe('unknown'); expect(admin.after).toMatchObject(visible);
+      expect(JSON.stringify(admin)).not.toContain(secret);
+      if (type === 'site_survey_record' || type === 'agar_cdp_record') {
+        const director = directorAuditDetailSchema.parse(await (await get('director','/'+event)).json());
+        expect(director.object.type).toBe('unknown'); expect(director.after).toBeNull();
+      }
+    }
+    const thread = (await pool.query("insert into portal_inquiry(origin,recipient,creator,operator_org,subject,anonymous,last_actor) values('operator','expert',$1,$2,$3,false,$1) returning id,number",
+      [actors.operator.id,org,secret])).rows[0];
+    const number = 'REQ-'+String(thread.number).padStart(4,'0'), event = randomUUID(), denied = randomUUID();
+    for (const [id,outcome] of [[event,'ok'],[denied,'denied']])
+      await app.query("insert into audit_entries(id,user_id,organization_id,action,object_type,object_id,outcome) values($1,$2,$3,'inquiry.created','inquiry',$4,$5)",
+        [id,actors.operator.id,org,thread.id,outcome]);
+    const search = directorAuditPageSchema.parse(await (await get('administrator','?q='+number)).json());
+    expect(search.items.map(x=>x.id)).toContain(event); expect(search.items.map(x=>x.id)).not.toContain(denied);
+    expect(search.items.find(x=>x.id===event)?.object.name).toBe(number); expect(JSON.stringify(search)).not.toContain(secret);
+    expect((await app.query('select admin_audit_inquiry_number($1,$2) as n',[actors.director.id,event])).rows[0].n).toBeNull();
+    expect((await app.query('select admin_audit_inquiry_number($1,$2) as n',[actors.administrator.id,randomUUID()])).rows[0].n).toBeNull();
+    expect((await get('operator','?q='+number)).status).toBe(403);
+    expect(directorAuditPageSchema.parse(await (await get('director','?q='+number)).json()).total).toBe(0);
+    await expect(app.query('select subject from portal_inquiry limit 1')).rejects.toMatchObject({code:'42501'});
+  });
+
   it('P1-08: five distinct subscription operations with their before/after; a refused call is an access event, not a subscription', async () => {
     const subscription = randomUUID(),
       op = actors.operator,

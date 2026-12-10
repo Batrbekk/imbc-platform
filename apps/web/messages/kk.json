@@ -583,7 +583,15 @@
       "surveyFloor": "Тексеру ең төменгі деңгейді белгілейді",
       "rowCount": "Жолдар",
       "manufacturerProfileId": "Өндіруші профилі",
-      "requestedAction": "Сұралған әрекет"
+      "requestedAction": "Сұралған әрекет",
+      "revoked": "Кілт қайтарылды",
+      "executionPercent": "Орындалуы (%)",
+      "inspectionPassed": "Тексеруден өтті",
+      "startedOn": "Сапардың басталуы",
+      "endedOn": "Сапардың аяқталуы",
+      "category": "Санат",
+      "titleChanged": "Тақырып өзгертілді",
+      "bodyChanged": "Мәтін өзгертілді"
     },
     "unknownRole": "Рөлі белгісіз",
     "values": {
@@ -641,7 +649,19 @@
       "manufacturer": "Өндіруші",
       "operator": "Оператор",
       "observer": "Бақылаушы",
-      "imbc": "IMBC"
+      "imbc": "IMBC",
+      "requested": "Сұралды",
+      "shortlisted": "Қысқа тізімге енгізілді",
+      "visit_done": "Сапар аяқталды",
+      "technical_assessment_done": "Техникалық бағалау аяқталды",
+      "report_issued": "Есеп шығарылды",
+      "recommendations_in_progress": "Ұсынымдар орындалуда",
+      "recommendation_issued": "Ұсыным шығарылды",
+      "discontinued": "Тоқтатылды",
+      "audits": "Алаңды тексерулер",
+      "products": "Өнім",
+      "company": "Компания туралы мәліметтер",
+      "hidden": "Жасырылған"
     },
     "category": {
       "access": "Қолжетімділік",
