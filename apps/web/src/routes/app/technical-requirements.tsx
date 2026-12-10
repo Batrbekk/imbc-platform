@@ -102,8 +102,8 @@ export function Component({ expertWorkspace=false }:{expertWorkspace?:boolean}={
       <PageTitle title={t("title")}/>
       <header className="imbc-card standards-header">
         <PortalPageTitle title={design("standards")}
-          subtitle={<span role="note" className="standards-source"><Icon name="info"/>{design("standardsInfo")}</span>}
-          actions={<div ref={setFilterHost} className="standards-controls"/>}/>
+          subtitle={<span role="note" className="standards-source"><Icon name="info"/>{design("standardsInfo")}</span>}/>
+        <div ref={setFilterHost} className="standards-controls"/>
       </header>
     </>}
     {checking && <p className="flex items-center gap-2 text-sm" role="status"><Spinner />{t("loading")}</p>}

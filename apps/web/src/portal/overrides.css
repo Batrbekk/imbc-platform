@@ -1327,20 +1327,13 @@ textarea[data-slot].form-textarea:focus-visible,
   }
 }
 
-/* DES-12: источник и фильтр входят в одну шапку каталога STR/KTRE. */
+/* DES-12: фильтр под пояснением в той же карточке, по левому краю заголовка. */
 .standards-header { padding: var(--space-4) var(--space-5); }
-.standards-header .page-header { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(42%); }
 .standards-source { display: inline-flex; align-items: baseline; gap: var(--space-2); }
 .standards-source .ph { color: var(--primary); flex: none; }
-.standards-controls { width: 100%; min-width: 0; }
-.standards-controls .mfr-dev-standards-filter,
-.standards-controls .mfr-dev-chips { justify-content: flex-end; }
+.standards-controls:not(:empty) { margin-block-start: var(--space-3); }
 .standards-controls .selected-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 768px) {
   .standards-header { padding: var(--space-4); }
-  .standards-header .page-header { grid-template-columns: minmax(0, 1fr); }
-  .standards-header .page-header > div:has(> .standards-controls:empty) { display: none; }
-  .standards-controls .mfr-dev-standards-filter,
-  .standards-controls .mfr-dev-chips { justify-content: flex-start; }
   .standards-controls .filter-control { min-width: 0; }
 }
