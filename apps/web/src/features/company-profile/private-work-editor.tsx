@@ -6,7 +6,8 @@ import { almatyIsoDate } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { Uploads } from "@/features/portal-inquiries/files";
 import { Button } from "@/portal/ui/button";
-import { Field } from "@/portal/ui/field";
+import { Field, FieldErrorText, RequiredMark } from "@/portal/ui/field";
+import { fieldInvalidProps, useFocusFirstInvalid } from "@/portal/ui/field-a11y";
 import { Panel } from "@/portal/ui/panel";
 import { Icon } from "@/portal/ui/icon";
 import type { WorkSelection } from "./private-work-context";
@@ -39,8 +40,16 @@ export function WorkEditor({
     [files, setFiles] = useState<WorkFile[]>(row?.attachments ?? []);
   const [uploading, setUploading] = useState(false),
     [busy, setBusy] = useState(false),
+    [showRequired, setShowRequired] = useState(false),
     [error, setError] = useState(""),
     [stale, setStale] = useState(false);
+  const [formRef, focusInvalid] = useFocusFirstInvalid();
+  const missingDate = kind === "visit" && !date;
+  const missingNote = kind === "note" && !text.trim();
+  const missingStatus = kind === "cooperation" && value === null;
+  const dateError = showRequired && missingDate ? t("visitDateRequired") : undefined;
+  const noteError = showRequired && missingNote ? t("noteRequired") : undefined;
+  const statusError = showRequired && missingStatus ? t("cooperationRequired") : undefined;
   const cursor = useRef({ fingerprint: "", key: "" }),
     lock = useRef(false);
   const locked = busy || uploading || stale;
@@ -54,14 +63,10 @@ export function WorkEditor({
       ...(kind === "cooperation" ? { cooperation: value } : {}),
       ...(row ? { expectedVersion: row.version } : {}),
     };
-    if (
-      !remove &&
-      ((kind === "note" && !body.text) ||
-        (kind === "visit" && (!/^\d{4}-\d\d-\d\d$/.test(date) || date > today)) ||
-        (kind === "cooperation" && value === null))
-    ) {
-      setError("validation");
-      if (kind === "visit") document.getElementById("final-company-date")?.focus();
+    if (!remove && (missingDate || missingNote || missingStatus)) {
+      setError("");
+      setShowRequired(true);
+      focusInvalid();
       return;
     }
     const fingerprint = JSON.stringify([remove, body]);
@@ -133,6 +138,7 @@ export function WorkEditor({
             </div>
           </div>
           <form
+            ref={formRef}
             id="final-company-form"
             data-kind={kind}
             data-company={profile}
@@ -145,11 +151,12 @@ export function WorkEditor({
             }}
           >
             {kind === "cooperation" ? (
-              <div>
+              <div className="form-field" data-invalid={statusError ? "" : undefined}>
                 <span id="company-coop-label" className="block text-[13px] font-medium text-slate-800 mb-2">
-                  {t("title.cooperation")} *
+                  {t("title.cooperation")}<RequiredMark />
                 </span>
-                <div className="flex gap-2" role="radiogroup" aria-labelledby="company-coop-label">
+                <div className="flex gap-2" role="radiogroup" aria-labelledby="company-coop-label"
+                  {...fieldInvalidProps("final-company-cooperation", statusError, true)}>
                   {[true, false].map((v) => (
                     <label
                       key={String(v)}
@@ -169,27 +176,32 @@ export function WorkEditor({
                     </label>
                   ))}
                 </div>
+                <FieldErrorText id="final-company-cooperation">{statusError}</FieldErrorText>
               </div>
             ) : null}
             {kind === "visit" ? (
-              <Field id="final-company-date" label={t("visitDate") + " *"}>
+              <Field id="final-company-date" label={t("visitDate")} required error={dateError}>
                 <DatePicker
                   id="final-company-date"
                   name="date"
-                  aria-invalid={error === "validation" || undefined}
-                  aria-describedby={error === "validation" ? "final-company-error" : undefined}
+                  {...fieldInvalidProps("final-company-date", dateError, true)}
                   max={today}
+                  rangeError={t("visitDateFuture")}
                   value={date}
-                  onValueChange={(next) => { setDate(next); if (error === "validation") setError(""); }}
+                  onValueChange={(next) => {
+                    setDate(next);
+                    setShowRequired(false);
+                  }}
                   required
                   disabled={locked}
                 />
               </Field>
             ) : null}
             {kind === "note" ? (
-              <Field id="final-company-note" label={t("short.note") + " *"} hint={t("noteHint")}>
+              <Field id="final-company-note" label={t("short.note")} required error={noteError} hint={noteError ? undefined : t("noteHint")}>
                 <textarea
                   id="final-company-note"
+                  {...fieldInvalidProps("final-company-note", noteError, true)}
                   name="note"
                   className="profile-textarea"
                   rows={5}
@@ -227,9 +239,7 @@ export function WorkEditor({
               onBusy={setUploading}
               locked={busy || stale}
             />
-            <p id="final-company-error" className="text-xs text-red-700" role="alert">
-              {error ? t(error) : ""}
-            </p>
+            {error ? <p id="final-company-error" className="text-xs text-red-700" role="alert">{t(error)}</p> : null}
           </form>
         </>
       )}

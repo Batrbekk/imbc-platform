@@ -6139,7 +6139,10 @@
     "comment": "Comment",
     "visitPlaceholder": "Meeting or audit results",
     "coopPlaceholder": "Reason for the change or details of the cooperation",
-    "validation": "Check the required fields and visit date",
+    "visitDateRequired": "Enter the visit date",
+    "visitDateFuture": "The visit date cannot be in the future",
+    "noteRequired": "Enter the note text",
+    "cooperationRequired": "Select a cooperation status",
     "conflict": "This entry has changed. Reload the history before continuing",
     "failed": "Could not save. Please try again",
     "staff": {
