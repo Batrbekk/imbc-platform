@@ -5241,6 +5241,8 @@
     "legacySection": "Original section"
   },
   "migrationInvitations": {
+    "search": "Company name or BIN",
+    "noReadyHint": "No profiles are ready for an invitation. Check the status and exclusion reason in the table, then refresh the report after the approved import is updated.",
     "title": "Migration invitations",
     "intro": "Review the accepted manufacturer migration and request invitations for eligible profiles",
     "loading": "Checking the invitation report…",

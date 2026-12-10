@@ -40,6 +40,27 @@ afterEach(() => {
 });
 
 describe("ADM-04 migration invitations", () => {
+  it("QA-19: searches across pages and intersects company, reason and status without changing batch eligibility", async () => {
+    const companies = Array.from({ length: 24 }, (_, index) => ({ ...report.companies[0]!, profileId: crypto.randomUUID(),
+      companyName: "Factory " + index, bin: String(index).padStart(12, "0") }));
+    stubApi({ ...reads, ["GET " + scoped]: { body: { ...report, companies: [...companies, report.companies[1]] } } });
+    const { user } = renderRoute(page, { locale: "en" });
+    const input = await screen.findByPlaceholderText("Company name or BIN");
+    expect(screen.queryByText("Migration fixture B")).toBeNull();
+    await user.type(input, "migration FIXTURE");
+    expect(screen.getByRole("table").textContent).toContain("Migration fixture B");
+    await user.clear(input);
+    await user.click(document.getElementById("invitation-issue")!);
+    await user.click(await screen.findByRole("option", { name: "No approved sign-in email" }));
+    expect(screen.getByRole("table").querySelectorAll("tbody tr")).toHaveLength(1);
+    await user.type(input, "000000000013");
+    expect(screen.getByRole("table").textContent).toContain("Migration fixture B");
+    await user.click(document.getElementById("invitation-status")!);
+    await user.click(await screen.findByRole("option", { name: "Ready to invite" }));
+    expect(screen.queryByRole("table")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Review invitations" }));
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("Eligible profiles in this report: 24");
+  });
   it("on a phone keeps eligible companies readable and cancels an existing desktop confirmation without sending mail", async () => {
     const media = mockSmallScreen(false), posted = vi.fn(() => json(report));
     stubApi({ ...reads, ["POST " + scoped]: posted });
@@ -80,7 +101,11 @@ describe("ADM-04 migration invitations", () => {
     await user.click(within(dialog).getByRole("button", { name: "Request invitations" }));
     expect(await screen.findByText("Invitation requests were recorded. The messages are processed separately")).toBeTruthy();
     expect(posted).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Review invitations" })).toHaveProperty("disabled", true);
+    const unavailable = screen.getByRole("button", { name: "Review invitations" });
+    expect(unavailable.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(unavailable.getAttribute("aria-describedby")!)?.textContent).toMatch(/No profiles are ready/);
+    await user.click(unavailable);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("does not automatically retry an unknown outcome, and manual retry posts the same reviewed token", async () => {

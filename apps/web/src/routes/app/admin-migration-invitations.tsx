@@ -1,5 +1,5 @@
 import {
-  can, MIGRATION_INVITATION_ACCOUNT_HEADER, migrationInvitationBatchSchema, migrationInvitationReportSchema,
+  can, migrationInvitationReasons, MIGRATION_INVITATION_ACCOUNT_HEADER, migrationInvitationBatchSchema, migrationInvitationReportSchema,
   type MigrationInvitationReport,
 } from "@imbc/contracts";
 import { useQueryClient } from "@tanstack/react-query";
@@ -7,6 +7,10 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { AdminUserTabs } from "@/features/admin-users/tabs";
+import { ListToolbar } from "@/portal/ui/list-toolbar";
+import { SearchInput } from "@/portal/ui/search-input";
+import { FilterChoice } from "@/portal/ui/filter-choice";
+import { EmptyFiltered } from "@/portal/ui/empty-state";
 import { Badge } from "@/portal/ui/badge";
 import { Button } from "@/portal/ui/button";
 import { DataTable } from "@/portal/ui/data-table";
@@ -177,11 +181,14 @@ function InvitationReport({ account }: { account: Me["user"] }) {
           <p className="admin-secondary wrap-anywhere">{t("batch", { count: report.companies.length })}</p>
         </div>
         <div className="admin-toolbar">
-          {!mobile && <Button primary icon="envelope-simple" disabled={submitting || ready === 0} onClick={() => setProposal(report)}
+          {!mobile && <Button primary icon="envelope-simple" disabled={submitting} aria-disabled={submitting || ready === 0}
+            aria-describedby={ready === 0 ? "invitation-review-reason" : undefined}
+            onClick={() => { if (ready > 0) setProposal(report); }}
             label={t(message === "unknownOutcome" ? "retryPlan" : "reviewAction")} />}
           <Button icon="arrows-clockwise" disabled={submitting} onClick={refresh} label={t("refresh")} />
         </div>
       </div>
+      {!mobile && ready === 0 && <p id="invitation-review-reason" className="admin-secondary">{t("noReadyHint")}</p>}
       {message && <p className={message === "unknownOutcome" ? "admin-error" : "admin-secondary"} role="status">{t(message)}</p>}
       {submitting && <p role="status">{t("submitting")}</p>}
       <div className="admin-kpis">
@@ -232,15 +239,31 @@ function ProfileTable({ report, mobile, tone, issue }: {
   const t = useTranslations("migrationInvitations");
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(PAGE_SIZE);
-  const total = report.companies.length;
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [reason, setReason] = useState("");
+  const needle = search.trim().toLowerCase();
+  const filtered = report.companies.filter(c => (!status || c.status === status) &&
+    (!reason || (c.status === "excluded" && c.reason === reason)) &&
+    (!needle || c.bin.includes(needle) || c.companyName?.toLowerCase().includes(needle)));
+  const total = filtered.length;
+  const active = !!(search || status || reason);
+  const reset = () => { setSearch(""); setStatus(""); setReason(""); setPage(1); };
   const current = Math.min(page, Math.max(1, Math.ceil(total / size)));
-  const rows = report.companies.slice((current - 1) * size, current * size);
+  const rows = filtered.slice((current - 1) * size, current * size);
   const pager = <Pagination scope="migrationInvitations" page={current} pageSize={size} total={total} onPage={setPage}
     onPageSize={(n) => { setSize(n); setPage(1); }} />;
   return (
     <section className="space-y-3">
       <h3 className="section-title">{t("profiles")}</h3>
-      {total === 0 ? <div className="imbc-card admin-section"><p className="admin-secondary">{t("noProfiles")}</p></div> : mobile ? (
+      {report.companies.length > 0 && <ListToolbar search={<SearchInput value={search} placeholder={t("search")}
+        onChange={v => { setSearch(v); setPage(1); }} />} reset={{ scope: "migrationInvitations", filtersActive: active, onReset: reset }}>
+        <FilterChoice id="invitation-status" label={t("status")} value={status} onChange={v => { setStatus(v); setPage(1); }}
+          options={(["ready", "requested", "excluded"] as const).map(value => ({ value, label: t(value) }))} />
+        <FilterChoice id="invitation-issue" label={t("issue")} value={reason} onChange={v => { setReason(v); setPage(1); }}
+          options={migrationInvitationReasons.map(value => ({ value, label: t(`reasons.${value}`) }))} />
+      </ListToolbar>}
+      {total === 0 && active ? <EmptyFiltered /> : total === 0 ? <div className="imbc-card admin-section"><p className="admin-secondary">{t("noProfiles")}</p></div> : mobile ? (
         <>
           <MobileCardList label={t("profiles")}>{rows.map(company => (
             <MobileRowCard key={company.profileId} title={company.companyName ?? t("unnamed")}
