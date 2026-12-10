@@ -16,6 +16,7 @@ import { SkeletonCards, SkeletonTable } from "@/portal/ui/skeleton";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { usePortalFormat } from "@/portal/ui/use-portal-format";
 import { ErrorState } from "@/portal/ui/error-state";
+import { key as noticeFeedKey } from "@/features/portal-notices/stream";
 import { inquiryNavKey } from "./nav-badge";
 import { InquiryFilters } from "./filters";
 import { InquiryRows } from "./rows";
@@ -142,6 +143,16 @@ function Mailbox({
     placeholderData: keepPreviousWithin([...base, f.direction]),
   });
   const terminal = blocked || refused(list.error);
+  // Counts cover the entire inbox, including other pages and filters. A new incoming request
+  // can reach this 15-second poll before the personal bell's 30-second poll.
+  const previousIncoming = useRef<number | null>(null);
+  useEffect(() => {
+    if (terminal || list.isError || list.isPlaceholderData || !list.data) return;
+    const count = list.data.tabs.incoming;
+    if (previousIncoming.current !== null && count > previousIncoming.current)
+      void cache.refetchQueries({ queryKey: noticeFeedKey(identity), type: "active" }, { cancelRefetch: false });
+    previousIncoming.current = count;
+  }, [cache, identity, terminal, list.data, list.isError, list.isPlaceholderData]);
   useEffect(() => {
     if (readOnly) return;
     if (list.data && !list.isError && !terminal)

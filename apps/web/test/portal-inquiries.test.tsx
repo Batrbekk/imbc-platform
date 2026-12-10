@@ -110,6 +110,29 @@ describe("OP-05 — shared mailbox rendered at the operator route", () => {
     );
     await waitFor(() => expect(screen.queryByText(row.subject)).toBeNull());
   });
+  it("QA-21: the manufacturer sees one incoming thread and one personal bell item on inbox refresh", async () => {
+    const recipient = { ...me, user: { ...me.user, role: "manufacturer", organizationType: "manufacturer" }, homePath: "/manufacturer" };
+    const entry = { ...row, direction: "incoming", counterparty: "operator", counterpartyName: null, authorName: null };
+    const notice = { id:id(7), category:"inquiries", event:"incoming", createdAt:when, read:false, emailDelivered:false,
+      destination:"/manufacturer/requests?inquiry="+row.id, kind:null, subject:null, reference:"REQ-0001", detail:null, titles:null, count:null };
+    let incoming = 0;
+    const notices = vi.fn(() => Response.json({ items:incoming ? [notice] : [], total:incoming, unread:incoming }));
+    wire({"GET /api/auth/me":{body:recipient}, ["GET "+base]:()=>Response.json({...list,items:incoming?[entry]:[],total:incoming,
+      tabs:{all:incoming,incoming,outgoing:0},unreadCount:incoming,unreadRepliedCount:0}),"GET /api/v1/notifications/feed":notices});
+    const {queryClient,user}=renderRoute("/manufacturer/requests",{locale:"en"});
+    const bell=await screen.findByRole("button",{name:"Notifications"});
+    await waitFor(()=>expect(queryClient.getQueryCache().findAll({queryKey:["portal-inboxes"]})[0]?.state.status).toBe("success"));
+    incoming=1;
+    const poll=()=>act(async()=>{await queryClient.refetchQueries({queryKey:["portal-inboxes"]});});
+    await poll(); await screen.findByText(row.subject); await screen.findByRole("button",{name:"Notifications: 1 unread"});
+    const refreshed=notices.mock.calls.length;
+    await poll(); expect(notices.mock.calls.length).toBe(refreshed);
+    await user.click(bell);
+    const panel = within(await screen.findByRole("dialog"));
+    expect(panel.getAllByRole("listitem")).toHaveLength(1);
+    expect(panel.getByText("REQ-0001",{exact:false})).toBeTruthy();
+  });
+
   it("marks only the seen version as read and preserves a draft when a reply arrives on polling", async () => {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     let arrived = false;
