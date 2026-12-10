@@ -2,7 +2,7 @@ import {
   checkBin,
   DEFAULT_LOCALE,
   isIdentityLoginAllowed,
-  normalizeRegistrationPhone,
+  normalizeKazakhstanPhone,
   type RegistrationRequest,
   registrationTermsReadSchema,
 } from "@imbc/contracts";
@@ -11,7 +11,7 @@ import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "r
 import { useLocale, useTranslations } from "use-intl";
 import { z } from "zod";
 
-import { maskPhone, PHONE_MASK_PLACEHOLDER } from "@/features/profile/phone-mask";
+import { PHONE_MASK_PLACEHOLDER } from "@/features/profile/phone-mask";
 import { useFormat } from "@/i18n/format";
 import { isLocale } from "@/i18n/locale";
 import { api, ApiError, passwordResetUrl } from "@/lib/api";
@@ -133,7 +133,7 @@ export function RegisterForm() {
     // Недоступность кнопки доходит до DOM на такт позже: второй Enter не шлёт заявку дважды.
     if (submit.isPending) return;
     const next: Partial<Record<FieldName, ErrorCode>> = {};
-    const phone = normalizeRegistrationPhone(form.phone);
+    const phone = normalizeKazakhstanPhone(form.phone);
     const email = form.email.trim();
     const heardAboutUs = form.heardAboutUs.trim();
     const bin = checkBin(form.bin.trim());
@@ -179,8 +179,7 @@ export function RegisterForm() {
     if (field === "acceptNda" && ndaOutdated) return "nda_version_changed";
     return undefined;
   };
-  const change = (field: TextField) => (event: ChangeEvent<HTMLInputElement>) => {
-    const value = field === "phone" ? maskPhone(event.target.value) : event.target.value;
+  const change = (field: TextField, value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
     if (submit.isError) submit.reset();
@@ -248,9 +247,10 @@ export function RegisterForm() {
       type={props.type}
       autoComplete={props.autoComplete}
       value={form[field]}
-      onChange={change(field)}
+      onChange={(event: ChangeEvent<HTMLInputElement>) => change(field, event.target.value)}
+      onPhoneChange={field === "phone" ? (val) => change(field, val) : undefined}
       hint={props.hint}
-      error={fieldError(field) && t(`errors.${fieldError(field)}`)}
+      error={field === "phone" && form.phone === "+7" ? t("errors.phone_format") : fieldError(field) && t(`errors.${fieldError(field)}`)}
       inputProps={{
         maxLength: props.max,
         inputMode: props.inputMode,

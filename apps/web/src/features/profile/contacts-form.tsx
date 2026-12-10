@@ -11,6 +11,7 @@ import { useFormat } from "@/i18n/format";
 import { Panel } from "@/portal/ui/panel";
 import { RowMenu } from "@/portal/ui/row-menu";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
+import { normalizeKazakhstanPhone } from "@imbc/contracts";
 import { requiredErrors, useFieldMessage, useProfileChoices, useProfileFieldId } from "./form-data";
 import { useFocusFirstInvalid } from "@/portal/ui/field-a11y";
 import { ProfileRadioGroup, ProfileTextField } from "./form-fields";
@@ -95,6 +96,8 @@ export function ContactsForm({
       ["email", panel.draft.email, "field_required"],
       ["phone", panel.draft.phone, "field_required"],
     ]);
+    if (panel.draft.phone && panel.draft.phone !== panel.original.phone && !normalizeKazakhstanPhone(panel.draft.phone))
+      required[prefix + ".phone"] = "phone_format";
     const result = contactsSaveSchema.safeParse({ contacts });
     if (!result.success || Object.keys(required).length) {
       const issues = (result.success ? [] : result.error.issues).map((issue) => [

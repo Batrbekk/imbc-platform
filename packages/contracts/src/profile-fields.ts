@@ -1,3 +1,4 @@
+import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { z } from 'zod';
 
 /** MAN-13 / NFR-09: a byte budget for JSON transport, never an upper business count of contacts. */
@@ -22,6 +23,13 @@ export function normalizeProfilePhone(value: string): string | null {
   if (!/^(?:\+|00)[\d ().-]+$/.test(input)) return null;
   const digits = (input.startsWith('+') ? input.slice(1) : input.slice(2)).replace(/[ ().-]/g, '');
   return /^[1-9]\d{6,14}$/.test(digits) ? `+${digits}` : null;
+}
+
+/** The +7 zone is shared: new Kazakhstan numbers must also belong to the KZ numbering plan. */
+export function normalizeKazakhstanPhone(value: string): string | null {
+  const number = normalizeProfilePhone(value);
+  const parsed = number && /^\+7\d{10}$/.test(number) ? parsePhoneNumberFromString(number) : undefined;
+  return parsed?.country === 'KZ' && parsed.isValid() ? parsed.number : null;
 }
 
 export const draftPhoneSchema = z

@@ -202,6 +202,15 @@ describe("LPS producer-independent register", () => {
     await user.click(await screen.findByRole("button", { name: en.lps.edit }));
     const dialog = screen.getByRole("dialog"), scope = within(dialog).getByRole("textbox", { name: en.lpsProjects.form.scope });
     await user.clear(scope); await user.type(scope, "Demo updated scope");
+    const phone = within(dialog).getAllByRole("textbox", {name: en.lps.phoneNumber.replace("{number}", "1")})[0]!;
+    await user.clear(phone); await user.paste("+44 20 7946 0958");
+    expect((phone as HTMLInputElement).value).toBe("+7"); expect(phone.getAttribute("aria-invalid")).toBe("true");
+    await user.click(within(dialog).getByRole("button", { name: en.lps.save }));
+    expect(writes).toBe(0);
+    await user.clear(phone); await user.paste("+77012345678");
+    const ext = within(dialog).getAllByLabelText(en.lps.phoneExtension)[0]!;
+    await user.type(ext, "007");
+
     expect(within(dialog).getByRole("textbox", { name: en.lps.columns.investmentUsd }).getAttribute("value")).toBe("9007199254740993.12500");
     await user.click(within(dialog).getByRole("button", { name: en.lps.save }));
     await screen.findByText(en.lps.errors.reference);
@@ -211,6 +220,7 @@ describe("LPS producer-independent register", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await screen.findAllByText("Demo updated scope");
     const body = JSON.parse(String(responses(calls, "PUT", "entries")[1][1]?.body));
+    expect(body.contacts[0].phones).toEqual(["+77012345678 ext. 007"]);
     expect(body.contacts[1]).toMatchObject({ fullName: null, emails: ["general@lps.local"], phones: ["+70000000002 ext. 001"] });
     expect(body.investmentUsd).toBe("9007199254740993.12500");
     expect(body.newJobs).toBeNull();

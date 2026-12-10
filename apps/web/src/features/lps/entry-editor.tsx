@@ -1,3 +1,5 @@
+import { KzPhoneInput } from "@/portal/ui/kz-phone-input";
+import { normalizeKazakhstanPhone } from "@imbc/contracts";
 import { DatePicker } from "@/portal/ui/date-picker";
 import { FilePicker, PickedFile } from "@/portal/ui/file-picker";
 import { ProjectAttachmentLink } from "./project-attachment";
@@ -186,11 +188,22 @@ function Text({ id, label, value, onChange, disabled, multiline, type = "text", 
   id: string; label: string; value: string; onChange: (value: string) => void; disabled?: boolean; multiline?: boolean;
   type?: string; hint?: string; error?: string; inputMode?: "decimal" | "numeric"; required?: boolean;
 }) {
+  const t = useTranslations("lps");
+  const [base, extension = ""] = type === "tel" ? value.split(/ ext\. /i) : [value];
+  if (type === "tel" && base === "+7") error = t("fieldErrors.phone");
   return (
     <Field label={label} id={id} hint={hint} required={required} error={error}>
       {multiline ? (
         <textarea id={id} className="profile-textarea" rows={3} value={value} disabled={disabled} {...fieldInvalidProps(id, error, required)}
           onChange={(event) => onChange(event.target.value)} />
+      ) : type === "tel" ? (
+        <>
+          <KzPhoneInput id={id} className={inputClass} disabled={disabled} value={base ?? ""} {...fieldInvalidProps(id, error, required)}
+            onValueChange={(number) => onChange(extension ? number + " ext. " + extension : number)} />
+          <label htmlFor={id + "-ext"}>{t("phoneExtension")}</label>
+          <input id={id + "-ext"} className={inputClass} disabled={disabled} inputMode="numeric" value={extension}
+            onChange={(event) => { const ext = event.target.value; if (/^\d*$/.test(ext)) onChange(ext ? base + " ext. " + ext : base ?? ""); }} />
+        </>
       ) : type === "date" ? (
         <DatePicker id={id} value={value} disabled={disabled} onValueChange={onChange} {...fieldInvalidProps(id, error, required)} />
       ) : (
@@ -245,10 +258,20 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
     if(attachmentError || (attachment && needsProof && !attachmentProof.isSuccess)) return null;
     const { companyId, ...input } = lpsDraftInput({ ...draft, statusId, potential }, initial);
     if (!mayLinkProfile(authority)) delete input.manufacturerProfileId;
+    const phoneIssues = new Map<string, string>();
+    input.contacts.forEach((contact, i) => contact.phones.forEach((phone, j) => {
+      const previous = initial?.contacts.find((row) => row.id === contact.id)?.phones ?? [];
+      if (!previous.includes(phone) && !normalizeKazakhstanPhone(phone.split(" ext. ")[0]!))
+        phoneIssues.set(`contacts.${i}.phones.${j}`, "phone_format");
+    }));
     const parsed = mode === 'outside'
       ? lpsOutsideEntrySchema.safeParse({ ...input, manufacturerProfileId: mayLinkProfile(authority) ? null : undefined, outsideCompanyName: outsideName.trim() })
       : lpsEntryWriteSchema.safeParse({ ...input, companyId });
-    if (!parsed.success) { setIssues(new Map(parsed.error.issues.map(issue => [fieldPath(issue.path.join(".")), issue.message]))); focusInvalid(); return null; }
+    if (!parsed.success || phoneIssues.size) {
+      const errors = new Map(parsed.success ? [] : parsed.error.issues.map(issue => [fieldPath(issue.path.join(".")), issue.message] as const));
+      for (const [path, code] of phoneIssues) errors.set(path, code);
+      setIssues(errors); focusInvalid(); return null;
+    }
     setIssues(new Map());
     if(attachment && authority.me) {
       const actor=authority.me.user;
@@ -375,7 +398,7 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
             {(["emails", "phones"] as const).map((field) => <section key={field} aria-label={t(`columns.${field}`)} className="space-y-2">
               <h5 className="text-[13px] font-medium">{t(`columns.${field}`)}</h5>
               {contact[field].map((value, at) => <div key={at} className="space-y-2">
-                <Text id={uid + "-" + field + "-" + contact.key + "-" + at} label={t(field === "emails" ? "emailNumber" : "phoneNumber", { number: format.number(at + 1) })} value={value} error={error(`contacts.${index}.${field}.${at}`)} disabled={disabled} hint={field === "phones" ? t("phoneHint") : undefined}
+                <Text id={uid + "-" + field + "-" + contact.key + "-" + at} label={t(field === "emails" ? "emailNumber" : "phoneNumber", { number: format.number(at + 1) })} type={field === "phones" ? "tel" : "email"} value={value} error={error(`contacts.${index}.${field}.${at}`)} disabled={disabled} hint={field === "phones" ? t("phoneHint") : undefined}
                   onChange={(value) => patch({ contacts: draft.contacts.map((item, contactIndex) => contactIndex === index ? { ...item, [field]: item[field].map((method, methodIndex) => methodIndex === at ? value : method) } : item) })} />
                 {rowActions(at, contact[field].length, (direction) => patch({ contacts: draft.contacts.map((item, contactIndex) => contactIndex === index ? { ...item, [field]: reorderLps(item[field], at, direction) } : item) }), () => patch({ contacts: draft.contacts.map((item, contactIndex) => contactIndex === index ? { ...item, [field]: item[field].filter((_, methodIndex) => methodIndex !== at) } : item) }))}</div>)}
               {small(t(field === "emails" ? "addEmail" : "addPhone"), () => patch({ contacts: draft.contacts.map((item, at) => at === index ? { ...item, [field]: [...item[field], ""] } : item) }))}

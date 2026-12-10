@@ -1,5 +1,6 @@
 import type { ChangeEventHandler, InputHTMLAttributes } from "react";
 
+import { KzPhoneInput } from "@/portal/ui/kz-phone-input";
 import { contactPlaceholder } from "./contact-placeholder";
 
 /**
@@ -19,6 +20,7 @@ export function AuthField({
   value,
   defaultValue,
   onChange,
+  onPhoneChange,
   error,
   hint,
   inputProps,
@@ -34,6 +36,7 @@ export function AuthField({
   onChange?: ChangeEventHandler<HTMLInputElement>;
   error?: string;
   hint?: string;
+  onPhoneChange?: (value: string) => void;
   inputProps?: InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> };
 }) {
   const id = `auth-${name}`;
@@ -45,7 +48,11 @@ export function AuthField({
           {star && <span aria-hidden="true" className="auth-required-mark" />}
         </label>
       </div>
-      <input
+      {onPhoneChange ? (
+        <KzPhoneInput {...inputProps} id={id} name={name} className="form-input" required={!readOnly} readOnly={readOnly}
+          aria-describedby={hint ? `${id}-hint ${id}-error` : `${id}-error`} aria-invalid={error ? true : undefined}
+          value={value ?? ""} onValueChange={onPhoneChange} />
+      ) : <input
         className="form-input"
         id={id}
         type={type}
@@ -60,7 +67,7 @@ export function AuthField({
         defaultValue={defaultValue}
         onChange={onChange}
         {...inputProps}
-      />
+      />}
       {hint && (
         <div id={`${id}-hint`} className="auth-strength">
           <span>{hint}</span>

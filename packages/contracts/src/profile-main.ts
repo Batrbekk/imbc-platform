@@ -1,7 +1,6 @@
 import { z } from 'zod';
-import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 import { ADATA_READ_STATES } from './prefill.js';
-import { draftEmailSchema, draftPhoneSchema, normalizeProfilePhone, draftTextSchema, draftWebsiteSchema } from './profile-fields.js';
+import { draftEmailSchema, draftPhoneSchema, normalizeKazakhstanPhone, draftTextSchema, draftWebsiteSchema } from './profile-fields.js';
 import { sectionReadSchema, sectionSaveInputSchema } from './profile-sections.js';
 import { profileFileSchema } from './profile-files.js';
 
@@ -45,9 +44,8 @@ export const isEmptyProductionSite = (site: ProductionSiteWrite): boolean => !si
 // and the independent contact-person and LPS forms keep their original contracts.
 const companyPhoneOnSave = z.string().trim().max(100, 'company_phone_format').nullable().transform((value, ctx) => {
   if (!value) return null;
-  const number = normalizeProfilePhone(value);
-  const parsed = number && /^\+7\d{10}$/.test(number) ? parsePhoneNumberFromString(number) : undefined;
-  if (parsed?.country === 'KZ' && parsed.isValid()) return parsed.number;
+  const phone = normalizeKazakhstanPhone(value);
+  if (phone) return phone;
   ctx.addIssue({ code: 'custom', message: 'company_phone_format' });
   return z.NEVER;
 });
