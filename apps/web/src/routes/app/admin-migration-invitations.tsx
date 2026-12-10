@@ -180,15 +180,18 @@ function InvitationReport({ account }: { account: Me["user"] }) {
           <h3 className="section-title">{t("summary")}</h3>
           <p className="admin-secondary wrap-anywhere">{t("batch", { count: report.companies.length })}</p>
         </div>
-        <div className="admin-toolbar">
-          {!mobile && <Button primary icon="envelope-simple" disabled={submitting} aria-disabled={submitting || ready === 0}
-            aria-describedby={ready === 0 ? "invitation-review-reason" : undefined}
-            onClick={() => { if (ready > 0) setProposal(report); }}
-            label={t(message === "unknownOutcome" ? "retryPlan" : "reviewAction")} />}
-          <Button icon="arrows-clockwise" disabled={submitting} onClick={refresh} label={t("refresh")} />
+        <div className="min-w-0 max-w-[54ch] space-y-2">
+          <div className="admin-toolbar">
+            {!mobile && <Button primary icon="envelope-simple" disabled={submitting} aria-disabled={submitting || ready === 0}
+              aria-describedby={ready === 0 ? "invitation-review-reason" : undefined}
+              title={ready === 0 ? t("noReadyHint") : undefined}
+              onClick={() => { if (ready > 0) setProposal(report); }}
+              label={t(message === "unknownOutcome" ? "retryPlan" : "reviewAction")} />}
+            <Button icon="arrows-clockwise" disabled={submitting} onClick={refresh} label={t("refresh")} />
+          </div>
+          {!mobile && ready === 0 && <p id="invitation-review-reason" className="admin-secondary">{t("noReadyHint")}</p>}
         </div>
       </div>
-      {!mobile && ready === 0 && <p id="invitation-review-reason" className="admin-secondary">{t("noReadyHint")}</p>}
       {message && <p className={message === "unknownOutcome" ? "admin-error" : "admin-secondary"} role="status">{t(message)}</p>}
       {submitting && <p role="status">{t("submitting")}</p>}
       <div className="admin-kpis">

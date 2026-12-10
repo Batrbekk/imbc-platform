@@ -1377,6 +1377,16 @@ textarea[data-slot].form-textarea:focus-visible,
   .mfr-document-line > .mfr-action-row { grid-column: 2; }
 }
 
+/* DES-30 / B-36: keep the unavailable review action focusable to read its reason. */
+[data-cabinet-result="admin-migration-invitations"] .button--primary[aria-disabled="true"] {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  border-color: var(--border);
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
 /* QA-16: a news picker replaces the contents of the mobile sheet. The list of
    filters and its actions return together when the user goes back. */
 @media (max-width: 768px) {
