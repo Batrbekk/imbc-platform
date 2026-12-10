@@ -382,6 +382,7 @@ describe("/register — карточка по register прототипа с п�
       form.querySelector("input[type=password], input[name=name], input[name=companyName], [data-auth-find]"),
     ).toBeNull();
     expect(form.querySelectorAll("input.form-input")).toHaveLength(4);
+    expect(form.querySelectorAll("label .auth-required-mark")).toHaveLength(7);
   });
 
   it("три отдельных согласия: label.auth-agree, ошибка p.auth-error, «Прочитать» — button.auth-link вне label", async () => {

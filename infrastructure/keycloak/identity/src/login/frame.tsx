@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BrandMark, BrandWordmark } from "./brand";
 import type { KcContext } from "./KcContext";
 import { Icon } from "./parts";
+import { keepLoginUsername } from "./locale-username";
 import { SUPPORT_EMAIL } from "./support";
 import { languageOrder, languages, type Copy, type Locale } from "./translations";
 
@@ -161,7 +162,7 @@ export function AuthLanguage({ kc, t, locale }: { kc: KcContext; t: Copy; locale
             aria-current={id === locale ? "page" : undefined}
             onClick={(event) => {
               // Текущий язык: только закрыть меню, как в прототипе; другой — переход на адрес сервиса.
-              if (id !== locale) return;
+              if (id !== locale) { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) keepLoginUsername(event.currentTarget.href); return; }
               event.preventDefault();
               setOpen(false);
               trigger.current?.focus();

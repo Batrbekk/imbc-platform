@@ -2158,7 +2158,7 @@
     "step1Title": "Apply with a BIN",
     "step1Text": "Provide your BIN, phone number and work email address",
     "step2Title": "Activate your account",
-    "step2Text": "Follow the link in your email to set a password. The link is valid for 72 hours",
+    "step2Text": "Follow the link in your email to set a password",
     "step3Title": "IMBC verification",
     "step3Text": "Complete your profile and pass verification to be listed in the IMBC company registry"
   },
@@ -5830,7 +5830,7 @@
     },
     "auth": {
       "login": "Sign in to the portal",
-      "loginHint": "For manufacturers, operators, and IMBC specialists",
+      "loginHint": "Enter your account details",
       "email": "Email",
       "loginEmail": "Sign-in email",
       "password": "Password",

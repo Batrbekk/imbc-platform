@@ -6,6 +6,7 @@ import {
   AuthLink,
   AuthSubmit,
   fieldState,
+  FieldError,
   ServerMessage,
   type Ui,
 } from "./parts";
@@ -36,12 +37,12 @@ export function LoginPage({ kc, ui }: { kc: Page<"login.ftl" | "login-username.f
   const usernameAllowed = !kc.realm.registrationEmailAsUsername;
   const selectedCredential = "selectedCredential" in (kc.auth ?? {});
   const hint = passwordOnly && kc.auth?.attemptedUsername ? kc.auth.attemptedUsername : t.loginHint;
-  // Штатные login.ftl / login-username.ftl / login-password.ftl Keycloak 26: ошибка входа — у полей, а общего
-  // сообщения тогда нет (displayMessage=!existsError(…)). Одна и та же ошибка у username и password выводится
-  // один раз — getFirstError под полем почты (под ним же прототип показывает отказ во входе, js/auth.js `validate`),
-  // при скрытой почте — под паролем; aria-invalid стоит у обоих полей.
+  // DES-09: refusal of the pair belongs to the form; field-format and single-step errors stay with their input.
   const fields = passwordOnly ? ["password"] : usernameOnly ? ["username"] : ["username", "password"];
-  const display = !fieldState(kc, fields).invalid;
+  const pair = !hiddenUsername && !usernameOnly && fieldState(kc, ["username"]).invalid && fieldState(kc, ["password"]).invalid;
+  const sharedError = pair ? fieldState(kc, fields).error : "";
+  const display = !fieldState(kc, fields).invalid || (pair && !sharedError);
+  const clean = { invalid: false, error: "" };
   const both = fieldState(kc, ["username", "password"], false);
   const usernameState = fieldState(kc, usernameOnly ? ["username"] : ["username", "password"]);
   const passwordState = hiddenUsername ? { invalid: both.invalid, error: fieldState(kc, fields).error } : both;
@@ -49,6 +50,7 @@ export function LoginPage({ kc, ui }: { kc: Page<"login.ftl" | "login-username.f
     <AuthCard title={t.login} hint={hint}>
       <ServerMessage kc={kc} display={display} />
       <form id="kc-form-login" action={kc.url.loginAction} method="post" onSubmit={ui.onSubmit} noValidate>
+        {sharedError && <FieldError id="auth-login-error" error={sharedError} />}
         {!hiddenUsername && (
           <AuthField
             kc={kc}
@@ -62,7 +64,7 @@ export function LoginPage({ kc, ui }: { kc: Page<"login.ftl" | "login-username.f
             spellCheck={false}
             autoFocus
             required
-            state={usernameState}
+            state={pair ? clean : usernameState}
             link={usernameOnly ? forgot : undefined}
           />
         )}
@@ -74,7 +76,7 @@ export function LoginPage({ kc, ui }: { kc: Page<"login.ftl" | "login-username.f
             label={t.password}
             autoFocus={!!hiddenUsername}
             link={forgot}
-            state={passwordState}
+            state={pair ? clean : passwordState}
           />
         )}
         {rememberMe && (
