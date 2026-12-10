@@ -1191,11 +1191,14 @@ nav.review-section-actions > button:last-child { justify-self: end; flex-directi
 .review-contact-remarks [data-slot="accordion-content"] p { font-size: 13px; line-height: 19px; color: #374151; }
 .review-contacts [data-review-accept-hint] { padding: 9px var(--contact-inset); font-size: 12px; }
 /* Keep the comparison and recovery controls inset when the section has changed. */
-.review-contacts > .mfr-card > .profile-card-body > :is(.review-diff-card, .space-y-3:not(:empty), [role="alert"]) {
+.review-contacts > .mfr-card > .profile-card-body > :is(.review-diff-card, .mfr-notice, .space-y-3:not(:empty), [role="alert"]) {
   margin: 12px var(--contact-inset);
 }
-.review-contacts > .mfr-card > .profile-card-body > p:not(.review-contact-approved, [data-review-accept-hint]),
-.review-contacts > .mfr-card > .profile-card-body > details > summary { padding: 10px var(--contact-inset); }
+.review-contacts > .mfr-card > .profile-card-body > p:not(.review-contact-approved, [data-review-accept-hint]) { padding: 10px var(--contact-inset); }
+/* REV-05: the optional full version uses a portal disclosure after the field pairs. */
+.review-submitted > .review-context-toggle { justify-content: space-between; flex-wrap: nowrap; padding-inline: var(--space-4); }
+.review-submitted > .review-context-toggle[aria-expanded="true"] > i { transform: rotate(180deg); }
+.review-contacts .review-submitted > .review-context-toggle { width: auto; margin-inline: var(--contact-inset); }
 .review-contacts nav.review-section-actions { padding: 14px var(--contact-inset); border: 0; border-top: 1px solid var(--border); border-radius: 0; background: #f9fafb; }
 @media (max-width: 768px) {
   .review-contacts { --contact-inset: 14px; }

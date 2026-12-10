@@ -39,7 +39,7 @@ import { ProfileCard as Card, ProfileNotice as Notice, Note } from "./profile-ca
 import { commodityTypeLabel } from "./commodity-label";
 import { canDownloadFile } from "./file-capabilities";
 import { useProfileChoices } from "./form-data";
-import { ContactReviewControls, useFieldRemarkLookup } from "./field-remark-context";
+import { CompactReviewNotes, ContactReviewControls, useFieldRemarkLookup } from "./field-remark-context";
 import { ProfileFieldRemark, ProfileReviewNote } from "./review-notes";
 import { StaffFilePreview } from "./staff-file-preview";
 import { FileThumbnail } from "@/portal/ui/file-viewer";
@@ -411,6 +411,14 @@ export function PersonnelView({ data }: { data: PersonnelRead }) {
   const v = data.editable,
     total = data.totalHeadcount;
   const count = (value: number | null | undefined) => (value == null ? null : <span className="tabular-nums">{format.number(value)}</span>);
+  const compactNotes = useContext(CompactReviewNotes);
+  const staffCount = (path: string, label: string, value: number | null | undefined) => {
+    const note = <ProfileFieldRemark path={path} />;
+    return <div key={path}>
+      <Property label={label} suffix={compactNotes ? note : undefined}>{count(value)}</Property>
+      {!compactNotes && note}
+    </div>;
+  };
   const share = data.citizenSharePct ?? null;
   // Доля граждан РК (UPD-08): в прототипе выводится из числа не-граждан; здесь число граждан хранится отдельно.
   const nonCitizens = total !== null && v.citizenCount != null && v.citizenCount <= total ? total - v.citizenCount : null;
@@ -457,21 +465,13 @@ export function PersonnelView({ data }: { data: PersonnelRead }) {
               ["engineersCount", t("engineeringStaff")],
               ["managersCount", t("managementStaff")],
             ] as const
-          ).map(([path, label]) => (
-            <div key={path}>
-              <Property label={label}>{count(v[path])}</Property>
-              <ProfileFieldRemark path={path} />
-            </div>
-          ))}
+          ).map(([path, label]) => staffCount(path, label, v[path]))}
           {metric("total", t("total"), total === null ? "—" : format.number(total))}
         </div>
         <section className="mfr-staff-citizenship">
           <h4>{t("foreignStaff")}</h4>
           <div className="mfr-staff-grid">
-            <div>
-              <Property label={t("nonCitizens")}>{count(nonCitizens)}</Property>
-              <ProfileFieldRemark path="citizenCount" />
-            </div>
+            {staffCount("citizenCount", t("nonCitizens"), nonCitizens)}
             {metric(
               "citizen-share",
               t("citizenShare"),

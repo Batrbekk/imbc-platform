@@ -336,11 +336,11 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(card.querySelector("header")?.contains(heading)).toBe(true);
     expect(within(card.querySelector("header")!).getByRole("button", { name: en.smeReview.remark })).toBeTruthy();
     expect(within(card).getByRole("button", { name: en.smeReview.accept })).toBeTruthy();
-    const allData = card.querySelector("details")!;
-    expect(allData.open).toBe(false);
-    await user.click(within(card).getByText(en.smeReview.allData));
-    expect(allData.open).toBe(true);
-    expect(allData.querySelector("table")?.closest(".profile-card")).toBe(card);
+    const allData = within(card).getByRole("button", { name: en.smeReview.allData });
+    expect(allData.getAttribute("aria-expanded")).toBe("false");
+    await user.click(allData);
+    expect(allData.getAttribute("aria-expanded")).toBe("true");
+    expect(within(card).getByRole("table").closest(".profile-card")).toBe(card);
     expect(within(section).getAllByRole("heading", { name: en.profileEditor.sections.contacts })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /Personnel/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: /unchanged/i }));

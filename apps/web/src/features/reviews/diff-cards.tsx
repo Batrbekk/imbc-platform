@@ -3,15 +3,23 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/portal/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ProfileNotice } from "@/features/profile/profile-card";
+import { Icon } from "@/portal/ui/icon";
 import type { compareSection } from "./comparison";
 
 export type ReviewDelta = ReturnType<typeof compareSection>;
 type Field = NonNullable<ReviewDelta>[number];
 
-export function ReviewDiffCards({ delta, action }: { delta: ReviewDelta; action?: (field: Field) => ReactNode }) {
+export function ReviewVersionComparison({ delta, action, showSubmitted, children }: {
+  delta: ReviewDelta;
+  action?: (field: Field) => ReactNode;
+  showSubmitted: boolean;
+  children: ReactNode;
+}) {
   const r = useTranslations("smeReview");
-  if (!delta) return <p>{r("noBaseline")}</p>;
-  if (!delta.length) return <p>{r("noChanges")}</p>;
+  // With no field pairs to compare the submitted section is the primary content.
+  if (!delta?.length) return <>{!delta && <ProfileNotice title={r("noBaseline")} />}{children}</>;
   return (
     <>
       {delta.map((field) => (
@@ -36,6 +44,12 @@ export function ReviewDiffCards({ delta, action }: { delta: ReviewDelta; action?
           </div>
         </article>
       ))}
+      <Collapsible defaultOpen={showSubmitted} className="review-submitted mfr-stack">
+        <CollapsibleTrigger className="profile-card review-context-toggle">
+          <span>{r("allData")}</span><Icon name="caret-down" />
+        </CollapsibleTrigger>
+        <CollapsibleContent keepMounted>{children}</CollapsibleContent>
+      </Collapsible>
     </>
   );
 }
