@@ -313,7 +313,7 @@ export function AccountDirectory({
                 empty={t("noMatches")}
                 rows={rows}
                 rowKey={(x) => x.account.id}
-                columnWidths={[27, 21, 17, 12, 15, 8]}
+                columnWidths={[26, 19, 20, 12, 15, 8]}
                 footer={pagination}
                 columns={[
                   {
