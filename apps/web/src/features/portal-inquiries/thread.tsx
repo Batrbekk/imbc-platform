@@ -84,6 +84,7 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
   // form. Adding to the request (the prototype's `comment` on an own thread) is a separate, explicitly titled action;
   // the server still decides by `canReply` and checks the right on the write.
   const ownOnly = !!row && row.direction === "outgoing" && !!record?.messages.length && record.messages.every((m) => m.senderRole === role);
+  const staffComment = role === "expert" && row?.direction === "direct";
   const canWrite = allowed && (!ownOnly || appending);
   const formId = (role === "expert" ? "sme" : role) + "-reply-form",
     messageId = role === "expert" ? "sme-reply" : role + "-reply-message";
@@ -162,7 +163,7 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
                 disabled={save.sending || uploading}
               >
                 <Icon name="paper-plane-tilt" />
-                {t(save.sending ? "sending" : save.uncertain ? "tryAgain" : ownOnly ? "sendAppend" : "sendReply")}
+                {t(save.sending ? "sending" : save.uncertain ? "tryAgain" : staffComment ? "addComment" : ownOnly ? "sendAppend" : "sendReply")}
               </button>
             ) : null}
           </div>
@@ -325,7 +326,7 @@ export function Thread({ id, role, client, sessionKey, small, onClose, onSaved, 
           {detail.isError ? <p role="status">{t("loadError")}</p> : null}
           {canWrite ? (
             <form id={formId} className="conversation-composer" noValidate onSubmit={send}>
-              <label htmlFor={messageId}>{t(ownOnly ? "appendLabel" : "reply")}</label>
+              <label htmlFor={messageId}>{t(staffComment ? "imbcComment" : ownOnly ? "appendLabel" : "reply")}</label>
               <textarea
                 id={messageId}
                 name="reply"

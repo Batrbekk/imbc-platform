@@ -124,6 +124,7 @@ export function EditorSaveBar({
   const mobile = useSmallScreen(),
     locked = useContext(ProfileReviewLockContext),
     workspace = useContext(ProfileEditModeContext) !== null;
+  const workspaceText = useTranslations("manufacturerProfileWorkspace");
   const navigate = useNavigate(), next = steps[steps.indexOf(kind)+1];
   if (mobile || readOnly || locked || (!editing && (workspace || !edit))) return null;
   return (
@@ -131,7 +132,7 @@ export function EditorSaveBar({
       {editing ? (
         <>
           <Button label={t("cancel")} disabled={saving || uploading} onClick={cancel} />
-          <Button label={t(saving ? "saving" : "save")} disabled={saving || uploading || !dirty} onClick={() => void save()} />
+          <Button label={kind === "documents" && !saving ? workspaceText("saveDraft") : t(saving ? "saving" : "save")} disabled={saving || uploading || !dirty} onClick={() => void save()} />
           {next && <Button primary label={t('continueTo',{section:t('sections.'+next)})} disabled={saving || uploading} onClick={async () => { if (!dirty || await save()) void navigate(sectionPath(next)); }} />}
         </>
       ) : (

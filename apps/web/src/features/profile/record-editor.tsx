@@ -30,6 +30,7 @@ export function RecordEditor<T>({
   hint,
   empty,
   addLabel,
+  addToDraftLabel,
   editLabel,
   editTitle,
   viewable = true,
@@ -64,6 +65,7 @@ export function RecordEditor<T>({
   hint?: string;
   empty: string;
   addLabel?: string;
+  addToDraftLabel?: string;
   /** Пункт меню строки «Редактировать» (`t('edit')`), например «Связать площадку и сертификаты» у строки реестра. */
   editLabel?: string;
   /** Заголовок окна правки (`editTitle.*` прототипа, PP:745); иначе — название строки. */
@@ -353,7 +355,7 @@ export function RecordEditor<T>({
                 data-fa="panel-close"
               />
               {editing && (
-                <Button primary type="submit" form={id + "-form"} disabled={uploadIds.size > 0} label={w("rowApply")} />
+                <Button primary type="submit" form={id + "-form"} disabled={uploadIds.size > 0} label={active.mode === "add" && addToDraftLabel ? addToDraftLabel : w("rowApply")} />
               )}
               {active.mode === "remove" && remove && !disabled && (
                 <Button

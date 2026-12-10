@@ -92,15 +92,15 @@ describe("Role help", () => {
     await user.click(await screen.findByRole("button", { name: "Add article" }));
     const d = await screen.findByRole("dialog");
     await user.click(within(d).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(within(d).getByText(en.portalHelp.rolesRequired)).toBeTruthy());
+    expect(within(d).getByRole("alert").textContent).toBe(en.portalHelp.emptyArticle);
+    expect(d.querySelectorAll('.admin-error')).toHaveLength(1);
     const title = within(d).getByRole("textbox", { name: "Title" });
-    expect(title.getAttribute("aria-invalid")).toBe("true");
-    expect(document.getElementById(title.getAttribute("aria-describedby")!)?.textContent).toBe(en.portalHelp.textRequired);
-    await waitFor(() => expect(document.activeElement?.getAttribute("name")).toBe("roles"));
     expect(fetch.mock.calls.some(([, i]) => i?.method === "PUT")).toBe(false);
-    // Typed values stay; a role and one complete language are enough for a draft.
     await user.click(within(d).getByRole("checkbox", { name: en.portal.roles.operator }));
     await user.type(title, "Draft title");
+    await user.click(within(d).getByRole("button", { name: "Save" }));
+    expect(d.querySelectorAll('.admin-error')).toHaveLength(1);
+    expect(within(d).getByText(en.portalHelp.bodyRequired)).toBeTruthy();
     await user.type(within(d).getByRole("textbox", { name: "Article text" }), "Draft text");
     expect(within(d).queryByText(en.portalHelp.rolesRequired)).toBeNull();
     await user.click(within(d).getByRole("button", { name: "Save" }));

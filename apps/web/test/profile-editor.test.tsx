@@ -410,8 +410,9 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     expect(await screen.findByText(t.sourceUnavailable)).toBeTruthy();
     const legal = screen.getByRole("region", { name: en.profileView.legal });
-    // F.property: an empty value reads «Not specified».
-    expect(within(legal).getByText(en.profileView.legalName).nextElementSibling?.textContent).toBe(en.portal.ui.notSpecified);
+    // DES-04: an unavailable data source cannot establish that a field is empty.
+    expect(within(legal).queryByText(en.profileView.legalName)).toBeNull();
+    expect(within(legal).queryByText(en.portal.ui.notSpecified)).toBeNull();
     await user.type(screen.getByRole("textbox", { name: t.companyPhone }), "+442079460958");
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);

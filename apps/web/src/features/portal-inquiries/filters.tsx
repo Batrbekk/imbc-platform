@@ -1,3 +1,4 @@
+import { ListToolbar } from "@/portal/ui/list-toolbar";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { Choice } from "@/portal/ui/choice";
@@ -47,9 +48,9 @@ export function InquiryFilters({
       onCancel={() => setDraft(null)}
       onReset={reset}
     >
-      {(search) => (
-        <div className="requests-filters">
-          {search}
+      {(search) => {
+        const controls = <>
+
           <Choice
             id="requests-counterparty"
             value={f.counterparty || "all"}
@@ -95,14 +96,18 @@ export function InquiryFilters({
               if (sort) patch({ sort, order: d === "asc" ? "asc" : "desc" });
             }}
           />
+        </>;
+        const resetProps = { scope: "ra", filtersActive: !!(count(f) || f.q), sortChanged: f.sort !== defaults.sort || f.order !== defaults.order, onReset: reset };
+        if (search) return <ListToolbar search={search} reset={resetProps}>{controls}</ListToolbar>;
+        return <div className="requests-filters">{controls}
           <InlineReset
             scope="ra"
             active={!!(count(f) || f.q)}
             sortChanged={f.sort !== defaults.sort || f.order !== defaults.order}
             onReset={reset}
           />
-        </div>
-      )}
+        </div>;
+      }}
     </MobileFilterDrawer>
   );
 }

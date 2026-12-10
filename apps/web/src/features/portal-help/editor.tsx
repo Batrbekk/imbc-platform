@@ -287,6 +287,12 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
     const art = kind === "visibility" ? { ...a, state: visibility } : a;
     const checked = editing || kind === "visibility" ? helpWrite.safeParse(art) : null;
     if (checked && !checked.success) {
+      const noText = langs.every(l => !art.title[l].trim() && !art.content[l].trim());
+      if (editing && noText) {
+        setErrors({}); F(art.roles.length ? "textRequired" : "emptyArticle");
+        document.getElementById("ed-title-" + tab)?.focus();
+        return;
+      }
       const next: Record<string, string> = {};
       for (const issue of checked.error.issues) {
         const [field, lang] = issue.path.map(String);
@@ -294,13 +300,14 @@ function Edit({ context, modal, close }: { context: string; modal: Modal; close:
         else if ((field === "title" || field === "content") && lang)
           next[field + "-" + lang] = t(field === "title" ? "titleRequired" : "bodyRequired");
         else if (field === "title") {
-          // A draft needs one complete language: mark the empty fields of the open tab.
-          if (!art.title[tab].trim()) next["title-" + tab] = t("textRequired");
-          if (!art.content[tab].trim()) next["content-" + tab] = t("textRequired");
+          for (const l of langs) {
+            if (art.title[l].trim() && !art.content[l].trim()) next["content-" + l] = t("bodyRequired");
+            if (art.content[l].trim() && !art.title[l].trim()) next["title-" + l] = t("titleRequired");
+          }
         }
       }
       setErrors(next);
-      F(art.state === "published" ? "translations" : Object.keys(next).length === 1 && next.roles ? "rolesRequired" : "textRequired");
+      F(art.state === "published" ? "translations" : editing && Object.keys(next).length ? "" : "textRequired");
       if (editing) {
         const first = Object.keys(next)[0],
           lang = first?.split("-")[1] as Lang | undefined;

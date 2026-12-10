@@ -97,7 +97,7 @@ describe("OP-05 — shared mailbox rendered at the operator route", () => {
       "15%",
       "7%",
     ]);
-    expect(page.querySelector(".requests-filter-panel .requests-filters")).toBeTruthy();
+    expect(page.querySelector(".requests-filter-panel [data-list-toolbar]")).toBeTruthy();
     expect(page.querySelector("[data-request-row] .requests-attachment-mark")).toBeTruthy();
     const tabs = page.querySelector(".requests-tabbar")!;
     await user.click(within(tabs as HTMLElement).getByText(/incoming.*12/i));
@@ -601,7 +601,7 @@ it("P1-04: the SME comments, with files, in an answered operator ↔ manufacture
     ["GET " + base + "/" + row.id]: { body: { thread: direct, messages: [message, reply], canReply: true } },
     ["POST " + base + "/" + row.id + "/messages"]: (_u, init) => {
       sent = JSON.parse(String(init?.body));
-      const comment = { ...message, id: id(10), senderRole: "expert", authorName: "Test specialist", body: "IMBC comment", attachments: [] };
+      const comment = { ...message, id: id(10), senderRole: "expert", authorName: "Test specialist", body: "Test comment from IMBC", attachments: [] };
       return Response.json({ thread: { ...direct, version: 4 }, messages: [message, reply, comment], canReply: true });
     },
   });
@@ -609,11 +609,11 @@ it("P1-04: the SME comments, with files, in an answered operator ↔ manufacture
   await user.click(await screen.findByRole("button", { name: row.subject }));
   const d = within(await screen.findByRole("dialog"));
   await d.findByText("Rating confirmed");
-  await user.type(d.getByRole("textbox", { name: "Your reply" }), "IMBC comment");
+  await user.type(d.getByRole("textbox", { name: en.portalInquiries.imbcComment }), "Test comment from IMBC");
   expect(d.getByRole("button", { name: en.portalInquiries.attach })).toBeTruthy();
-  await user.click(d.getByRole("button", { name: en.portalInquiries.sendReply }));
-  await d.findByText("IMBC comment");
-  expect(sent).toMatchObject({ body: "IMBC comment" });
+  await user.click(d.getByRole("button", { name: en.portalInquiries.addComment }));
+  await d.findByText("Test comment from IMBC");
+  expect(sent).toMatchObject({ body: "Test comment from IMBC" });
 });
 
 it("A-38: two states — a legacy request closed without a reply reads, links and filters as «Awaiting reply»", async () => {

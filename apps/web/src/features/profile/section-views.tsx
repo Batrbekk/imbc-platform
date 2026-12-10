@@ -277,6 +277,7 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
     format = useFormat(),
     // Специалист IMBC в проверке анкеты (REV-05) видит адрес входа не здесь, а в карточке «Связь» рядом с контактами.
     staff = useFileScope().staff;
+  const ui = useTranslations("portal.ui");
   const legal = data.legalInformation;
   // Источник Adata: в прототипе плашка без пояснения; пояснение остаётся, только когда сведения не получены.
   const source =
@@ -287,18 +288,20 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
         : data.source.state === "received"
           ? null
           : e("sourceUnavailable");
+  const known = data.source.state === "received" || data.source.provenance === "migration";
+  const property = (label: string, value: ReactNode) => value || known ? <Property label={label}>{value}</Property> : null;
   const text = (value: string | null | undefined) => (value ? <span className="break-words">{value}</span> : null);
   return (
     <Card title={t("legal")}>
         <Notice title={t("adataHint")} text={source} />
         <div className="mfr-legal-grid">
           <Property label={t("bin")}>{text(data.bin)}</Property>
-          <Property label={t("legalName")}>{legal.legalName ? <span translate="no">{legal.legalName}</span> : null}</Property>
-          <Property label={t("legalForm")}>{text(legal.legalForm)}</Property>
-          <Property label={t("leader")}>{text(legal.directorFullName)}</Property>
-          <Property label={t("registeredOn")}>{legal.stateRegisteredOn ? format.dateNumeric(legal.stateRegisteredOn) : null}</Property>
-          <Property label={t("legalAddress")}>{text(legal.legalAddress)}</Property>
-          <Property label={t("oked")}>
+          {property(t("legalName"), legal.legalName && <span translate="no">{legal.legalName}</span>)}
+          {property(t("legalForm"), text(legal.legalForm))}
+          {property(t("leader"), text(legal.directorFullName))}
+          {property(t("registeredOn"), legal.stateRegisteredOn && format.dateNumeric(legal.stateRegisteredOn))}
+          {property(t("legalAddress"), text(legal.legalAddress))}
+          {(known || legal.oked.length > 0) && <Property label={t("oked")}>
             {legal.oked.length
               ? legal.oked.map((entry) => (
                   <span key={entry.code} className="block">
@@ -307,8 +310,8 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
                   </span>
                 ))
               : null}
-          </Property>
-          <Property label={t("founders")}>
+          </Property>}
+          {(known || legal.founders.length > 0) && <Property label={t("founders")}>
             {legal.founders.length ? (
               <>
                 {legal.founders.map((name, index) => (
@@ -319,9 +322,9 @@ export function LegalDetailsCard({ data }: { data: MainInformationRead }) {
                 ))}
                 <br />
               </>
-            ) : null}
+            ) : ui("notSpecified")}
             <Note>{t("foundersHint")}</Note>
-          </Property>
+          </Property>}
           {staff ? null : (
             <Property label={t("loginEmail")}>
               {data.loginEmail}
