@@ -1289,3 +1289,15 @@ textarea[data-slot].form-textarea:focus-visible,
 .overview-counter:has(> [data-display]) > :first-child { opacity: 0; }
 .overview-counter > [data-display] { position: absolute; inset: 0; pointer-events: none; }
 .overview-counter > [data-display]::before { content: attr(data-display); }
+
+/* ABAY-OP-01: stretch the existing catalogue link across the operator tile. Keep the Tier 3
+   link above its hit area so both destinations remain native, independent keyboard stops. */
+#op01-kpi-grid [data-kpi-drilldown] { position: relative; isolation: isolate; }
+#op01-kpi-grid [data-kpi-drilldown] .kpi-number > a::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; border-radius: var(--component-radius);
+}
+#op01-kpi-grid [data-kpi-drilldown] .kpi-tier3-link { position: relative; z-index: 2; }
+#op01-kpi-grid [data-kpi-drilldown]:has(.kpi-number > a:focus-visible) {
+  outline: 2px solid var(--primary); outline-offset: 2px;
+}
+#op01-kpi-grid [data-kpi-drilldown] .kpi-number > a:focus-visible { outline: none; }

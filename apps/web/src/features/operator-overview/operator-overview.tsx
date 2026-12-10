@@ -346,7 +346,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
     {failed ? <ErrorState title={common("error")} onRetry={retryFailed} /> :
       !selected || !regional.data || !population.data ? <OverviewSkeleton /> : (
         <Refreshing busy={refreshing} className="space-y-5" data-overview-content="">
-          <OverviewKpis animate={role === "operator"} data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(address)} />
+          <OverviewKpis operator={role === "operator"} data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(address)} />
           <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4 items-stretch">
             {!mobile && (
               <section className="imbc-card p-5 flex flex-col">
@@ -416,12 +416,12 @@ function CoverageValue({ regions }: { regions: string[] }) {
   );
 }
 
-function OverviewKpis({ animate, data, all, coverage, query }: { animate: boolean; data: CatalogOverview; all: number; coverage: string[]; query: string }) {
+function OverviewKpis({ operator, data, all, coverage, query }: { operator: boolean; data: CatalogOverview; all: number; coverage: string[]; query: string }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
   const pct = all ? t("percent", { value: fmt.decimal((100 * data.total / all).toFixed(1)) }) : "—";
-  const grid = useOverviewCounters(animate, [data.total, data.production.products, data.production.types.length, data.siteSurveyed, all].join(":"), useLocale());
-  const counter = (end: number, label = fmt.number(end), percent = false) => !animate || end <= 0 ? label : (
+  const grid = useOverviewCounters(operator, [data.total, data.production.products, data.production.types.length, data.siteSurveyed, all].join(":"), useLocale());
+  const counter = (end: number, label = fmt.number(end), percent = false) => !operator || end <= 0 ? label : (
     <span className="overview-counter">
       <span>{label}</span>
       <span aria-hidden="true" data-count-to={end} data-count-percent={percent || undefined} />
@@ -449,7 +449,7 @@ function OverviewKpis({ animate, data, all, coverage, query }: { animate: boolea
   ];
   return (
     <div ref={grid} id="op01-kpi-grid" className="overview-kpi-grid">
-      {tiles.map(({ id, label, value, caption, icon }) => <div key={id} className="kpi-card flex flex-col justify-between min-h-[116px] hover:border-slate-300 transition-colors">
+      {tiles.map(({ id, label, value, caption, icon }) => <div key={id} data-kpi-drilldown={operator && (id === "manufacturers" || id === "audited") ? "" : undefined} className="kpi-card flex flex-col justify-between min-h-[116px] hover:border-slate-300 transition-colors">
         <div className="flex items-center justify-between gap-2">
           <span className="overview-kpi-label">{label}</span>
           <span className={`w-8 h-8 rounded-[8px] ${id==="listings"?"bg-violet-50 text-violet-600":id==="types"?"bg-sky-50 text-sky-600":id==="audited"?"bg-emerald-50 text-emerald-600":"bg-blue-50 text-primary"} flex items-center justify-center shrink-0`}><Icon name={icon} className="text-[17px]" /></span>
