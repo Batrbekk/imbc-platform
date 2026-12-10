@@ -20,6 +20,8 @@ import { useSmallScreen } from "./use-small-screen";
 export type MobileFilterDrawerProps = {
   /** Часть `id` шторки: `filter-drawer-${scope}`. */
   scope: string;
+  /** Open each picker as a detail view of this sheet, with only one visible footer. */
+  detailPages?: boolean;
   /** Число в кнопке «Фильтры (n)». */
   count: number;
   /** Поле поиска; на телефоне переезжает в строку над шторкой. */
@@ -54,6 +56,7 @@ const FOCUSABLE =
  */
 export function MobileFilterDrawer({
   scope,
+  detailPages = false,
   count,
   search,
   rowClassName,
@@ -103,7 +106,8 @@ export function MobileFilterDrawer({
     if (!shown) return;
     const keydown = (event: KeyboardEvent) => {
       if (document.querySelector("#final-overlay .final-dialog, .portal-date-popup")) return;
-      const options = document.querySelector<HTMLElement>("#final-popover [data-final-pop]");
+      const options = panel.current?.querySelector<HTMLElement>(":scope > .mobile-filter-detail")
+        ?? document.querySelector<HTMLElement>("#final-popover [data-final-pop]");
       if (event.key === "Escape" && !options) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -175,6 +179,7 @@ export function MobileFilterDrawer({
         {...panelProps}
         ref={panel}
         id={id}
+        data-filter-detail-pages={shown && detailPages ? "" : undefined}
         className={["filter-panel", panelProps?.className, "mobile-filter-panel", shown ? "mobile-filter-drawer" : ""]
           .filter(Boolean)
           .join(" ")}
@@ -189,7 +194,7 @@ export function MobileFilterDrawer({
           </button>
         </header>
         <div className="mobile-filter-body">
-          {children(null)}
+          {(!detailPages || shown) && children(null)}
           {extras}
         </div>
         <footer className="mobile-filter-footer mobile-filter-chrome">

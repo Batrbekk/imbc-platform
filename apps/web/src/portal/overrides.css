@@ -1382,3 +1382,54 @@ textarea[data-slot].form-textarea:focus-visible,
   .mfr-file.mfr-document-line { grid-template-columns: auto minmax(0, 1fr); }
   .mfr-document-line > .mfr-action-row { grid-column: 2; }
 }
+
+/* QA-16: a news picker replaces the contents of the mobile sheet. The list of
+   filters and its actions return together when the user goes back. */
+@media (max-width: 768px) {
+  #main-content [data-filter-detail-pages] .news-filter-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  /* Desktop wrappers are 36px tall; reserve the full 44px mobile hit area in the grid. */
+  [data-filter-detail-pages] .mobile-filter-body .filter-control { min-height: var(--control-mobile-height); }
+  .mobile-filter-drawer:has(> .mobile-filter-detail) > :not(.mobile-filter-detail) { display: none; }
+  .mobile-filter-detail {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: var(--drawer-max-height);
+    overflow: hidden;
+  }
+  .mobile-filter-detail > * { flex: none; }
+  .mobile-filter-detail > .button--ghost {
+    position: absolute;
+    inset-block-start: var(--space-3);
+    inset-inline-start: var(--space-3);
+    width: var(--control-mobile-height);
+    height: var(--control-mobile-height);
+  }
+  .mobile-filter-detail > .filter-popover-summary {
+    min-height: calc(var(--control-mobile-height) + 2 * var(--space-3));
+    padding: var(--space-3) var(--space-4);
+    padding-inline-start: calc(var(--control-mobile-height) + var(--space-6));
+  }
+  .mobile-filter-detail > .filter-popover-summary strong { font-size: var(--text-lg); }
+  .mobile-filter-detail :is(input:not([type="checkbox"]), button, [data-facet-option]) {
+    min-height: var(--control-mobile-height);
+  }
+  .mobile-filter-detail [data-facet-option] { font-size: var(--text-sm); }
+  .mobile-filter-detail > :is([data-pop-scroll], form) {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .mobile-filter-detail > [data-pop-scroll] ~ :last-child {
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom));
+  }
+  .mobile-filter-detail > [data-pop-scroll] ~ :last-child > button { flex: 1; }
+}

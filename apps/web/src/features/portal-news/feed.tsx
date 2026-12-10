@@ -193,6 +193,7 @@ function Feed({ role, actor, me }: { role: Role; actor: string; me: Me }) {
       {/* B-10: search, event type, company and period for every news reader — the observer and the director too. */}
       <MobileFilterDrawer
         scope="news"
+        detailPages
         count={filterCount}
         desktopPanelClass="filter-panel space-y-2.5"
         search={<SearchInput value={draft} onChange={setDraft} placeholder={t("search")} />}

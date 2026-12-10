@@ -54,7 +54,10 @@ export function FacetPanel({
   const setQuery = external ? external.onChange : setOwn;
   const search = useRef<HTMLInputElement>(null);
   const fmt = usePortalFormat();
-  useEffect(() => search.current?.focus(), []);
+  useEffect(() => {
+    // On a phone, let the user open the keyboard only when they actually want to search.
+    if (!search.current?.closest(".mobile-filter-detail")) search.current?.focus();
+  }, []);
   const matches = sortedOptions(options, locale, external ? "" : query);
   return (
     <PopoverPanel anchor={anchor} onClose={onClose}>

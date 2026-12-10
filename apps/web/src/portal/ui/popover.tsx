@@ -9,8 +9,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslations } from "use-intl";
 
 import { anchorVisible, OVERLAY_GAP, overlayBounds, placeOverlay, roomyBounds } from "@/lib/overlay-geometry";
+import { GhostButton } from "./button";
 
 /** Корень `#final-popover` из прототипа: всплывающие панели фильтров лежат в нём, от него зависит мобильный CSS. */
 function popoverRoot(): HTMLElement {
@@ -84,17 +86,7 @@ function coveredTrigger(pop: HTMLElement, anchor: HTMLElement | null, x: number,
  * Базовый поповер shadcn здесь не подходит: Portal + Positioner Base UI оборачивают панель своими
  * элементами и задают позицию сами, а CSS прототипа ждёт `#final-popover > [data-final-pop]` с `position: fixed`.
  */
-export function PopoverPanel({
-  anchor,
-  onClose,
-  width = 288,
-  minHeightBelow,
-  closeOnTab = false,
-  panelProps,
-  panelRef,
-  onKeyDown,
-  children,
-}: {
+type PopoverPanelProps = {
   /** Кнопка, под которой открывается панель. */
   anchor: HTMLElement | null;
   onClose: () => void;
@@ -108,7 +100,40 @@ export function PopoverPanel({
   panelRef?: RefObject<HTMLDivElement | null>;
   onKeyDown?: HTMLAttributes<HTMLDivElement>["onKeyDown"];
   children: ReactNode;
-}) {
+};
+
+export function PopoverPanel(props: PopoverPanelProps) {
+  const sheet = props.anchor?.closest<HTMLElement>("[data-filter-detail-pages]");
+  return sheet
+    ? <MobileFilterDetail {...props} sheet={sheet} />
+    : <FloatingPopoverPanel {...props} />;
+}
+
+function MobileFilterDetail({ sheet, anchor, panelProps, panelRef, children, onClose, onKeyDown }: PopoverPanelProps & { sheet: HTMLElement }) {
+  const t = useTranslations("common");
+  useLayoutEffect(() => {
+    sheet.querySelector<HTMLButtonElement>(":scope > .mobile-filter-detail > button")?.focus({ preventScroll: true });
+    return () => {
+      // Restore focus after the picker disappears and its filter button is visible again.
+      requestAnimationFrame(() => {
+        if (anchor?.isConnected && sheet.hasAttribute("data-filter-detail-pages")) anchor.focus({ preventScroll: true });
+      });
+    };
+  }, [anchor, sheet]);
+  return createPortal(
+    <div {...panelProps} ref={panelRef} className="mobile-filter-detail" onKeyDown={event => {
+      if (event.key === "Escape" && !document.querySelector(".portal-date-popup")) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      } else onKeyDown?.(event);
+    }}>
+      <GhostButton icon="arrow-left" label={t("back")} onClick={onClose} />
+      {children}
+    </div>, sheet);
+}
+
+function FloatingPopoverPanel({ anchor, onClose, width = 288, minHeightBelow, closeOnTab = false, panelProps, panelRef, onKeyDown, children }: PopoverPanelProps) {
   const own = useRef<HTMLDivElement>(null);
   const panel = panelRef ?? own;
   const [root] = useState(popoverRoot);
