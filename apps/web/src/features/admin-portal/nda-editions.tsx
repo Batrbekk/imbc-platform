@@ -116,10 +116,21 @@ const blank = (v: number | null): PortalNdaDraft => ({
   validFrom: null,
   validUntil: null,
 });
+
+// QA-20: older publications can have the same marked trilingual placeholder in
+// all three fields. Only separate it for the reader and when starting a copy.
+function editionTexts(v: PortalNdaEdition): PortalNdaDraft["texts"] {
+  const original = v.texts;
+  if (v.state !== "draft" && original.kk === original.ru && original.en === original.ru) {
+    const { texts, split, manual } = legacyNdaTexts(original.ru);
+    if (split && manual.length === 0) return texts;
+  }
+  return original;
+}
 const fields = (v: PortalNdaEdition): PortalNdaDraft => ({
   revision: v.revision,
   label: v.label,
-  texts: v.texts,
+  texts: editionTexts(v),
   notes: v.notes,
   requireReacceptance: v.requireReacceptance,
   validFrom: v.validFrom,
@@ -516,7 +527,7 @@ function Editor({
       ? {
           ...blank(basis),
           notes: initial.notes,
-          texts: { ...initial.texts },
+          texts: editionTexts(initial),
           requireReacceptance: initial.requireReacceptance,
         }
       : fields(initial);

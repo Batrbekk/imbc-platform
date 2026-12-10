@@ -90,7 +90,19 @@ it("ADM-10: publish requires all three actual translations and a separate confir
   expect(calls[1]?.body).toMatchObject({ revision: 1, previousVersionNumber: 42, operationKey: expect.any(String) });
   expect(originalFetch.mock.calls.some(([url]) => String(url).includes("/nda/versions"))).toBe(true);
 });
-it("ADM-10: phone reads the current legal text in another language and cannot edit or publish a draft", async () => {
+const translations = { en: "Exact English body", ru: "Точный русский текст", kk: "Қазақша" };
+const placeholders = {
+  kk: "УАҚЫТША МӘТІН — құжат",
+  ru: "ВРЕМЕННЫЙ ТЕКСТ — документ",
+  en: "PLACEHOLDER — document",
+};
+const combined = Object.values(placeholders).join("\n\n");
+const repeated = (text: string) => ({ en: text, ru: text, kk: text });
+it.each([
+  { name: "separate translations", stored: translations, shown: translations },
+  { name: "duplicated trilingual placeholder", stored: repeated(combined), shown: placeholders },
+  { name: "verbatim legal original", stored: repeated("IMBC NDA § 1"), shown: repeated("IMBC NDA § 1") },
+])("ADM-10 / QA-20: phone reads $name without changing the publication", async ({ stored, shown }) => {
   mockSmallScreen(true);
   const summary = {
     id: id(3),
@@ -131,18 +143,19 @@ it("ADM-10: phone reads the current legal text in another language and cannot ed
     "GET /api/auth/me": { body: me },
     ["GET " + docs]: { body: { ...blank, items: [summary], active: summary, currentVersionNumber: 43, total: 1 } },
     ["GET " + docs + "/" + summary.id]: {
-      body: { ...rest, texts: { en: "Exact English body", ru: "Точный русский текст", kk: "Қазақша" }, notes: "" },
+      body: { ...rest, texts: stored, notes: "" },
     },
     "GET /api/v1/admin/nda/versions": { body: { items: [], nextBeforeVersion: null } },
   });
   const { user } = renderRoute("/admin/nda", { locale: "en" });
   const list = await screen.findByRole("list", { name: t.ndaTable });
   await user.click(within(list).getByRole("button", { name: "QA-43" }));
-  await screen.findByText("Exact English body");
-  expect(screen.queryByText("Точный русский текст")).toBeNull();
+  const text = await screen.findByRole("tabpanel");
+  expect(text.textContent).toBe(shown.en);
   await user.click(screen.getByRole("tab", { name: "РУС" }));
-  await screen.findByText("Точный русский текст");
-  expect(screen.queryByText("Exact English body")).toBeNull();
+  expect(text.textContent).toBe(shown.ru);
+  await user.click(screen.getByRole("tab", { name: "ҚАЗ" }));
+  expect(text.textContent).toBe(shown.kk);
   expect(screen.queryByRole("button", { name: t.newNda })).toBeNull();
   expect(screen.queryByRole("button", { name: t.publish })).toBeNull();
   expect(calls.mock.calls.every(([, i]) => !i?.method || i.method === "GET")).toBe(true);
