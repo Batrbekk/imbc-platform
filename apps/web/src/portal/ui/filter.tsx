@@ -20,7 +20,7 @@ export function Filter({
   status,
   searchPlaceholder,
   searchable,
-  selectAll,
+  selectAll, onPanelChange,
 }: {
   id: string;
   triggerId?: string;
@@ -39,6 +39,7 @@ export function Filter({
   searchPlaceholder?: string;
   searchable?: boolean;
   selectAll?: boolean | "with-done";
+  onPanelChange?: (open:boolean)=>void;
 }) {
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
@@ -58,7 +59,7 @@ export function Filter({
         idleText={idleText}
         fa="filter"
         fv={id}
-        trigger={{ id: triggerId, "aria-describedby":descriptionId, "aria-haspopup": "dialog", onClick: () => setOpen((was) => !was) }}
+        trigger={{ id: triggerId, "aria-describedby":descriptionId, "aria-haspopup": "dialog", onClick: () => {setOpen(!open);onPanelChange?.(!open);} }}
         triggerRef={setButton}
         clearFa="clear-facet"
         onClear={() => change([])}
@@ -71,7 +72,7 @@ export function Filter({
           value={value}
           labels={labels}
           onChange={change}
-          onClose={() => setOpen(false)}
+          onClose={() => {setOpen(false);onPanelChange?.(false);}}
           anchor={button}
           query={query}
           status={status}

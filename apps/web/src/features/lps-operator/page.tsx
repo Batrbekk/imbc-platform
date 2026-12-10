@@ -126,8 +126,8 @@ export function OperatorLpsPage({projectMode=false}:{projectMode?:boolean}={}){
     const projectFacets=facets.data&&isProjectOverview(facets.data)?facets.data:null;
     const projectError=(table.isError&&table.error)||(dashboard.isError&&dashboard.error)||(facets.isError&&facets.error)||recoveryError;
     return <>{title}<LocalizationProjects
-      query={query} items={projectItems} total={table.data?.total}
-      selection={projectOverview??undefined} overview={projectOverview} facets={projectFacets} pending={table.isPending||dashboard.isPending||facets.isPending}
+      operatorFacetScope={enabled ? proof : undefined} query={query} items={projectItems} total={table.data?.total}
+      selection={projectOverview??undefined} overview={projectOverview} facets={projectFacets} pending={table.isPending} summaryPending={!projectOverview||!projectFacets}
       busy={table.isPlaceholderData||dashboard.isPlaceholderData}
       cards={search.get('view')==='cards'} change={change} clear={()=>setSearch({})}
       open={(id,element)=>{trigger.current=element;setSelected(id);}} error={projectError?failure(projectError):null}

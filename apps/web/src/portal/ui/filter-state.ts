@@ -19,6 +19,8 @@ export type FilterOption = {
   label: string;
   /** Число справа от варианта (`renderOp01RegionOptions`: `r.count`) — сколько видимых профилей или позиций он отбирает. */
   count?: number;
+  /** A known empty option cannot be added, but an existing selection remains removable. */
+  disabled?: boolean;
   /** Вторая строка под подписью (`renderOp01GroupOptions`: `g.caption`). */
   hint?: string;
   /** Цветная точка перед подписью (`g.color`). */

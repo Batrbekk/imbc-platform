@@ -1,7 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
+import { operatorLpsRequest } from "./params";
+import { lpsProjectsApi } from "./api";
 import { SearchInput } from "@/portal/ui/search-input";
 import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
 import { Refreshing } from "@/portal/ui/refreshing";
-import { SkeletonTable } from "@/portal/ui/skeleton";
+import { SkeletonCards, SkeletonTable } from "@/portal/ui/skeleton";
 import { Fragment, type ReactNode, type MouseEvent, type CSSProperties, useEffect, useEffectEvent, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -139,16 +142,30 @@ function ProjectOverview({ selection, overview, facets, total, query, change, cl
   </div></div>;
 }
 
-function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate }: {
-  query: LpsProjectQuery; facets: ProjectFigures | null; change:(patch:Patch, reset?:boolean)=>void;
+function ProjectFilters({ operatorFacetScope, query, facets, change, cards, mobile, hideBusinessDate }: {
+  operatorFacetScope?:string; query: LpsProjectQuery; facets: ProjectFigures | null; change:(patch:Patch, reset?:boolean)=>void;
   cards:boolean; mobile:boolean; hideBusinessDate:boolean;
 }) {
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), locale=useLocale(), format=useFormat();
-  const overviewText=useTranslations("portal.overview");
+  const overviewText=useTranslations("portal.overview"), ui=useTranslations("portal.ui"), common=useTranslations("common");
   const [draft,setDraft]=useState(query.q??"");
   const [previousQuery,setPreviousQuery]=useState(query.q);
   if(previousQuery!==query.q){setPreviousQuery(query.q);setDraft(query.q??"");}
   const [facetDraft,setFacetDraft]=useState<Record<Facet,string[]>|null>(null);
+  const [openFacet,setOpenFacet]=useState<Facet|null>(null);
+  // OPR-40 / ABAY-OP-08: count all operator-visible candidates with the OTHER filters, including the mobile draft.
+  const queryWithoutOwn = openFacet ? operatorLpsRequest({...query,...(mobile&&facetDraft?{...facetDraft,potentials:LPS_POTENTIALS.filter(level=>facetDraft.potentials.includes(level))}:{}),[openFacet]:[]},true) : "";
+  const counts=useQuery({queryKey:["lps-operator",operatorFacetScope,"dashboard",queryWithoutOwn],
+    enabled:!!operatorFacetScope&&!!openFacet, staleTime:15_000,gcTime:0,retry:false,
+    queryFn:({signal})=>lpsProjectsApi.dashboard(queryWithoutOwn,signal)});
+  const measured = operatorFacetScope && openFacet ? counts.data : undefined;
+  const countsByValue=new Map<string,number>();
+  if(measured && openFacet){
+    if(openFacet==="potentials")for(const bucket of measured.potentialByStatus){
+      if(bucket.potential)countsByValue.set(bucket.potential,(countsByValue.get(bucket.potential)??0)+bucket.count);
+    } else for(const bucket of measured[openFacet==="commodityTypeIds"?"commodityTypes":openFacet==="regionIds"?"regions":"statuses"])
+      countsByValue.set(bucket.reference?.id??"unknown",bucket.count);
+  }
   const [sortDraft,setSortDraft]=useState<{sort:string;direction:string}|null>(null);
   const search=useEffectEvent((term:string)=>change({q:term||null}));
   // Preserve focus while search results update, and discard pending typing on unmount.
@@ -183,7 +200,7 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
     {/* B-44: кнопка только для Enter (неявная отправка формы); в порядок Tab невидимая кнопка не попадает. */}
     <button className="sr-only" type="submit" tabIndex={-1} aria-hidden="true">{legacy("searchAction")}</button>
   </form>;
-  const cancel=()=>{setFacetDraft(null);setSortDraft(null);};
+  const cancel=()=>{setOpenFacet(null);setFacetDraft(null);setSortDraft(null);};
   return <MobileFilterDrawer scope="op04" count={filters.filter(filter=>query[filter.key].length).length}
     search={searching} panelProps={{className:"space-y-2.5"}}
     onOpen={()=>{setFacetDraft(snapshot(query));setSortDraft({sort:query.sort,direction:query.direction});}}
@@ -199,7 +216,10 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
         <Choice id="op04-sort-select" value={currentSort.sort} prefix={t("sort")} options={columns.filter(value=>!hideBusinessDate||value!=="lastUpdatedOn").map(value=>({value,label:t(value==="lastUpdatedOn"?"updated":value==="status"?"stageHeading":value)}))} onChange={value=>sort(String(value))}/>
         {!mobile&&<div className="view-toggle" role="group" aria-label={t("view")}>{pageButtons.map(view=><button key={view} type="button" className="lps-view-btn" aria-pressed={cards===(view==="cards")} onClick={()=>change({view},false)}><Icon name={view==="table"?"table":"squares-four"}/><span>{t(view)}</span></button>)}</div>}
       </>}>
-        {filters.map(filter=><Filter key={filter.id} id={`op04-${filter.id}`} label={filter.label} options={filter.options}
+        {filters.map(filter=><Filter key={filter.id} id={`op04-${filter.id}`} label={filter.label}
+          onPanelChange={operatorFacetScope?(open=>setOpenFacet(current=>open?filter.key:current===filter.key?null:current)):undefined}
+          status={operatorFacetScope&&filter.key===openFacet ? (counts.isError?common("error"):counts.isPending?ui("loading"):undefined) : undefined}
+          options={filter.key===openFacet&&measured ? filter.options.map(option=>({...option,count:countsByValue.get(option.value)??0,disabled:!countsByValue.get(option.value)})) : filter.options}
           searchable={filter.id==="type"} searchPlaceholder={overviewText("findTypeOption")} selectAll={mobile?"with-done":true}
           value={(mobile&&facetDraft?facetDraft:query)[filter.key]} onChange={values=>{
             const next=values.map(String);
@@ -219,10 +239,10 @@ function ProjectFilters({ query, facets, change, cards, mobile, hideBusinessDate
   </>}</MobileFilterDrawer>;
 }
 
-export function LocalizationProjects({ selection, query, items, total, overview, facets, pending, busy=false, cards, change, clear, open, error, overviewError, hideBusinessDate=false, headerActions, navigation, rowActions }: {
+export function LocalizationProjects({ summaryPending=false, operatorFacetScope, selection, query, items, total, overview, facets, pending, busy=false, cards, change, clear, open, error, overviewError, hideBusinessDate=false, headerActions, navigation, rowActions }: {
   selection?: LpsProjectOverview; query: LpsProjectQuery; items: ProjectDisplay[]; total?: number; overview:ProjectFigures|null; facets:ProjectFigures|null;
   /** First answer missing: skeleton. `busy` — a new selection is loading over the shown rows (owner's remarks 03.12.2026). */
-  pending:boolean; busy?:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
+  summaryPending?:boolean; operatorFacetScope?:string; pending:boolean; busy?:boolean; cards:boolean; change:(patch:Patch,reset?:boolean)=>void; clear:()=>void;
   open:(id:string,trigger:HTMLElement)=>void; error:ReactNode; hideBusinessDate?:boolean; headerActions?:ReactNode;
   /** ADM-02: a failed summary in its own block, in place of the KPI and the stage chart; the register below keeps working. */
   overviewError?:ReactNode;
@@ -262,12 +282,14 @@ export function LocalizationProjects({ selection, query, items, total, overview,
       case "lastUpdatedOn": return format.dateNumeric(row.lastUpdatedOn??null);
     }
   };
+  const summaryTotal=total??(operatorFacetScope?overview?.totalEntries:undefined);
   return <section data-screen="OP-04" id="view-op04" className="space-y-5">
     <div className="page-header flex flex-wrap items-center justify-between gap-4"><div><h1 className="page-title" id="op04-title">{t("title")}</h1><p id="op04-project-count" data-cabinet-result="lps-open-projects" className="section-subtitle">{total!==undefined?t("count",{count:total,total:format.number(total)}):t("subtitle")}</p></div>{headerActions}</div>
     {navigation}
     {error}
-    {overviewError?<div data-lps-summary-error="">{overviewError}</div>:overview&&facets&&total!==undefined&&<ProjectOverview selection={selection} overview={overview} facets={facets} total={total} query={query} change={change} clear={clear}/>}
-    <ProjectFilters query={query} facets={facets} change={change} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>
+    {summaryPending&&!error&&<div data-project-summary-loading=""><SkeletonCards cards={4}/></div>}
+    {overviewError?<div data-lps-summary-error="">{overviewError}</div>:overview&&facets&&summaryTotal!==undefined&&<ProjectOverview selection={selection} overview={overview} facets={facets} total={summaryTotal} query={query} change={change} clear={clear}/>}
+    <ProjectFilters operatorFacetScope={operatorFacetScope} query={query} facets={facets} change={change} cards={cards} mobile={isMobile} hideBusinessDate={hideBusinessDate}/>
     <Refreshing busy={busy} dim className="imbc-card overflow-hidden"><div id="op04-data-container">
       {pending&&(isMobile?<MobileCardSkeleton cards={3}/>:<SkeletonTable rows={6} columns={visibleColumns.length}/>)}
       {!pending&&!error&&!items.length&&<EmptyFiltered scope="op04" title={legacy("empty")} onReset={clear}/>}
