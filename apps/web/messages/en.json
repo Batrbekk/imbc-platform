@@ -1188,6 +1188,7 @@
     "paused": "Paused",
     "ready": "Done",
     "failed": "Failed",
+    "delivered": "Downloaded",
     "processing": "Generating",
     "unavailable": "Unavailable",
     "allManufacturers": "All Manufacturers",

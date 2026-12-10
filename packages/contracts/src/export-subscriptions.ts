@@ -115,21 +115,28 @@ export const portalSubscriptionEditSchema = z.strictObject({...settingsFields,ex
 
 // P1-07: разовая выгрузка рабочего места принимает ту же выборку, что каталог, в том числе «Проверку Adata».
 const { page:_opPage,pageSize:_opSize,dir:_opDir,...facetFields }=catalogFilterFields;
-const fullSelection = z.strictObject(facetFields).superRefine((filter,ctx)=>validateCatalogRanges({...filter,page:1,pageSize:25},ctx))
-  .refine(exportRegistryConsistent, registryIssue).transform(storeRegistry);
+const streamedSelection = z.strictObject(facetFields).superRefine((filter,ctx)=>validateCatalogRanges({...filter,page:1,pageSize:25},ctx));
+const fullSelection = streamedSelection.refine(exportRegistryConsistent, registryIssue).transform(storeRegistry);
 export const portalOnDemandExportSchema = z.strictObject({...identityFields,operationId:z.uuid(),name:portalName,format,filters:fullSelection});
 const queryBase={...identityFields,lang:z.enum(['kk','ru','en']).default('kk'),q:z.string().trim().max(200).default(''),order:z.enum(['asc','desc']).default('desc'),
   offset:z.coerce.number().int().min(0).max(2_000_000).default(0),limit:z.coerce.number().int().min(1).max(100).default(10)};
 const many=<T extends z.ZodType<string>>(item:T)=>z.union([item,z.array(item).max(12)]).optional().transform(x=>x===undefined?[]:Array.isArray(x)?[...new Set(x)]:[x]);
 export const portalSubscriptionListQuerySchema=z.strictObject({...queryBase,format:many(format),period:many(period),
   state:many(z.enum(['active','paused'])),sort:z.enum(['name','createdOn','period','format','state']).default('createdOn')});
-const jobState=z.enum(['ready','failed','processing','unavailable']);
+const jobState=z.enum(['ready','delivered','failed','processing','unavailable']);
 export const portalExportHistoryQuerySchema=z.strictObject({...queryBase,format:many(format),state:many(jobState),
   from:z.iso.date().optional(),to:z.iso.date().optional(),sort:z.enum(['date','name','count','format','status']).default('date')})
   .refine(x=>!x.from||!x.to||x.from<=x.to,'Invalid date interval');
-export const portalExportJobSchema=z.strictObject({id:z.uuid(),name:z.string().min(1).max(120),source:z.enum(['once','scheduled']),
-  format,state:jobState,createdAt:timestamp,filters:fullSelection,filterLabels,rowCount:z.int().nonnegative().nullable(),fileId:z.uuid().nullable(),expiresAt:timestamp.nullable()})
-  .refine(x=>x.state==='ready'?!!x.fileId&&!!x.expiresAt&&x.rowCount!==null:x.fileId===null,'Invalid export receipt');
+const jobFields={id:z.uuid(),name:z.string().min(1).max(120),source:z.enum(['once','scheduled']),format,
+  createdAt:timestamp,filterLabels,rowCount:z.int().nonnegative().nullable(),fileId:z.uuid().nullable(),expiresAt:timestamp.nullable()};
+// Streamed receipts preserve the actual search. Unlike reusable saved selections, a past search
+// may have deliberately combined contradictory conditions and returned zero rows.
+export const portalExportJobSchema=z.union([
+  z.strictObject({...jobFields,state:z.literal('delivered'),source:z.literal('once'),filters:streamedSelection,
+    rowCount:z.int().nonnegative(),fileId:z.null(),expiresAt:z.null()}),
+  z.strictObject({...jobFields,state:z.enum(['ready','failed','processing','unavailable']),filters:fullSelection})
+    .refine(x=>x.state==='ready'?!!x.fileId&&!!x.expiresAt&&x.rowCount!==null:x.fileId===null,'Invalid export receipt'),
+]);
 const bounds={total:z.int().nonnegative(),unfilteredTotal:z.int().nonnegative(),asOf:timestamp};
 export const portalSubscriptionPageSchema=z.strictObject({...bounds,items:z.array(portalSubscriptionViewSchema).max(100)});
 export const portalExportHistorySchema=z.strictObject({...bounds,items:z.array(portalExportJobSchema).max(100)});
