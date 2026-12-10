@@ -111,6 +111,7 @@ export function DocumentsForm({
             key={item.id}
             id={item.id}
             icon={!required}
+            badgeBesideTitle={!required}
             title={name ?? view("missing")}
             // Имя файла в подробностях — только когда заголовок строки уже занят типом документа.
             details={[required || name === file?.originalName ? null : file?.originalName, meta(file)]}

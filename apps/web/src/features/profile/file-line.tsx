@@ -19,6 +19,7 @@ export function ProfileFileLine({
   title,
   details = [],
   badge,
+  badgeBesideTitle = false,
   actions,
   children,
   flagged = false,
@@ -30,6 +31,8 @@ export function ProfileFileLine({
   title?: ReactNode;
   details?: ReactNode[];
   badge?: ReactNode;
+  /** В списке дополнительных документов статус относится к названию, а не к метаданным файла. */
+  badgeBesideTitle?: boolean;
   actions?: ReactNode;
   /** Под строкой на всю ширину: замечание SME, ошибка, подсказка о несохранённом файле. */
   children?: ReactNode;
@@ -37,18 +40,20 @@ export function ProfileFileLine({
   flagged?: boolean;
 }) {
   return (
-    <div className={flagged ? "mfr-file mfr-row-flagged" : "mfr-file"} data-profile-item={id}>
+    <div className={`mfr-file${badgeBesideTitle ? " mfr-document-line" : ""}${flagged ? " mfr-row-flagged" : ""}`} data-profile-item={id}>
       {icon ? (
         <span className="mfr-file-icon">
           <Icon name="file-text" />
         </span>
       ) : null}
       <div className="min-w-0">
-        {title ? <b className="break-words">{title}</b> : null}
+        {badgeBesideTitle ? (
+          <div className="mfr-document-heading">{title && <b>{title}</b>}{badge}</div>
+        ) : title ? <b className="break-words">{title}</b> : null}
         {details.filter(Boolean).map((detail, index) => (
           <Note key={index}>{detail}</Note>
         ))}
-        {badge}
+        {!badgeBesideTitle && badge}
       </div>
       {actions ? <div className="mfr-action-row">{actions}</div> : null}
       {children ? <div className="mfr-file-extra">{children}</div> : null}

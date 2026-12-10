@@ -663,26 +663,17 @@ export function DocumentsView({ data }: { data: DocumentsRead }) {
       <Card title={t("extraDocs")} description={t("optional")}>
         {extra.length
           ? extra.map((entry) => (
-              <div key={entry.row.identityId} className="mfr-file" data-profile-item={entry.row.identityId}>
-                <span className="mfr-file-icon">
-                  <Icon name="file-text" />
-                </span>
-                <div className="min-w-0">
-                  <b>
-                    {entry.row.customName ||
-                      (entry.record?.documentType
-                        ? entryDisplayName(entry.record.documentType.names, locale, entry.record.documentType.code)
-                        : entry.record?.file?.originalName)}
-                  </b>
-                  {entry.record?.file?.originalName ? <Note>{entry.record.file.originalName}</Note> : null}
-                  <Badge tone="success" label={t(entry.record?.status === "verified" ? "verifiedFile" : "uploaded")} />
-                  <ProfileReviewNote kind="document" id={entry.row.identityId} />
-                </div>
-                <div className="mfr-action-row">
-                  <ViewButton file={entry.record?.file} open={files.open} />
-                </div>
+              <ProfileFileLine key={entry.row.identityId} id={entry.row.identityId} badgeBesideTitle
+                title={entry.row.customName || (entry.record?.documentType
+                  ? entryDisplayName(entry.record.documentType.names, locale, entry.record.documentType.code)
+                  : entry.record?.file?.originalName)}
+                details={[entry.record?.file?.originalName]}
+                badge={<Badge tone="success" label={t(entry.record?.status === "verified" ? "verifiedFile" : "uploaded")} />}
+                actions={<ViewButton file={entry.record?.file} open={files.open} />}
+              >
+                <ProfileReviewNote kind="document" id={entry.row.identityId} />
                 <ReviewItemSlot documentId={entry.row.identityId} file={entry.record?.file} />
-              </div>
+              </ProfileFileLine>
             ))
           : <Note>{t("emptyDocuments")}</Note>}
       </Card>

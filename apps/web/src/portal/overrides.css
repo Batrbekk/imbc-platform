@@ -1337,3 +1337,29 @@ textarea[data-slot].form-textarea:focus-visible,
   .standards-header { padding: var(--space-4); }
   .standards-controls .filter-control { min-width: 0; }
 }
+
+/* DES-13: иконка и статус относятся к названию дополнительного документа в обоих режимах. */
+.mfr-file.mfr-document-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.mfr-document-line > .mfr-file-icon {
+  align-self: start;
+  display: flex;
+  align-items: center;
+  height: var(--space-6);
+}
+.mfr-document-line > .min-w-0 { align-self: start; }
+.mfr-document-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--space-6);
+}
+.mfr-document-heading > b { min-width: 0; overflow-wrap: anywhere; }
+.mfr-document-line > .mfr-file-extra { grid-column: 1 / -1; }
+@media (max-width: 768px) {
+  .mfr-file.mfr-document-line { grid-template-columns: auto minmax(0, 1fr); }
+  .mfr-document-line > .mfr-action-row { grid-column: 2; }
+}
