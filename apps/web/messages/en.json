@@ -5511,7 +5511,7 @@
         "notLoaded": "The {year} programme participant list has not been loaded",
         "title": "AGAR development programme",
         "publishedDrilldown": "The registry opens the published profiles available to you",
-        "subtitle": "Published AGAR participants across Kazakhstan in {year}. The register shows each company’s current tier.",
+        "subtitle": "<scope>Published AGAR participants across Kazakhstan in {year}.</scope> The register shows each company’s current tier.",
         "total": "Total AGAR participants",
         "purpose": "IMBC analyses technical gaps in depth and helps companies prepare to meet Operator requirements",
         "distribution": "Participants by status",

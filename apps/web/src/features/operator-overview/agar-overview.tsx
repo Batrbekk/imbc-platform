@@ -14,7 +14,7 @@ type Status = (typeof AGAR_PROGRAM_STATUSES)[number];
 // Порядок и тон статусов — общие с реестром участников AGAR/CDP (agar-status.ts).
 const ORDER = AGAR_STATUS_ORDER, TONE = AGAR_STATUS_TONE;
 
-export function AgarOverview({ data, publishedRegister = false, publishedOnly = false }: { data: Roster; publishedRegister?: boolean; publishedOnly?: boolean }) {
+export function AgarOverview({ data, highlightScope = false, publishedRegister = false, publishedOnly = false }: { data: Roster; highlightScope?: boolean; publishedRegister?: boolean; publishedOnly?: boolean }) {
   const t = useTranslations("portal.overview.agar");
   const format = useFormat();
   const drilldown = (status?: Status) => `/catalog${serializeCatalog({ agarYear: data.year, agarStatus: status, ...(publishedRegister ? {register:"published" as const} : {}) })}`;
@@ -24,8 +24,11 @@ export function AgarOverview({ data, publishedRegister = false, publishedOnly = 
     <section id="op01-agar" className="imbc-card agar-dashboard" aria-labelledby="op01-agar-title" data-i18n-ignore>
       <header>
         <h2 className="section-title" id="op01-agar-title">{t("title")}</h2>
-        <p className="section-subtitle" role={data.total === 0 ? "status" : undefined}>
-          {t(data.total === 0 ? "empty" : "subtitle", { year: String(data.year) })} {t("purpose")}
+        <p className={highlightScope && data.total > 0 ? "section-subtitle agar-national-scope" : "section-subtitle"} role={data.total === 0 ? "status" : undefined}>
+          {data.total === 0 ? t("empty", { year: String(data.year) }) : t.rich("subtitle", {
+            year: String(data.year),
+            scope: words => highlightScope ? <strong className="font-bold text-foreground">{words}</strong> : <>{words}</>,
+          })} {t("purpose")}
         </p>
       </header>
       {publishedOnly ? <p className="section-subtitle">{t("publishedDrilldown")}</p> : null}

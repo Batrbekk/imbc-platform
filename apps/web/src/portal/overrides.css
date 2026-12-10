@@ -173,6 +173,8 @@
 }
 
 [data-screen="OP-01"] a.agar-kpi:hover { background: var(--surface-muted); }
+/* OPUX-07: let the operator read the nationwide scope across the full AGAR card. */
+.agar-dashboard > header .agar-national-scope { max-width: none; }
 [data-screen="OP-01"] .agar-dashboard a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 [data-screen="OP-01"] a.agar-segment { display: block; }
 

@@ -378,7 +378,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
           {(banded.data ?? selected).assessment && <AssessmentBands data={(banded.data ?? selected).assessment!} total={(banded.data ?? selected).total}
             chosen={criteria.assessment} toggle={canBand ? toggleBand : undefined} preview={preview.band}
             error={banded.isError ? <ErrorState title={common("error")} onRetry={() => void banded.refetch()} /> : null} />}
-          {all.agar && <AgarOverview data={all.agar} publishedRegister={role==="director"||role==="expert"||role==="administrator"} publishedOnly={role==="observer"} />}
+          {all.agar && <AgarOverview data={all.agar} highlightScope={role==="operator"} publishedRegister={role==="director"||role==="expert"||role==="administrator"} publishedOnly={role==="observer"} />}
           {role === "director" ? <DirectorSummary authority={authority} ready={ready} /> : null}
           {role === "operator" ? <OperationalSummary /> : null}
           {/* Блок «Показатели реестра» убран: решение владельца 06.12.2026, флоу = прототип (отступление от OPR-32;
