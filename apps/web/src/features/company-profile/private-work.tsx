@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
-import type { WorkKind, WorkRow } from "@imbc/contracts";
+import { recordedEngagement, type RecordedStage, type WorkKind, type WorkRow } from "@imbc/contracts";
 import { useLiveRefresh, useRefreshOrigin, WORKFLOW_REFRESH_MS } from "@/lib/live-refresh";
 import { InquiryLifetime } from "@/features/portal-inquiries/client";
 import { ThreadFile } from "@/features/portal-inquiries/files";
@@ -84,7 +84,7 @@ export function WorkProvider({
         <WorkEditor
           key={selected.kind + ":" + (selected.row?.id ?? "new") + ":" + !!selected.remove}
           {...{ profile, name, bin, client, selected }}
-          current={data.cooperation}
+          current={recordedEngagement(data.engagementStage, data.cooperation)}
           close={() => select(null)}
           changed={changed}
         />
@@ -101,10 +101,10 @@ function Audience({ privateLabel = false }: { privateLabel?: boolean }) {
     </span>
   );
 }
-function Status({ value }: { value: boolean | null }) {
+function Status({ value }: { value: RecordedStage }) {
   const t = useTranslations("privateWork");
   return (
-    <Badge label={t(value === true ? "yes" : value === false ? "no" : "unset")} tone={value ? "success" : "neutral"} />
+    <Badge label={t("stage." + value)} tone={value === "none" ? "neutral" : "success"} />
   );
 }
 function State() {
@@ -135,7 +135,7 @@ export function WorkQuick({ go }: { go: () => void }) {
         {w.data ? (
           <>
             <div className="profile-work-quick-metrics">
-              <Status value={w.data.cooperation} />
+              <Status value={recordedEngagement(w.data.engagementStage,w.data.cooperation)} />
               <span>
                 {t("visits")}: <strong>{fmt.number(w.data.counts.visit)}</strong>
               </span>
@@ -189,7 +189,7 @@ function Record({ r }: { r: WorkRow }) {
       <div className="flex-1 min-w-0">
         <div className="profile-work-record-heading">
           <span className="font-medium text-[13px] tabular-nums">{fmt.date(r.date)}</span>
-          {r.kind === "cooperation" ? <Status value={r.cooperation} /> : null}
+          {r.kind === "cooperation" ? <Status value={recordedEngagement(r.engagementStage,r.cooperation)} /> : null}
         </div>
         <p className="profile-work-meta">
           <span translate="no">{r.authorName ?? "—"}</span>
@@ -263,9 +263,19 @@ export function WorkHistory() {
             {k === "cooperation" ? (
               <div className="profile-work-current">
                 <span className="text-xs text-slate-500">{t("current")}</span>
-                <Status value={w.data.cooperation} />
+                <Status value={recordedEngagement(w.data.engagementStage,w.data.cooperation)} />
               </div>
             ) : null}
+            {k === "cooperation" && !!w.data.peerMarks?.length && (
+              <div className="space-y-2">
+                <h3 className="text-[13px] font-medium">{t("peerMarks")}</h3>
+                <dl className="space-y-2">{w.data.peerMarks.map(mark => (
+                  <div key={mark.operator} className="flex flex-wrap items-center gap-2">
+                    <dt translate="no">{mark.operator}</dt><dd><Status value={mark.stage} /></dd>
+                  </div>
+                ))}</dl>
+              </div>
+            )}
             {rows.length ? (
               rows.map((r) => <Record key={r.id} r={r} />)
             ) : (

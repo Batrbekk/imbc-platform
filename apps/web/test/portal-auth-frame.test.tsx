@@ -38,7 +38,12 @@ describe("AuthFrame", () => {
     // Рабочая зона — первой в DOM (форма читается раньше панели), колонки расставляет auth-layout.css.
     expect(Array.from(section.children).map((c) => c.tagName + "." + classes(c))).toEqual(["DIV.auth-work", "ASIDE.auth-panel"]);
     const work = section.querySelector(":scope > .auth-work")!;
-    expect(Array.from(work.children).map((c) => classes(c))).toEqual(["auth-bar", "auth-content", "auth-support"]);
+    expect(Array.from(work.children).map((c) => classes(c))).toEqual(["auth-bar", "auth-partners", "auth-content", "auth-support"]);
+    const logos = work.querySelectorAll(".auth-partners figure img:not([alt=\"\"])");
+    expect(Array.from(logos, image => image.getAttribute("alt"))).toEqual([
+      "Tengizchevroil (TCO)", "Karachaganak Petroleum Operating (KPO)", "North Caspian Operating Company (NCOC)",
+      "Silleno", "KMG PetroChem", "Kalamkas-Khazar Operating",
+    ]);
     const inner = work.querySelector(":scope > .auth-bar > .auth-bar-inner")!;
     const brand = inner.children[0]!;
     expect(brand.tagName).toBe("SPAN");

@@ -5875,6 +5875,13 @@
       "surveyNever": "IMBC inspection not conducted"
     },
     "auth": {
+      "associationMembers": "Association members",
+      "associateMembers": "Associate members",
+      "partnersTitle": "IMBC partners",
+      "previousPartner": "Previous logo",
+      "nextPartner": "Next logo",
+      "pausePartners": "Pause scrolling logos",
+      "playPartners": "Resume scrolling logos",
       "login": "Sign in to the portal",
       "loginHint": "Enter your account details",
       "email": "Email",
@@ -6108,6 +6115,19 @@
     "errorOrganisation": "Select an organisation from the list"
   },
   "privateWork": {
+    "stageDetail": {
+      "avl": "Approved Vendor List",
+      "trial_orders": "Placing test orders",
+      "contract": "Feedback and contract conclusion"
+    },
+    "stage": {
+      "none": "No engagement",
+      "avl": "AVL",
+      "trial_orders": "Trial orders",
+      "contract": "Contract",
+      "legacy_engaged": "Engaged (stage unspecified)"
+    },
+    "peerMarks": "Other operators’ marks",
     "section": "Company activity",
     "audience": "Operators Only",
     "audiencePrivate": "Operators Only, Private",
@@ -6122,7 +6142,7 @@
     "edited": "edited {date}",
     "delete": "Delete entry",
     "edit": "Edit entry",
-    "banner": "Internal information for your organization and IMBC. It is excluded from manufacturer views, public registers and exports",
+    "banner": "Comments, notes, visits and attachments are visible only to your organisation. TCO, KPO and NCOC can see each other’s engagement status.",
     "current": "Current status",
     "unavailable": "Could not load your organisation’s records",
     "retry": "Retry",

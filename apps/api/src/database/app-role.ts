@@ -58,6 +58,8 @@ export async function applyAppRoleGrants(pool: pg.Pool, role: string): Promise<v
       await client.query(`REVOKE UPDATE,DELETE ON operator_company_relations, operator_relation_operations FROM ${name}`);
       await client.query(`REVOKE UPDATE,DELETE ON operator_relation_entries, operator_relation_files FROM ${name}`);
       await client.query(`GRANT UPDATE(body,event_date,cooperation_value,updated_at,deleted_at,version) ON operator_relation_entries TO ${name}`);
+      if ((await client.query("select 1 from information_schema.columns where table_schema='public' and table_name='operator_relation_entries' and column_name='engagement_stage'")).rowCount)
+        await client.query(`GRANT UPDATE(engagement_stage) ON operator_relation_entries TO ${name}`);
       await client.query(`GRANT UPDATE(entry_id,removed_at) ON operator_relation_files TO ${name}`);
     }
     const registry = await client.query<{ exists: boolean }>(

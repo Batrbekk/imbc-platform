@@ -95,7 +95,7 @@ export function FileViewer({
   };
   const data = content.data;
   return (
-    <div className="file-viewer" data-viewer-kind={data?.kind ?? "loading"}>
+    <div className="file-viewer" data-document-type={mediaType} data-viewer-kind={data?.kind ?? "loading"}>
       {content.isError || (data?.kind === "image" && broken === data.src) ? (
         <div className="viewer-sheet forecast-pdf-canvas">
           <ViewerError error={content.error} onRetry={retry} retrying={content.isFetching} />

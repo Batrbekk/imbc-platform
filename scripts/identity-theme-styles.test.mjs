@@ -61,6 +61,9 @@ function expectedCopies() {
     ...COPIED_STYLES.map((name) => `styles/${name}`),
     ...files(join(webPortal, 'fonts')).map((name) => `fonts/${name}`),
     'assets/brand.svg',
+    'assets/auth-gear.svg',
+    'assets/auth-mechanism.svg',
+    ...['tco.png', 'kpo.png', 'ncoc.svg', 'silleno.png', 'kmg.png', 'kko.png'].map(name => 'assets/partners/' + name),
   ].sort();
 }
 
@@ -75,9 +78,9 @@ test('стили, шрифты и знак темы — побайтные ко�
     const copy = readFileSync(join(themePortal, name));
     assert.ok(source.equals(copy), `${name} отличается от apps/web/src/portal/${name}: обновите копию (cp -p)`);
   }
-  const layout = readFileSync(join(webPortal, AUTH_LAYOUT));
-  assert.ok(existsSync(join(themePortal, AUTH_LAYOUT)), `нет src/portal/${AUTH_LAYOUT}`);
-  assert.ok(layout.equals(readFileSync(join(themePortal, AUTH_LAYOUT))), `${AUTH_LAYOUT} отличается от apps/web/src/portal/${AUTH_LAYOUT}`);
+  for (const name of [AUTH_LAYOUT, 'auth-partners.css', 'auth-partners.tsx']) {
+    assert.ok(readFileSync(join(webPortal, name)).equals(readFileSync(join(themePortal, name))), name + ' отличается от apps/web/src/portal');
+  }
 });
 
 test('логотип IMBC темы — побайтные копии apps/web/src/assets/brand, плоские: currentColor, без градиентов и растра', () => {

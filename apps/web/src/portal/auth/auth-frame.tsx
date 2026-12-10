@@ -1,3 +1,5 @@
+import { AuthPartners } from "../auth-partners";
+import "../auth-partners.css";
 import { type ReactNode, useEffect } from "react";
 import { useTranslations } from "use-intl";
 
@@ -22,6 +24,9 @@ export type AuthView = "login" | "register" | "verify" | "responsibility" | "nda
  */
 export function AuthFrame({ view, children }: { view: AuthView; children: ReactNode }) {
   const t = useTranslations("common");
+  const partners = useTranslations("portal.auth");
+
+  const logos = view === "login" ? <AuthPartners title={partners("partnersTitle")} previousLabel={partners("previousPartner")} nextLabel={partners("nextPartner")} membersLabel={partners("associationMembers")} associatesLabel={partners("associateMembers")} pauseLabel={partners("pausePartners")} playLabel={partners("playPartners")} /> : null;
   useEffect(() => {
     document.body.dataset.auth = view;
     return () => {
@@ -42,6 +47,7 @@ export function AuthFrame({ view, children }: { view: AuthView; children: ReactN
               <AuthLanguage />
             </div>
           </div>
+          {logos}
           <div className="auth-content" data-auth-view={view}>
             {children}
           </div>

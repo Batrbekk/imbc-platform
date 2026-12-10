@@ -1,7 +1,7 @@
 import { DatePicker } from "@/portal/ui/date-picker";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import type { WorkCreate, WorkFile } from "@imbc/contracts";
+import { engagementStages, recordedEngagement, type RecordedStage, type EngagementStage, type WorkCreate, type WorkFile } from "@imbc/contracts";
 import { almatyIsoDate } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
 import { Uploads } from "@/features/portal-inquiries/files";
@@ -25,7 +25,7 @@ export function WorkEditor({
   profile: string;
   name: string;
   bin: string | null;
-  current: boolean | null;
+  current: RecordedStage;
   selected: WorkSelection;
   client: WorkClient;
   close: () => void;
@@ -36,7 +36,10 @@ export function WorkEditor({
   const [today] = useState(() => almatyIsoDate(Date.now()));
   const [text, setText] = useState(row?.text ?? ""),
     [date, setDate] = useState(row?.date ?? ""),
-    [value, setValue] = useState<boolean | null>(row?.cooperation ?? current),
+    [value, setValue] = useState<EngagementStage | null>(() => {
+      const stage = row ? recordedEngagement(row.engagementStage, row.cooperation) : current;
+      return stage === "legacy_engaged" ? null : stage;
+    }),
     [files, setFiles] = useState<WorkFile[]>(row?.attachments ?? []);
   const [uploading, setUploading] = useState(false),
     [busy, setBusy] = useState(false),
@@ -155,9 +158,9 @@ export function WorkEditor({
                 <span id="company-coop-label" className="block text-[13px] font-medium text-slate-800 mb-2">
                   {t("title.cooperation")}<RequiredMark />
                 </span>
-                <div className="flex gap-2" role="radiogroup" aria-labelledby="company-coop-label"
+                <div className="engagement-options" role="radiogroup" aria-labelledby="company-coop-label"
                   {...fieldInvalidProps("final-company-cooperation", statusError, true)}>
-                  {[true, false].map((v) => (
+                  {engagementStages.map((v) => (
                     <label
                       key={String(v)}
                       className="flex-1 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-[8px] border border-border bg-white text-[13px] cursor-pointer"
@@ -165,14 +168,16 @@ export function WorkEditor({
                       <input
                         type="radio"
                         name="cooperation"
-                        value={v ? "yes" : "no"}
+                        value={v}
                         className="accent-primary"
                         required
                         disabled={locked}
+                        aria-label={t("stage." + v)}
+                        aria-describedby={v === "none" ? undefined : "engagement-hint-" + v}
                         checked={v === value}
                         onChange={() => setValue(v)}
                       />
-                      {t(v ? "yes" : "no")}
+                      <span>{t("stage." + v)}{v !== "none" && <small className="block text-xs text-slate-500" id={"engagement-hint-" + v}>{t("stageDetail." + v)}</small>}</span>
                     </label>
                   ))}
                 </div>

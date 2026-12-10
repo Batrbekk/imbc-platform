@@ -1,6 +1,16 @@
 import { z } from 'zod';
 import { portalInquiryAttachmentSchema } from './portal-inquiries.js';
 export const workKindSchema = z.enum(['cooperation', 'visit', 'note']);
+// Clients with the original strict v1 decoder keep receiving the boolean-only representation.
+export const engagementFormatHeader = 'x-imbc-engagement-stages';
+export const engagementStages = ['none', 'avl', 'trial_orders', 'contract'] as const;
+export const engagementStageSchema = z.enum(engagementStages);
+const recordedStage = z.enum([...engagementStages, 'legacy_engaged']);
+export type EngagementStage = z.infer<typeof engagementStageSchema>;
+export type RecordedStage = z.infer<typeof recordedStage>;
+export function recordedEngagement(stage: EngagementStage | null | undefined, value: boolean | null): RecordedStage {
+  return stage ?? (value ? 'legacy_engaged' : 'none');
+}
 const fileIds = z
   .array(z.uuid())
   .max(12)
@@ -8,7 +18,7 @@ const fileIds = z
   .default([]);
 const common = { text: z.string().trim().max(1000).default(''), attachmentIds: fileIds };
 const kinds = [
-  z.strictObject({ ...common, kind: z.literal('cooperation'), cooperation: z.boolean() }),
+  z.strictObject({ ...common, kind: z.literal('cooperation'), cooperation: z.union([engagementStageSchema, z.boolean()]) }),
   z.strictObject({ ...common, kind: z.literal('visit'), date: z.iso.date() }),
   z.strictObject({ ...common, kind: z.literal('note'), text: z.string().trim().min(1).max(2000) }),
 ] as const;
@@ -32,11 +42,17 @@ export const workRowSchema = z.strictObject({
   updatedAt: z.iso.datetime({ offset: true }).nullable(),
   version: z.int().positive(),
   cooperation: z.boolean().nullable(),
+  engagementStage: engagementStageSchema.nullable().optional(),
   text: z.string(),
   attachments: z.array(workFileSchema),
 });
 export const workListSchema = z.strictObject({
   cooperation: z.boolean().nullable(),
+  engagementStage: engagementStageSchema.nullable().optional(),
+  peerMarks: z.array(z.strictObject({
+    operator: z.enum(['TCO', 'KPO', 'NCOC']),
+    stage: recordedStage,
+  })).max(2).optional(),
   legacyPending: z.boolean(),
   review: z
     .strictObject({

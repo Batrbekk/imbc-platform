@@ -93,6 +93,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     key?: string,
     ctx?: string,
     company = profile,
+    stages = true,
   ) {
     return fetch(http.base + '/api/v1/operator/companies/' + company + '/work' + suffix, {
       method,
@@ -102,6 +103,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
         ...(body instanceof FormData ? {} : { 'content-type': 'application/json' }),
         ...(key ? { 'idempotency-key': key } : {}),
         ...(ctx ? { 'x-imbc-work-context': ctx } : {}),
+        ...(stages ? { 'x-imbc-engagement-stages': '1' } : {}),
       },
       ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
     });
@@ -140,7 +142,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
         OperatorCooperationReviewsController,
       ],
       actors,
-      actorsBySession: { colleague, other },
+      actorsBySession: { colleague, other, outsider: await user('operator'), third: await user('operator', major[2].organization_id) },
       providers: [
         { provide: CatalogService, useValue: catalog },
         { provide: CatalogDeliveryService, useValue: delivery },
@@ -176,6 +178,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-03 private profile workspace
     } finally {
       await pool?.end();
     }
+  });
+  it('shares only the stage and organisation code between the three canonical operators', async () => {
+    const stages = ['none','avl','trial_orders','contract'] as const;
+    const mark = await req('operator', '', 'POST', {kind:'cooperation',cooperation:'none',text:'Private author comment'}, randomUUID());
+    expect(mark.status).toBe(201);
+    const {id} = workRowSchema.parse(await mark.json());
+    for (const [index, stage] of stages.entries()) {
+      if (index) expect((await req('operator','/'+id,'PATCH',{kind:'cooperation',cooperation:stage,text:'Private author comment',expectedVersion:index},randomUUID())).status).toBe(200);
+      for (const who of ['other','third']) {
+        const data = workListSchema.parse(await (await req(who)).json());
+        expect(data.items).toEqual([]);
+        expect(data.peerMarks).toHaveLength(2);
+        expect(data.peerMarks).toContainEqual({operator:'KPO',stage});
+        expect(data.peerMarks!.every(m => Object.keys(m).length === 2)).toBe(true);
+      }
+    }
+    const previousClient = workListSchema.parse(await (await req('operator', '', 'GET', undefined, undefined, undefined, profile, false)).json());
+    expect(previousClient).not.toHaveProperty('peerMarks');
+    expect(previousClient).not.toHaveProperty('engagementStage');
+    expect(previousClient.items[0]).not.toHaveProperty('engagementStage');
+    const oldEdit = await req('operator', '/'+id, 'PATCH', {kind:'cooperation', cooperation:true, expectedVersion:4}, randomUUID(), undefined, profile, false);
+    expect(oldEdit.status).toBe(200);
+    expect(await oldEdit.json()).not.toHaveProperty('engagementStage');
+    expect(workListSchema.parse(await (await req('outsider')).json()).peerMarks).toEqual([]);
+    expect((await req('outsider','','POST',{kind:'cooperation',cooperation:'contract',text:'Outsider'},randomUUID())).status).toBe(201);
+    expect(workListSchema.parse(await (await req('other')).json()).peerMarks).toEqual([{operator:'KPO',stage:'contract'},{operator:'TCO',stage:'none'}]);
+    expect((await req('other','/'+id,'DELETE',{expectedVersion:5},randomUUID())).status).toBe(404);
+    expect((await req('operator','/'+id,'DELETE',{expectedVersion:5},randomUUID())).status).toBe(200);
+    expect(workListSchema.parse(await (await req('other')).json()).peerMarks).toContainEqual({operator:'KPO',stage:'none'});
   });
   it('distinguishes tenant status from public approval; orders, replays and deletes only own records', async () => {
     for (const r of ROLES.filter((r) => r !== 'operator')) expect((await req(r)).status).toBe(403);

@@ -1,0 +1,59 @@
+/* AUTH-01 — a single strip for all six original marks, on the light side of sign-in. */
+.auth-partners {
+  width: min(100%, 816px); min-width: 0; margin-inline: auto;
+  padding: 4px clamp(28px, 3.4vw, 54px) 0; box-sizing: border-box;
+}
+.auth-partners-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--border);
+}
+.auth-partners-heading > span { color: var(--foreground); font-size: 14px; font-weight: 600; }
+.auth-partner-controls { display: flex; align-items: center; }
+.auth-partner-controls button {
+  width: 32px; height: 32px; display: grid; place-content: center; border: 0;
+  background: transparent; border-radius: 6px; color: var(--muted-foreground); cursor: pointer;
+}
+.auth-partner-controls button:hover { color: var(--foreground); background: var(--muted); }
+.auth-partner-controls svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.auth-partner-track {
+  display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; background: white;
+  mask-image: linear-gradient(to right, transparent, black 8px, black calc(100% - 8px), transparent);
+}
+.auth-partner-track::-webkit-scrollbar { display: none; }
+.auth-partner-track:focus-visible, .auth-partner-controls button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.auth-partner-cycle { display: flex; flex: none; min-width: 100%; padding-block: 14px 6px; }
+.auth-partner-cycle figure {
+  flex: 1 0 auto; margin: 0; padding-inline: 14px;
+  border-inline-end: 1px solid var(--border); box-sizing: border-box;
+}
+.auth-partner-cycle figcaption {
+  position: sticky; left: 10px; width: max-content; max-width: 100%; line-height: 1.35;
+  color: var(--muted-foreground); font-size: 12px; font-weight: 500;
+}
+.auth-partner-logos { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; }
+.auth-partner-logos img { display: block; flex: none; width: 95px; height: 61px; object-fit: contain; padding: 5px 8px; box-sizing: border-box; }
+@media (max-width: 1023.98px) {
+  .auth-partners { max-width: 600px; padding: 6px 20px 0; }
+  .auth-partner-controls button { width: 44px; height: 44px; }
+}
+@media (max-width: 600px) {
+  .auth-partners-heading { padding-bottom: 0; }
+  .auth-partner-cycle { padding-block: 10px 6px; }
+  .auth-partner-cycle figure { padding-inline: 10px; }
+  .auth-partner-logos img { width: 78px; height: 46px; padding: 3px 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-partner-controls .auth-partner-motion, .auth-partner-cycle[aria-hidden="true"] { display: none; }
+}
+#auth-screen:has([data-auth-view="login"]) .auth-panel-numbers::before {
+  width: min(77%, 325px); height: auto; aspect-ratio: 326/176;
+  right: -20px; top: -64px; opacity: .64; background-image: url("./assets/auth-mechanism.svg");
+}
+@media (max-width: 1023.98px) {
+  #auth-screen:has([data-auth-view="login"]) .auth-bar-inner { position: relative; }
+  #auth-screen:has([data-auth-view="login"]) .auth-bar-inner::before {
+    content: ""; position: absolute; pointer-events: none; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: clamp(52px, 18vw, 104px); height: 42px; filter: brightness(.58) saturate(1.2);
+    background: url("./assets/auth-mechanism.svg") center/contain no-repeat;
+  }
+}

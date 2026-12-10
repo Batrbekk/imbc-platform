@@ -680,14 +680,14 @@ describe("OP-03: private organization work in the actual company profile", () =>
     await screen.findByText(en.privateWork.banner);
     expect(document.querySelector('[data-cooperation-review]')).toBeNull();
     for(const gone of ['Awaiting IMBC review','IMBC decision','Requested status','Status confirmed by IMBC'])expect(screen.queryByText(gone,{exact:false})).toBeNull();
-    await waitFor(()=>expect(document.querySelector('.profile-work-current')?.textContent).toContain(en.privateWork.no));
+    await waitFor(()=>expect(document.querySelector('.profile-work-current')?.textContent).toContain(en.privateWork.stage.none));
     expect(screen.getByText(en.privateWork.audiencePrivate)).toBeTruthy();expect(screen.getByText(en.privateWork.desc.note)).toBeTruthy();
   });
   it("refreshes the public «N из 3» at once after the own mark is saved (OPR-19/20)", async()=>{
     let count=1;const entries:unknown[]=[];
     stubApi({...privateFixtures,"GET /api/auth/me":{body:me('operator')},[`GET ${API}`]:{body:operatorCard({worksWithCount:1})},
       [`GET ${work}`]:()=>Response.json({cooperation:entries.length?true:null,legacyPending:false,review:null,items:entries,counts:{cooperation:entries.length,visit:0,note:0}}),
-      [`POST ${work}`]:()=>{const n={...entry(70,true),kind:'cooperation',cooperation:true,text:''};entries.unshift(n);count=2;return Response.json(n,{status:201});},
+      [`POST ${work}`]:(_u,init)=>{expect(JSON.parse(String(init?.body)).cooperation).toBe('trial_orders');const n={...entry(70,true),kind:'cooperation',cooperation:true,engagementStage:'trial_orders',text:''};entries.unshift(n);count=2;return Response.json(n,{status:201});},
       [`GET /api/v1/profiles/${ID}/operator-cooperation`]:()=>Response.json({profileId:ID,organizationName:'Synthetic operator',confirmedMajorCount:count,mark:null})});
     const {user}=renderRoute(`/companies/${ID}?tab=work`,{locale:'en'});
     await screen.findByText(en.privateWork.banner);
@@ -695,12 +695,10 @@ describe("OP-03: private organization work in the actual company profile", () =>
     const card=document.querySelector('[data-work-section="cooperation"]') as HTMLElement;
     await user.click(await within(card).findByRole('button',{name:en.privateWork.add.cooperation}));
     const panel=await screen.findByRole('dialog');
-    await user.click(within(panel).getByRole('button',{name:en.privateWork.save}));
-    const group=within(panel).getByRole('radiogroup'), yes=within(group).getByRole('radio',{name:en.privateWork.yes});
-    expect(within(panel).getByText(en.privateWork.cooperationRequired).id).toBe(group.getAttribute('aria-describedby'));
-    expect(document.activeElement).toBe(yes);
-    await user.click(yes);
-    expect(within(panel).queryByText(en.privateWork.cooperationRequired)).toBeNull();
+    const group = within(within(panel).getByRole('radiogroup'));
+    expect(group.getAllByRole('radio')).toHaveLength(4);
+    expect((group.getByRole('radio', {name:en.privateWork.stage.none}) as HTMLInputElement).checked).toBe(true);
+    await user.click(group.getByRole('radio', {name:en.privateWork.stage.trial_orders}));
     await user.click(within(panel).getByRole('button',{name:en.privateWork.save}));
     await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(()=>expect(document.body.textContent).toContain(en.company.worksWithValue.replace('{count}','2')));

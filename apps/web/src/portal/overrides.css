@@ -1441,3 +1441,17 @@ textarea[data-slot].form-textarea:focus-visible,
 /* DES-29 / A-33: mark the missing audience as one choice group and flag incomplete translations. */
 #editorial-form .editorial-field[aria-invalid="true"] .editorial-check { border-color: var(--destructive); }
 #editorial-form .editorial-tab-error { color: var(--destructive); }
+
+/* IMBC, OP-03: four engagement stages; longer translations wrap within their choice. */
+.engagement-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2); }
+@media (max-width:600px) { .engagement-options { grid-template-columns:1fr; } }
+
+/* IMBC, SYS-04: size the document window from its viewport, including while the PDF loads. */
+.final-backdrop:has(> .final-dialog :is(.page-viewer,[data-document-type="application/pdf"])) {
+  padding:clamp(8px,1.5vmin,20px);
+}
+.final-dialog:has(:is(.page-viewer,[data-document-type="application/pdf"])) {
+  width:100%; max-width:1600px;
+  height:100%; max-height:100%;
+}
+.final-dialog:has(:is(.page-viewer,[data-document-type="application/pdf"])) > .final-dialog-body { flex:1 1 auto; }

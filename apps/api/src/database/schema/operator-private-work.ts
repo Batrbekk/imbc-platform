@@ -44,6 +44,7 @@ export const operatorRelationEntries = pgTable(
     authorUserId: uuid('author_user_id').notNull(),
     eventDate: date('event_date').notNull(),
     cooperationValue: boolean('cooperation_value'),
+    engagementStage: text('engagement_stage'),
     body: text('body').notNull().default(''),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }),
@@ -70,6 +71,7 @@ export const operatorRelationEntries = pgTable(
     index('private_work_history_idx')
       .on(t.relationId, t.kind, t.eventDate, t.createdAt, t.id)
       .where(sql`${t.deletedAt} is null`),
+    check('operator_engagement_stage_ck', sql`${t.engagementStage} is null or (${t.kind}='cooperation' and ${t.engagementStage} in ('none','avl','trial_orders','contract') and ${t.cooperationValue}=(${t.engagementStage}<>'none'))`),
     check(
       'private_work_entry_kind_ck',
       sql`${t.kind} in ('cooperation','visit','note') and (${t.kind}='cooperation')=(${t.cooperationValue} is not null)`,

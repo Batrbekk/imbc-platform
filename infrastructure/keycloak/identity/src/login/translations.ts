@@ -8,6 +8,13 @@ export type Locale = "kk" | "ru" | "en";
  */
 const ru = {
   platform: "Платформа IMBC",
+  associationMembers: "Члены Ассоциации",
+  associateMembers: "Ассоциированные члены Ассоциации",
+  partnersTitle: "Партнёры IMBC",
+  previousPartner: "Предыдущий логотип",
+  nextPartner: "Следующий логотип",
+  pausePartners: "Приостановить прокрутку логотипов",
+  playPartners: "Возобновить прокрутку логотипов",
   // Словарь `auth` прототипа.
   login: "Вход в портал",
   loginHint: "Введите данные своей учётной записи",
@@ -92,6 +99,13 @@ export type Copy = typeof ru;
 
 const kk: Copy = {
   platform: "IMBC платформасы",
+  associationMembers: "Қауымдастық мүшелері",
+  associateMembers: "Қауымдастықтың қауымдастырылған мүшелері",
+  partnersTitle: "IMBC серіктестері",
+  previousPartner: "Алдыңғы логотип",
+  nextPartner: "Келесі логотип",
+  pausePartners: "Логотиптердің жылжуын кідірту",
+  playPartners: "Логотиптердің жылжуын жалғастыру",
   login: "Порталға кіру",
   loginHint: "Есептік жазбаңыздың деректерін енгізіңіз",
   email: "Email",
@@ -173,6 +187,13 @@ const kk: Copy = {
 
 const en: Copy = {
   platform: "IMBC Platform",
+  associationMembers: "Association members",
+  associateMembers: "Associate members",
+  partnersTitle: "IMBC partners",
+  previousPartner: "Previous logo",
+  nextPartner: "Next logo",
+  pausePartners: "Pause scrolling logos",
+  playPartners: "Resume scrolling logos",
   login: "Sign in to the portal",
   loginHint: "Enter your account details",
   email: "Email",

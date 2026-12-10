@@ -19,7 +19,7 @@ import {
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
-import { catalogDownloadContext } from '@imbc/contracts';
+import { catalogDownloadContext, engagementFormatHeader, type WorkRow } from '@imbc/contracts';
 import type { Request } from 'express';
 import { Auth, Can } from '../auth/guards.js';
 import type { AuthContext } from '../auth/auth.types.js';
@@ -39,23 +39,35 @@ export class PrivateWorkContext implements CanActivate {
     return true;
   }
 }
+// Keep already-open tabs on the original strict v1 shape during a rolling deployment.
+function rowForClient<T extends WorkRow | { id: string; deleted: true }>(r: Request, value: T) {
+  if (r.headers[engagementFormatHeader] === '1' || !('engagementStage' in value)) return value;
+  const copy = { ...value };
+  delete copy.engagementStage;
+  return copy;
+}
 @Controller('v1/operator/companies/:profileId/work')
 @UseGuards(PrivateWorkContext)
 export class PrivateWorkController {
   constructor(private readonly s: PrivateWorkService) {}
-  @Get() @Can('operator_marks.write') list(@Auth() a: AuthContext, @Param('profileId') p: string, @Req() r: Request) {
-    return this.s.list(a.user, p, auditIp(r));
+  @Get() @Can('operator_marks.write') async list(@Auth() a: AuthContext, @Param('profileId') p: string, @Req() r: Request) {
+    const result = await this.s.list(a.user, p, auditIp(r));
+    if (r.headers[engagementFormatHeader] === '1') return result;
+    const original = { ...result, items: result.items.map(row => rowForClient(r, row)) };
+    delete original.peerMarks;
+    delete original.engagementStage;
+    return original;
   }
-  @Post() @Can('operator_marks.write') create(
+  @Post() @Can('operator_marks.write') async create(
     @Auth() a: AuthContext,
     @Param('profileId') p: string,
     @Body() b: unknown,
     @Headers('idempotency-key') k: unknown,
     @Req() r: Request,
   ) {
-    return this.s.mutate(a.user, p, null, 'create', b, k, auditIp(r));
+    return rowForClient(r, await this.s.mutate(a.user, p, null, 'create', b, k, auditIp(r)));
   }
-  @Patch(':id') @Can('operator_marks.write') update(
+  @Patch(':id') @Can('operator_marks.write') async update(
     @Auth() a: AuthContext,
     @Param('profileId') p: string,
     @Param('id') id: string,
@@ -63,7 +75,7 @@ export class PrivateWorkController {
     @Headers('idempotency-key') k: unknown,
     @Req() r: Request,
   ) {
-    return this.s.mutate(a.user, p, id, 'update', b, k, auditIp(r));
+    return rowForClient(r, await this.s.mutate(a.user, p, id, 'update', b, k, auditIp(r)));
   }
   @Delete(':id') @Can('operator_marks.write') remove(
     @Auth() a: AuthContext,

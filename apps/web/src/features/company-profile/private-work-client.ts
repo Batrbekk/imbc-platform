@@ -1,5 +1,6 @@
 import {
   catalogDownloadContext,
+  engagementFormatHeader,
   cooperationOwnReadSchema,
   workFileSchema,
   workRowSchema,
@@ -18,7 +19,7 @@ export function workTransport(
   active: () => boolean,
 ) {
   const root = "/v1/operator/companies/" + profile + "/work",
-    headers = { "x-imbc-work-context": identity };
+    headers = { "x-imbc-work-context": identity, [engagementFormatHeader]: "1" };
   function check(m?: Me) {
     if (
       !active() ||
