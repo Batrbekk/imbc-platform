@@ -249,6 +249,16 @@ try {
             const names=await block.locator('thead th').evaluateAll(h=>h.map(el=>el.dataset.column||'actions'));
             if(names.length!==(role==='manufacturer'?6:11))throw Error('column count '+role+': '+names);
             const scroll=block.locator('.forecast-table-scroll');
+            if (role !== 'manufacturer' && width >= 1152) {
+              const problems = await scroll.evaluate(el => {
+                const cut = [...el.querySelectorAll('thead .sort-header-button > span')]
+                  .filter(label => label.scrollWidth > label.clientWidth + 1)
+                  .map(label => label.textContent);
+                return { overflow: el.scrollWidth - el.clientWidth, cut };
+              });
+              if (problems.overflow > 1 || problems.cut.length)
+                throw Error('Forecast columns do not fit: ' + [role, locale, width, JSON.stringify(problems)].join(' '));
+            }
             await scroll.evaluate(el=>el.scrollLeft=el.scrollWidth);
             await block.screenshot({path:path.join(out,'right-'+f),animations:'disabled'});
           }

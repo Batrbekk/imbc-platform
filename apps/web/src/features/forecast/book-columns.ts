@@ -17,10 +17,7 @@ export type ForecastBookColumnConfig = {
   key: ForecastBookColumn;
   /** Server sort (`forecastWorkspaceSorts`); a column without it has a plain heading. */
   sort?: ForecastWorkspaceQuery["sort"];
-  /**
-   * Table width in px. The table is at least the sum of the shown columns and scrolls inside its card; the widths are
-   * chosen so that at 1440 px the manufacturer's nine columns and the staff's ten fit the card without scrolling.
-   */
+  /** Minimum column width in CSS pixels. The fixed-layout table shares any extra space between its columns. */
   width: number;
   /** IMBC staff only: shown when the server sends the value (`fpalCode`), the manufacturer response has no key. */
   staffOnly?: true;
@@ -37,14 +34,14 @@ export type ForecastBookColumnConfig = {
  * сотрудникам IMBC (решение IMBC 01.12.2026, сервер). Первый столбец списка закреплён при прокрутке.
  */
 export const FORECAST_BOOK_COLUMNS: readonly ForecastBookColumnConfig[] = [
-  { key: "Commodity_group", sort: "group", width: 130 },
-  { key: "KPVED_code", sort: "kpved", width: 100 },
-  { key: "KPVED_name", sort: "kpvedName", width: 164, long: true },
-  { key: "TNVED_code", sort: "tnVed", width: 112 },
-  { key: "FPAL_code", width: 100, staffOnly: true },
-  { key: "Commodity_name", sort: "commodity", width: 132 },
-  { key: "Sub_commodity_name", sort: "subcommodity", width: 168 },
-  { key: "Full_Description", sort: "description", width: 212, long: true },
-  { key: "Unit_of_Measure", sort: "unit", width: 72 },
-  { key: "Total_Estimated_until_2031", sort: "quantity", width: 128, numeric: true },
+  { key: "Commodity_group", sort: "group", width: 102 },
+  { key: "KPVED_code", sort: "kpved", width: 76 },
+  { key: "KPVED_name", sort: "kpvedName", width: 122, long: true },
+  { key: "TNVED_code", sort: "tnVed", width: 101 },
+  { key: "FPAL_code", width: 72, staffOnly: true },
+  { key: "Commodity_name", sort: "commodity", width: 111 },
+  { key: "Sub_commodity_name", sort: "subcommodity", width: 131 },
+  { key: "Full_Description", sort: "description", width: 124, long: true },
+  { key: "Unit_of_Measure", sort: "unit", width: 62 },
+  { key: "Total_Estimated_until_2031", sort: "quantity", width: 88, numeric: true },
 ];
