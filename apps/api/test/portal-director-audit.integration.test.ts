@@ -231,6 +231,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     const contents = await csv.text();
     expect(contents).toContain(`"'=Тест, ""A"""`);
     for (const id of [current, historic, boundary]) expect(contents).toContain(id);
+    const adminRows = (await (await get('administrator', '/export' + base)).text()).split('\r\n');
+    expect(adminRows[0]).toMatch(/,"ip"$/);
+    expect(adminRows.find(row => row.includes(historic))).toMatch(/,""$/);
+    expect(adminRows.find(row => row.includes(current))).toMatch(/,"192\.0\.2\.1"$/);
     expect(contents).not.toMatch(/192\.0\.2|hidden-metadata|internal-only/);
     expect((await get('director', '/export' + base + '&limit=1')).status).toBe(400);
   });
@@ -298,10 +302,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     const csv = await (await get('administrator', '/export?kinds=users&objectId=' + actors.operator.id)).text();
     expect(csv).toContain('event_kind');
     expect(csv).toContain(secretEvent);
-    expect(csv).not.toContain('192.0.2.44');
+    expect(csv.split('\r\n')[0]).toMatch(/,"ip"$/);
+    expect(csv.split('\r\n').find(line => line.includes(secretEvent))).toMatch(/,"192\.0\.2\.44"$/);
     const directorCsv = (await (await get('director', '/export?objectId=' + actors.operator.id)).text()).split('\r\n');
     expect(directorCsv[0]).toContain('"object_name"');
     expect(directorCsv[0]).not.toContain('event_kind');
+    expect(directorCsv[0]).not.toContain('"ip"');
     expect(directorCsv.find((line) => line.includes(secretEvent))).toMatch(/"Audit operator"$/);
     expect(directorCsv.join('\n')).not.toContain('192.0.2.44');
     const filtered = '?objectId=' + actors.operator.id + '&q=192.0.2.44';
@@ -319,7 +325,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
       expect(exportResponse.status).toBe(200);
       const contents = await exportResponse.text();
       expect(contents.includes(secretEvent)).toBe(true); // the same selection as the list
-      expect(contents).not.toContain('192.0.2.44');
+      expect(contents.includes('192.0.2.44')).toBe(role === 'administrator');
     }
     expect((await get('administrator', '?kinds=nothing')).status).toBe(400);
   });
@@ -435,7 +441,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('AUD-01..03: event-time director
     expect(byAction.items.map((x) => x.id)).toEqual([ids.denied]);
     const csv = await (await get('administrator', '/export?objectId=' + subscription)).text();
     expect(csv).toContain('"export_subscription.resumed"');
-    expect(csv).not.toMatch(/fixture-private|192\.0\.2\.80/);
+    expect(csv).not.toContain('fixture-private');
+    expect(csv).toContain('192.0.2.80');
   });
   it('pack 1, item 9: the technical migration record stays out of the director journal (rows, facets, card, CSV); IP is searchable', async () => {
     const technical = randomUUID();

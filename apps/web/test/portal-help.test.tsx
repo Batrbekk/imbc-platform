@@ -64,6 +64,19 @@ describe("Role help", () => {
     );
     expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
   });
+  it.each([null, "help@example.local"])("QA-06: manufacturer sees the placeholder only until an email is configured (%s)", async email => {
+    mockSmallScreen(false);
+    stubApi({ "GET /api/auth/me": { body: actor("manufacturer") }, "GET /api/v1/help": { body: { items, supportEmail: email } } });
+    renderRoute("/help", { locale: "en" });
+    await screen.findByRole("heading", { name: "Portal help" });
+    if (email) {
+      expect(screen.getByRole("link", { name: en.portalHelp.write }).getAttribute("href")).toBe("mailto:" + email);
+      expect(screen.queryByText(en.portalHelp.supportPending)).toBeNull();
+    } else {
+      expect(screen.getByText(en.portalHelp.supportPending)).toBeTruthy();
+      expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+    }
+  });
   it("admin can draft without pretending to publish; checks all translations and an audience before sending", async () => {
     mockSmallScreen(false);
     const fetch = stubApi({

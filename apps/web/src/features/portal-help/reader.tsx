@@ -230,7 +230,7 @@ function Reader({ role, context }: { role: Role; context: string }) {
                 </div>
               </>
             ) : (
-              <p className="help-support-status">{t("unconfigured")}</p>
+              <p className="help-support-status">{t(role === "manufacturer" ? "supportPending" : "unconfigured")}</p>
             )}
             {role === "operator" && !small ? (
               <Link to="/operator/requests?compose=imbc" className="help-primary">

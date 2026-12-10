@@ -19,6 +19,7 @@ export function useFieldMessage(code: string | undefined) {
     "duplicate_phone",
     "multiple_focal_points",
     "phone_format",
+    "company_phone_format",
     "email_format",
     "website_format",
     "reference_invalid",

@@ -37,3 +37,12 @@ export function maskPhone(input: string): string {
   const national = digits[0] === "7" || digits[0] === "8" ? digits.slice(1) : digits;
   return formatNational(national);
 }
+
+/** QA-04: leave invalid pastes visible so the draft validator can reject them rather than save a truncated number. */
+export function maskCompanyPhone(input: string): string {
+  const raw = input.trim();
+  const digits = raw.replace(/\D/g, "");
+  if (!/^\+?[\d ().-]*$/.test(raw) || digits.length > 11 ||
+      (digits.length === 11 && !/^[78]/.test(digits))) return input;
+  return maskPhone(input);
+}

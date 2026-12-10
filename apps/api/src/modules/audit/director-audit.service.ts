@@ -78,9 +78,9 @@ const header =
   'event_id occurred_at action category result user_id user_name actor_role organization_id organization_name identity_source object_type object_id'.split(
     ' ',
   );
-// AUD-03 (delta v1.4): both files carry the object name; the administrator's also the event type. IP is not exported until the owner decides.
+// AUD-03 (delta v1.4): both files carry the object name; the administrator's also the event type. QA-17: export the recorded IP only to the administrator.
 const directorHeader = [...header, 'object_name'];
-const adminHeader = [...header, 'event_kind', 'object_name'];
+const adminHeader = [...header, 'event_kind', 'object_name', 'ip'];
 function csvLine(e: DirectorAuditEvent, admin = false) {
   return (
     [
@@ -97,7 +97,7 @@ function csvLine(e: DirectorAuditEvent, admin = false) {
       e.actor.identitySource,
       e.object.type,
       e.object.id,
-      ...(admin ? [e.kind ?? null, e.object.name ?? null] : [e.object.name ?? null]),
+      ...(admin ? [e.kind ?? null, e.object.name ?? null, e.ip ?? null] : [e.object.name ?? null]),
     ]
       .map(cell)
       .join(',') + '\r\n'

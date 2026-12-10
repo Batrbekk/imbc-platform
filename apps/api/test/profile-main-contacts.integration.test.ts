@@ -29,7 +29,7 @@ import { migrateThrough, openTestPool, resetDatabase } from './support/database.
 import { startHttp, type HttpStand } from './support/http.js';
 
 const ROOT = '/api/v1/profiles/own/sections';
-const PHONE = '+44 20 1234 5678';
+const PHONE = '+7 (701) 000-00-00';
 const CHECKED_A = new Date('2026-11-15T10:00:00Z');
 const CHECKED_B = new Date('2026-11-16T10:00:00Z');
 
@@ -245,7 +245,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
     const history=await http.get(`${ROOT}/main_information/files/history`,"manufacturer");
     expect((await history.json()) as object).toMatchObject({items:expect.arrayContaining([expect.objectContaining({file:expect.objectContaining({fileId:mine,versionId:v1})})])});
   });
-  it('two complete production sites and an international phone reach 100 without source data; identities survive correction and no-op', async () => {
+  it('QA-04: invalid company numbers cannot change the stored draft', async () => {
+    const saved = ownMainInformationSchema.parse(await (await mainSave(main())).json());
+    for (const companyPhone of ['+7701000000', '+74951234567', '+442079460958', '+770100000001']) {
+      const response = await mainSave({ ...saved.data.editable, companyPhone }, saved.editVersion);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ errors: [{ path: 'companyPhone', code: 'company_phone_format' }] });
+    }
+    expect(await mainRead()).toMatchObject({ editVersion: saved.editVersion, data: { editable: { companyPhone: '+77010000000' } } });
+  });
+  it('two complete production sites and a Kazakhstan phone reach 100 without source data; identities survive correction and no-op', async () => {
     const firstResponse = await mainSave(main());
     expect(firstResponse.status).toBe(200);
     const first = ownMainInformationSchema.parse(await firstResponse.json());
@@ -253,7 +262,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
     expect(first.data.source.state).toBe('not_requested');
     expect(first.data.legalInformation.legalName).toBeNull();
     expect(first.data.editable).toMatchObject({
-      companyPhone: '+442012345678',
+      companyPhone: '+77010000000',
       contactEmail: 'company@test.local',
       website: 'https://company.example/',
     });
@@ -378,7 +387,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('MAN-06–15 main information an
     await storedSource(profile, sourcePayload());
     const initial = await mainRead();
     expect(initial.data.editable).toMatchObject({
-      companyPhone: '+442012345678',
+      companyPhone: '+77010000000',
       contactEmail: 'source@company.local',
     });
     const blank: MainInformationWrite = { website: null, companyPhone: null, contactEmail: null, sites: [] };
