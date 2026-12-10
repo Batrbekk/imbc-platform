@@ -136,7 +136,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     for(const fail of [true,false]) {
       const api=sectionApi("main_information",mainSection(),fail?{put:problem(409,"section_changed")}:{});
       const {user,router}=renderRoute("/profile/main-information",{locale:"en"});
-      await user.type(await screen.findByRole("textbox",{name:t.companyPhone}),"+442079460958");
+      await user.type(await screen.findByRole("textbox",{name:t.companyPhone}),"+77010000000");
       await user.click(screen.getByRole("button",{name:t.continueTo.replace("{section}",t.sections.contacts)}));
       await waitFor(()=>expect(api.writes).toHaveLength(1));
       if(fail) expect(router.state.location.pathname).toBe("/profile/main-information");
@@ -149,11 +149,20 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     const phone = await screen.findByRole("textbox", { name: t.companyPhone });
     expect(disabled(screen.getByRole("button", { name: t.save }))).toBe(true);
-    await user.type(phone, "+44 20 7946 0958");
+    for (const bad of ["+7701000000", "+74951234567", "+442079460958", "+770100000001"]) {
+      await user.clear(phone);
+      await user.click(phone);
+      await user.paste(bad);
+      await user.click(screen.getByRole("button", { name: t.save }));
+      expect(await screen.findByText(t.errors.company_phone_format)).toBeTruthy();
+      expect(api.writes).toHaveLength(0);
+    }
+    await user.clear(phone);
+    await user.type(phone, "+77010000000");
     await user.click(screen.getByRole("button", { name: t.save }));
     expect(await screen.findByText(t.saved)).toBeTruthy();
     expect(api.writes).toEqual([
-      { editVersion: 3, data: { website: null, companyPhone: "+442079460958", contactEmail: null, sites: [] } },
+      { editVersion: 3, data: { website: null, companyPhone: "+77010000000", contactEmail: null, sites: [] } },
     ]);
     const puts = api.requests.mock.calls.filter(([, init]) => init?.method === "PUT");
     expect(puts).toHaveLength(1);
@@ -165,7 +174,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
       "sites",
       "website",
     ]);
-    expect(valueOf(screen.getByRole("textbox", { name: t.companyPhone }))).toBe("+442079460958");
+    expect(valueOf(screen.getByRole("textbox", { name: t.companyPhone }))).toBe("+7 (701) 000-00-00");
   });
 
   // P2-08 (QA 02.12.2026), MAN-11: a site is added and edited in a dialog — first the region, then one field
@@ -207,7 +216,7 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const initial = mainSection();
     initial.data.editable = {
       website: null,
-      companyPhone: "+442079460958",
+      companyPhone: "+77010000000",
       contactEmail: null,
       sites: [{ identityId: SITE_ID, address: "Existing address", city: "Алматы", regionId: REGION_ID }],
     };
@@ -379,18 +388,28 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const phone = screen.getByRole("textbox", { name: t.companyPhone });
     expect(disabled(phone)).toBe(false);
     await user.clear(phone);
-    await user.type(phone, "+49 30 12345678");
+    await user.type(phone, "+77271234567");
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);
     // «Save draft» keeps the edit mode, as in the prototype, so the changes can be sent next.
     const savedPhone = screen.getByRole("textbox", { name: t.companyPhone }) as HTMLTextAreaElement;
-    expect(savedPhone.value).toBe("+493012345678");
+    expect(savedPhone.value).toBe("+7 (727) 123-45-67");
     expect(disabled(savedPhone)).toBe(false);
     await user.click(screen.getByRole("button", { name: t.cancel }));
     expect(await within(sidebar).findByRole("button", { name: t.edit })).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: t.companyPhone })).toBeNull();
-    expect(screen.getByText(formatPhone("+493012345678"))).toBeTruthy();
+    expect(screen.getByText(formatPhone("+77271234567"))).toBeTruthy();
     expect(api.writes).toHaveLength(1);
+  });
+
+  it("DES-04: an empty field from a confirmed response uses the same dash as the profile preview", async () => {
+    const initial=mainSection(); initial.data.source={state:"received",readAt:"2026-11-12T00:00:00Z",provenance:null};
+    initial.data.legalInformation.legalForm=null;
+    // Share the live section fixture with the other source-state scenarios.
+    const api=sectionApi("main_information", initial); renderRoute("/profile/main-information",{locale:"en"});
+    const label=await screen.findByText(en.profileView.legalForm);
+    expect(label.parentElement?.querySelector(".catalogue-missing")?.textContent).toBe("—");
+    expect(api.writes).toEqual([]);
   });
 
   it("source unavailability is explicit and still allows editable partial data to be saved", async () => {
@@ -410,9 +429,10 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     expect(await screen.findByText(t.sourceUnavailable)).toBeTruthy();
     const legal = screen.getByRole("region", { name: en.profileView.legal });
-    // F.property: an empty value reads «Not specified».
-    expect(within(legal).getByText(en.profileView.legalName).nextElementSibling?.textContent).toBe(en.portal.ui.notSpecified);
-    await user.type(screen.getByRole("textbox", { name: t.companyPhone }), "+442079460958");
+    // DES-04: an unavailable data source cannot establish that a field is empty.
+    expect(within(legal).queryByText(en.profileView.legalName)).toBeNull();
+    expect(within(legal).queryByText(en.portal.ui.notSpecified)).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: t.companyPhone }), "+77010000000");
     await user.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);
     expect(api.writes).toHaveLength(1);
@@ -437,13 +457,13 @@ describe("main information editor (MAN-06–12, MAN-40, MAN-45)", () => {
     });
     const { user } = renderRoute("/profile/main-information", { locale: "en" });
     const phone = await screen.findByRole("textbox", { name: t.companyPhone });
-    await user.type(phone, "+442079460958");
+    await user.type(phone, "+77010000000");
     await siteAction(user, 0, en.manufacturerProfileWorkspace.rowDelete);
     expect(screen.getByRole("alertdialog", { name: en.manufacturerProfileWorkspace.deleteTitle })).toBeTruthy();
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: en.manufacturerProfileWorkspace.rowDelete }));
     await user.click(screen.getByRole("button", { name: t.save }));
     expect(await screen.findByText(t.errors.site_in_use)).toBeTruthy();
-    expect(valueOf(phone)).toBe("+442079460958");
+    expect(valueOf(phone)).toBe("+7 (701) 000-00-00");
     expect(screen.queryByRole("table", { name: en.profileView.sites })).toBeNull();
     expect((api.writes[0].data as MainInformationRead["editable"]).sites).toEqual([]);
     expect(disabled(screen.getByRole("button", { name: t.save }))).toBe(false);

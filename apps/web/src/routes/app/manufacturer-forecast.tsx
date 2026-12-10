@@ -384,6 +384,36 @@ function ForecastContent({
       }}
     />
   );
+  // DES-23: on the specialist screen the classification controls belong beside the primary filters.
+  const classificationFilters = (
+    <Disclosure title={gridT("advanced")} keepMounted className="forecast-detail-filters">
+        <p className="text-xs text-slate-500 leading-relaxed mb-3">{gridT(manufacturer ? "advancedHint" : "advancedHintStaff")}</p>
+        <FormGrid cols={4}>
+          {dimensions.slice(6).map((d) => (
+            <PortalField key={d} id={`forecast-facet-${d}`} label={label(d)}>
+              {facetButton(d, { id: `forecast-facet-${d}`, idleText: gridT("anyValue") })}
+            </PortalField>
+          ))}
+          <TextFilter
+            name="tnVedPrefix"
+            label={t("tnVedPrefix")}
+            placeholder={gridT("tnVedPlaceholder")}
+            value={textDraft.tnVedPrefix}
+            onChange={(value) => setTextDraft({ ...textDraft, tnVedPrefix: value })}
+            maxLength={10}
+            digits
+          />
+          <TextFilter
+            name="kpvedPrefix"
+            label={t("kpvedPrefix")}
+            placeholder={gridT("kpvedPlaceholder")}
+            value={textDraft.kpvedPrefix}
+            onChange={(value) => setTextDraft({ ...textDraft, kpvedPrefix: value })}
+            maxLength={64}
+          />
+        </FormGrid>
+      </Disclosure>
+  );
   return (
     <>
       <div data-cabinet-result={`forecast-${reader}`}>
@@ -513,6 +543,7 @@ function ForecastContent({
         )}
         {invalid && <Status message={t("invalidFilters")} />}
       </form>
+      {role === "expert" && classificationFilters}
       <ForecastGrid
         fullBook={role === "administrator" || role === "expert"}
         admin={role === "administrator"}
@@ -526,36 +557,7 @@ function ForecastContent({
         }
         onSize={(size) => setWindow({ size, offset: 0, editionId: "" })}
       />
-      {/* shadcn Collapsible вместо нативного <details> («▶ …» без стилей в отчёте аналитика 01.12.2026).
-          Замечание владельца 06.12.2026: у всех четырёх полей видимая подпись, контролы одной высоты на одной линии,
-          сетка форм дизайнера (4 колонки, уже — 2, ≤ 768 px — одна), строка пояснения под заголовком. */}
-      <Disclosure title={gridT("advanced")} keepMounted className="forecast-detail-filters">
-        <p className="text-xs text-slate-500 leading-relaxed mb-3">{gridT(manufacturer ? "advancedHint" : "advancedHintStaff")}</p>
-        <FormGrid cols={4}>
-          {dimensions.slice(6).map((d) => (
-            <PortalField key={d} id={`forecast-facet-${d}`} label={label(d)}>
-              {facetButton(d, { id: `forecast-facet-${d}`, idleText: gridT("anyValue") })}
-            </PortalField>
-          ))}
-          <TextFilter
-            name="tnVedPrefix"
-            label={t("tnVedPrefix")}
-            placeholder={gridT("tnVedPlaceholder")}
-            value={textDraft.tnVedPrefix}
-            onChange={(value) => setTextDraft({ ...textDraft, tnVedPrefix: value })}
-            maxLength={10}
-            digits
-          />
-          <TextFilter
-            name="kpvedPrefix"
-            label={t("kpvedPrefix")}
-            placeholder={gridT("kpvedPlaceholder")}
-            value={textDraft.kpvedPrefix}
-            onChange={(value) => setTextDraft({ ...textDraft, kpvedPrefix: value })}
-            maxLength={64}
-          />
-        </FormGrid>
-      </Disclosure>
+      {role !== "expert" && classificationFilters}
     </>
   );
 }
@@ -580,7 +582,7 @@ function TextFilter({
   const id = useId();
   return (
     <PortalField id={id} label={label}>
-      {/* Поле вне <form> тулбара (блок под таблицей), но Enter отправляет ту же форму, что и «Применить». */}
+      {/* Поле вне <form> тулбара (блок перед таблицей), но Enter отправляет ту же форму, что и «Применить». */}
       <input
         id={id}
         name={name}

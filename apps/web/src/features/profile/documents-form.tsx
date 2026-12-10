@@ -44,6 +44,7 @@ export function DocumentsForm({
   const fieldId = useProfileFieldId();
   const t = useTranslations("profileDocuments");
   const view = useTranslations("profileView");
+  const workspace = useTranslations("manufacturerProfileWorkspace");
   const records = useTranslations("profileRecords");
   const locale = useLocale() as "en" | "ru" | "kk";
   const format = useFormat();
@@ -164,6 +165,7 @@ export function DocumentsForm({
         const unsaved = matching.some(({ row }) => row.fileId && !savedFile(row));
         return (
           <RecordEditor<Document>
+            addToDraftLabel={workspace("documentToDraft")}
             key={type.id}
             cardId={fieldId(`requiredTypes.${typeIndex}`)}
             title={entryDisplayName(type.names, locale, type.code)}
@@ -199,6 +201,7 @@ export function DocumentsForm({
         );
       })}
       <RecordEditor<Document>
+            addToDraftLabel={workspace("documentToDraft")}
         title={view("extraDocs")}
         hint={view("optional")}
         empty={view("emptyDocuments")}

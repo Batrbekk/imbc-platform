@@ -74,12 +74,19 @@ it("ADM-10: publish requires all three actual translations and a separate confir
   await user.type(within(dialog()).getByRole("textbox", { name: t.text }), "Қазақша");
   await user.click(within(dialog()).getByRole("tab", { name: "РУС" }));
   await user.type(within(dialog()).getByRole("textbox", { name: t.text }), "Русский");
+  // QA-20: editing a single locale does not copy its text to either of the other tabs.
+  await user.click(within(dialog()).getByRole("tab", { name: "ҚАЗ" }));
+  const kazakh = within(dialog()).getByRole("textbox", { name: t.text });
+  expect((kazakh as HTMLTextAreaElement).value).toBe("Қазақша");
+  await user.clear(kazakh);
+  await user.type(kazakh, "Қазақша v2");
+
   await user.click(within(dialog()).getByRole("button", { name: t.publish }));
   const confirm = await screen.findByRole("alertdialog");
   expect(calls.filter((v) => v.method === "POST")).toHaveLength(0);
   await user.click(within(confirm).getByRole("button", { name: t.confirm }));
   await waitFor(() => expect(calls.map((v) => v.method)).toEqual(["PUT", "POST"]));
-  expect(calls[0]?.body.texts).toEqual({ ru: "Русский", kk: "Қазақша", en: "English QA" });
+  expect(calls[0]?.body.texts).toEqual({ ru: "Русский", kk: "Қазақша v2", en: "English QA" });
   expect(calls[1]?.body).toMatchObject({ revision: 1, previousVersionNumber: 42, operationKey: expect.any(String) });
   expect(originalFetch.mock.calls.some(([url]) => String(url).includes("/nda/versions"))).toBe(true);
 });
@@ -132,8 +139,10 @@ it("ADM-10: phone reads the current legal text in another language and cannot ed
   const list = await screen.findByRole("list", { name: t.ndaTable });
   await user.click(within(list).getByRole("button", { name: "QA-43" }));
   await screen.findByText("Exact English body");
+  expect(screen.queryByText("Точный русский текст")).toBeNull();
   await user.click(screen.getByRole("tab", { name: "РУС" }));
   await screen.findByText("Точный русский текст");
+  expect(screen.queryByText("Exact English body")).toBeNull();
   expect(screen.queryByRole("button", { name: t.newNda })).toBeNull();
   expect(screen.queryByRole("button", { name: t.publish })).toBeNull();
   expect(calls.mock.calls.every(([, i]) => !i?.method || i.method === "GET")).toBe(true);

@@ -27,7 +27,7 @@ const sections = (incomplete: string[] = []) =>
     sections: SECTION_KINDS.map((kind, i) => ({
       kind, available: true, profileStatus: "draft", revisionId: rev(i), revisionState: "working",
       revisionOrigin: "manufacturer", editVersion: 2, savedAt: null, readOnly: false, hasWorkingChanges: false,
-      completeness: { percent: incomplete.includes(kind) ? 50 : 100, missing: [] },
+      completeness: { percent: incomplete.includes(kind) ? 50 : 100, missing: incomplete.includes(kind) ? [{ path: "field", code: "required" }] : [] },
     })),
   });
 
@@ -92,7 +92,7 @@ describe("MAN-41, MAN-42 · «Отправить на проверку IMBC» op
 
   it("lists the incomplete required sections with links instead of the confirmation", async () => {
     mockSmallScreen(false);
-    const { sent } = stub(portal, ["contacts", "products"]);
+    const { sent } = stub(portal, ["contacts", "products", "production"]);
     renderRoute("/manufacturer/overview", { locale: "en" });
     const m = en.manufacturerPortal.submission;
     fireEvent.click(await screen.findByRole("button", { name: en.manufacturerPortal.submitTitle }));
@@ -102,8 +102,9 @@ describe("MAN-41, MAN-42 · «Отправить на проверку IMBC» op
     expect(within(panel).queryByRole("checkbox")).toBeNull();
     const links = within(panel).getAllByRole("link");
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      [en.profileEditor.sections.contacts, "/profile/contacts"],
-      [en.profileEditor.sections.products, "/profile/products"],
+      [en.profileEditor.sections.contacts + " (1)", "/profile/contacts"],
+      [en.profileEditor.sections.products + " (1)", "/profile/products"],
+      [en.profileEditor.sections.production + " (1)", "/profile/production"],
     ]);
     expect(within(panel).getByRole("button", { name: m.close })).toBeTruthy();
     expect(sent).toHaveLength(0);

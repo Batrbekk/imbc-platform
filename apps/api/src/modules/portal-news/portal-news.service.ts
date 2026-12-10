@@ -268,6 +268,8 @@ export class PortalNewsService {
       )
         throw notFound();
       let pk = wanted;
+      let contentChanges: {titleChanged?:boolean; bodyChanged?:boolean} = {};
+      let auditBefore: {state:string; category:string; version:number; archived:boolean} | null = null;
       if (item && kind === 'create') {
         pk = (
           await tx.execute<{
@@ -284,12 +286,18 @@ export class PortalNewsService {
             state: string;
             category: string;
             target: string | null;
+            title_changed: boolean; body_changed: boolean;
             profile: string | null;
           }>(
-            sql`select version,source,state,category,target_section target,profile_id profile from portal_news_item where id=${pk} and archived_at is null for no key update`,
+            sql`select version,source,state,category,target_section target,profile_id profile,
+              ${item ? sql`title_i18n IS DISTINCT FROM ${JSON.stringify(item.title)}::jsonb` : sql`false`} title_changed,
+              ${item ? sql`body_i18n IS DISTINCT FROM ${JSON.stringify(item.body)}::jsonb` : sql`false`} body_changed
+              from portal_news_item where id=${pk} and archived_at is null for no key update`,
           )
         ).rows[0];
         if (!existing) throw notFound();
+        contentChanges = {...(existing.title_changed ? {titleChanged:true} : {}), ...(existing.body_changed ? {bodyChanged:true} : {})};
+        auditBefore = {state:existing.state,category:existing.category,version:existing.version,archived:false};
         if (!('version' in p) || existing.version !== p.version) throw conflict();
         if (
           item &&
@@ -328,7 +336,9 @@ export class PortalNewsService {
           objectId: pk!,
           outcome: 'ok',
           ip,
-          diff: { operation: kind, state: 'state' in receipt ? receipt.state : null },
+          diff: { operation: kind, state: 'state' in receipt ? receipt.state : null, before:auditBefore,
+            after: 'state' in receipt ? {state:receipt.state,category:receipt.category,version:receipt.version,archived:false,...contentChanges}
+              : auditBefore ? {...auditBefore,version:auditBefore.version+1,archived:true} : null },
         },
         tx,
       );

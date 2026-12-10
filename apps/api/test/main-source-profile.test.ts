@@ -491,15 +491,15 @@ describe.skipIf(!url)('Stage 4b actual Main source pins, per-field saves and COW
     }, 10000);
   it('e-Ondiris owns valid contacts ahead of Adata and does not replace a manufacturer correction', async () => {
     await sourceResult();
-    await eo({ phone: '+18005551234', email: 'eo@synthetic.local' });
+    await eo({ phone: '+77015551234', email: 'eo@synthetic.local' });
     const first = await read();
-    expect(first.data.editable).toMatchObject({ companyPhone: '+18005551234', contactEmail: 'eo@synthetic.local' });
+    expect(first.data.editable).toMatchObject({ companyPhone: '+77015551234', contactEmail: 'eo@synthetic.local' });
     await save(first.editVersion, { ...first.data.editable, contactEmail: 'corrected@synthetic.local' });
-    await eo({ phone: '+18005554321', email: 'next@synthetic.local' }, '2026-11-17T00:00:00.000Z');
+    await eo({ phone: '+77015554321', email: 'next@synthetic.local' }, '2026-11-17T00:00:00.000Z');
     await eoRefresh.applyBin(bin);
     const next = await read();
     expect(next.data.editable).toMatchObject({
-      companyPhone: '+18005554321',
+      companyPhone: '+77015554321',
       contactEmail: 'corrected@synthetic.local',
     });
   });

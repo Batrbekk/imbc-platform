@@ -73,17 +73,18 @@ export function MissingBySection({
   return (
     <ul className="space-y-2" aria-label={t("missingTitle")}>
       {kinds.map((kind) => {
-        const labels = [...new Set(items.filter((item) => item.kind === kind).map(label))];
+        const fields = Array.from(new Map(items.filter(item => item.kind === kind).map(item => [item.path, item])).values());
         return (
           <li key={kind}>
             <Link className="font-medium underline underline-offset-4" to={sectionPath(kind)} onClick={onNavigate}>
               {editor(`sections.${kind}`)}
             </Link>
-            {labels.length > 0 && (
+            {fields.length > 0 && <span className="tabular-nums"> ({format.number(fields.length)})</span>}
+            {fields.length > 0 && (
               <ul className="mt-1 list-inside list-disc text-sm">
-                {labels.map((text) => (
-                  <li key={text} className="break-words">
-                    {text}
+                {fields.map((item) => (
+                  <li key={item.path} className="break-words">
+                    {label(item)}
                   </li>
                 ))}
               </ul>

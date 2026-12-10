@@ -1,5 +1,5 @@
 import { ADATA_ATTEMPT_AUDIT_OBJECT } from '../adata/attempt-status.js';
-import { ACCOUNT_STATES, ORGANIZATION_TYPES, PROFILE_TIERS, ROLES } from '@imbc/contracts';
+import { AGAR_CDP_STATUSES, PORTAL_NEWS_CATEGORIES, ACCOUNT_STATES, ORGANIZATION_TYPES, PROFILE_TIERS, ROLES } from '@imbc/contracts';
 const SUBSCRIPTION_STATES = ['active', 'paused', 'deleted'] as const,
   SUBSCRIPTION_FORMATS = ['csv', 'xlsx'] as const,
   SUBSCRIPTION_PERIODS = ['daily', 'weekly', 'monthly'] as const;
@@ -163,15 +163,16 @@ const subscriptionCode = sql`case
       when 'edited' then 'export_subscription.updated' when 'paused' then 'export_subscription.paused'
       when 'active' then 'export_subscription.resumed' when 'deleted' then 'export_subscription.deleted' else a.action end
   else a.action end`;
-export const publicRow = (admin: boolean) => sql`select a.id,a.at,a.user_id,a.organization_id,c.actor_name,
+export const publicRow = (admin: boolean, adminFields = admin) => sql`select a.id,a.at,a.user_id,a.organization_id,c.actor_name,
 coalesce(c.organization_name,case when a.action='pull_api.use' then (select left(o.name,512) from organizations o where o.id=a.organization_id) end) as organization_name,c.actor_role::text as actor_role,
 case when dict.value is not null then code.value else 'unclassified' end as action,coalesce(dict.value,'other') as category,
 coalesce(${JSON.stringify(kinds)}::jsonb->>code.value,'moderation') as kind,${admin ? sql`host(a.ip)` : sql`null::text`} as ip,
 host(a.ip) as search_ip,
 a.action as stored_action,
 case a.outcome when 'ok' then 'success' when 'success' then 'success' when 'denied' then 'denied' when 'failed' then 'failed' else 'other' end as result,
-case when a.object_type=any(${sql.param(objects)}::text[]) then a.object_type else 'unknown' end as object_type,
-case when a.object_type=any(${sql.param(objects)}::text[]) and length(a.object_id)=36 and a.object_id~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then lower(a.object_id) end as object_id
+case ${adminFields ? sql`when a.object_type='agar_cdp_record' then 'agar_cdp' when a.object_type='site_survey_record' then 'site_survey'` : sql``}
+when a.object_type=any(${sql.param(objects)}::text[]) then a.object_type else 'unknown' end as object_type,
+case when a.object_type=any(${sql.param(adminFields ? [...objects, 'agar_cdp_record', 'site_survey_record'] : objects)}::text[]) and length(a.object_id)=36 and a.object_id~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then lower(a.object_id) end as object_id
 from audit_entries a cross join lateral (select ${subscriptionCode} as value) code
 left join audit_event_actor_context c on c.event_id=a.id left join jsonb_each_text(${JSON.stringify(map)}::jsonb) dict on dict.key=code.value`;
 export interface PublicRow {
@@ -223,7 +224,11 @@ function directorEvent(r: PublicRow): DirectorAuditEvent {
   };
 }
 /** Display names of the journal's objects for the director and the administrator (AUD-03); others stay unnamed. */
-export const objectName = sql`case p.object_type
+export const objectName = (reader?: string) => sql`case p.object_type
+  ${reader ? sql`when 'inquiry' then public.admin_audit_inquiry_number(${reader}::uuid,p.id)
+  when 'agar_cdp' then (select o.name from organizations o where o.id=p.organization_id)
+  when 'site_survey' then (select o.name from organizations o where o.id=p.organization_id)
+  when 'api_access' then (select o.name from organizations o where o.id=p.organization_id)` : sql``}
   when 'manufacturer_profile' then (select o.name from manufacturer_profile mp join organizations o on o.id=mp.organization_id where mp.id=p.object_id::uuid)
   when 'account' then (select coalesce(nullif(u.full_name,''),u.email) from user_accounts u where u.id=p.object_id::uuid)
   when 'organization' then (select o.name from organizations o where o.id=p.object_id::uuid)
@@ -321,6 +326,40 @@ export function auditDiff(action: string, raw: unknown, includeLpsProfileLink = 
     after: project({ selected: raw.selectedAfter, tier: raw.tierAfter, source: raw.source, surveyFloor: raw.surveyFloor }),
   };
   return { before: null, after: project(raw) };
+}
+/** QA-18: the administrator sees only typed fields of these operations, never ledger notes,
+ * key material, news copy, filenames or the operation fingerprint. Historical writes may have no before image. */
+export function adminOperationDiff(action: string, raw: unknown) {
+  if (action === 'pull_api.revoked') return {before:{revoked:false},after:{revoked:true}};
+  if (!record(raw)) return null;
+  const agar = action === 'agar_cdp.created' || action === 'agar_cdp.updated';
+  const survey = action === 'site_survey.created' || action === 'site_survey.updated';
+  const news = ['news.create','news.edit','news.visibility','news.remove'].includes(action);
+  if (!agar && !survey && !news) return null;
+  function fields(side: unknown): Values | null {
+    if (!record(side)) return null;
+    const values: Values = {};
+    if (agar) {
+      if (oneOf(AGAR_CDP_STATUSES)(side.status)) values.status = side.status as string;
+      if (side.execution_percent === null) values.executionPercent = null;
+      else if ((typeof side.execution_percent === 'number' || (typeof side.execution_percent === 'string' && /^\d{1,3}(?:\.\d+)?$/.test(side.execution_percent))) &&
+        Number.isFinite(Number(side.execution_percent)) && Number(side.execution_percent) >= 0 && Number(side.execution_percent) <= 100)
+        values.executionPercent = Number(side.execution_percent);
+    } else if (survey) {
+      if (side.result === 'yes' || side.result === 'no') values.inspectionPassed = side.result === 'yes';
+      for (const [key, field] of [['visit_started_on','startedOn'],['visit_ended_on','endedOn']] as const)
+        if (side[key] === null || z.iso.date().safeParse(side[key]).success) values[field] = side[key] as string | null;
+    } else {
+      if (oneOf(['published','hidden'])(side.state)) values.state = side.state as string;
+      if (oneOf(PORTAL_NEWS_CATEGORIES)(side.category)) values.category = side.category as string;
+      if (side.titleChanged === true) values.titleChanged = true;
+      if (side.bodyChanged === true) values.bodyChanged = true;
+      if (integer(side.version)) values.version = side.version as number;
+      if (typeof side.archived === 'boolean') values.archived = side.archived;
+    }
+    return Object.keys(values).length ? values : null;
+  }
+  return {before:fields(raw.before),after:fields('after' in raw ? raw.after : raw)};
 }
 /** P1-08, administrator only: what a refused page or API call tried to do, as a public action code. */
 export function deniedRequest(stored: unknown): { before: null; after: Values | null } {

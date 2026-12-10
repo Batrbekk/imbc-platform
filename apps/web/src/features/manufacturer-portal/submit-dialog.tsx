@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
+import { useFormat } from "@/i18n/format";
 import { sectionPath } from "@/features/profile/profile-data";
 import { api, ApiError } from "@/lib/api";
 import { Button, buttonClass } from "@/portal/ui/button";
@@ -28,7 +29,7 @@ const EVIDENCE = [
   "file_content_corrupt",
 ];
 
-type Step = { kind: "missing"; sections: SectionKind[] } | { kind: "confirm"; request: ProfileSubmitInput };
+type Step = { kind: "missing"; sections: SectionKind[]; counts: Partial<Record<SectionKind, number>> } | { kind: "confirm"; request: ProfileSubmitInput };
 
 /**
  * MAN-41, MAN-42 (prototype `js/roles/manufacturer.js` `submit`): «Отправить на проверку IMBC» on the Overview opens the
@@ -50,6 +51,7 @@ export function OverviewSubmit({
     labels = useTranslations("profileEditor.sections"),
     errors = useTranslations("profileSubmission.errors"),
     client = useQueryClient();
+  const format = useFormat();
   const [step, setStep] = useState<Step | null>(null);
   const [accurate, setAccurate] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -60,14 +62,16 @@ export function OverviewSubmit({
 
   function open() {
     if (busyRef.current) return;
-    // Production does not block sending, as on the server (`submission-workflow.tsx`, `knownMissing`).
+    // MAN-41: the server requires completeness in all seven sections, including production.
     const missing = SECTION_KINDS.filter((kind) => {
       const row = sections.sections.find((x) => x.kind === kind);
-      return !row || !row.available || !row.revisionId || (kind !== "production" && row.completeness.percent < 100);
+      return !row || !row.available || !row.revisionId || row.completeness.percent < 100;
     });
     setFailure(null);
     setAccurate(false);
-    if (missing.length) return setStep({ kind: "missing", sections: missing });
+    if (missing.length) return setStep({ kind: "missing", sections: missing, counts: Object.fromEntries(
+      sections.sections.filter(row => row.available).map(row => [row.kind, new Set(row.completeness.missing.map(item => item.path)).size])
+    ) });
     const request = profileSubmitInputSchema.safeParse({
       operationKey: crypto.randomUUID(),
       accuracyConfirmed: true,
@@ -99,7 +103,7 @@ export function OverviewSubmit({
         setStep(null);
         toast(t("noChanges"), { type: "info" });
       } else if (error instanceof ApiError && error.code === "profile_incomplete" && error.submissionMissing.length) {
-        setStep({ kind: "missing", sections: [...new Set(error.submissionMissing.map((x) => x.kind))] });
+        setStep({ kind: "missing", sections: [...new Set(error.submissionMissing.map((x) => x.kind))], counts: Object.fromEntries(SECTION_KINDS.map(kind => [kind, new Set(error.submissionMissing.filter(x => x.kind === kind).map(x => x.path)).size])) });
       } else {
         setFailure(error);
       }
@@ -153,7 +157,7 @@ export function OverviewSubmit({
                   to={sectionPath(kind)}
                   onClick={() => setStep(null)}
                 >
-                  <span>{labels(kind)}</span>
+                  <span>{labels(kind)}{step.counts[kind] ? ` (${format.number(step.counts[kind]!)})` : ""}</span>
                   <Icon name="arrow-right" />
                 </Link>
               ))}

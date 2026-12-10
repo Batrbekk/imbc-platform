@@ -552,6 +552,30 @@ describe("manufacturer attachments in real section forms (MAN-19, MAN-36, DATA-0
     },
   );
 
+  it("DES-13: add to draft is local; cancel does not save, and an explicit section save survives reloading", async () => {
+    const target = "/api/v1/profiles/own/sections/documents/files/document_file", uploaded = completedFile(NEW_FILE, "Manual.pdf");
+    const api = sectionApi<DocumentsRead, DocumentsWrite>("documents", documentsSection([]), {
+      [`POST ${target}`]: {status:201,body:{upload:uploaded}},
+    }, editable => documentsSection(editable.documents,[file(NEW_FILE,{originalName:"Manual.pdf"})]).data!);
+    const {user}=renderRoute("/profile/documents",{locale:"en"});
+    const add=async()=>{await user.click(await screen.findByRole("button",{name:en.profileDocuments.add}));return within(await screen.findByRole("dialog"));};
+    const abandoned=await add(); await user.click(abandoned.getByRole("button",{name:en.portal.ui.cancel})); expect(api.writes).toEqual([]);
+    const dlg=await add();
+    await user.click(dlg.getByRole("button",{name:en.profileDocuments.type}));
+    await user.click(await screen.findByRole("option",{name:DOCUMENT_TYPE.names.en!}));
+    await user.type(dlg.getByRole("textbox",{name:en.profileDocuments.name}),"Equipment manual");
+    await user.upload(dlg.getByLabelText(chooseLabel(en.profileDocuments.file)),pdf("Manual.pdf"));
+    await dlg.findByText("Manual.pdf");
+    await user.click(dlg.getByRole("button",{name:en.manufacturerProfileWorkspace.documentToDraft}));
+    expect(api.writes).toEqual([]);
+    await user.click(screen.getByRole("button",{name:en.manufacturerProfileWorkspace.saveDraft}));
+    await screen.findByText(en.profileEditor.saved);
+    expect(api.writes).toHaveLength(1);
+    cleanup();renderRoute("/profile/documents",{locale:"en"});
+    expect(await documentLine("Equipment manual")).toBeTruthy();
+    expect(api.writes).toHaveLength(1);
+  });
+
   it("replacing a document creates a new file object at version 1 and only Save replaces its binding", async () => {
     const row = documentRow(uuid(300), "Working instructions", OLD_FILE);
     const target = "/api/v1/profiles/own/sections/documents/files/document_file";

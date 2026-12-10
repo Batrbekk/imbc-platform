@@ -11,7 +11,7 @@ import { useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
 import type { ReactNode } from "react";
 import type { SectionFieldErrors } from "./section-draft";
-import { maskPhone, PHONE_MASK_PLACEHOLDER } from "./phone-mask";
+import { maskCompanyPhone, maskPhone, PHONE_MASK_PLACEHOLDER } from "./phone-mask";
 import { formatPhone } from "@/portal/ui/validate";
 import { SuggestInput } from "@/portal/ui/search-combobox";
 import { FieldErrorText, RequiredMark, inputClass } from "@/portal/ui/field";
@@ -109,6 +109,7 @@ export function ProfileTextField({
   const format = useFormat();
   const mobile = useSmallScreen();
   // P2-13: телефон вводится по маске +7 (___) ___-__-__, хранится в E.164 (контракт нормализует).
+  const phoneMask = path === "companyPhone" ? maskCompanyPhone : maskPhone;
   const shown = type === "date" ? format.date(value) : type === "tel" ? formatPhone(value) : value;
   if (mobile && disabled)
     return (
@@ -140,10 +141,10 @@ export function ProfileTextField({
           className={inputClass}
           type={type === "url" ? "text" : type}
           inputMode={type === "url" ? "url" : undefined}
-          value={type === "tel" ? maskPhone(value ?? "") : (value ?? "")}
+          value={type === "tel" ? phoneMask(value ?? "") : (value ?? "")}
           placeholder={type === "tel" ? PHONE_MASK_PLACEHOLDER : placeholder}
           autoComplete={type === "tel" ? "tel" : undefined}
-          onChange={(event) => onChange(type === "tel" ? maskPhone(event.target.value) : event.target.value)}
+          onChange={(event) => onChange(type === "tel" ? phoneMask(event.target.value) : event.target.value)}
           {...fieldInvalidProps(id, error, required)}
         />
       )}
