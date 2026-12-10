@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /** `F.title`: шапка страницы — заголовок, необязательный подзаголовок и блок действий справа. */
-export function PortalPageTitle({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
+export function PortalPageTitle({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="page-header flex flex-wrap items-center justify-between gap-4">
       <div>

@@ -1,5 +1,6 @@
 import type {ManufacturerTechnicalRequirementsPage,TechnicalRequirementsKind} from "@imbc/contracts";
 import {useEffect,useState,type ReactNode} from "react";
+import {createPortal} from "react-dom";
 import {useSearchParams} from "react-router";
 import {toast} from "@/portal/ui/toast-store";
 import {useTranslations} from "use-intl";
@@ -17,7 +18,7 @@ import {useSmallScreen} from "@/portal/ui/use-small-screen";
 type Group=ManufacturerTechnicalRequirementsPage['groups'][number];type Product=Group['products'][number];type Doc=Product['files'][number];
 const kinds:TechnicalRequirementsKind[]=["str","ktre"];
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-export function StandardsGrid({groups,reader,hasNext,loading,more,renderViewer,expertWorkspace=false,replace}:{expertWorkspace?:boolean;replace?:(p:Product,k:TechnicalRequirementsKind)=>void;groups:Group[];reader:string;hasNext:boolean;loading:boolean;more:()=>Promise<unknown>;renderViewer:(p:Product,d:Doc,close:()=>void)=>ReactNode}){
+export function StandardsGrid({groups,reader,hasNext,loading,more,renderViewer,expertWorkspace=false,replace,filterHost}:{filterHost?:HTMLDivElement|null;expertWorkspace?:boolean;replace?:(p:Product,k:TechnicalRequirementsKind)=>void;groups:Group[];reader:string;hasNext:boolean;loading:boolean;more:()=>Promise<unknown>;renderViewer:(p:Product,d:Doc,close:()=>void)=>ReactNode}){
  const t=useTranslations("portalStandards"),ui=useTranslations("portal.ui"),old=useTranslations("technicalRequirements"),small=useSmallScreen(),[params,setParams]=useSearchParams(),
  [loadIndex,I]=useState(false),[view,V]=useState<{product:string;doc:string}|null>(null);
  const format=useFormat(), sme=useTranslations("expertPublication"), nda=useTranslations("manufacturerNda");
@@ -32,10 +33,11 @@ export function StandardsGrid({groups,reader,hasNext,loading,more,renderViewer,e
  const expertItems=(p:Product)=>kinds.flatMap(k=>{const doc=file(p,k);return [...(doc?[{id:"sme-standard-"+k,label:t("openFile",{kind:old(k)}),icon:"eye",onSelect:()=>open(p,doc)}]:[]),...(!small&&replace?[{id:"sme-upload-"+k,label:sme("replace",{kind:old(k)}),icon:"upload-simple",onSelect:()=>replace(p,k)}]:[])]});
  const menu=(p:Product)=>expertWorkspace?(expertItems(p).length?<RowMenu name={p.label} fa="sme-standard-menu" fv={p.id} items={expertItems(p)}/>:<RowMenuButton name={p.label} data-fa="sme-standard-menu" data-fv={p.id} expanded={false} onClick={()=>toast(sme("missing"),{type:"error"})}/>):<RowMenu name={p.label} fa="mfr-standard-menu" fv={p.id} items={kinds.map(k=>({id:"mfr-standard-open",label:t("openFile",{kind:old(k)}),icon:"file-pdf",disabledReason:file(p,k)?undefined:t("noFile"),onSelect:()=>{const doc=file(p,k);if(doc)open(p,doc)}}))}/>;
  const visible=groups.filter(g=>!selected.length||selected.includes(g.id)),product=view&&visible.flatMap(g=>g.products).find(p=>p.id===view.product),doc=product&&product.files.find(d=>d.id===view?.doc);
- return <div className="space-y-4" data-cabinet-result={"technical-requirements-"+reader}>
- {!expertWorkspace&&<div className="filter-panel"><div className="mfr-dev-standards-filter" onFocusCapture={()=>I(true)} onClickCapture={()=>I(true)}><Filter id="mfr-standards-group" label={t("group")} options={groups.map(g=>({value:g.id,label:g.label}))} value={selected} onChange={v=>set(v.map(String))}/>
+ const filters=<><div className="mfr-dev-standards-filter" onFocusCapture={()=>I(true)} onClickCapture={()=>I(true)}><Filter id="mfr-standards-group" label={t("group")} options={groups.map(g=>({value:g.id,label:g.label}))} value={selected} onChange={v=>set(v.map(String))}/>
  {!!selected.length&&<ResetButton scope="mfr-standards" label={t("reset")} onReset={()=>set([])}/>}</div>
- {!!selected.length&&<div className="mfr-dev-chips">{selected.map(id=><button key={id} type="button" className="selected-chip" aria-label={t("remove",{name:groups.find(g=>g.id===id)?.label??t("group")})} onClick={()=>set(selected.filter(v=>v!==id))}>{groups.find(g=>g.id===id)?.label??t("group")} <Icon name="x"/></button>)}</div>}</div>}
+ {!!selected.length&&<div className="mfr-dev-chips">{selected.map(id=><button key={id} type="button" className="selected-chip" aria-label={t("remove",{name:groups.find(g=>g.id===id)?.label??t("group")})} onClick={()=>set(selected.filter(v=>v!==id))}>{groups.find(g=>g.id===id)?.label??t("group")} <Icon name="x"/></button>)}</div>}</>;
+ return <div className="space-y-4" data-cabinet-result={"technical-requirements-"+reader}>
+ {!expertWorkspace && (filterHost === undefined ? <div className="filter-panel">{filters}</div> : filterHost && createPortal(filters, filterHost))}
  {!visible.length&&(!hasNext||!wantsIndex)&&(reader==="manufacturer"&&!selected.length
   // MFR-STANDARDS: STR ещё не опубликованы экспертом — пустое состояние прототипа в карточке группы.
   ?<section className="imbc-card mfr-dev-table-card"><EmptyState icon="clipboard-text" title={nda("standardsEmpty")} subtitle={nda("standardsEmptyText")}/></section>
