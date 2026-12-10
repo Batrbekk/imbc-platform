@@ -510,6 +510,48 @@ describe("approved 2026-12-01 forecast book", () => {
   });
 });
 
+it("IMBC-08: download uses the table's multi-value filters and edition, from every page; a rejected download can be retried", async () => {
+  const seen: URL[] = [];
+  stubApi({
+    "GET /api/auth/me": {body: {...session, portalForecastDocuments: true}},
+    [`GET ${forecast}`]: u => Response.json({...published, total: 22, offset: Number(u.searchParams.get("offset") || 0)}),
+    [`GET ${forecast}/workspace-values`]: {body:{items:["Alpha","Beta"], total:2, offset:0, limit:30}},
+    [`GET ${forecast}/commodity-documents`]: {body:{versionId:edition.id,releaseId:uuid(87),items:[]}},
+    [`GET ${forecast}/selection.pdf`]: u => {seen.push(u); return Response.json({code:"edition_changed"}, {status:409});},
+  });
+  const {user} = renderRoute(route, {locale:"en"});
+  await user.click(await screen.findByRole("button", {name:en.forecastGrid.declared}));
+  await user.click(await screen.findByRole("checkbox", {name:"Alpha"}));
+  await user.click(screen.getByRole("checkbox", {name:"Beta"}));
+  await user.click(screen.getByRole("button", {name:en.portal.ui.done}));
+  await user.click(screen.getByRole("button", {name:en.portal.ui.nextPage}));
+  await user.click(screen.getByRole("button", {name:en.portalForecastEditions.byCommodity}));
+  const button = await screen.findByRole("button", {name:en.portalForecastEditions.downloadSelection});
+  await user.click(button);
+  await screen.findByText(en.portalForecastEditions.downloadSelectionFailed);
+  const params = seen[0]!.searchParams;
+  expect(params.getAll("sourceGroups")).toEqual(["Alpha","Beta"]);
+  expect(seenScope(seen[0]!)).toEqual(scope);
+  expect(params.get("editionId")).toBe(edition.id);
+  expect(params.has("offset") || params.has("size")).toBe(false);
+  await user.click(button);
+  expect(seen).toHaveLength(2);
+});
+
+it("IMBC-08: an empty forecast selection cannot be downloaded", async () => {
+  const calls = stubApi({
+    "GET /api/auth/me": {body:{...session,portalForecastDocuments:true}},
+    [`GET ${forecast}`]: {body:{...published,items:[],total:0}},
+    [`GET ${forecast}/commodity-documents`]: {body:{versionId:edition.id,releaseId:uuid(87),items:[]}},
+  });
+  const {user} = renderRoute(route, {locale:"en"});
+  await user.click(await screen.findByRole("button", {name:en.portalForecastEditions.byCommodity}));
+  const button = await screen.findByRole<HTMLButtonElement>("button", {name:en.portalForecastEditions.downloadSelection});
+  expect(button.disabled).toBe(true);
+  await user.click(button);
+  expect(calls.mock.calls.some(([url]) => String(url).includes("/selection.pdf"))).toBe(false);
+});
+
 it('FC-06: a published commodity row opens its own scoped page reader; denied pixels are never replaced with a download',async()=>{
  const release=uuid(87), commodity=item.commodity.id;
  const calls=stubApi({'GET /api/auth/me':{body:{...session,portalForecastDocuments:true}},['GET '+forecast]:{body:published},['GET '+forecast+'/commodity-documents']:{body:{versionId:edition.id,releaseId:release,items:[{commodityId:commodity,label:item.commodity.name,available:true}]}},['POST '+forecast+'/commodity-documents/'+release+'/'+commodity+'/page']:(_url,init)=>{expect(new Headers(init?.headers).get('x-imbc-forecast-account')).toBe(scope.expectedAccountId);expect(JSON.parse(String(init?.body))).toMatchObject({...scope,page:1,zoom:'fit'});return Response.json({code:'nda_required'},{status:403});}});

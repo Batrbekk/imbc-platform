@@ -21,6 +21,7 @@ import { MobileFilterDrawer } from "@/portal/ui/mobile-filter-drawer";
 import { Refreshing } from "@/portal/ui/refreshing";
 import { useSmallScreen } from "@/portal/ui/use-small-screen";
 
+import { useOverviewCounters } from "./use-overview-counters";
 import { OperationalSummary } from "./operational-summary";
 import { DirectorSummary } from "./director-summary";
 import { AgarOverview } from "./agar-overview";
@@ -345,7 +346,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
     {failed ? <ErrorState title={common("error")} onRetry={retryFailed} /> :
       !selected || !regional.data || !population.data ? <OverviewSkeleton /> : (
         <Refreshing busy={refreshing} className="space-y-5" data-overview-content="">
-          <OverviewKpis data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(address)} />
+          <OverviewKpis animate={role === "operator"} data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(address)} />
           <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4 items-stretch">
             {!mobile && (
               <section className="imbc-card p-5 flex flex-col">
@@ -415,10 +416,17 @@ function CoverageValue({ regions }: { regions: string[] }) {
   );
 }
 
-function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; all: number; coverage: string[]; query: string }) {
+function OverviewKpis({ animate, data, all, coverage, query }: { animate: boolean; data: CatalogOverview; all: number; coverage: string[]; query: string }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
   const pct = all ? t("percent", { value: fmt.decimal((100 * data.total / all).toFixed(1)) }) : "—";
+  const grid = useOverviewCounters(animate, [data.total, data.production.products, data.production.types.length, data.siteSurveyed, all].join(":"), useLocale());
+  const counter = (end: number, label = fmt.number(end), percent = false) => !animate || end <= 0 ? label : (
+    <span className="overview-counter">
+      <span>{label}</span>
+      <span aria-hidden="true" data-count-to={end} data-count-percent={percent || undefined} />
+    </span>
+  );
   const addFilter = (key: string, value: string, more: Record<string, string> = {}) => {
     const params = new URLSearchParams(query);
     params.set(key, value);
@@ -427,20 +435,20 @@ function OverviewKpis({ data, all, coverage, query }: { data: CatalogOverview; a
   };
   const tiles = [
     { id: "region-name", label: t("coverage"), value: <CoverageValue regions={coverage} />, caption: t("coverageShare", { share: pct }), icon: "map-pin" },
-    { id: "manufacturers", label: t("manufacturers"), value: <Link to={"/catalog"+query} aria-label={t("manufacturers")}>{fmt.number(data.total)}</Link>, caption: t("currentSelection"), icon: "buildings" },
-    { id: "listings", label: t("products"), value: fmt.number(data.production.products), caption: t("verified"), icon: "stack" },
-    { id: "types", label: t("types"), value: fmt.number(data.production.types.length), caption: t("groupCount", { total: fmt.number(COMMODITY_GROUPS.length) }), icon: "squares-four" },
+    { id: "manufacturers", label: t("manufacturers"), value: <Link to={"/catalog"+query} aria-label={t("manufacturers")}>{counter(data.total)}</Link>, caption: t("currentSelection"), icon: "buildings" },
+    { id: "listings", label: t("products"), value: counter(data.production.products), caption: t("verified"), icon: "stack" },
+    { id: "types", label: t("types"), value: counter(data.production.types.length), caption: t("groupCount", { total: fmt.number(COMMODITY_GROUPS.length) }), icon: "squares-four" },
     // A-25 (OP-05, OBS-S06b): the same predicate as the catalogue filter «Обследование: Пройдено» — a current signed report;
     // the «Оценка IMBC» widget names its own, wider source.
-    { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{fmt.number(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap items-center gap-1">
+    { id: "audited", label: t("audited"), value: <Link id="op01-audited-card" aria-label={t("showAudited")} to={addFilter("surveyed","true")}>{counter(data.siteSurveyed)}</Link>, caption: <span className="mt-1 flex flex-wrap items-center gap-1">
       {/* P2-03: the link is the 44 px touch area on a phone, the pill inside keeps the design's size. */}
       {data.tier3Manufacturers !== undefined && <Link id="kpi-tier3-badge" className="kpi-tier3-link inline-flex items-center"
         to={addFilter("productTier3", "true", { tier: "tier_3" })}><span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-200/80 text-[11px] font-medium tabular-nums">{t("tier3", { total: fmt.number(data.tier3Manufacturers) })}</span></Link>}
     </span>, icon: "shield-check" },
-    { id: "catalogue-share", label: t("share"), value: pct, caption: t("shareOf", { total: fmt.number(all) }), icon: "chart-pie" },
+    { id: "catalogue-share", label: t("share"), value: all ? counter(Math.round(1000 * data.total / all), pct, true) : pct, caption: t("shareOf", { total: fmt.number(all) }), icon: "chart-pie" },
   ];
   return (
-    <div id="op01-kpi-grid" className="overview-kpi-grid">
+    <div ref={grid} id="op01-kpi-grid" className="overview-kpi-grid">
       {tiles.map(({ id, label, value, caption, icon }) => <div key={id} className="kpi-card flex flex-col justify-between min-h-[116px] hover:border-slate-300 transition-colors">
         <div className="flex items-center justify-between gap-2">
           <span className="overview-kpi-label">{label}</span>

@@ -1,4 +1,6 @@
 // Original read-only forecast renderer and built React routes; all API calls use local synthetic data.
+import { checkDownload, fixturePdf } from './feedback-release-checks.mjs';
+const release = process.argv.includes('--release');
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -83,9 +85,9 @@ const rr = values.map((x, i) => ({
 const results = [],
   browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
-  for (const role of ['manufacturer', 'expert','administrator'])
-    for (const locale of ['en', 'ru', 'kk'])
-      for (const width of [1152, 1440, 1280, 390, 360]) {
+  for (const role of release ? ['manufacturer'] : ['manufacturer', 'expert','administrator'])
+    for (const locale of release ? ['en'] : ['en', 'ru', 'kk'])
+      for (const width of release ? [1152,1440] : [1152, 1440, 1280, 390, 360]) {
         const ctx = await browser.newContext({
           locale,
           timezoneId: 'Asia/Almaty',
@@ -157,6 +159,10 @@ try {
             };
             let val;
             if (p === 'api/auth/me') val = me;
+            else if (release && p.endsWith('/selection.pdf')) {
+              const matching = values.filter(row => row.subcommodity.name.includes(u.searchParams.get('q') || ''));
+              return r.fulfill({contentType:'application/pdf',body:await fixturePdf(matching.map(row => row.subcommodity.name))});
+            } else if (release && p.endsWith('/commodity-documents')) val = {versionId:edition.id,releaseId:uid(20),items:[]};
             else if(p.endsWith('/editions')) val={current:null,items:[],total:0,offset:0,limit:10};
             else if (p.endsWith('workspace-values')) val = { items: ['Alpha', 'Beta'], total: 2, offset: 0, limit: 30 };
             else if (p.endsWith('/forecast')) {
@@ -169,6 +175,7 @@ try {
                 (x) =>
                   !u.searchParams.has('sourceGroups') || u.searchParams.getAll('sourceGroups').includes(x.sourceGroup),
               );
+              if (release && u.searchParams.has('q')) data=data.filter(row=>row.subcommodity.name.includes(u.searchParams.get('q')));
               if (u.searchParams.get('sort') === 'quantity')
                 data.sort(
                   (a, b) =>
@@ -245,6 +252,7 @@ try {
             await scroll.evaluate(el=>el.scrollLeft=el.scrollWidth);
             await block.screenshot({path:path.join(out,'right-'+f),animations:'disabled'});
           }
+          if (release && side === 'candidate') pair.download=await checkDownload(page,apiCalls,out,width);
           if(width===1152) {
             if(side==='reference') {
               await page.evaluate(()=>{const ui=window.FinalUI;ui.refresh=window.drawForecast;ui.actions['forecast-filters']();});

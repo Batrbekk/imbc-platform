@@ -1267,6 +1267,8 @@
     "deleteKeep": "Generated files will stay in export history"
   },
   "portalForecastEditions": {
+    "downloadSelection": "Download selection PDF",
+    "downloadSelectionFailed": "Could not download the PDF. Try again.",
     "selectionPdf": "Selection PDF · records: {total}",
     "sourcePdfs": "Original PDFs for the full edition",
     "viewPdf": "Open PDF",

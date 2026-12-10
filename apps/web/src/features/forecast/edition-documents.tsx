@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import { portalForecastReadSchema, type PortalForecastDesk } from "@imbc/contracts";
 import { Panel } from "@/portal/ui/panel";
 import { useFormat } from "@/i18n/format";
+import { saveBlob } from "@/lib/save-blob";
 import { Button } from "@/portal/ui/button";
 import { FileViewer, readFileBytes } from "@/portal/ui/file-viewer";
 import { Disclosure } from "@/portal/ui/disclosure";
@@ -171,6 +172,38 @@ export function RowForecastDocument({
     </Panel>
   );
 }
+/** Only the generated manufacturer selection is downloadable. The publisher's files still use the page viewer. */
+function SelectionDownload({ url, disabled }: { url: string; disabled: boolean }) {
+  const t = useTranslations("portalForecastEditions");
+  const pending = useRef<AbortController | null>(null);
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  useLayoutEffect(() => () => pending.current?.abort(), [url]);
+  async function download() {
+    if (disabled || pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    setState("busy");
+    try {
+      const response = await fetch(url, { signal: request.signal, credentials: "same-origin", cache: "no-store", redirect: "error" });
+      if (!response.ok || response.headers.get("content-type")?.split(";")[0].trim() !== "application/pdf") throw Error("Unavailable PDF");
+      const pdf = await response.blob();
+      if (!pdf.size) throw Error("Empty PDF");
+      if (!request.signal.aborted) {
+        saveBlob(pdf, "IMBC-forecast-selection.pdf");
+        setState("idle");
+      }
+    } catch {
+      if (!request.signal.aborted) setState("failed");
+    } finally {
+      pending.current = null;
+    }
+  }
+  return <>
+    <Button icon="download-simple" disabled={disabled || state === "busy"} aria-busy={state === "busy"}
+      label={t("downloadSelection")} onClick={() => void download()} />
+    {state === "failed" && <span role="alert" className="text-sm text-destructive">{t("downloadSelectionFailed")}</span>}
+  </>;
+}
 export function ReaderForecastDocuments({ scope, editionId, selection }: { scope: ForecastScope; editionId: string; selection?: {query:string;total:number} }) {
   const t = useTranslations("portalForecastEditions"),
     [opened, set] = useState(false),
@@ -179,6 +212,7 @@ export function ReaderForecastDocuments({ scope, editionId, selection }: { scope
   const format=useFormat();
   const params=new URLSearchParams(selection?.query);
   params.set("editionId",editionId); params.delete("offset"); params.delete("size");
+  const reportUrl = "/api/v1/forecast/selection.pdf?" + params;
   const q = useQuery({
     queryKey: ["forecast-documents", scope, editionId],
     queryFn: ({ signal }) =>
@@ -209,7 +243,10 @@ export function ReaderForecastDocuments({ scope, editionId, selection }: { scope
           {selection && <div className="pub-pdf-line">
             <span className="pub-pdf-icon"><Icon name="file-pdf" /></span>
             <div><strong>{t("selectionPdf", {total:format.number(selection.total)})}</strong>
-              <Button disabled={!selection.total} label={t("view")} onClick={()=>setReport(true)} />
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <SelectionDownload key={reportUrl} url={reportUrl} disabled={!selection.total} />
+                <Button disabled={!selection.total} label={t("view")} onClick={()=>setReport(true)} />
+              </div>
             </div>
           </div>}
           {selection ? <Disclosure title={t("sourcePdfs")}>{data ? <CommodityDirectory items={data.items} open={pick} /> :
@@ -222,7 +259,7 @@ export function ReaderForecastDocuments({ scope, editionId, selection }: { scope
       )}
       {opened && report && selection && <Panel open title={t("selectionPdf",{total:format.number(selection.total)})} kind="forecast-pdf" icon="file-pdf" dirty={false} onClose={()=>setReport(false)}>
         <FileViewer queryKey={["forecast-selection",scope,params.toString()]} mediaType="application/pdf" name={t("forecast")}
-          read={signal=>readFileBytes("/api/v1/forecast/selection.pdf?"+params,null,signal)} />
+          read={signal=>readFileBytes(reportUrl,null,signal)} />
       </Panel>}
       {opened && item && data?.releaseId && (
         <PdfPanel

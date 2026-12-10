@@ -1267,6 +1267,8 @@
     "deleteKeep": "Дайын файлдар экспорт тарихында сақталады"
   },
   "portalForecastEditions": {
+    "downloadSelection": "Іріктеу бойынша PDF жүктеп алу",
+    "downloadSelectionFailed": "PDF жүктеп алу мүмкін болмады. Қайталап көріңіз.",
     "selectionPdf": "Іріктеу PDF-і · жазбалар: {total}",
     "sourcePdfs": "Бүкіл басылымның түпнұсқа PDF құжаттары",
     "viewPdf": "PDF файлын ашу",

@@ -1267,6 +1267,8 @@
     "deleteKeep": "Готовые файлы сохранятся в истории выгрузок"
   },
   "portalForecastEditions": {
+    "downloadSelection": "Скачать PDF по выборке",
+    "downloadSelectionFailed": "Не удалось скачать PDF. Попробуйте ещё раз.",
     "selectionPdf": "PDF по выборке · записей: {total}",
     "sourcePdfs": "Оригиналы PDF всей редакции",
     "viewPdf": "Открыть PDF",

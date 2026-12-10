@@ -1,4 +1,6 @@
 // Both origins are intercepted. Only bundled assets and the same synthetic company/empty feed are rendered.
+import { checkCounters } from './feedback-release-checks.mjs';
+const release = process.argv.includes('--release');
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -110,9 +112,9 @@ const html = (lang) =>
   `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${css}</head><body><main id="main-content" class="shell-content flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-8 py-6"><div id="operator-dashboards"></div><section id="view-final"></section></main><div id="final-overlay"></div><div id="final-popover"></div><section hidden id="notifications-popover"></section><div id="final-toast"></div>${scripts.map((s) => '<script src="/' + s + '"></script>').join('')}</body></html>`;
 const build = await chromium.launch({ channel: 'chrome', headless: true });
 try {
-  for (const mode of ['types', 'catalog', 'notices', 'companies'])
-    for (const lang of mode === 'companies' ? ['ru'] : ['ru', 'kk', 'en'])
-      for (const width of mode === 'companies'
+  for (const mode of release ? ['types','companies'] : ['types', 'catalog', 'notices', 'companies'])
+    for (const lang of release ? ['ru'] : mode === 'companies' ? ['ru'] : ['ru', 'kk', 'en'])
+      for (const width of release ? [1152,1440] : mode === 'companies'
         ? [360, 390, 768, 1024, 1152, 1280, 1440]
         : [360, 390, 1152, 1280, 1440]) {
         const role = ['catalog', 'types'].includes(mode)
@@ -167,17 +169,17 @@ try {
                   ? { items: [], unread: 0, total: 0 }
                   : file.endsWith('dashboard/overview')
                     ? {
-                        total: 1,
+                        total: release ? 801 : 1,
                         byRegion: [],
                         byCommodityGroup: [{ group: 'A', count: 1 }],
-                        siteSurveyed: 0,
+                        siteSurveyed: release ? 206 : 0,
                         unifiedRegister: 0,
-                        updateStatus: { active: 1, outdated: 0, unresponsive: 0 },
-                        tier: { tier_1: 0, tier_2: 1 },
+                        updateStatus: { active: release ? 801 : 1, outdated: 0, unresponsive: 0 },
+                        tier: { tier_1: 0, tier_2: release ? 801 : 1 },
                         generatedAt: '2026-11-12T00:00:00Z',
                         tier3Manufacturers: 0,
                         production: {
-                          products: 1,
+                          products: release ? 12480 : 1,
                           groups: [{ group: 'A', count: 1 }],
                           types: [{ code: 'A1', label: 'Valve', group: 'A', count: 1 }],
                         },
@@ -266,7 +268,7 @@ try {
           const proto = await ctx.newPage();
           await proto.goto(R + '/index.html');
           await proto.evaluate(
-            ({ mode, role }) => {
+            ({ mode, role, release }) => {
               RBAC.activate(role);
               UI.role = role;
               UI.ops = IMBC_DATA.operations;
@@ -274,7 +276,8 @@ try {
               if (mode === 'types') {
                 const w = SharedViews.create(role, UI, {});
                 w.prepare();
-                UI.actions['commodity-types-open']();
+                if (release) w.renderOverview(RBAC.capabilities(role));
+                else UI.actions['commodity-types-open']();
               } else if (mode === 'catalog') {
                 const w = SharedViews.create(role, UI, {});
                 w.prepare();
@@ -284,12 +287,18 @@ try {
               I18N.observe(document.body);
               I18N.localize(document.body);
             },
-            { mode, role },
+            { mode, role, release },
           );
           await pg.goto(
             C + (mode === 'catalog' ? '/catalog?q=Mashzavod' : mode === 'types' ? '/dashboard' : '/notifications'),
           );
           if (mode === 'types') {
+            if (release) {
+              metrics.push(await checkCounters(pg,out,width));
+              const reference = await snap(proto, '#op01-kpi-grid', 'reference', 'kpis');
+              pairs.push([reference, 'operator-kpis-'+width+'.png']);
+              await proto.evaluate(() => UI.actions['commodity-types-open']());
+            }
             await pg.locator('#op01-all-types-btn').click();
             const field = pg.locator('#commodity-types-search');
             for (const value of ['val', '', 'v', '']) await field.fill(value);
