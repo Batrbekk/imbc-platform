@@ -336,11 +336,11 @@ describe("exact submitted SME workbench REV05–09", () => {
     expect(card.querySelector("header")?.contains(heading)).toBe(true);
     expect(within(card.querySelector("header")!).getByRole("button", { name: en.smeReview.remark })).toBeTruthy();
     expect(within(card).getByRole("button", { name: en.smeReview.accept })).toBeTruthy();
-    const allData = card.querySelector("details")!;
-    expect(allData.open).toBe(false);
-    await user.click(within(card).getByText(en.smeReview.allData));
-    expect(allData.open).toBe(true);
-    expect(allData.querySelector("table")?.closest(".profile-card")).toBe(card);
+    const allData = within(card).getByRole("button", { name: en.smeReview.allData });
+    expect(allData.getAttribute("aria-expanded")).toBe("false");
+    await user.click(allData);
+    expect(allData.getAttribute("aria-expanded")).toBe("true");
+    expect(within(card).getByRole("table").closest(".profile-card")).toBe(card);
     expect(within(section).getAllByRole("heading", { name: en.profileEditor.sections.contacts })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /Personnel/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: /unchanged/i }));
@@ -371,6 +371,25 @@ describe("exact submitted SME workbench REV05–09", () => {
     await user.click(within(cell).getByRole("button", { name: /Add a comment:.*phone/i }));
     const form = within(await screen.findByRole("dialog"));
     expect(form.getByRole("button", { name: en.smeReview.field }).textContent).toMatch(/Contact 2.*Phone/i);
+    expect(api.mock.calls.some(([url]) => String(url).endsWith("/section-decision"))).toBe(false);
+  });
+  it("links a personnel field marker to its own remark without changing the saved review", async () => {
+    const f = reviewFixture();
+    const personnel = f.workbench.sections.find(row => row.kind === "personnel")!;
+    personnel.decision = { id: uuid(1948), outcome: "rejected", comment: null, decidedAt: REVIEW_TIME,
+      fieldRemarks: [{ path: "managersCount", text: "Check the manager count" },
+        { path: "engineersCount", text: "Check the engineer count" }] };
+    const api = stubReview("expert", {}, f);
+    const { user } = mount();
+    await user.click(await screen.findByRole("button", { name: /^Personnel ·/ }));
+    const scope = within(active(en.profileEditor.sections.personnel));
+    const marker = await scope.findByRole("button", { name: /Check the manager count/ });
+    marker.focus();
+    await user.keyboard("{Enter}");
+    const manager = scope.getByRole("button", { name: en.profilePersonnel.managersCount });
+    expect(document.activeElement).toBe(manager);
+    expect(manager.getAttribute("aria-expanded")).toBe("true");
+    expect(scope.getByRole("button", { name: en.profilePersonnel.engineersCount }).getAttribute("aria-expanded")).toBe("false");
     expect(api.mock.calls.some(([url]) => String(url).endsWith("/section-decision"))).toBe(false);
   });
   it("opens the assigned submitted profile on a 768px device without a write or a decision form", async () => {

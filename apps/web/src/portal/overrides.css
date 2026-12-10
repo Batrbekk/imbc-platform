@@ -1129,10 +1129,11 @@ nav.review-section-actions > button:last-child { justify-self: end; flex-directi
 .mfr-card > .profile-card-header > div > h2 { font-size: 17px; }
 
 /* REF-01: header, contact evidence, remarks and navigation belong to one review card. */
-.review-contacts {
+[data-review-annotations] {
   --remark-bg: #fffbeb; --remark-border: #fde68a; --remark-accent: #d97706; --remark-text: #92400e;
-  --contact-inset: 22px;
+  --remark-inset: 22px;
 }
+.review-contacts { --contact-inset: var(--remark-inset); }
 .review-contacts > .mfr-card { border-radius: 12px; overflow: clip; }
 .review-contacts > .mfr-card > .profile-card-header {
   padding: 18px var(--contact-inset); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px;
@@ -1156,55 +1157,61 @@ nav.review-section-actions > button:last-child { justify-self: end; flex-directi
 .review-contact-value .badge { margin-top: 4px; padding: 1px 7px; font-size: 11px; line-height: 16px; }
 .review-contact-cell-actions { flex: none; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; }
 .review-contact-cell-actions:empty { display: none; }
-.review-contacts :is(td,.mobile-card-field,.mobile-card-heading):has(.review-remark-trigger) {
+.review-contacts :is(td,.mobile-card-field,.mobile-card-heading):has(.review-remark-trigger),
+.review-property:has(.review-remark-trigger) {
   background: var(--remark-bg); box-shadow: inset 0 0 0 1px var(--remark-border);
 }
-.review-contacts .review-remark-trigger, .review-contacts [data-contact-add] {
+[data-review-annotations] .review-remark-trigger, .review-contacts [data-contact-add] {
   width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
   flex: none; margin: 0; border: 1px solid var(--remark-border); border-radius: 6px;
   color: var(--remark-text); background: #fef3c7; cursor: pointer;
 }
-.review-contacts .review-remark-trigger:hover { background: var(--remark-border); }
+[data-review-annotations] .review-remark-trigger:hover { background: var(--remark-border); }
+.review-property:has(.review-remark-trigger) { padding: 8px 12px; border-radius: var(--radius-control); }
+.review-property .review-remark-trigger { margin-inline-start: 6px; }
 .review-contacts [data-contact-add] { opacity: 0; border-style: dashed; border-color: #cbd5e1; background: #fff; color: #64748b; }
 .review-contacts :is(td,.mobile-card-field,.mobile-card-heading):hover [data-contact-add],
 .review-contacts [data-contact-add]:focus-visible { opacity: 1; }
 .review-contact-cell-actions:has(.review-remark-trigger) [data-contact-add] { display: none; }
 .review-contact-hint, .review-contact-approved { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px var(--contact-inset); border-block: 1px solid var(--border); background: #fafafb; font-size: 12px; color: var(--muted-foreground); }
 .review-contact-approved { padding-block: 14px; background: #ecfdf5; color: #047857; border-color: #a7f3d0; font-size: 13px; }
-.review-contact-remarks { padding: 18px var(--contact-inset) 20px; }
-.review-contact-remarks > h3 { margin: 0 0 12px; font-size: 13.5px; font-weight: 700; }
-.review-contact-remarks .review-remark-list { gap: 8px; }
-.review-contact-remarks [data-slot="accordion-item"] {
+.review-remarks { padding: 18px var(--remark-inset) 20px; }
+.review-remarks > h3 { margin: 0 0 12px; font-size: 13.5px; font-weight: 700; }
+.review-remarks .review-remark-list { gap: 8px; }
+.review-remarks [data-slot="accordion-item"] {
   border: 1px solid var(--remark-border); border-inline-start: 3px solid var(--remark-accent);
   background: var(--remark-bg); border-radius: 8px;
 }
-.review-contact-remarks [data-slot="accordion-trigger"] {
+.review-remarks [data-slot="accordion-trigger"] {
   min-height: 39px; padding: 9px 14px; background: transparent; color: var(--remark-text);
   font-size: 13px; font-weight: 700; line-height: 19px; border-radius: 6px;
 }
-.review-contact-remarks [data-slot="accordion-trigger"]:hover { background: #fef3c7; }
-.review-contact-remarks [data-slot="accordion-trigger-icon"] { color: var(--remark-text); }
-.review-contact-remarks [data-whole] [data-slot="accordion-trigger"] > span {
+.review-remarks [data-slot="accordion-trigger"]:hover { background: #fef3c7; }
+.review-remarks [data-slot="accordion-trigger-icon"] { color: var(--remark-text); }
+.review-remarks [data-whole] [data-slot="accordion-trigger"] > span {
   border-radius: 4px; border: 1px solid #fcd34d; background: #fef3c7; padding-inline: 6px; font-size: 11px;
 }
-.review-contact-remarks [data-slot="accordion-content"] > div { padding: 0 14px 10px; border: 0; }
-.review-contact-remarks [data-slot="accordion-content"] p { font-size: 13px; line-height: 19px; color: #374151; }
+.review-remarks [data-slot="accordion-content"] > div { padding: 0 14px 10px; border: 0; }
+.review-remarks [data-slot="accordion-content"] p { font-size: 13px; line-height: 19px; color: #374151; }
 .review-contacts [data-review-accept-hint] { padding: 9px var(--contact-inset); font-size: 12px; }
 /* Keep the comparison and recovery controls inset when the section has changed. */
-.review-contacts > .mfr-card > .profile-card-body > :is(.review-diff-card, .space-y-3:not(:empty), [role="alert"]) {
+.review-contacts > .mfr-card > .profile-card-body > :is(.review-diff-card, .mfr-notice, .space-y-3:not(:empty), [role="alert"]) {
   margin: 12px var(--contact-inset);
 }
-.review-contacts > .mfr-card > .profile-card-body > p:not(.review-contact-approved, [data-review-accept-hint]),
-.review-contacts > .mfr-card > .profile-card-body > details > summary { padding: 10px var(--contact-inset); }
+.review-contacts > .mfr-card > .profile-card-body > p:not(.review-contact-approved, [data-review-accept-hint]) { padding: 10px var(--contact-inset); }
+/* REV-05: the optional full version uses a portal disclosure after the field pairs. */
+.review-submitted > .review-context-toggle { justify-content: space-between; flex-wrap: nowrap; padding-inline: var(--space-4); }
+.review-submitted > .review-context-toggle[aria-expanded="true"] > i { transform: rotate(180deg); }
+.review-contacts .review-submitted > .review-context-toggle { width: auto; margin-inline: var(--contact-inset); }
 .review-contacts nav.review-section-actions { padding: 14px var(--contact-inset); border: 0; border-top: 1px solid var(--border); border-radius: 0; background: #f9fafb; }
 @media (max-width: 768px) {
-  .review-contacts { --contact-inset: 14px; }
+  [data-review-annotations] { --remark-inset: 14px; }
   .review-contacts [data-manufacturer-mobile-cards] { padding: 12px var(--contact-inset); }
   .review-contacts .mobile-card-heading { min-width: 0; flex: 1; }
   .review-contacts .mobile-card-field { margin-inline: -5px; padding-inline: 5px; border-radius: 4px; }
   .review-contacts .mobile-card-value { min-width: 0; }
-  .review-contact-remarks [data-slot="accordion-trigger"] { min-height: 44px; }
-  .review-contacts .review-remark-trigger { width: 32px; height: 32px; }
+  .review-remarks [data-slot="accordion-trigger"] { min-height: 44px; }
+  [data-review-annotations] .review-remark-trigger { width: 32px; height: 32px; }
 }
 @media (hover: none) { .review-contacts [data-contact-add] { opacity: 1; } }
 

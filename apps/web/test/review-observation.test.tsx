@@ -58,7 +58,7 @@ describe("REV-02, REV-03: просмотр чужой или закрытой п
     const f = reviewFixture();
     f.workbench.hasPendingChanges = true;
     for (const row of f.workbench.sections) {
-      row.reviewRequired = row.kind === "contacts";
+      row.reviewRequired = ["contacts", "main_information", "personnel"].includes(row.kind);
       if (!row.reviewRequired) row.retainedDecisionId = REVIEW_OTHER_EXPERT;
     }
     const contact = f.sections.contacts;
@@ -82,7 +82,9 @@ describe("REV-02, REV-03: просмотр чужой или закрытой п
             body:
               kind === "contacts"
                 ? { ...contact, accepted: { revisionId: REVIEW_OTHER_EXPERT, data: old, selectedContactRoles: contact.selectedContactRoles } }
-                : f.sections[kind],
+                : kind === "personnel"
+                  ? { ...f.sections.personnel, accepted: { revisionId: REVIEW_OTHER_EXPERT, data: f.sections.personnel.data } }
+                  : f.sections[kind],
           },
         ]),
       ),
@@ -100,7 +102,16 @@ describe("REV-02, REV-03: просмотр чужой или закрытой п
     expect(cards[0]!.querySelector(".review-value[data-version=after]")?.textContent).toBe(en.smeReview.after + "Newly submitted name");
     expect(within(section).getByText(en.smeReview.modified)).toBeTruthy();
     // The full submitted data stays one click away.
-    expect(within(section).getByText(en.smeReview.allData)).toBeTruthy();
+    expect(within(section).getByRole("button", { name: en.smeReview.allData }).getAttribute("aria-expanded")).toBe("false");
+    for (const kind of ["main_information", "personnel"] as const) {
+      const name = en.profileEditor.sections[kind];
+      await user.click(screen.getByRole("button", { name: new RegExp(name) }));
+      const pane = screen.getByRole("region", { name });
+      expect(within(pane).queryByRole("button", { name: en.smeReview.allData })).toBeNull();
+      const submitted = pane.querySelector<HTMLElement>(`[data-review-section-view="${kind}"]`)!;
+      expect(within(submitted).getAllByRole("heading").length).toBeGreaterThan(0);
+      expect(!!within(pane).queryByText(en.smeReview.noBaseline)).toBe(kind === "main_information");
+    }
   });
   it("не SME (директор) — отказ без запросов к проверке", async () => {
     const { api } = mount(null, "director");

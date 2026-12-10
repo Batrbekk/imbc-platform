@@ -12,7 +12,7 @@ import { Panel } from "@/portal/ui/panel";
 import { readCatalogVisibility } from "@/features/diligence/api";
 import { reviewFieldTargets } from "@imbc/contracts";
 import { compareSection } from "./comparison";
-import { ReviewDiffCards } from "./diff-cards";
+import { ReviewVersionComparison } from "./diff-cards";
 import { UnsavedDialog } from "@/features/profile/unsaved-dialog";
 import { useFormat } from "@/i18n/format";
 import { ApiError } from "@/lib/api";
@@ -496,26 +496,23 @@ export function ReviewWorkbenchPage({ assignmentId }: { assignmentId: string }) 
                       ) : !v ? (
                         <p role="status">{t("loading")}</p>
                       ) : diff && metadata.reviewRequired ? (
-                        <>
-                          <ReviewDiffCards
-                            delta={delta}
-                            action={(field) =>
-                              !small && (
-                                <PortalButton
-                                  small
-                                  icon="chat-text"
-                                  label={r("remark")}
-                                  disabled={locked || !targets.some((target) => target.diffKey === field.key)}
-                                  onClick={() => editorCommands.current?.remark(field.key)}
-                                />
-                              )
-                            }
-                          />
-                          <details open={metadata.items.length > 0}>
-                            <summary>{r("allData")}</summary>
-                            <FieldNotes.Provider value={new Map(targets.flatMap(target => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===target.path); return note ? [[target.formPath, r("savedRemark")+": "+note.text] as const] : []; }))}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
-                          </details>
-                        </>
+                        <ReviewVersionComparison
+                          delta={delta}
+                          showSubmitted={metadata.items.length > 0}
+                          action={(field) =>
+                            !small && (
+                              <PortalButton
+                                small
+                                icon="chat-text"
+                                label={r("remark")}
+                                disabled={locked || !targets.some((target) => target.diffKey === field.key)}
+                                onClick={() => editorCommands.current?.remark(field.key)}
+                              />
+                            )
+                          }
+                        >
+                          <FieldNotes.Provider value={new Map(targets.flatMap(target => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===target.path); return note ? [[target.formPath, r("savedRemark")+": "+note.text] as const] : []; }))}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
+                        </ReviewVersionComparison>
                       ) : (
                         <FieldNotes.Provider value={new Map(targets.flatMap(target => { const note=metadata.decision?.fieldRemarks?.find(n=>n.path===target.path); return note ? [[target.formPath, r("savedRemark")+": "+note.text] as const] : []; }))}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
                       )}

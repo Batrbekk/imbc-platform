@@ -19,7 +19,7 @@ import { reviewKeys, reviewsApi } from "./api";
 import { ReviewSectionPager } from "./section-pager";
 import { ReviewDecisionEditor } from "./decision-editor";
 import { compareSection } from "./comparison";
-import { ReviewDiffCards } from "./diff-cards";
+import { ReviewVersionComparison } from "./diff-cards";
 import { ReviewFailure } from "./feedback";
 import { ReviewSectionView, type ReviewReadMap } from "./section-read";
 import { ReviewRegistrationContact } from "./registration-contact";
@@ -175,7 +175,7 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                     footer={active === "contacts" && metadata.kind === active ? pager : undefined}
                     header={{
                       title: sectionName(metadata.kind),
-                      status: <Badge tone={metadata.kind === "contacts" && metadata.decision ? (metadata.decision.outcome === "verified" ? "success" : "warning") : "neutral"} label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} />,
+                      status: <Badge tone={metadata.decision?.outcome === "rejected" ? "warning" : metadata.decision ? "success" : "neutral"} label={metadata.decision ? t(`outcome.${metadata.decision.outcome}`) : r("unchecked")} />,
                     }}
                     readOnly
                     disabled
@@ -194,13 +194,9 @@ export function ReviewObservationPage({ assignmentId }: { assignmentId: string }
                     ) : !v ? (
                       <p role="status">{t("loading")}</p>
                     ) : diff && metadata.reviewRequired ? (
-                      <>
-                        <ReviewDiffCards delta={diffs[metadata.kind]} />
-                        <details open={metadata.items.length > 0}>
-                          <summary>{r("allData")}</summary>
-                          <FieldNotes.Provider value={fieldNotes}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
-                        </details>
-                      </>
+                      <ReviewVersionComparison delta={diffs[metadata.kind]} showSubmitted={metadata.items.length > 0}>
+                        <FieldNotes.Provider value={fieldNotes}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
+                      </ReviewVersionComparison>
                     ) : (
                       <FieldNotes.Provider value={fieldNotes}><ReviewSectionView section={v} graph={graph} /></FieldNotes.Provider>
                     )}
