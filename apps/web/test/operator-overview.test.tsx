@@ -145,6 +145,20 @@ describe("operator overview OP-01", () => {
     expect(catalogPublicPageSchema.safeParse({ ...oldPage, agarRoster:{year:2025,loaded:"false"} }).success).toBe(false);
   });
 
+  it("QA-10: the legend and tooltips allocate exactly 100 whole percent points, including ties", async () => {
+    const counts = { recommendations_issued: 3, in_implementation: 5, under_assessment: 7, ceased: 3 };
+    stubApi({
+      "GET /api/auth/me": { body: OPERATOR },
+      "GET /api/v1/dashboard/overview": { body: { ...OVERVIEW, agar: { year: 2026, total: 18, counts } } },
+    });
+    renderRoute("/dashboard", { locale: "en" });
+    const roster = await screen.findByRole("region", { name: en.portal.overview.agar.title });
+    const legend = Array.from(roster.querySelectorAll(".agar-breakdown-row > span.tabular-nums"), el => el.textContent);
+    expect(legend).toEqual(["17%", "28%", "39%", "16%"]);
+    expect(within(roster).getAllByRole("tooltip", { hidden: true }).map(el => el.textContent))
+      .toEqual(["3 (17%)", "5 (28%)", "7 (39%)", "3 (16%)"]);
+  });
+
   it("drills into a roster status and shows the year/status crumb with a reset", async () => {
     const api = stubApi({
       "GET /api/auth/me": { body: OPERATOR },

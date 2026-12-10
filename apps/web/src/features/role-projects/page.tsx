@@ -1,3 +1,4 @@
+import { projectScopeName } from "../lps/scope-name";
 import {useLinkedRecord} from "@/lib/use-linked-record";
 import {ProjectAttachmentLink} from "@/features/lps/project-attachment";
 import {
@@ -357,7 +358,7 @@ function Workspace({ role, authority, staff, verifying = false, navigation }: {
           retry={retry}
           kind="entry"
           id={remove.id}
-          name={remove.company.name + " — " + remove.scopeDescription}
+          name={remove.company.name + " — " + projectScopeName(remove,locale)}
           onPendingChange={setPending}
           onClose={() => {
             del(null);

@@ -1,3 +1,4 @@
+import { projectScopeName } from "./scope-name";
 import { LinkedProfile } from "./manufacturer-profile-picker";
 import { entryDisplayName, type LpsReferenceBase } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -38,7 +39,7 @@ export function LpsEntryDetails({ retry, selected, actorId, returnFocus, onClose
           <Fact label={t("columns.countries")}>{references(row.company.countries)}</Fact>
           <Fact label={t("columns.commodityTypes")}>{references(row.commodityTypes)}</Fact>
           <Fact label={t("columns.commodityGroups")}>{references(row.commodityGroups)}</Fact>
-          <Fact label={t("columns.scopeDescription")}>{row.scopeDescription}</Fact>
+          <Fact label={t("columns.scopeDescription")}>{projectScopeName(row,locale)}</Fact>
           <Fact label={t("columns.status")}>{reference(row.status)}</Fact>
           <Fact label={project("potential")}>{row.potential ? project(`levels.${row.potential}`) : "—"}</Fact>
           {row.manufacturerProfileId && mayLinkProfile(authority) && <Fact label={project("profileLookup.label")}><LinkedProfile value={row.manufacturerProfileId}/></Fact>}

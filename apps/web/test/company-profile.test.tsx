@@ -637,6 +637,23 @@ describe("OP-03: private organization work in the actual company profile", () =>
   const work = `/api/v1/operator/companies/${ID}/work`;
   const entry = (id:number,own:boolean) => ({ id:uuid(id), kind:"note", date:"2026-01-02", createdAt:"2026-01-02T08:00:00Z", updatedAt:null, own, authorName:own?"Author":"Colleague", version:1, text:own?"Synthetic owner note":"Synthetic colleague note", cooperation:null, attachments:[] });
   function mount(role:Role,small=false){mockSmallScreen(small); const fetcher=stubApi({...privateFixtures,"GET /api/auth/me":{body:me(role)}, [`GET ${API}`]:{body:role==="operator"?operatorCard():observerCard()}, [`GET ${work}`]:{body:{cooperation:false, legacyPending:false,review:null,items:[entry(66,true),entry(67,false)],counts:{cooperation:0,visit:0,note:2}}}}); const app=renderRoute(`/companies/${ID}?tab=work`,{locale:"en"});return {...app,fetcher};}
+  it("QA-11: an empty visit makes no write; a chosen date makes one visit", async () => {
+    const { user, fetcher } = mount("operator");
+    await screen.findByText("Synthetic colleague note");
+    const section = document.querySelector('[data-work-section="visit"]') as HTMLElement;
+    await user.click(within(section).getByRole("button", { name: en.privateWork.add.visit }));
+    const panel = within(await screen.findByRole("dialog"));
+    const date = panel.getByRole("textbox", { name: /Visit date/ }) as HTMLInputElement;
+    expect(date.value).toBe("");
+    const writes = () => fetcher.mock.calls.filter(([url, init]) => String(url) === work && init?.method === "POST");
+    await user.click(panel.getByRole("button", { name: "Save" }));
+    expect(writes()).toHaveLength(0);
+    expect(date.getAttribute("aria-invalid")).toBe("true");
+    await user.type(date, "2025-01-02");
+    await user.click(panel.getByRole("button", { name: "Save" }));
+    expect(writes()).toHaveLength(1);
+    expect(JSON.parse(String(writes()[0]?.[1]?.body))).toMatchObject({ kind: "visit", date: "2025-01-02" });
+  });
   it("P1-06: the author edits or deletes an own note; a colleague's note has no actions",async()=>{const {user}=mount("operator");await screen.findByText("Synthetic colleague note");expect(mainTab("work")).toBeTruthy();const section=document.querySelector('[data-profile-section="work"]')!;expect(Array.from(section.querySelectorAll('[data-work-section]'),el=>el.getAttribute('data-work-section'))).toEqual(['cooperation','visit','note']);expect(document.querySelector('.profile-work-quick')).toBeTruthy();expect(document.querySelector(`[data-work-record="${uuid(67)}"] .profile-work-record-actions`)).toBeNull();const own=document.querySelector(`[data-work-record="${uuid(66)}"]`)!;expect(own.querySelector('.profile-work-author-me')).toBeTruthy();expect(Array.from(own.querySelectorAll('button'),b=>b.getAttribute('aria-label'))).toEqual([en.privateWork.edit,en.privateWork.delete]);await user.click(within(own as HTMLElement).getByRole('button',{name:en.privateWork.delete}));const dialog=await screen.findByRole('alertdialog');expect(within(dialog).queryByRole('textbox')).toBeNull();});
   it("P1-06: saves the author's corrected note with the version it was read at and shows it after the reload",async()=>{
     const entries:Record<string,unknown>[]=[entry(66,true),entry(67,false)], calls:{url:string;data:unknown}[]=[];

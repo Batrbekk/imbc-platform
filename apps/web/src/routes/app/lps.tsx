@@ -1,3 +1,4 @@
+import { projectScopeName } from "@/features/lps/scope-name";
 import { can, type LpsEntryRead } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -71,6 +72,6 @@ function ScopedLpsPage() {
     </>}
     <LpsEntryDetails retry={retry} selected={details} actorId={me.data.user.id} returnFocus={detailsTrigger} onClose={() => setDetails(null)} />
     {editor !== undefined && editable && <LpsEntryEditor retry={retry} initial={editor} onDirtyChange={setDirty} onPendingChange={setPending} onClose={() => { setEditor(undefined); setDirty(false); setPending(false); }} onSaved={() => { setEditor(undefined); setDirty(false); setPending(false); setNotice(t("saved")); }} />}
-    {deleted && editable && <LpsDeleteDialog retry={retry} kind="entry" id={deleted.id} name={`${deleted.company.name} — ${deleted.scopeDescription}`} onPendingChange={setPending} onClose={() => { setDeleted(null); setPending(false); }} onDeleted={() => { setDeleted(null); setPending(false); setNotice(t("deleted")); }} />}
+    {deleted && editable && <LpsDeleteDialog retry={retry} kind="entry" id={deleted.id} name={`${deleted.company.name} — ${projectScopeName(deleted, locale)}`} onPendingChange={setPending} onClose={() => { setDeleted(null); setPending(false); }} onDeleted={() => { setDeleted(null); setPending(false); setNotice(t("deleted")); }} />}
   </div>;
 }

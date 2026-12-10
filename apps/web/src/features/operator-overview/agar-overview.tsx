@@ -18,7 +18,18 @@ export function AgarOverview({ data, highlightScope = false, publishedRegister =
   const t = useTranslations("portal.overview.agar");
   const format = useFormat();
   const drilldown = (status?: Status) => `/catalog${serializeCatalog({ agarYear: data.year, agarStatus: status, ...(publishedRegister ? {register:"published" as const} : {}) })}`;
-  const pct = (count: number) => format.percent(count / data.total);
+  // QA-10: keep the visible shares in the same order as the chart and allocate whole percent points once.
+  const total = ORDER.reduce((sum, status) => sum + data.counts[status], 0);
+  const shares = ORDER.map((status) => {
+    const numerator = data.counts[status] * 100;
+    return { status, points: total ? Math.floor(numerator / total) : 0, remainder: total ? numerator % total : 0 };
+  });
+  if (total) {
+    const remaining = 100 - shares.reduce((sum, share) => sum + share.points, 0);
+    // Stable sort breaks exact ties by the approved status order.
+    for (const share of [...shares].sort((a, b) => b.remainder - a.remainder).slice(0, remaining)) share.points++;
+  }
+  const percentages = new Map(shares.map(({ status, points }) => [status, format.percent(points / 100)]));
   const active = ORDER.filter((status) => data.counts[status] > 0);
   return (
     <section id="op01-agar" className="imbc-card agar-dashboard" aria-labelledby="op01-agar-title" data-i18n-ignore>
@@ -47,7 +58,7 @@ export function AgarOverview({ data, highlightScope = false, publishedRegister =
                 <span key={status} className={`agar-slice agar-tone-${TONE[status]}`} style={{ flex: data.counts[status] }}>
                   <Link className="agar-segment" data-agar-segment={status} to={drilldown(status)} aria-label={t(`status.${status}`)} aria-describedby={`agar-tip-${status}`} />
                   <span className="agar-segment-tooltip" id={`agar-tip-${status}`} role="tooltip">
-                    {format.number(data.counts[status])} ({pct(data.counts[status])})
+                    {format.number(data.counts[status])} ({percentages.get(status)})
                   </span>
                 </span>
               ))}
@@ -57,7 +68,7 @@ export function AgarOverview({ data, highlightScope = false, publishedRegister =
                 <Link key={status} className={`agar-breakdown-row agar-tone-${TONE[status]}`} to={drilldown(status)}>
                   <span className="agar-dot" aria-hidden="true" /><span>{t(`status.${status}`)}</span>
                   <strong className="tabular-nums">{format.number(data.counts[status])}</strong>
-                  <span className="tabular-nums">{pct(data.counts[status])}</span><Icon name="caret-right" />
+                  <span className="tabular-nums">{percentages.get(status)}</span><Icon name="caret-right" />
                 </Link>
               ))}
             </div>

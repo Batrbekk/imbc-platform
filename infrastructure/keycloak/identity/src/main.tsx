@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { KcContext } from "./login/KcContext";
+import { consumeLoginUsername } from "./login/locale-username";
 import KcPage from "./login/KcPage";
 import "./portal/portal.css";
 
@@ -17,6 +18,10 @@ async function start() {
   if (!kcContext && import.meta.env.DEV) {
     const { createPreviewContext } = await import("./preview");
     kcContext = createPreviewContext();
+  }
+  const username = consumeLoginUsername();
+  if (username !== undefined && kcContext && (kcContext.pageId === "login.ftl" || kcContext.pageId === "login-username.ftl")) {
+    kcContext.login = { ...kcContext.login, username };
   }
   if (
     !import.meta.env.DEV &&

@@ -1,3 +1,4 @@
+import { ApiError } from "@/lib/api";
 import { lpsCompanyWriteSchema, type LpsCompanyRead } from "@imbc/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
@@ -30,7 +31,7 @@ export function LpsCompanyEditor({
     authority = useLpsAuthority();
   const [name, setName] = useState(initial?.name ?? ""),
     [countries, setCountries] = useState(initial?.countries.map((value) => value.id) ?? []),
-    [invalid, setInvalid] = useState(false);
+    [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
   const [form, focusInvalid] = useFocusFirstInvalid();
   const formId = useId(),
     common = useTranslations("portal.ui");
@@ -43,6 +44,12 @@ export function LpsCompanyEditor({
   const save = useMutation({
     mutationFn: (input: ReturnType<typeof lpsCompanyWriteSchema.parse>) =>
       authority.write(() => lpsApi.saveCompany(initial?.id ?? null, input)),
+    onError: (problem) => {
+      if (problem instanceof ApiError && problem.code === "validation" && problem.fieldErrors.length) {
+        setInvalid(new Set(problem.fieldErrors.map(issue => issue.path.split(".")[0]!)));
+        focusInvalid();
+      }
+    },
     onSuccess: (result) => {
       void client.invalidateQueries({ queryKey: ["lps"] });
       onSaved(result);
@@ -51,11 +58,11 @@ export function LpsCompanyEditor({
   const submit = () => {
     const result = lpsCompanyWriteSchema.safeParse({ name, countryIds: countries });
     if (!result.success) {
-      setInvalid(true);
+      setInvalid(new Set(result.error.issues.map(issue => String(issue.path[0] ?? ""))));
       focusInvalid();
       return;
     }
-    setInvalid(false);
+    setInvalid(new Set());
     save.mutate(result.data);
   };
   useEffect(() => {
@@ -103,21 +110,23 @@ export function LpsCompanyEditor({
               required
               onChange={(next) => {
                 setName(next);
-                if (invalid && next.trim()) setInvalid(false);
+                if (invalid.has("name") && next.trim()) setInvalid(prev => new Set([...prev].filter(field => field !== "name")));
               }}
               disabled={save.isPending}
-              error={invalid ? t(name.trim() ? "errors.validation" : "companyNameMissing") : undefined}
+              error={invalid.has("name") ? t(name.trim() ? "fieldErrors.invalid" : "companyNameMissing") : undefined}
             />
             <LpsReferenceList
               kind="country"
               label={t("columns.countries")}
               ids={countries}
               selected={initial?.countries}
-              onChange={setCountries}
+              error={invalid.has("countryIds") ? t("fieldErrors.invalid") : undefined}
+              onChange={next => { setCountries(next); if (invalid.has("countryIds")) setInvalid(prev => new Set([...prev].filter(field => field !== "countryIds"))); }}
               disabled={save.isPending}
             />
           </FormGrid>
-          {save.isError && <LpsError error={save.error} />}
+          {[...invalid].some(path => path !== "name" && path !== "countryIds") && <p role="alert">{t("errors.validation")}</p>}
+          {save.isError && !(save.error instanceof ApiError && save.error.code === "validation" && save.error.fieldErrors.length) && <LpsError error={save.error} />}
         </form>
       )}
     </LpsDialog>

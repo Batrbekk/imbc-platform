@@ -1,3 +1,5 @@
+import { FieldErrorText } from "@/portal/ui/field";
+import { fieldInvalidProps } from "@/portal/ui/field-a11y";
 import { lpsManufacturerLookupResponseSchema } from "@imbc/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
@@ -42,11 +44,13 @@ export function LinkedProfile({ value }: { value: string }) {
   );
 }
 export function ManufacturerProfilePicker({
+  error,
   value,
   onChange,
   disabled,
 }: {
   value: string;
+  error?: string;
   onChange: (id: string) => void;
   disabled: boolean;
 }) {
@@ -75,6 +79,7 @@ export function ManufacturerProfilePicker({
         </div>
       )}
       <Input
+        {...fieldInvalidProps(id, error)}
         type="search"
         id={id}
         aria-label={t("search")}
@@ -85,6 +90,7 @@ export function ManufacturerProfilePicker({
         onChange={(ev) => setInput(ev.target.value)}
       />
       <p className="text-xs text-muted-foreground">{t("hint")}</p>
+      <FieldErrorText id={id}>{error}</FieldErrorText>
       {current &&
         (r.isError ? (
           <LpsError error={r.error} retry={() => void r.refetch()} />

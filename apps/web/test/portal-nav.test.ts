@@ -198,3 +198,9 @@ describe("portalNav: меню роли по прототипу и матрице
     expect(nav("administrator").map((item) => item.id)).not.toContain("localization");
   });
 });
+
+it("QA-16: observer news opens from mobile navigation; the desktop account menu owns its existing link", () => {
+  const context = { profilePublished: true, organizationType: "observer" as const };
+  expect(portalNav("observer", { ...context, mobile: true }).map(item => item.to)).toContain("/news");
+  expect(portalNav("observer", context).map(item => item.to)).not.toContain("/news");
+});

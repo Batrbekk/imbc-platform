@@ -1291,3 +1291,6 @@ textarea[data-slot].form-textarea:focus-visible,
 .overview-counter:has(> [data-display]) > :first-child { opacity: 0; }
 .overview-counter > [data-display] { position: absolute; inset: 0; pointer-events: none; }
 .overview-counter > [data-display]::before { content: attr(data-display); }
+
+/* DES-07: the visible mark supplements the native required state without changing the accessible name. */
+.auth-required-mark::after { content: " *"; }

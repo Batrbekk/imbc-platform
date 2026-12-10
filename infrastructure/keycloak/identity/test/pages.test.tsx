@@ -326,7 +326,7 @@ describe("страницы сервиса идентификации", () => {
   const occurrences = (element: Element, text: string) => element.textContent!.split(text).length - 1;
   const SERVER_ERROR = "Неверный адрес электронной почты или пароль";
 
-  it("login.ftl как ответ живого Keycloak на неверный пароль: ошибка один раз, под почтой, оба поля aria-invalid", async () => {
+  it("login.ftl как ответ живого Keycloak на неверный пароль: отказ пары показан один раз у формы", async () => {
     // Сервер отдаёт ту же ошибку и сообщением страницы, и у полей username и password.
     const { container } = await render("login.ftl", "ru", { message: "error", field: "username,password" }, (kc) =>
       Object.assign(kc, { login: { username: "name@company.local" } }),
@@ -338,14 +338,10 @@ describe("страницы сервиса идентификации", () => {
     expect(emptyLiveRegions(container)).toEqual([]);
     const username = container.querySelector<HTMLInputElement>('input[name="username"]')!;
     const password = container.querySelector<HTMLInputElement>('input[name="password"]')!;
-    expect(username.getAttribute("aria-invalid")).toBe("true");
-    expect(password.getAttribute("aria-invalid")).toBe("true");
+    expect(username.hasAttribute("aria-invalid")).toBe(false);
+    expect(password.hasAttribute("aria-invalid")).toBe(false);
     expect(username.value).toBe("name@company.local");
-    const error = container.querySelector(`#${username.getAttribute("aria-describedby")}`)!;
-    expect(error.id).toBe("auth-username-error");
-    expect(error.getAttribute("role")).toBe("alert");
-    expect(error.textContent).toBe(SERVER_ERROR);
-    expect(password.hasAttribute("aria-describedby")).toBe(false);
+    expect(card.querySelector("form > #auth-login-error")?.textContent).toBe(SERVER_ERROR);
   });
 
   it("login-password.ftl (почта скрыта): ошибка один раз — под паролем", async () => {

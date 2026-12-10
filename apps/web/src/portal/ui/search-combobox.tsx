@@ -36,6 +36,7 @@ export function SearchCombobox<T>({
   empty,
   disabled,
   invalid,
+  describedBy,
   maxLength,
 }: {
   id: string;
@@ -59,6 +60,7 @@ export function SearchCombobox<T>({
   empty?: ReactNode;
   disabled?: boolean;
   invalid?: boolean;
+  describedBy?: string;
   maxLength?: number;
 }) {
   const t = useTranslations("portal.ui");
@@ -95,6 +97,7 @@ export function SearchCombobox<T>({
         placeholder={placeholder}
         disabled={disabled}
         aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         maxLength={maxLength}
         className="portal-combobox-input w-full"
       />

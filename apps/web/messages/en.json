@@ -2158,7 +2158,7 @@
     "step1Title": "Apply with a BIN",
     "step1Text": "Provide your BIN, phone number and work email address",
     "step2Title": "Activate your account",
-    "step2Text": "Follow the link in your email to set a password. The link is valid for 72 hours",
+    "step2Text": "Follow the link in your email to set a password",
     "step3Title": "IMBC verification",
     "step3Text": "Complete your profile and pass verification to be listed in the IMBC company registry"
   },
@@ -3844,6 +3844,20 @@
     "editCompany": "Edit company",
     "companyDescription": "Reuse an existing company for several proposals. Countries describe its supplied association. A matching name alone does not establish identity",
     "companyRequired": "Company (required)",
+    "fieldErrors": {
+      "company": "Choose a company from the list",
+      "scope": "Enter the localization scope",
+      "status": "Select the project stage",
+      "jobs": "Enter a non-negative whole number",
+      "amount": "Enter a non-negative amount; use a dot for decimals",
+      "date": "Enter a valid date",
+      "email": "Enter a valid email address",
+      "phone": "Enter a valid international phone number",
+      "location": "Enter a city or select a region",
+      "contact": "Enter a name, email or phone number",
+      "duplicate": "Remove the duplicate value",
+      "invalid": "Check this value"
+    },
     "companyNameMissing": "Enter the company name",
     "companyNameRequired": "Company name (required)",
     "companySearch": "Search existing companies",
@@ -5241,6 +5255,8 @@
     "legacySection": "Original section"
   },
   "migrationInvitations": {
+    "search": "Company name or BIN",
+    "noReadyHint": "No profiles are ready for an invitation. Check the status and exclusion reason in the table, then refresh the report after the approved import is updated.",
     "title": "Migration invitations",
     "intro": "Review the accepted manufacturer migration and request invitations for eligible profiles",
     "loading": "Checking the invitation report…",
@@ -5828,7 +5844,7 @@
     },
     "auth": {
       "login": "Sign in to the portal",
-      "loginHint": "For manufacturers, operators, and IMBC specialists",
+      "loginHint": "Enter your account details",
       "email": "Email",
       "loginEmail": "Sign-in email",
       "password": "Password",

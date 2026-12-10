@@ -42,12 +42,7 @@ export function AuthField({
       <div className="auth-field-caption">
         <label htmlFor={id}>
           {label}
-          {star && (
-            <>
-              {" "}
-              <span aria-hidden="true">*</span>
-            </>
-          )}
+          {star && <span aria-hidden="true" className="auth-required-mark" />}
         </label>
       </div>
       <input

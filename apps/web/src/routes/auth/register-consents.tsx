@@ -52,7 +52,7 @@ export function Consent({
         />
       }
     >
-      {label}
+      {label}<span aria-hidden="true" className="auth-required-mark" />
     </AuthAgree>
   );
 }

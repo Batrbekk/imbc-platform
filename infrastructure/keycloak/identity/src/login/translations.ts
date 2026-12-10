@@ -10,7 +10,7 @@ const ru = {
   platform: "Платформа IMBC",
   // Словарь `auth` прототипа.
   login: "Вход в портал",
-  loginHint: "Для производителей, операторов и специалистов IMBC",
+  loginHint: "Введите данные своей учётной записи",
   email: "Email",
   password: "Пароль",
   confirm: "Подтверждение пароля",
@@ -93,7 +93,7 @@ export type Copy = typeof ru;
 const kk: Copy = {
   platform: "IMBC платформасы",
   login: "Порталға кіру",
-  loginHint: "Өндірушілерге, операторларға және IMBC мамандарына арналған",
+  loginHint: "Есептік жазбаңыздың деректерін енгізіңіз",
   email: "Email",
   password: "Құпиясөз",
   confirm: "Құпиясөзді растау",
@@ -174,7 +174,7 @@ const kk: Copy = {
 const en: Copy = {
   platform: "IMBC Platform",
   login: "Sign in to the portal",
-  loginHint: "For manufacturers, operators, and IMBC specialists",
+  loginHint: "Enter your account details",
   email: "Email",
   password: "Password",
   confirm: "Confirm password",

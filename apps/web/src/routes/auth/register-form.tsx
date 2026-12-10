@@ -243,6 +243,7 @@ export function RegisterForm() {
   ) => (
     <AuthField
       name={field}
+      star
       label={props.label}
       type={props.type}
       autoComplete={props.autoComplete}
