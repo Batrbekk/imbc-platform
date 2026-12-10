@@ -1,4 +1,5 @@
 // Both origins are intercepted. Only bundled assets and the same synthetic company/empty feed are rendered.
+import { makeNotesFixtures, notesPayload, reviewNotes } from './abay-operator-notes.mjs';
 import { captureAbayPanel, checkAbayCards, checkAbayRegions } from './abay-operator-checks.mjs';
 import { checkCounters } from './feedback-release-checks.mjs';
 const release = process.argv.includes('--release');
@@ -82,6 +83,23 @@ const item = {
     },
   },
 };
+const notes = process.argv.includes('--abay-notes') || process.argv.includes('--abay-loading-before');
+const before = process.argv.includes('--abay-loading-before');
+if (notes) {
+  const s = await fs.readFile(path.join(ref, 'js/data.js'), 'utf8'),
+    key = s.indexOf('"COMMODITY_GROUPS": [');
+  if (key < 0) throw Error('Missing approved group labels');
+  const start = s.indexOf('[', key),
+    end = s.indexOf('\n    ]', start);
+  data.reference.COMMODITY_GROUPS = JSON.parse(s.slice(start, end + 6)).map(({ id, name, caption, color }) => ({
+    id,
+    name,
+    caption,
+    color,
+    count: 0,
+  }));
+}
+const fx = notes ? makeNotesFixtures(uid, company, item, data) : null;
 const proofNames = {};
 const abayCards = process.argv.includes('--abay-cards');
 const proofOption = process.argv.find((v) => v.startsWith('--abay-regions='));
@@ -172,29 +190,33 @@ const html = (lang) =>
   `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${css}</head><body><main id="main-content" class="shell-content flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-8 py-6"><div id="operator-dashboards"></div><section id="view-final"></section></main><div id="final-overlay"></div><div id="final-popover"></div><section hidden id="notifications-popover"></section><div id="final-toast"></div>${scripts.map((s) => '<script src="/' + s + '"></script>').join('')}</body></html>`;
 const build = await chromium.launch({ channel: 'chrome', headless: true });
 try {
-  for (const mode of abayCards || proof
+  for (const mode of notes || abayCards || proof
     ? ['types']
     : release
       ? ['types', 'companies']
       : ['types', 'catalog', 'notices', 'companies'])
-    for (const lang of abayCards
-      ? ['ru', 'kk', 'en']
-      : proof
-        ? ['ru']
-        : release
-          ? ['ru']
-          : mode === 'companies'
-            ? ['ru']
-            : ['ru', 'kk', 'en'])
-      for (const width of abayCards
-        ? [1152, 1440, 390]
+    for (const lang of before
+      ? ['ru']
+      : notes || abayCards
+        ? ['ru', 'kk', 'en']
         : proof
-          ? [1152, 1440]
+          ? ['ru']
           : release
-            ? [1152, 1440]
+            ? ['ru']
             : mode === 'companies'
-              ? [360, 390, 768, 1024, 1152, 1280, 1440]
-              : [360, 390, 1152, 1280, 1440]) {
+              ? ['ru']
+              : ['ru', 'kk', 'en'])
+      for (const width of notes
+        ? [1152, 1440]
+        : abayCards
+          ? [1152, 1440, 390]
+          : proof
+            ? [1152, 1440]
+            : release
+              ? [1152, 1440]
+              : mode === 'companies'
+                ? [360, 390, 768, 1024, 1152, 1280, 1440]
+                : [360, 390, 1152, 1280, 1440]) {
         const role = ['catalog', 'types'].includes(mode)
             ? 'operator'
             : mode === 'notices'
@@ -221,6 +243,20 @@ try {
           },
           { R, data, lang },
         );
+        let held = null;
+        const delay = {
+          hold(pathname) {
+            let release;
+            const wait = new Promise((resolve) => {
+              release = resolve;
+            });
+            held = { pathname, wait };
+            return () => {
+              held = null;
+              release();
+            };
+          },
+        };
         await ctx.route('**/*', async (route) => {
           const u = new URL(route.request().url()),
             file = u.pathname.slice(1);
@@ -228,6 +264,11 @@ try {
             return route.abort();
           if (u.origin === C && file.startsWith('api/')) {
             requests.push(u.pathname + u.search);
+            if (notes) {
+              if (held && u.pathname.endsWith(held.pathname)) await held.wait;
+              const reply = notesPayload(u, fx);
+              if (reply) return route.fulfill({ json: reply });
+            }
             const sample = proof?.samples[u.searchParams.get('region') ?? ''];
             if (
               proof &&
@@ -278,8 +319,8 @@ try {
                         generatedAt: '2026-11-12T00:00:00Z',
                         tier3Manufacturers: abayCards ? 1 : 0,
                         production: {
-                          products: release ? 12480 : 1,
-                          groups: [{ group: 'A', count: 1 }],
+                          products: notes ? (u.searchParams.get('group') === 'none' ? 1 : 2) : release ? 12480 : 1,
+                          groups: notes && u.searchParams.get('group') === 'none' ? [] : [{ group: 'A', count: 1 }],
                           types: [{ code: 'A1', label: 'Valve', group: 'A', count: 1 }],
                         },
                         agar: {
@@ -367,13 +408,14 @@ try {
           const proto = await ctx.newPage();
           await proto.goto(R + '/index.html');
           await proto.evaluate(
-            ({ mode, role, release }) => {
+            ({ mode, role, release, notes }) => {
               RBAC.activate(role);
               UI.role = role;
               UI.ops = IMBC_DATA.operations;
               UI.save = () => {};
               if (mode === 'types') {
-                const w = SharedViews.create(role, UI, {});
+                const w = SharedViews.create(role, UI, notes ? { profilePdf: () => {} } : {});
+                if (notes) window.abayWorkspace = w;
                 w.prepare();
                 if (release) w.renderOverview(RBAC.capabilities(role));
                 else UI.actions['commodity-types-open']();
@@ -386,8 +428,13 @@ try {
               I18N.observe(document.body);
               I18N.localize(document.body);
             },
-            { mode, role, release: release || abayCards || !!proof },
+            { mode, role, notes, release: release || notes || abayCards || !!proof },
           );
+          if (notes) {
+            metrics.push(await reviewNotes({ proto, page: pg, ctx, C, R, out, fx, width, lang, pairs, delay, before }));
+            await ctx.close();
+            continue;
+          }
           await pg.goto(
             C + (mode === 'catalog' ? '/catalog?q=Mashzavod' : mode === 'types' ? '/dashboard' : '/notifications'),
           );
@@ -464,11 +511,13 @@ try {
   await build.close();
 }
 await fs.writeFile(path.join(out, 'checks.json'), JSON.stringify({ metrics, pairs }, null, 2));
-const title = abayCards
-  ? 'Оператор: карточки обзора'
-  : proof
-    ? 'Оператор: производственные регионы'
-    : 'Реестр оператора и уведомления ГД';
+const title = notes
+  ? 'Оператор: замечания Абая, пункты 3–9'
+  : abayCards
+    ? 'Оператор: карточки обзора'
+    : proof
+      ? 'Оператор: производственные регионы'
+      : 'Реестр оператора и уведомления ГД';
 await fs.writeFile(
   path.join(out, 'index.html'),
   '<!doctype html><meta charset=utf-8><title>IMBC</title><style>body{font:16px system-ui;margin:24px}article{display:flex;gap:1rem}figure{margin:0;max-width:48%}img{max-width:100%}</style><h1>' +
