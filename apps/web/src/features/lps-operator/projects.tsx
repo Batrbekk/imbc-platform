@@ -320,9 +320,9 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
   const t=useTranslations("lpsProjects"), legacy=useTranslations("lpsOperator"), launch=useLaunchText(), locale=useLocale(), format=useFormat();
   const refs=(values:LpsOperatorReference[])=>values.map(ref=>operatorLpsName(ref,locale)).join(", ");
   return <Panel open onClose={close} title={row?.company.name??legacy("details")} kind="lps-detail" eyebrow={t("projectDetail")} icon="factory"
-    footer={<><Button label={legacy("close")} data-fa="close-panel"/>{actions}{row&&(row.manufacturerProfileId
-      ?<Link to={`/companies/${row.manufacturerProfileId}`} className={buttonClass({primary:true})} data-fa="lps-open-profile" data-fv={row.id}>{t("profileLookup.open")}<Icon name="arrow-right"/></Link>
-      :<span className="text-xs text-slate-500">{t("noProfile")}</span>)}</>}>
+    subtitle={row&&!row.manufacturerProfileId?t("noProfile"):undefined}
+    footer={<><Button label={legacy("close")} data-fa="close-panel"/>{actions}{row?.manufacturerProfileId&&
+      <Link to={`/companies/${row.manufacturerProfileId}`} className={buttonClass({primary:true})} data-fa="lps-open-profile" data-fv={row.id}>{t("profileLookup.open")}<Icon name="arrow-right"/></Link>}</>}>
     {status??(row?<div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <StageBadge status={row.status} detail/>

@@ -89,7 +89,10 @@ describe('Human-approved LPS7 operator route',()=>{
     const table=await screen.findByRole('table');
     await user.click(within(table).getByRole('button',{name:en.lpsOperator.openDetails.replace('{company}',row.company.name)}));
     const sheet=await screen.findByRole('dialog',{name:row.company.name});
-    expect(within(sheet).getByText(en.lpsProjects.noProfile)).toBeTruthy();expect(within(sheet).queryByRole('link')).toBeNull();
+    const description=document.getElementById(sheet.getAttribute('aria-describedby')!);
+    expect(description?.textContent).toBe(en.lpsProjects.noProfile);
+    expect(description?.closest('header')).toBe(within(sheet).getByRole('heading',{name:row.company.name}).closest('header'));
+    expect(within(sheet).queryByRole('link')).toBeNull();
     expect(calls.mock.calls.some(([url])=>String(url).includes('potentials=high'))).toBe(true);
   });
   it.each([{locale:'ru',i18n:ru},{locale:'kk',i18n:kk}] as const)('OP-04 localizes undecided launches on rows and in details ($locale)',async({locale,i18n})=>{

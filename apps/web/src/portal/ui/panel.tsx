@@ -15,6 +15,7 @@ const CLOSE_ACTIONS = '[data-fa="close-panel"],[data-fa="panel-close"]';
 export type PanelProps = {
   open: boolean;
   title: string;
+  subtitle?: string;
   /** Вызывается, когда закрытие подтверждено (сразу, если правок нет). */
   onClose: () => void;
   /**
@@ -54,6 +55,7 @@ export function Panel({ open, ...props }: PanelProps) {
 
 function PanelDialog({
   title,
+  subtitle,
   onClose,
   dirty,
   footer,
@@ -172,6 +174,7 @@ function PanelDialog({
           role={alert ? "alertdialog" : "dialog"}
           aria-modal="true"
           aria-labelledby={titleId}
+          aria-describedby={subtitle ? `${titleId}-subtitle` : undefined}
           onClick={onClick}
         >
           <header className="px-6 py-4 border-b border-border flex items-center justify-between gap-4 shrink-0 bg-white">
@@ -186,6 +189,7 @@ function PanelDialog({
                 <h2 id={titleId} className="font-heading text-[20px] font-bold text-slate-900 break-words">
                   {title}
                 </h2>
+                {subtitle && <p id={`${titleId}-subtitle`} className="mt-1 text-xs text-slate-500">{subtitle}</p>}
               </div>
             </div>
             <GhostButton icon="x" label={t("closeWindow")} data-fa="close-panel" />
