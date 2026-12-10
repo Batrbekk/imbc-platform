@@ -14,6 +14,7 @@ import { api } from "@/lib/api";
 import { Button } from "@/portal/ui/button";
 import { DatePicker } from "@/portal/ui/date-picker";
 import { Field } from "@/portal/ui/field";
+import { fieldErrorId } from "@/portal/ui/field-a11y";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { useLpsAuthority } from "./authority";
 export function LpsField({
@@ -77,6 +78,7 @@ export function LpsReferenceList({
   onChange,
   disabled,
   includeUnknown,
+  error,
 }: {
   kind: DictionaryCode;
   label: string;
@@ -85,6 +87,7 @@ export function LpsReferenceList({
   onChange: (ids: string[]) => void;
   disabled?: boolean;
   includeUnknown?: boolean;
+  error?: string;
 }) {
   const id = useId(),
     locale = useLocale() as "ru" | "kk" | "en",
@@ -130,7 +133,7 @@ export function LpsReferenceList({
     (kind === "programme" && x.code === "LC" ? " (" + t("legacy") + ")" : "");
   const pages = Math.max(1, Math.ceil((result.data?.total ?? 0) / 100));
   return (
-    <Field id={id} label={label}>
+    <Field id={id} label={label} error={error}>
       {ids.length > 0 && (
         <ul className="mfr-dev-chips" aria-label={label}>
           {ids.map((key) => {
@@ -157,6 +160,8 @@ export function LpsReferenceList({
         id={id}
         label={label}
         items={items}
+        invalid={!!error}
+        describedBy={error ? fieldErrorId(id) : undefined}
         itemDisabled={(x) => ids.includes(x.id)}
         value={null}
         inputValue={draft}

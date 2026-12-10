@@ -8,10 +8,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { Panel } from "@/portal/ui/panel";
 import { Field, inputClass } from "@/portal/ui/field";
-import { fieldInvalidProps, useFocusFirstInvalid } from "@/portal/ui/field-a11y";
+import { fieldErrorId, fieldInvalidProps, useFocusFirstInvalid } from "@/portal/ui/field-a11y";
 import { FormGrid } from "@/portal/ui/form-grid";
 import { SearchCombobox } from "@/portal/ui/search-combobox";
 import { Button } from "@/portal/ui/button";
@@ -31,6 +31,15 @@ import { useStageName } from "@/features/lps-operator/name";
  * Форма общая для эксперта и директора IMBC.
  */
 type Option = { id: string; label: string; choice: LpsChoice };
+
+// Contract paths for list items and attachments are normalized to the field that can correct them.
+function fieldPath(source: string) {
+  const path = source.replace(/^entry\./, "");
+  if (/^(companyId|outsideCompanyName|scopeDescription|statusId|sourceTypeId|manufacturerProfileId|plannedLaunch|lastUpdatedOn|investmentUsd|newJobs|comment|potential)$/.test(path)) return path;
+  if (/^commodityTypeIds(?:\.\d+)?$/.test(path)) return "commodityTypeIds";
+  if (/^locations\.\d+(?:\.(city|regionId))?$/.test(path) || /^contacts\.\d+(?:\.(fullName|roleTitle|emails\.\d+|phones\.\d+))?$/.test(path)) return path;
+  return "";
+}
 
 function useChoices(kind: DictionaryCode, query: string, enabled = true) {
   const authority = useLpsAuthority(),
@@ -81,6 +90,7 @@ function RefCombo({ kind, id, value, known, disabled, invalid, onChange }: {
       inputValue={input}
       disabled={disabled}
       invalid={invalid}
+      describedBy={invalid ? fieldErrorId(id) : undefined}
       itemKey={(x) => x.id}
       itemLabel={(x) => x.label}
       placeholder={t("selectOne")}
@@ -140,6 +150,7 @@ function CompanyCombo({ id, value, selected, disabled, invalid, onChange }: {
         inputValue={input}
         disabled={disabled || result.isError}
         invalid={invalid}
+      describedBy={invalid ? fieldErrorId(id) : undefined}
         itemKey={(x) => x.id}
         itemLabel={(x) => x.name}
         itemDescription={countries}
@@ -156,11 +167,11 @@ function CompanyCombo({ id, value, selected, disabled, invalid, onChange }: {
   );
 }
 
-function Radios<T extends string>({ name, label, items, value, disabled, onChange }: {
-  name: string; label: string; items: readonly (readonly [T, string])[]; value: T | null; disabled?: boolean; onChange: (value: T) => void;
+function Radios<T extends string>({ name, label, items, value, disabled, error, onChange }: {
+  name: string; label: string; items: readonly (readonly [T, string])[]; value: T | null; disabled?: boolean; error?: string; onChange: (value: T) => void;
 }) {
   return (
-    <div className="sme-radios" role="radiogroup" aria-label={label}>
+    <div className="sme-radios" role="radiogroup" id={name} aria-label={label} {...fieldInvalidProps(name,error)}>
       {items.map(([v, label]) => (
         <label key={v}>
           <input type="radio" name={name} value={v} checked={v === value} disabled={disabled} onChange={() => onChange(v)} />
@@ -217,7 +228,7 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
   const needsProof=!!initial && initial.attachment===undefined;
   const [attachment,setAttachment]=useState<File|null>(null);
   const [attachmentError, setAttachmentError]=useState(false);
-  const [issues, setIssues] = useState<Set<string>>(new Set());
+  const [issues, setIssues] = useState<ReadonlyMap<string, string>>(new Map());
   const [formRef, focusInvalid] = useFocusFirstInvalid();
   const [known, setKnown] = useState<LpsChoice[]>(() => [
     ...(initial ? [initial.status, initial.sourceType, ...initial.commodityTypes] : []),
@@ -237,16 +248,30 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
     const parsed = mode === 'outside'
       ? lpsOutsideEntrySchema.safeParse({ ...input, manufacturerProfileId: mayLinkProfile(authority) ? null : undefined, outsideCompanyName: outsideName.trim() })
       : lpsEntryWriteSchema.safeParse({ ...input, companyId });
-    if (!parsed.success) { setIssues(new Set(parsed.error.issues.map(issue => issue.path.join(".")))); focusInvalid(); return null; }
-    setIssues(new Set());
+    if (!parsed.success) { setIssues(new Map(parsed.error.issues.map(issue => [fieldPath(issue.path.join(".")), issue.message]))); focusInvalid(); return null; }
+    setIssues(new Map());
     if(attachment && authority.me) {
       const actor=authority.me.user;
       return authority.write(()=>lpsApi.saveEntryWithAttachment(initial?.id??null,parsed.data,attachment,{expectedVersionId:currentAttachment?.fileVersionId??null,
         expectedAccountId:actor.id,expectedOrganizationId:actor.organizationId}));
     }
     return authority.write(() => lpsApi.saveEntry(initial?.id ?? null, parsed.data));
+  }, onError: (problem) => {
+    if (problem instanceof ApiError && problem.code === "validation" && problem.fieldErrors.length) {
+      setIssues(new Map(problem.fieldErrors.map(issue => [fieldPath(issue.path),issue.code])));
+      focusInvalid();
+    }
   }, onSuccess: (entry) => { if (!entry) return; void client.invalidateQueries({ queryKey: ["lps"] }); onSaved(entry); } });
-  const error = (path: string) => issues.has(path) ? t("errors.validation") : undefined;
+  const error = (path: string) => {
+    if (!issues.has(path)) return undefined;
+    const reason = issues.get(path);
+    if (reason?.startsWith("duplicate_")) return t("fieldErrors.duplicate");
+    if (path === "outsideCompanyName") return t("companyNameMissing");
+    if (path === "plannedLaunch") return t("launchHint");
+    const simple: Record<string,string> = {companyId:"company",scopeDescription:"scope",statusId:"status",investmentUsd:"amount",newJobs:"jobs",lastUpdatedOn:"date"};
+    const kind = simple[path] ?? (reason === "location_required" ? "location" : reason === "contact_required" ? "contact" : path.includes(".emails.") ? "email" : path.includes(".phones.") ? "phone" : "invalid");
+    return t(`fieldErrors.${kind}`);
+  };
   const disabled = save.isPending;
   // GEN-08/LPS-09: the company control never signals whether a hidden profile is linked.
   const companyReadOnly = initial !== null && !mayLinkProfile(authority);
@@ -274,7 +299,7 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
     {!authority.visible ? <LpsError error={authority.error} retry={retry} /> : <form ref={formRef} id={formId} className="sme-form" noValidate onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
       <fieldset disabled={disabled} className="contents">
       {!companyReadOnly ? <Radios name={uid + "-mode"} label={f("company")} items={[["list", f("pick")], ["outside", f("outside")]] as const} value={mode} disabled={disabled}
-        onChange={(value) => { setMode(value); setIssues(new Set()); }} /> : null}
+        onChange={(value) => { setMode(value); setIssues(new Map()); }} /> : null}
       {mode === "list" ? <Field label={f("company")} id={uid + "-company"} required error={error("companyId")} hint={companyReadOnly ? t("errors.profileLinkRequiresCatalog") : undefined}>
         <CompanyCombo id={uid + "-company"} value={draft.companyId} selected={company} invalid={!!error("companyId")} disabled={disabled || companyReadOnly}
           onChange={(value) => { setCompany(value); patch({ companyId: value?.id ?? "", ...(draft.companyId !== value?.id && { manufacturerProfileId: "" }) }); }} />
@@ -283,17 +308,16 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
       <Field label={f("region")} id={uid + "-region"}>
         <RefCombo kind="region" id={uid + "-region"} value={firstRegion} known={known} disabled={disabled} onChange={(value, choice) => { remember(choice); setFirstRegion(value); }} />
       </Field>
-      <Field label={f("productType")} id={uid + "-type"}>
-        <RefCombo kind="commodity_type" id={uid + "-type"} value={draft.commodityTypeIds[0] ?? null} known={known} disabled={disabled}
+      <Field error={error("commodityTypeIds")} label={f("productType")} id={uid + "-type"}>
+        <RefCombo invalid={!!error("commodityTypeIds")} kind="commodity_type" id={uid + "-type"} value={draft.commodityTypeIds[0] ?? null} known={known} disabled={disabled}
           onChange={(value, choice) => { remember(choice); patch({ commodityTypeIds: value ? [value, ...draft.commodityTypeIds.slice(1).filter((x) => x !== value)] : draft.commodityTypeIds.slice(1) }); }} />
       </Field>
-      <Field label={f("stage")} required>
+      <Field label={f("stage")} id={uid+"-stage"} required error={error("statusId")}>
         {stages.isError ? <LpsError error={stages.error} retry={() => void stages.refetch()} />
-          : <Radios name={uid + "-stage"} label={f("stage")} items={stageItems} value={statusId || null} disabled={disabled} onChange={(statusId) => patch({ statusId })} />}
-        {error("statusId") ? <p className="text-xs text-red-700" role="alert">{error("statusId")}</p> : null}
+          : <Radios name={uid + "-stage"} label={f("stage")} items={stageItems} error={error("statusId")} value={statusId || null} disabled={disabled} onChange={(statusId) => patch({ statusId })} />}
       </Field>
-      <Field label={f("potential")}>
-        <Radios name={uid + "-potential"} label={f("potential")} items={LPS_POTENTIALS.map((value) => [value, p(`levels.${value}`)] as const)} value={potential} disabled={disabled} onChange={(potential) => patch({ potential })} />
+      <Field label={f("potential")} id={uid+"-potential"} error={error("potential")}>
+        <Radios name={uid + "-potential"} label={f("potential")} error={error("potential")} items={LPS_POTENTIALS.map((value) => [value, p(`levels.${value}`)] as const)} value={potential} disabled={disabled} onChange={(potential) => patch({ potential })} />
       </Field>
       <Text id={uid + "-launch"} label={t("columns.plannedLaunch")} error={error("plannedLaunch")} value={draft.plannedLaunch} hint={t("launchHint")} disabled={disabled} onChange={(value) => patch({ plannedLaunch: value })} />
       <Field id={uid+"-attachment"} label={f("attachment")} hint={f("attachmentHint")} error={attachmentError ? f("attachmentInvalid") : undefined}>
@@ -306,14 +330,14 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
         {!attachment&&currentAttachment&&<ProjectAttachmentLink value={currentAttachment}/>}
         {needsProof&&attachmentProof.isError&&<LpsError error={attachmentProof.error} retry={()=>void attachmentProof.refetch()}/>}
       </Field>
-      <details className="space-y-4" open={[...issues].some((path) => !["companyId", "outsideCompanyName", "scopeDescription", "statusId", "plannedLaunch"].includes(path)) || undefined}>
+      <details className="space-y-4" open={[...issues.keys()].some((path) => !["companyId", "outsideCompanyName", "scopeDescription", "statusId", "plannedLaunch"].includes(path)) || undefined}>
         <summary className="cursor-pointer text-[13px] font-medium text-slate-800">{f("more")}</summary>
         <p className="text-xs text-slate-500">{f("moreHint")}</p>
-        <Field label={t("columns.sourceType")} id={uid + "-programme"} hint={initial ? undefined : t("defaultLps")}>
-          <RefCombo kind="programme" id={uid + "-programme"} value={draft.sourceTypeId ?? null} known={known} disabled={disabled}
+        <Field error={error("sourceTypeId")} label={t("columns.sourceType")} id={uid + "-programme"} hint={initial ? undefined : t("defaultLps")}>
+          <RefCombo invalid={!!error("sourceTypeId")} kind="programme" id={uid + "-programme"} value={draft.sourceTypeId ?? null} known={known} disabled={disabled}
             onChange={(value, choice) => { remember(choice); patch({ sourceTypeId: value ?? initial?.sourceType.id }); }} />
         </Field>
-        {mode === "list" && mayLinkProfile(authority) && <ManufacturerProfilePicker value={draft.manufacturerProfileId} disabled={disabled} onChange={(manufacturerProfileId) => patch({ manufacturerProfileId })} />}
+        {mode === "list" && mayLinkProfile(authority) && <ManufacturerProfilePicker error={error("manufacturerProfileId")} value={draft.manufacturerProfileId} disabled={disabled} onChange={(manufacturerProfileId) => patch({ manufacturerProfileId })} />}
         <Group title={f("extraTypes")}>
           <ul className="space-y-2">{draft.commodityTypeIds.slice(1).map((typeId) => {
             const item = known.find((x) => x.id === typeId);
@@ -329,14 +353,14 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
           <Text id={uid + "-investment"} label={t("columns.investmentUsd")} error={error("investmentUsd")} value={draft.investmentUsd} inputMode="decimal" hint={t("amountHint")} disabled={disabled} onChange={(value) => patch({ investmentUsd: value })} />
           <Text id={uid + "-jobs"} label={t("columns.newJobs")} error={error("newJobs")} value={draft.newJobs} inputMode="numeric" disabled={disabled} onChange={(value) => patch({ newJobs: value })} />
         </FormGrid>
-        <Text id={uid + "-comment"} label={t("columns.comment")} multiline value={draft.comment} disabled={disabled} onChange={(value) => patch({ comment: value })} />
+        <Text id={uid + "-comment"} label={t("columns.comment")} multiline value={draft.comment} error={error("comment")} disabled={disabled} onChange={(value) => patch({ comment: value })} />
         <Group title={t("locations")}>
           <p className="text-xs text-slate-500">{t("locationHint")}</p>
           {draft.locations.map((location, index) => <section key={location.key} aria-label={t("locationNumber", { number: format.number(index + 1) })} className="space-y-3 border-t border-border pt-3">
             <Text id={uid + "-city-" + location.key} label={t("columns.cities")} error={error(`locations.${index}.city`) ?? error(`locations.${index}`)} value={location.city} disabled={disabled}
               onChange={(city) => patch({ locations: draft.locations.map((value, at) => at === index ? { ...value, city } : value) })} />
-            <Field label={t("columns.regions")} id={uid + "-loc-" + location.key}>
-              <RefCombo kind="region" id={uid + "-loc-" + location.key} value={location.regionId} known={known} disabled={disabled}
+            <Field label={t("columns.regions")} id={uid + "-loc-" + location.key} error={error(`locations.${index}.regionId`)}>
+              <RefCombo invalid={!!error(`locations.${index}.regionId`)} kind="region" id={uid + "-loc-" + location.key} value={location.regionId} known={known} disabled={disabled}
                 onChange={(regionId, choice) => { remember(choice); patch({ locations: draft.locations.map((value, at) => at === index ? { ...value, regionId } : value) }); }} />
             </Field>
             {rowActions(index, draft.locations.length, (direction) => patch({ locations: reorderLps(draft.locations, index, direction) }), () => patch({ locations: draft.locations.filter((_, at) => at !== index) }))}
@@ -346,7 +370,7 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
         <Group title={t("contacts")}>
           <p className="text-xs text-slate-500">{t("contactHint")}</p>
           {draft.contacts.map((contact, index) => <section key={contact.key} aria-label={t("contactNumber", { number: format.number(index + 1) })} className="space-y-3 border-t border-border pt-3">
-            {(["fullName", "roleTitle"] as const).map((field) => <Text key={field} id={uid + "-" + field + "-" + contact.key} label={t(field === "fullName" ? "columns.contactNames" : "columns.contactTitles")} value={contact[field]} disabled={disabled}
+            {(["fullName", "roleTitle"] as const).map((field) => <Text key={field} id={uid + "-" + field + "-" + contact.key} label={t(field === "fullName" ? "columns.contactNames" : "columns.contactTitles")} value={contact[field]} error={error(`contacts.${index}.${field}`) ?? (field === "fullName" ? error(`contacts.${index}`) : undefined)} disabled={disabled}
               onChange={(value) => patch({ contacts: draft.contacts.map((item, at) => at === index ? { ...item, [field]: value } : item) })} />)}
             {(["emails", "phones"] as const).map((field) => <section key={field} aria-label={t(`columns.${field}`)} className="space-y-2">
               <h5 className="text-[13px] font-medium">{t(`columns.${field}`)}</h5>
@@ -361,7 +385,7 @@ export function LpsEntryEditor({ retry, initial, onClose, onSaved, onDirtyChange
           {small(t("addContact"), () => patch({ contacts: [...draft.contacts, { key: crypto.randomUUID(), id: null, fullName: "", roleTitle: "", emails: [], phones: [] }] }))}
         </Group>
       </details>
-      {issues.size > 0 && <p className="text-[13px] text-red-700" role="alert">{t("errors.validation")}</p>}{save.isError && <LpsError error={save.error} />}
+      {issues.has("") && <p className="text-[13px] text-red-700" role="alert">{t("errors.validation")}</p>}{save.isError && !(save.error instanceof ApiError && save.error.code === "validation" && save.error.fieldErrors.length) && <LpsError error={save.error} />}
       </fieldset>
     </form>}
     </Panel>

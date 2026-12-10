@@ -14,6 +14,24 @@ const routes = [{ path: "/lps", Component: LpsPage }, { path: "/lps/companies", 
 const responses = (calls: ReturnType<typeof stubLps>, method: string, path: string) => calls.mock.calls.filter(([url, init]) => String(url).startsWith(`/api/v1/lps/${path}`) && (init?.method ?? "GET") === method);
 
 describe("LPS producer-independent register", () => {
+  it("QA-09: empty LPS forms identify each missing field and send no write", async () => {
+    const calls = stubLps("expert"); const {user, router} = renderRoute("/lps",{routes,locale:"ru"});
+    await user.click(await screen.findByRole("button",{name:ru.lps.newEntry}));
+    let dialog = within(await screen.findByRole("dialog"));
+    await user.click(dialog.getByRole("button",{name:ru.lps.save}));
+    const company = await dialog.findByText(ru.lps.fieldErrors.company), scope = dialog.getByText(ru.lps.fieldErrors.scope);
+    expect(dialog.getByRole("combobox",{name:ru.lpsProjects.form.company}).getAttribute("aria-describedby")).toBe(company.id);
+    expect(dialog.getByRole("textbox",{name:ru.lpsProjects.form.scope}).getAttribute("aria-describedby")).toBe(scope.id);
+    expect(dialog.queryByText(ru.lps.errors.validation)).toBeNull();
+    expect(responses(calls,"POST","entries")).toHaveLength(0);
+    await user.click(dialog.getByRole("button",{name:ru.lpsProjects.form.cancel}));
+    await act(() => router.navigate("/lps/companies"));
+    await user.click(await screen.findByRole("button",{name:ru.lps.newCompany}));
+    dialog=within(await screen.findByRole("dialog")); await user.click(dialog.getByRole("button",{name:ru.lps.save}));
+    const name=await dialog.findByText(ru.lps.companyNameMissing);
+    expect(dialog.getByRole("textbox",{name:ru.lps.companyNameRequired}).getAttribute("aria-describedby")).toBe(name.id);
+    expect(responses(calls,"POST","companies")).toHaveLength(0);
+  });
   it.each([ ["ru", "Казахстан"], ["kk", "Қазақстан"] ] as const)("DES-20.5: blank country is a dash and a real country is localized in %s", async (locale, country) => {
     const items = [ { ...LPS_COMPANY, name:"A", countries:[] }, { ...LPS_COMPANY,id:lpsId(18), name:"B",countries:[] },
       { ...LPS_COMPANY,id:lpsId(19),name:"C",countries:[{...LPS_COMPANY.countries[0]!,id:lpsId(13),code:"KZ",names:{ru:"Казахстан",kk:"Қазақстан",en:"Kazakhstan"},retiredAt:null}]} ];
