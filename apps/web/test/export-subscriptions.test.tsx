@@ -92,10 +92,14 @@ describe("export subscription workspace", () => {
     expect(router.state.location.pathname).toBe(page);
     expect(router.state.location.search).toBe("");
     expect(JSON.stringify(router.state.location.state)).not.toContain("pipes");
-    await waitFor(()=>expect(previews).toContainEqual({q:"valves",sort:"name"}));
+    await user.click(panel.getByRole("button",{name:portal.advanced}));
+    const range=within(panel.getByRole("group",{name:portal.verifiedFrom+" "+portal.verifiedTo}));
+    await user.type(range.getByLabelText(portal.verifiedFrom),"01.11.2026");await user.tab();
+    await user.type(range.getByLabelText(portal.verifiedTo),"30.11.2026");await user.tab();
+    await waitFor(()=>expect(previews).toContainEqual({q:"valves",sort:"name",verifiedFrom:"2026-11-01",verifiedTo:"2026-11-30"}));
     await user.click(panel.getByRole("button",{name:portal.save}));
     await screen.findByRole("heading",{name:portal.title});
-    expect(writes).toEqual([{...expected,operationId:expect.any(String),groupAndType:"same-product",name:"Chosen suppliers",format:"csv",period:"monthly",filters:{q:"valves",sort:"name"}}]);
+    expect(writes).toEqual([{...expected,operationId:expect.any(String),groupAndType:"same-product",name:"Chosen suppliers",format:"csv",period:"monthly",filters:{q:"valves",sort:"name",verifiedFrom:"2026-11-01",verifiedTo:"2026-11-30"}}]);
   });
   it("snapshots the current catalog search and retries uncertain creation with the same operation and owner", async () => {
     const requests: unknown[] = [];
