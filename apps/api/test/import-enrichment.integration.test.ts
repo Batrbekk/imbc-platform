@@ -495,6 +495,14 @@ describe.skipIf(!databaseUrl)('import-enrich: регион и товарная �
         byRegion: [{ region: 'KZ-ATY', count: 1 }],
       });
       expect(await catalog.overview(filter({ region: 'KZ-MAN' }), reader)).toMatchObject({ total: 0 });
+      // ABAY-OP-03b: dashboard counts visible lines, while the catalogue deduplicates their companies.
+      const outside = filter({group:'none'}), visibleOutside = await catalog.search(outside,'visible',reader);
+      expect(ids(visibleOutside)).toContain(profile.adata.profile);
+      expect(ids(visibleOutside)).not.toContain(profile.atyrau.profile);
+      expect(ids(await catalog.search(filter({group:'A,none'}),'visible',reader))).toEqual(expect.arrayContaining([profile.adata.profile,profile.atyrau.profile]));
+      const {production:allLines}=await catalog.overview(filter(),reader) as unknown as {production:{products:number;groups:{count:number}[]}};
+      expect(await catalog.overview(outside,reader)).toMatchObject({total:visibleOutside.total,production:{groups:[],products:allLines.products-allLines.groups.reduce((n,b)=>n+b.count,0)}});
+      expect(await catalog.overview(filter({group:'none',region:'KZ-ATY'}),reader)).toMatchObject({total:0});
       expect(ids(await catalog.search(filter({ region: CATALOG_REGION_UNSPECIFIED }), 'visible', reader))).toContain(
         profile.adata.profile,
       );

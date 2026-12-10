@@ -160,6 +160,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions an
       before: { format: 'csv', period: 'weekly' }, after: { format: 'xlsx', period: 'weekly', version: 2 },
     });
   });
+  it('ABAY-OP-03b: personal subscription can save and reread the actual ungrouped criterion',async()=>{
+    const name='ABAY ungrouped '+randomUUID(), selection={group:['none'],sort:'name'};
+    await pool.query("select export_subscription_create($1,$2,$3,$4,$5::jsonb,'csv','weekly',$1,$2)",
+      [actor,org,randomUUID(),name,JSON.stringify(selection)]);
+    const {data}=(await pool.query("select portal_export_workspace($1,$2,$1,$2,$3::jsonb) as data",
+      [actor,org,JSON.stringify({q:name,lang:'ru'})])).rows[0];
+    expect(data.items).toHaveLength(1);expect(data.items[0].filters).toEqual(selection);
+  });
   it('renders and searches translated selection labels without changing the stored codes',async()=>{
     const code='QA-'+randomUUID().slice(0,8),region=(await pool.query("insert into dictionary_entry(dictionary_id,code) select id,$1 from dictionary where code='region' returning id",[code])).rows[0].id;
     await pool.query("insert into dictionary_entry_translation(dictionary_entry_id,language,name) values($1,'ru','Испытательный регион'),($1,'en','Synthetic test region')",[region]);

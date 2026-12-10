@@ -1,4 +1,4 @@
-import { AGAR_PROGRAM_STATUSES, CATALOG_PRIVATE_WORK, CATALOG_SORT_DIRECTIONS, CATALOG_SORTS, CATALOG_PROFILE_STATUSES, COMMODITY_GROUPS, IMBC_ASSESSMENT_BAND_KEYS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
+import { AGAR_PROGRAM_STATUSES, CATALOG_PRIVATE_WORK, CATALOG_SORT_DIRECTIONS, CATALOG_SORTS, CATALOG_PROFILE_STATUSES, CATALOG_GROUP_VALUES, IMBC_ASSESSMENT_BAND_KEYS, PROFILE_TIERS, UPDATE_STATUSES } from "@imbc/contracts";
 import {
   createSerializer,
   type inferParserType,
@@ -22,7 +22,7 @@ export const catalogParsers = {
   profileStatus: parseAsArrayOf(parseAsStringLiteral(CATALOG_PROFILE_STATUSES)).withDefault([]),
   q: parseAsString.withDefault(""),
   region: parseAsArrayOf(parseAsString).withDefault([]),
-  group: parseAsArrayOf(parseAsStringLiteral(COMMODITY_GROUPS)).withDefault([]),
+  group: parseAsArrayOf(parseAsStringLiteral(CATALOG_GROUP_VALUES)).withDefault([]),
   type: parseAsArrayOf(parseAsString).withDefault([]),
   cert: parseAsArrayOf(parseAsString).withDefault([]),
   // Уровень компании (OPR-02): Tier 1/2/3, Tier 3 — выбор эксперта (решение владельца 30.11.2026); неизвестное значение

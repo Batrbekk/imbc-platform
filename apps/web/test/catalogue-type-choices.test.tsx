@@ -69,7 +69,7 @@ describe("catalogue commodity type choices (items 5 and 7 of 03.12.2026)", () =>
     await user.keyboard("{Escape}");
     await user.click(document.querySelector<HTMLElement>('[data-fa=filter][data-fv="catalogue|group"]')!);
     const pop = document.querySelector("#final-popover > [data-final-pop]") as HTMLElement;
-    await user.click(within(pop).getByRole("checkbox", { name: /A/ }));
+    await user.click(within(pop).getByRole("checkbox", { name: "Group A", exact:true }));
     await waitFor(() => expect(new URLSearchParams(router.state.location.search).get("group")).toBe("A"));
     expect(new URLSearchParams(router.state.location.search).get("type")).toBeNull();
   });

@@ -85,7 +85,7 @@ function Workspace({ scope, me, confirmed, sessionError, retrySession }: { scope
   const t = useTranslations("portalExports"),
     locale = useLocale(),
     old = useTranslations("exportSubscriptions"),
-    cat = useTranslations("portal.catalogue"),
+    cat = useTranslations("portal.catalogue"), overview=useTranslations("portal.overview"),
     fresh = useTranslations("catalog.status"),
     activity = useTranslations("privateWork"),
     fmt = usePortalFormat(),
@@ -264,7 +264,7 @@ function Workspace({ scope, me, confirmed, sessionError, retrySession }: { scope
   // не ключом (`tier_3`); у справочных значений подпись по-прежнему присылает сервер.
   const known = (k: string, v: string): string | undefined => {
     if (k === "tier" && ["tier_1", "tier_2", "tier_3"].includes(v)) return cat("tier." + v);
-    if (k === "group") return cat("groupValue", { group: v });
+    if (k === "group") return v==="none"?overview("ungrouped"):cat("groupValue", { group: v });
     if (k === "adata" && (v === "yes" || v === "no")) return cat(v === "yes" ? "adataYes" : "adataNo");
     // Подписи грани формы подписки (`subValueLabel` прототипа), а не «Да / Нет».
     if (k === "eondiris" && (v === "yes" || v === "no")) return cat(v === "yes" ? "eondirisYes" : "eondirisNo");

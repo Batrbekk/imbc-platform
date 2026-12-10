@@ -176,7 +176,7 @@ describe("Pack 2: the overview's numbers add up (A-16, A-37)", () => {
           production: { ...OVERVIEW.production, products: 6, groups: [{ group: "A", count: 4 }] } },
       },
     });
-    renderRoute("/dashboard", { locale: "en" });
+    const {user,router}=renderRoute("/dashboard", { locale: "en" });
     // 6 listings, 4 in group A: the remaining 2 are named, not lost.
     await waitFor(() => expect(document.querySelector("[data-overview-group-remainder]")).toBeTruthy());
     const rest = document.querySelector("[data-overview-group-remainder]") as HTMLElement;
@@ -185,7 +185,12 @@ describe("Pack 2: the overview's numbers add up (A-16, A-37)", () => {
     expect(document.querySelector(`a[href*="unifiedRegister=true"]`)).toBeNull();
     expect(rest.textContent).toContain(en.portal.overview.ungrouped);
     expect(rest.querySelector("strong")?.textContent).toBe("2");
-    expect(rest.closest("button")).toBeNull();
+    expect(rest.getAttribute("aria-pressed")).toBe("false");
+    await user.click(rest);
+    await waitFor(()=>expect(router.state.location.search).toContain("group=none"));
+    expect(document.querySelector("#kpi-manufacturers a")?.getAttribute("href")).toContain("group=none");
+    await user.click(rest);
+    await waitFor(()=>expect(router.state.location.search).not.toContain("group=none"));
     expect(document.querySelector("circle[data-group-remainder]")).toBeTruthy();
   });
 
