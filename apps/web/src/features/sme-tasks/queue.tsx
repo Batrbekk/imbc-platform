@@ -476,10 +476,8 @@ export function QueueWorkspace({ me, manager }: { me: Me; manager: boolean }) {
       <PageTitle title={title} />
       {manager ? (
         <>
-          {/* ADM-02 в прототипе: «Пользователи», полоса вкладок и подзаголовок «Назначение задач». */}
           <PortalTitle title={users("title")} />
           <AdminUserTabs current="assignment" />
-          <h2 className="section-title">{users("assignment")}</h2>
         </>
       ) : (
         <PortalTitle title={title} />

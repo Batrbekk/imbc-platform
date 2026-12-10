@@ -51,7 +51,7 @@ const COLUMNS = [
   { id: "certificates", sort: "certificates" },
   { id: "fresh", sort: "fresh" },
 ] as const;
-const WIDTHS = [21, 6, 11, 17, 14, 12, 13, 6];
+const WIDTHS = [21, 6, 11, 14, 15, 11, 16, 6];
 const SIZES = [10, 20, 50, 100] as const;
 
 export function CatalogueTable({
@@ -65,7 +65,7 @@ export function CatalogueTable({
 
   const external = role === "operator" || role === "observer";
   const columns = external ? COLUMNS.filter(c => c.id !== "legalForm") : COLUMNS;
-  const widths = external ? [24,13,18,14,12,13,6] : WIDTHS;
+  const widths = external ? [24,13,15,15,11,16,6] : WIDTHS;
   if (error)
     return (
       <div className="imbc-card overflow-hidden">

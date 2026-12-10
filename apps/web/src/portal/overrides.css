@@ -1331,12 +1331,14 @@ textarea[data-slot].form-textarea:focus-visible,
   [data-screen="OP-02"] .catalogue-table :is(th, td), .lps-table :is(th, td) {
     padding-inline: 8px;
   }
-  [data-screen="OP-02"] .catalogue-table .badge, .lps-table td .badge {
+  .lps-table td .badge {
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
   }
 }
+/* Keep each translated status and Tier together; wrap between badges in a narrow column. */
+.catalogue-table .catalogue-verification-badges { flex-wrap: wrap; }
 
 /* DES-12: фильтр под пояснением в той же карточке, по левому краю заголовка. */
 .standards-header { padding: var(--space-4) var(--space-5); }
