@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   commodityGroupOf,
   comparableTypeName,
-  decideRegion,
+  classifyWorkbookRegion,
   matchRegion,
   normalizePlace,
 } from '../src/modules/initial-import/region-match.js';
@@ -125,36 +125,17 @@ describe('matchRegion: юридический адрес (русский, каз
   });
 });
 
-describe('decideRegion: книга аналитика, затем адрес Adata', () => {
-  it('книга побеждает адрес Adata', () => {
-    expect(decideRegion(['Atyrau region'], 'г. Алматы, ул. Офисная 1')).toEqual({
-      state: 'matched',
-      code: 'KZ-ATY',
+describe('classifyWorkbookRegion: классификация неподтверждённых значений книги', () => {
+  it('ABAY-OP-02: совпадение столбца Region — только классификация исходной ячейки', () => {
+    expect(classifyWorkbookRegion(['Atyrau region'])).toEqual({ state: 'matched', code: 'KZ-ATY', source: 'workbook' });
+    expect(classifyWorkbookRegion(['Astana', 'Astana', null])).toMatchObject({ code: 'KZ-AST', source: 'workbook' });
+    expect(classifyWorkbookRegion([null, '  '])).toEqual({ state: 'unknown' });
+    expect(classifyWorkbookRegion(['Somewhere'])).toEqual({ state: 'unknown' });
+    expect(classifyWorkbookRegion(['Almaty', 'Atyrau region'])).toEqual({ state: 'ambiguous' });
+    expect(classifyWorkbookRegion(['Somewhere', 'Pavlodar region'])).toMatchObject({
+      code: 'KZ-PAV',
       source: 'workbook',
     });
-    expect(decideRegion(['Astana', 'Astana', null], null)).toMatchObject({ code: 'KZ-AST', source: 'workbook' });
-  });
-  it('пустой столбец во всех строках — адрес Adata', () => {
-    expect(decideRegion([null, '  '], 'Мангистауская обл., г. Актау')).toEqual({
-      state: 'matched',
-      code: 'KZ-MAN',
-      source: 'adata',
-    });
-    expect(decideRegion([], 'Казахстан')).toEqual({ state: 'unknown' });
-    expect(decideRegion([], null)).toEqual({ state: 'unknown' });
-    expect(decideRegion([], 'Атырауская обл., г. Петропавловск')).toEqual({ state: 'ambiguous' });
-  });
-  it('строки книги с разными регионами: адрес Adata решает, только если называет один из них', () => {
-    expect(decideRegion(['Almaty', 'Atyrau region'], 'Атырауская обл., г. Атырау')).toMatchObject({
-      code: 'KZ-ATY',
-      source: 'adata',
-    });
-    expect(decideRegion(['Almaty', 'Atyrau region'], 'г. Астана')).toEqual({ state: 'ambiguous' });
-    expect(decideRegion(['Almaty', 'Atyrau region'], null)).toEqual({ state: 'ambiguous' });
-  });
-  it('незнакомое значение книги рядом со знакомым не мешает и не заменяет адрес', () => {
-    expect(decideRegion(['Somewhere', 'Pavlodar region'], null)).toMatchObject({ code: 'KZ-PAV', source: 'workbook' });
-    expect(decideRegion(['Somewhere'], 'г. Шымкент')).toMatchObject({ code: 'KZ-SHY', source: 'adata' });
   });
 });
 

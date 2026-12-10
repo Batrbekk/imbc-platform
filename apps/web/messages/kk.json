@@ -5826,6 +5826,12 @@
         "binStatus": "БСН / мәртебе",
         "recordConfirmed": "Жазба расталды"
       },
+      "copyPhoneNumber": "Телефон нөмірін көшіру",
+      "contactAreas": {
+        "technical": "Техникалық бағыт",
+        "commercial": "Коммерциялық бағыт",
+        "management": "Басшылық"
+      },
       "copyPhone": "Телефон нөмірін көшіру",
       "legalProfileSource": "Компанияның тексерілген профиліндегі заңды мәліметтер",
       "staffTotal": "Барлығы {count}",

@@ -51,6 +51,9 @@ export const CATALOG_PRIVATE_WORK = ['cooperation', 'visits', 'notes'] as const;
  * Значение фильтра, а не код справочника: отбирает видимые профили без региона площадки (OPR-02, OPR-04).
  */
 export const CATALOG_REGION_UNSPECIFIED = 'none';
+/** ABAY-OP-03b: query value for visible lines outside A–E. Never a stored dictionary group. */
+export const CATALOG_GROUP_VALUES = [...COMMODITY_GROUPS, 'none'] as const;
+export type CatalogGroupValue = (typeof CATALOG_GROUP_VALUES)[number];
 /** OPR-04: one catalogue filter; older entries used Latin CT or Cyrillic СТ under Other. */
 export const ST_KZ_CERTIFICATE = 'ST-KZ';
 export const ST_KZ_CODES: readonly string[] = [ST_KZ_CERTIFICATE, 'CT-KZ', 'СТ-KZ', 'СТ-КЗ'];
@@ -79,7 +82,7 @@ export const catalogFilterFields = {
     // Обычные фильтры
     q: z.string().trim().max(200).optional(),
     region: csv(z.string().max(32)),
-    group: csv(z.enum(COMMODITY_GROUPS)),
+    group: csv(z.enum(CATALOG_GROUP_VALUES)),
     type: csv(z.string().max(64)),
     cert: csv(z.string().max(64)),
     surveyed: boolish,

@@ -5826,6 +5826,12 @@
         "binStatus": "BIN / status",
         "recordConfirmed": "Record confirmed"
       },
+      "copyPhoneNumber": "Copy phone number",
+      "contactAreas": {
+        "technical": "Technical matters",
+        "commercial": "Commercial matters",
+        "management": "Management"
+      },
       "copyPhone": "Copy Phone Number",
       "legalProfileSource": "Legal information from the verified company profile",
       "staffTotal": "{count} total",

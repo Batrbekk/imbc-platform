@@ -5826,6 +5826,12 @@
         "binStatus": "БИН / статус",
         "recordConfirmed": "Запись подтверждена"
       },
+      "copyPhoneNumber": "Скопировать номер",
+      "contactAreas": {
+        "technical": "Техническая часть",
+        "commercial": "Коммерческая часть",
+        "management": "Руководство"
+      },
       "copyPhone": "Скопировать телефон",
       "legalProfileSource": "Юридические сведения из проверенного профиля компании",
       "staffTotal": "{count} всего",

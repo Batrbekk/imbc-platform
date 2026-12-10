@@ -664,7 +664,7 @@ const SAMPLES: Record<keyof typeof catalogParsers, string> = {
   profileStatus: "under_review,returned",
   q: "металл",
   region: "KZ-ATY,KZ-MAN",
-  group: "A,B",
+  group: "A,none",
   type: "A-01,A-02",
   cert: "ST-KZ,ISO",
   surveyed: "true",

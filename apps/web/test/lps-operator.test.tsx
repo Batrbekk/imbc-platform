@@ -205,7 +205,7 @@ describe('Human-approved LPS7 operator route',()=>{
     const open=within(card as HTMLElement).getByRole("button",{name:/Full permitted product description/});
     await user.click(open);expect((await screen.findByRole("dialog")).dataset.panelKind).toBe("lps-detail");
   });
-  it('OP-04 searches product types and selects or clears all supplied options without widening the role projection',async()=>{
+  it('OP-04 searches product types and selects or clears all available nonzero options without widening the role projection',async()=>{
     stub('operator',projectEndpoints);const {user,router}=renderRoute('/lps/operator',{locale:'en'});
     await screen.findByRole('table');
     await user.click(screen.getByRole('button',{name:en.lpsProjects.commodityTypes}));
@@ -217,7 +217,7 @@ describe('Human-approved LPS7 operator route',()=>{
     await user.click(screen.getByRole('button',{name:en.lpsProjects.potential}));
     expect(screen.queryByRole('searchbox',{name:en.portal.ui.searchInFilter})).toBeNull();
     await user.click(screen.getByRole('button',{name:en.portal.ui.selectAll}));
-    await waitFor(()=>expect(new URLSearchParams(router.state.location.search).getAll('potentials').sort()).toEqual(['high','low','medium']));
+    await waitFor(()=>expect(new URLSearchParams(router.state.location.search).getAll('potentials')).toEqual(['high']));
     await user.click(document.querySelector('[data-fa="clear-facet"][data-fv="op04-potential"]')!);
     await waitFor(()=>expect(new URLSearchParams(router.state.location.search).has('potentials')).toBe(false));
     expect(new URLSearchParams(router.state.location.search).getAll('commodityTypeIds')).toEqual([r]);

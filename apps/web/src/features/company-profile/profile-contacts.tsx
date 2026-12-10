@@ -18,7 +18,7 @@ import { Missing } from "@/features/catalogue/catalogue-cells";
 
 const VISIBLE = 6;
 
-function ContactCard({ contact }: { contact: ContactCardModel }) {
+function ContactCard({ contact, operator }: { contact: ContactCardModel; operator: boolean }) {
   const t = useTranslations("portal.company");
   const copy = useCopyValue();
   const [lead, ...others] = contact.people;
@@ -57,7 +57,12 @@ function ContactCard({ contact }: { contact: ContactCardModel }) {
           <span key={`p${index}`} className="tabular-nums">
             <Icon name="phone" />
             {value ?? <Missing />}
-            {value && contact.phones.length > 1 ? (
+            {value && contact.phones.length > 1 ? operator ? (
+              <button type="button" className="profile-contact-action" aria-label={`${t("copyPhoneNumber")}: ${value}`}
+                data-fa="profile-contact-copy" data-fv={value} onClick={()=>void copy(value)}>
+                <Icon name="copy"/><span>{t("copyPhoneNumber")}</span>
+              </button>
+            ) : (
               <GhostButton icon="copy" label={`${t("copyPhone")}: ${value}`} data-fa="profile-contact-copy" data-fv={value} onClick={() => void copy(value)} />
             ) : null}
           </span>
@@ -84,7 +89,7 @@ function ContactCard({ contact }: { contact: ContactCardModel }) {
               onClick={() => void copy(contact.phones[0]!)}
             >
               <Icon name="copy" />
-              <span>{t("copy")}</span>
+              <span>{t(operator ? "copyPhoneNumber" : "copy")}</span>
             </button>
           ) : null}
         </div>
@@ -97,12 +102,12 @@ export function ProfileContacts({
   company,
   view,
   rights,
-  canRequestData,
+  canRequestData, operator=false,
 }: {
   company: CompanyPage | CatalogPublicCompany;
   view: ProfileView;
   rights: ProfileRights;
-  canRequestData: boolean;
+  canRequestData: boolean; operator?:boolean;
 }) {
   const t = useTranslations("portal.company");
   const locale = useLocale() as Locale;
@@ -111,6 +116,14 @@ export function ProfileContacts({
   const moreId = useId();
 
   const focal = rights.focalPoint ? company.focalPoint : null;
+  // Only translate the built-in dictionary labels. Preserve an administrator's custom label and the person's position.
+  const roleText = (role: NonNullable<ProfileView["verified"]>["contacts"]["contacts"][number]["role"]) => {
+    const label=refLabel(role,locale);
+    const standard={technical:["Техническая","Техникалық","Technical"],commercial:["Коммерческая","Коммерциялық","Commercial"],management:["Управленческая","Басқарушылық","Management"]};
+    const code=role?.code;
+    return operator && (code==="technical"||code==="commercial"||code==="management") && label && standard[code].includes(label)
+      ? t(`contactAreas.${code}`) : label;
+  };
   const contacts: ContactCardModel[] = [
     ...(focal
       ? [{
@@ -123,7 +136,7 @@ export function ProfileContacts({
         }]
       : []),
     ...contactCards(
-      (view.verified?.contacts.contacts ?? []).map((item) => ({ ...item, role: refLabel(item.role, locale) })),
+      (view.verified?.contacts.contacts ?? []).map((item) => ({ ...item, role: roleText(item.role) })),
     ),
   ];
   const remaining = Math.max(0, contacts.length - VISIBLE);
@@ -150,7 +163,7 @@ export function ProfileContacts({
       {heading}
       <div className="profile-contacts-grid">
         {contacts.slice(0, VISIBLE).map((contact) => (
-          <ContactCard key={contact.key} contact={contact} />
+          <ContactCard key={contact.key} contact={contact} operator={operator} />
         ))}
       </div>
       {remaining ? (
@@ -165,7 +178,7 @@ export function ProfileContacts({
           >
             <div className="profile-contacts-grid">
               {contacts.slice(VISIBLE).map((contact) => (
-                <ContactCard key={contact.key} contact={contact} />
+                <ContactCard key={contact.key} contact={contact} operator={operator} />
               ))}
             </div>
           </div>

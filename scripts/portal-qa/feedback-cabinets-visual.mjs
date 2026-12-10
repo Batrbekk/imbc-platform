@@ -1,4 +1,6 @@
 // Both origins are intercepted. Only bundled assets and the same synthetic company/empty feed are rendered.
+import { makeNotesFixtures, notesPayload, reviewNotes } from './abay-operator-notes.mjs';
+import { captureAbayPanel, checkAbayCards, checkAbayRegions } from './abay-operator-checks.mjs';
 import { checkCounters } from './feedback-release-checks.mjs';
 const release = process.argv.includes('--release');
 import { chromium } from 'playwright';
@@ -81,6 +83,82 @@ const item = {
     },
   },
 };
+const notes = process.argv.includes('--abay-notes') || process.argv.includes('--abay-loading-before');
+const before = process.argv.includes('--abay-loading-before');
+if (notes) {
+  const s = await fs.readFile(path.join(ref, 'js/data.js'), 'utf8'),
+    key = s.indexOf('"COMMODITY_GROUPS": [');
+  if (key < 0) throw Error('Missing approved group labels');
+  const start = s.indexOf('[', key),
+    end = s.indexOf('\n    ]', start);
+  data.reference.COMMODITY_GROUPS = JSON.parse(s.slice(start, end + 6)).map(({ id, name, caption, color }) => ({
+    id,
+    name,
+    caption,
+    color,
+    count: 0,
+  }));
+}
+const fx = notes ? makeNotesFixtures(uid, company, item, data) : null;
+const proofNames = {};
+const abayCards = process.argv.includes('--abay-cards');
+const proofOption = process.argv.find((v) => v.startsWith('--abay-regions='));
+const proof = proofOption ? JSON.parse(await fs.readFile(proofOption.slice('--abay-regions='.length), 'utf8')) : null;
+if (abayCards) {
+  company.survey = true;
+  company.tier3 = true;
+  item.siteSurveyed = true;
+}
+if (proof) {
+  // Read only the approved map geometry and region labels; never render prototype company records.
+  const source = await fs.readFile(path.join(ref, 'js/data.js'), 'utf8');
+  for (const key of ['ALL_REGIONS', 'KZ_OBLAST_POLYGONS', 'KZ_CITY_MARKERS', 'KZ_WATER_PATHS']) {
+    const start = source.indexOf('    "' + key + '": [');
+    if (start < 0) throw Error('Missing map geometry: ' + key);
+    const a = source.indexOf('[', start),
+      end = source.indexOf('\n    ]', a);
+    data.reference[key] = JSON.parse(source.slice(a, end + 6));
+  }
+  for (const r of data.reference.ALL_REGIONS) {
+    r.count = 0;
+    r.listings = 0;
+    r.audited = 0;
+    r.tier3 = 0;
+  }
+  const { REGIONS } = await import('../../apps/web/src/features/operator-overview/region-codes.ts');
+  for (const r of data.reference.ALL_REGIONS) {
+    for (const code of REGIONS[r.id] ?? []) proofNames[code] = r.name;
+  }
+  for (const { region } of proof.samples[''].overview.byRegion)
+    if (!proofNames[region]) {
+      proofNames[region] = region;
+      data.reference.ALL_REGIONS.push({
+        id: 'fixture-' + region,
+        name: region,
+        short: region,
+        count: 0,
+        listings: 0,
+        audited: 0,
+        tier3: 0,
+      });
+    }
+  data.companies = proof.samples[''].list.items.map((row) => ({
+    ...company,
+    id: row.profileId,
+    name: row.nameRu,
+    english: row.nameEn,
+    bin: row.bin,
+    regions: row.regions.map((code) => proofNames[code]),
+    status: row.updateStatus,
+    survey: row.siteSurveyed,
+    tier: row.tier === 'tier_2' ? 'Tier 2' : 'Tier 1',
+    products: (row.regions.length ? row.regions : ['']).map((code, i) => ({
+      ...company.products[0],
+      id: row.profileId + '-' + i,
+      region: proofNames[code] ?? '',
+    })),
+  }));
+}
 const metrics = [],
   pairs = [],
   types = {
@@ -112,11 +190,33 @@ const html = (lang) =>
   `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${css}</head><body><main id="main-content" class="shell-content flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-8 py-6"><div id="operator-dashboards"></div><section id="view-final"></section></main><div id="final-overlay"></div><div id="final-popover"></div><section hidden id="notifications-popover"></section><div id="final-toast"></div>${scripts.map((s) => '<script src="/' + s + '"></script>').join('')}</body></html>`;
 const build = await chromium.launch({ channel: 'chrome', headless: true });
 try {
-  for (const mode of release ? ['types','companies'] : ['types', 'catalog', 'notices', 'companies'])
-    for (const lang of release ? ['ru'] : mode === 'companies' ? ['ru'] : ['ru', 'kk', 'en'])
-      for (const width of release ? [1152,1440] : mode === 'companies'
-        ? [360, 390, 768, 1024, 1152, 1280, 1440]
-        : [360, 390, 1152, 1280, 1440]) {
+  for (const mode of notes || abayCards || proof
+    ? ['types']
+    : release
+      ? ['types', 'companies']
+      : ['types', 'catalog', 'notices', 'companies'])
+    for (const lang of before
+      ? ['ru']
+      : notes || abayCards
+        ? ['ru', 'kk', 'en']
+        : proof
+          ? ['ru']
+          : release
+            ? ['ru']
+            : mode === 'companies'
+              ? ['ru']
+              : ['ru', 'kk', 'en'])
+      for (const width of notes
+        ? [1152, 1440]
+        : abayCards
+          ? [1152, 1440, 390]
+          : proof
+            ? [1152, 1440]
+            : release
+              ? [1152, 1440]
+              : mode === 'companies'
+                ? [360, 390, 768, 1024, 1152, 1280, 1440]
+                : [360, 390, 1152, 1280, 1440]) {
         const role = ['catalog', 'types'].includes(mode)
             ? 'operator'
             : mode === 'notices'
@@ -143,6 +243,20 @@ try {
           },
           { R, data, lang },
         );
+        let held = null;
+        const delay = {
+          hold(pathname) {
+            let release;
+            const wait = new Promise((resolve) => {
+              release = resolve;
+            });
+            held = { pathname, wait };
+            return () => {
+              held = null;
+              release();
+            };
+          },
+        };
         await ctx.route('**/*', async (route) => {
           const u = new URL(route.request().url()),
             file = u.pathname.slice(1);
@@ -150,6 +264,32 @@ try {
             return route.abort();
           if (u.origin === C && file.startsWith('api/')) {
             requests.push(u.pathname + u.search);
+            if (notes) {
+              if (held && u.pathname.endsWith(held.pathname)) await held.wait;
+              const reply = notesPayload(u, fx);
+              if (reply) return route.fulfill({ json: reply });
+            }
+            const sample = proof?.samples[u.searchParams.get('region') ?? ''];
+            if (
+              proof &&
+              (file.endsWith('dashboard/overview') ||
+                file.endsWith('catalog/search') ||
+                file.endsWith('/catalog/dashboard'))
+            ) {
+              if (!sample) return route.fulfill({ status: 400, json: { code: 'unknown_fixture_selection' } });
+              return route.fulfill({ json: file.endsWith('catalog/search') ? sample.list : sample.overview });
+            }
+            if (proof && file.includes('/dictionaries/region/choices')) {
+              const names = proofNames;
+              const items = Object.entries(names).map(([code, name], i) => ({
+                id: uid(i + 81),
+                code,
+                name,
+                parentCode: null,
+                customNameRequired: false,
+              }));
+              return route.fulfill({ json: { items, page: 1, pageSize: 100, total: items.length } });
+            }
             const result =
               file === 'api/auth/me'
                 ? {
@@ -172,15 +312,15 @@ try {
                         total: release ? 801 : 1,
                         byRegion: [],
                         byCommodityGroup: [{ group: 'A', count: 1 }],
-                        siteSurveyed: release ? 206 : 0,
+                        siteSurveyed: release ? 206 : abayCards ? 1 : 0,
                         unifiedRegister: 0,
                         updateStatus: { active: release ? 801 : 1, outdated: 0, unresponsive: 0 },
                         tier: { tier_1: 0, tier_2: release ? 801 : 1 },
                         generatedAt: '2026-11-12T00:00:00Z',
-                        tier3Manufacturers: 0,
+                        tier3Manufacturers: abayCards ? 1 : 0,
                         production: {
-                          products: release ? 12480 : 1,
-                          groups: [{ group: 'A', count: 1 }],
+                          products: notes ? (u.searchParams.get('group') === 'none' ? 1 : 2) : release ? 12480 : 1,
+                          groups: notes && u.searchParams.get('group') === 'none' ? [] : [{ group: 'A', count: 1 }],
                           types: [{ code: 'A1', label: 'Valve', group: 'A', count: 1 }],
                         },
                         agar: {
@@ -268,13 +408,14 @@ try {
           const proto = await ctx.newPage();
           await proto.goto(R + '/index.html');
           await proto.evaluate(
-            ({ mode, role, release }) => {
+            ({ mode, role, release, notes }) => {
               RBAC.activate(role);
               UI.role = role;
               UI.ops = IMBC_DATA.operations;
               UI.save = () => {};
               if (mode === 'types') {
-                const w = SharedViews.create(role, UI, {});
+                const w = SharedViews.create(role, UI, notes ? { profilePdf: () => {} } : {});
+                if (notes) window.abayWorkspace = w;
                 w.prepare();
                 if (release) w.renderOverview(RBAC.capabilities(role));
                 else UI.actions['commodity-types-open']();
@@ -287,16 +428,47 @@ try {
               I18N.observe(document.body);
               I18N.localize(document.body);
             },
-            { mode, role, release },
+            { mode, role, notes, release: release || notes || abayCards || !!proof },
           );
+          if (notes) {
+            metrics.push(await reviewNotes({ proto, page: pg, ctx, C, R, out, fx, width, lang, pairs, delay, before }));
+            await ctx.close();
+            continue;
+          }
           await pg.goto(
             C + (mode === 'catalog' ? '/catalog?q=Mashzavod' : mode === 'types' ? '/dashboard' : '/notifications'),
           );
+          if (abayCards || proof) {
+            if (proof) {
+              await proto.locator('[data-bar-region=atyrau]').click();
+              const bar = proto.locator('[data-bar-region=atyrau]');
+              if (!(await bar.innerText()).trim().endsWith('1') || (await bar.getAttribute('aria-pressed')) !== 'true')
+                throw Error('Reference selection missing');
+              for (const [id, kind] of [
+                ['#region-bars-list', 'ranking'],
+                ['#kz-map-container', 'map'],
+              ]) {
+                const f = 'reference-' + kind + '-operator-ru-' + width + '.png';
+                await captureAbayPanel(proto, id, path.join(out, f));
+                pairs.push([f, 'candidate-' + kind + '-operator-ru-' + width + '.png']);
+              }
+              metrics.push(await checkAbayRegions(pg, C, out, width, proof));
+            } else {
+              await pg.locator('#kpi-manufacturers a').waitFor();
+              await pg.emulateMedia({ reducedMotion: 'reduce' });
+              const reference = await snap(proto, '#op01-kpi-grid', 'reference', 'kpis'),
+                candidate = await snap(pg, '#op01-kpi-grid', 'candidate', 'kpis');
+              pairs.push([reference, candidate]);
+              metrics.push(await checkAbayCards(pg, C, out, width, lang));
+            }
+            await ctx.close();
+            continue;
+          }
           if (mode === 'types') {
             if (release) {
-              metrics.push(await checkCounters(pg,out,width));
+              metrics.push(await checkCounters(pg, out, width));
               const reference = await snap(proto, '#op01-kpi-grid', 'reference', 'kpis');
-              pairs.push([reference, 'operator-kpis-'+width+'.png']);
+              pairs.push([reference, 'operator-kpis-' + width + '.png']);
               await proto.evaluate(() => UI.actions['commodity-types-open']());
             }
             await pg.locator('#op01-all-types-btn').click();
@@ -339,9 +511,18 @@ try {
   await build.close();
 }
 await fs.writeFile(path.join(out, 'checks.json'), JSON.stringify({ metrics, pairs }, null, 2));
+const title = notes
+  ? 'Оператор: замечания Абая, пункты 3–9'
+  : abayCards
+    ? 'Оператор: карточки обзора'
+    : proof
+      ? 'Оператор: производственные регионы'
+      : 'Реестр оператора и уведомления ГД';
 await fs.writeFile(
   path.join(out, 'index.html'),
-  '<!doctype html><meta charset=utf-8><title>IMBC</title><style>body{font:16px system-ui;margin:24px}article{display:flex;gap:1rem}figure{margin:0;max-width:48%}img{max-width:100%}</style><h1>Реестр оператора и уведомления ГД</h1>' +
+  '<!doctype html><meta charset=utf-8><title>IMBC</title><style>body{font:16px system-ui;margin:24px}article{display:flex;gap:1rem}figure{margin:0;max-width:48%}img{max-width:100%}</style><h1>' +
+    title +
+    '</h1>' +
     pairs
       .map(
         ([a, b]) =>

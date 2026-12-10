@@ -71,10 +71,14 @@ export function FacetPanel({
               <label
                 key={option.value}
                 className={`flex items-center gap-2 px-2.5 py-2 rounded-[7px] text-xs cursor-pointer ${checked ? "bg-primary-soft text-primary" : "text-slate-700 hover:bg-slate-50"}`}
+                style={option.disabled && !checked ? {opacity:0.55,cursor:"not-allowed"} : undefined}
                 data-facet-option={String(option.value)}
               >
                 <input
                   type="checkbox"
+                  aria-label={option.disabled===undefined?undefined:option.label}
+                  aria-describedby={option.disabled===undefined?undefined:`${id}-count-${option.value}`}
+                  disabled={option.disabled && !checked}
                   checked={checked}
                   onChange={(event) =>
                     onChange(
@@ -96,7 +100,7 @@ export function FacetPanel({
                 )}
                 {/* `renderOp01RegionOptions`: число вариантов справа, табличными цифрами. */}
                 {option.count === undefined ? null : (
-                  <span className="ml-auto pl-2 tabular-nums text-[11px] text-slate-400 shrink-0" data-facet-count="">{fmt.number(option.count)}</span>
+                  <span className="ml-auto pl-2 tabular-nums text-[11px] text-slate-400 shrink-0" data-facet-count="" id={option.disabled===undefined?undefined:`${id}-count-${option.value}`}>{fmt.number(option.count)}</span>
                 )}
               </label>
             );
@@ -116,7 +120,7 @@ export function FacetPanel({
       {selectAll ? (
         <div className="px-2.5 py-2 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between text-xs">
           <button type="button" data-fa="select-all-facet" data-fv={id} className="font-medium text-primary hover:text-primary-dark cursor-pointer"
-            onClick={() => onChange([...new Set([...value, ...options.map((option) => option.value)])])}>{t("selectAll")}</button>
+            onClick={() => onChange([...new Set([...value, ...options.filter((option) => !option.disabled).map((option) => option.value)])])}>{t("selectAll")}</button>
           <button type="button" data-fa="clear-facet" data-fv={id} className="font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
             onClick={() => onChange([])}>{t("reset")}</button>
           {selectAll === "with-done" && <Button label={t("done")} small primary data-fa="close-menu" onClick={onDone ?? onClose} />}

@@ -153,7 +153,7 @@ function ProfileFrame({
             {key === "docs" ? <ProfileDocuments items={documentItems(company, view.verified)} profileId={company.profileId} session={session} /> : null}
             {key === "interactions" && director ? <DirectorInteractions role="director"
               company={unpublished ? { ...company, worksWithCount: null } : company} /> : null}
-            {key === "contacts" ? <ProfileContacts company={company} view={view} rights={rights} canRequestData={canRequestData} /> : null}
+            {key === "contacts" ? <ProfileContacts operator={session?.user.role==="operator"} company={company} view={view} rights={rights} canRequestData={canRequestData} /> : null}
           </section>
         ))}
         {adminSections}

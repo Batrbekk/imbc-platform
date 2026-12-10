@@ -221,9 +221,21 @@ export class CatalogService {
       const missing = !none ? null : mode==='legacy'?sql`${t.region}=''`:mode==='internal'?sql`cardinality(catalog_visible.regions)=0`:lacksPublishedRegion(t.profileId);
       where.push(matched && missing ? sql`(${matched} or ${missing})` : (matched ?? missing)!);
     }
-    if (f.group?.length) where.push(hide ? sql`${visibleCardGroups(t.profileId, t.card)} && ${sql.param(f.group)}::text[]` : arrayOverlaps(t.commodityGroups, f.group));
+    // ABAY-OP-03b: the chart counts product lines, the catalogue lists distinct manufacturers.
+    // Match one visible line of the verified edition, even when the same manufacturer has grouped lines too.
+    if (f.group?.includes('none')) where.push(sql`exists (
+      select 1 from profile_section s
+      join section_revision r on r.id=s.verified_revision_id and r.profile_section_id=s.id and r.organization_id=s.organization_id and r.state='verified'
+      join product_line l on l.section_revision_id=r.id and l.organization_id=r.organization_id
+      join product_line_identity i on i.id=l.identity_id and i.profile_id=s.profile_id and i.organization_id=s.organization_id
+      left join dictionary_entry e on e.id=l.commodity_type_id
+      left join dictionary_entry g on g.id=e.parent_entry_id and g.code in ('A','B','C','D','E')
+      where s.profile_id=${t.profileId} and s.organization_id=${t.organizationId} and s.kind='products' and (g.id is null or g.code=any(${sql.param(f.group)}::text[]))
+        ${groupAndType==='same-product' && f.type?.length ? sql`and e.code=any(${sql.param(f.type)}::text[])` : sql``}
+        ${hide ? sql`and not ${tier3LineSql(t.profileId,sql`i.id`)}` : sql``})`);
+    else if (f.group?.length) where.push(hide ? sql`${visibleCardGroups(t.profileId, t.card)} && ${sql.param(f.group)}::text[]` : arrayOverlaps(t.commodityGroups, f.group.filter(g=>g!=='none')));
     if (f.type?.length) where.push(visibleTypes ? sql`${visibleTypes} && ${sql.param(f.type)}::text[]` : arrayOverlaps(t.commodityTypes, f.type));
-    if (mode !== 'legacy' && groupAndType === 'same-product' && f.group?.length && f.type?.length) {
+    if (mode !== 'legacy' && groupAndType === 'same-product' && f.group?.length && !f.group.includes('none') && f.type?.length) {
       // Both registers select a company once; a single product type must belong to a selected group.
       where.push(sql`exists (
         select 1 from dictionary_entry kind

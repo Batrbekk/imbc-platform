@@ -1,6 +1,6 @@
 // Фильтр по справочнику с поиском на сервере (товарный вид, ОКЭД): варианты, состояние поиска и выбранные коды вне страницы выдачи (OPR-04).
 // Перенос прежнего `CatalogDictionaryPick` (выбор из справочника): запрос, задержка 250 мс, подписи состояний.
-import { catalogCommodityTypesSchema, type DictionaryChoicesPage } from "@imbc/contracts";
+import { COMMODITY_GROUPS, catalogCommodityTypesSchema, type DictionaryChoicesPage } from "@imbc/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
@@ -9,6 +9,9 @@ import { keepPreviousWithin } from "@/lib/keep-previous";
 
 import { type CatalogAuthority, currentAuthority, readCatalog, useSessionSettled } from "@/features/catalog-downloads/session-proof";
 import type { FilterOption } from "@/portal/ui/filter-state";
+
+// The chart and catalogue group every type outside A–E with positions that have no type.
+const groupValue=(code:string|null|undefined) => COMMODITY_GROUPS.find(g=>g===code)??"none";
 
 export type DictionaryFilter = {
   options: FilterOption[];
@@ -83,7 +86,7 @@ export function useDictionaryFilter({
   const page = choices.isError ? undefined : choices.data;
   const used = catalogue.isSuccess ? catalogue.data : undefined;
   const items = (page?.items ?? []).filter((item) =>
-    (!used || used.has(item.code)) && (!groups.length || (!!item.parentCode && groups.includes(item.parentCode))));
+    (!used || used.has(item.code)) && (!groups.length || groups.includes(groupValue(item.parentCode))));
   const unknownParents = (page?.items ?? []).filter((item) => !(item.code in parents));
   if (unknownParents.length)
     setParents({ ...parents, ...Object.fromEntries(unknownParents.map((item) => [item.code, item.parentCode ?? null])) });
@@ -105,5 +108,5 @@ export function useDictionaryFilter({
         items.length && page && page.total > page.items.length
           ? t("choicesMore")
           : undefined;
-  return { options, status, query: { value: search, onChange: setSearch }, groupOf: (code) => parents[code] };
+  return { options, status, query: { value: search, onChange: setSearch }, groupOf: (code) => code in parents ? groupValue(parents[code]) : undefined };
 }

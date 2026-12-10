@@ -99,7 +99,7 @@ export async function overviewFacts(tx: Database, matched: SQL, f: CatalogFilter
       left join dictionary_entry_translation russian_label on russian_label.dictionary_entry_id=e.id and russian_label.language='ru'
       where true
         ${hideTier3Lines ? sql`and not ${tier3LineSql(sql`m.profile_id`, sql`i.id`)}` : sql``}
-        ${f.group?.length ? sql`and g.code=any(${sql.param(f.group)}::text[])` : sql``}
+        ${f.group?.length ? sql`and (g.code=any(${sql.param(f.group)}::text[]) ${f.group.includes('none')?sql`or g.id is null`:sql``})` : sql``}
         ${f.type?.length ? sql`and e.code=any(${sql.param(f.type)}::text[])` : sql``}
 
     )

@@ -1,4 +1,4 @@
-import { can, CATALOG_OVERVIEW_ROSTER_HEADER, catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup, type ImbcAssessmentBand } from "@imbc/contracts";
+import { can, CATALOG_OVERVIEW_ROSTER_HEADER, catalogDownloadContext, catalogOverviewSchema, COMMODITY_GROUPS, type CatalogOverview, type CommodityGroup, type CatalogGroupValue, type ImbcAssessmentBand } from "@imbc/contracts";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -31,7 +31,7 @@ import { REGIONS } from "./region-codes";
 
 type Criteria = {
   region: string[];
-  group: CommodityGroup[];
+  group: CatalogGroupValue[];
   type: string[];
   /** «Оценка IMBC» (B12 от 03.12.2026): диапазоны; выбирать их могут только роли с `imbc_assessment.filter`. */
   assessment: ImbcAssessmentBand[];
@@ -240,11 +240,11 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const patch = (diff: Partial<Criteria>) => update((value) => ({ ...value, ...diff }));
   const typeGroup = new Map(all?.production.types.map((row) => [row.code, row.group]));
   // Item 5 of 03.12.2026: a type outside the chosen groups would match nothing; choosing a group drops such types.
-  const withGroups = (value: Criteria, group: CommodityGroup[]): Criteria => ({
-    ...value, group, type: group.length ? value.type.filter((code) => { const owner = typeGroup.get(code); return !!owner && group.includes(owner); }) : value.type,
+  const withGroups = (value: Criteria, group: CatalogGroupValue[]): Criteria => ({
+    ...value, group, type: group.length ? value.type.filter((code) => { const owner = typeGroup.get(code); return owner!==undefined && group.includes(owner??"none"); }) : value.type,
   });
   const toggleRegion = (code: string) => update((value) => ({ ...value, region: toggle(value.region, code) }));
-  const toggleGroup = (group: CommodityGroup) => update((value) => withGroups(value, toggle(value.group, group)));
+  const toggleGroup = (group: CatalogGroupValue) => update((value) => withGroups(value, toggle(value.group, group)));
   const toggleType = (type: string) => update((value) => ({ ...value, type: toggle(value.type, type) }));
   const toggleBand = (band: ImbcAssessmentBand) => update((value) => ({ ...value, assessment: toggle(value.assessment, band) }));
   // A pointer resting on a choice (or focus) prefetches its selection, so a click usually finds the answer in the cache.
@@ -302,7 +302,13 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   // Item 5: with a group chosen, the type filter offers that group's types (and keeps a chosen type to remove it).
   const groupCounts = context.data && new Map(context.data.production.groups.map(({ group, count }) => [group, count]));
   const typeCounts = context.data && new Map(context.data.production.types.map(({ code, count }) => [code, count]));
-  const typeChoices = criteria.group.length ? allTypes.filter(({ code, group }) => (group && criteria.group.includes(group)) || criteria.type.includes(code)) : allTypes;
+  const countsContext=context.data?.production;
+  const remainderCount=countsContext ? Math.max(0,countsContext.products-countsContext.groups.reduce((n,row)=>n+row.count,0)) : undefined;
+  const groupOptions=[
+    ...COMMODITY_GROUPS.map(value=>({value,label:t("groupName",{group:value}),hint:t(`groups.${value}`),color:GROUP_COLOR[value],count:groupCounts?.get(value)??(groupCounts?0:undefined)})),
+    ...((role==="operator" && !!remainderCount)||criteria.group.includes("none") ? [{value:"none",label:t("ungrouped"),count:remainderCount}] : []),
+  ];
+  const typeChoices = criteria.group.length ? allTypes.filter(({code,group}) => criteria.group.includes(group??"none") || criteria.type.includes(code)) : allTypes;
   const filters = (
     <div className="overview-filter-row">
       <div className="overview-filter-controls">
@@ -312,8 +318,8 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
           options={regions.map(({ code, label, count }) => ({ value: code, label, count: regional.data ? count : undefined }))}
           value={criteria.region} onChange={(values) => patch({ region: values.map(String) })} />
         <Filter id="op01-group" label={t("group")} searchable={false} selectAll
-          options={COMMODITY_GROUPS.map((value) => ({ value, label: t("groupName", { group: value }), hint: t(`groups.${value}`), color: GROUP_COLOR[value], count: groupCounts?.get(value) ?? (groupCounts ? 0 : undefined) }))}
-          value={criteria.group} onChange={(values) => update((value) => withGroups(value, values.map(String).filter(isGroup)))} />
+          options={groupOptions}
+          value={criteria.group} onChange={(values) => update((value) => withGroups(value, values.map(String).filter((v):v is CatalogGroupValue=>v==="none"||isGroup(v))))} />
         <Filter id="op01-type" label={t("type")} searchPlaceholder={t("findTypeOption")} selectAll
           options={typeChoices.map(({ code, label }) => ({ value: code, label, count: typeCounts?.get(code) ?? (typeCounts ? 0 : undefined) }))}
           value={criteria.type} onChange={(values) => patch({ type: values.map(String) })} />
@@ -335,7 +341,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
   const failed = [results, regional, population].find((result) => result.isError);
   const refreshing = [results, regional, population, context, banded].some(isRefreshing);
   // Owner's remarks 03.12.2026 (item 6): a chosen group highlights its types; a chosen type highlights its group.
-  const highlightGroups = criteria.group.length ? criteria.group
+  const highlightGroups = criteria.group.length ? criteria.group.filter(isGroup)
     : [...new Set(criteria.type.map((code) => typeGroup.get(code)).filter((group): group is CommodityGroup => !!group))];
   return overviewFrame(t("title"), t("subtitle"), <>
     <MobileFilterDrawer scope="overview" desktopPanelClass="" count={criteria.region.length + criteria.group.length + criteria.type.length + criteria.assessment.length + Number(criteria.includeInactive)}
@@ -346,7 +352,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
     {failed ? <ErrorState title={common("error")} onRetry={retryFailed} /> :
       !selected || !regional.data || !population.data ? <OverviewSkeleton /> : (
         <Refreshing busy={refreshing} className="space-y-5" data-overview-content="">
-          <OverviewKpis animate={role === "operator"} data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(address)} />
+          <OverviewKpis operator={role === "operator"} data={selected} all={population.data.total} coverage={criteria.region.map(regionName)} query={drilldown(address)} />
           <div className="grid grid-cols-1 xl:grid-cols-[30fr_55fr_35fr] gap-4 items-stretch">
             {!mobile && (
               <section className="imbc-card p-5 flex flex-col">
@@ -369,7 +375,7 @@ export function OverviewWorkspace({ authority, role, lead }: { authority: Catalo
               {mobile&&<><p className="mobile-region-hint">{t("mobileRanking.hint")}</p><RegionsList rows={regions} selected={criteria.region} toggle={toggleRegion} collapsed={!expandedRegions}/>
                 {regions.length>5&&<button type="button" className="button button--secondary mobile-region-disclosure" aria-controls="region-bars-list" aria-expanded={expandedRegions} onClick={()=>setExpandedRegions(!expandedRegions)}><span>{t(expandedRegions?"mobileRanking.collapse":"mobileRanking.expand",{count:fmt.number(regions.length)})}</span><Icon name="caret-down"/></button>}{unlocated}</>}
             </section>
-            <CommodityGroups rows={selected.production.groups} total={selected.production.products} chosen={criteria.group} implied={highlightGroups} toggle={toggleGroup} preview={preview.group} />
+            <CommodityGroups operator={role==="operator"} remainderSelected={criteria.group.includes("none")} toggleRemainder={()=>toggleGroup("none")} rows={selected.production.groups} total={selected.production.products} chosen={criteria.group.filter(isGroup)} implied={highlightGroups} toggle={toggleGroup} preview={preview.group} />
           </div>
           <CommodityTypes all={allTypes} rows={(highlightGroups.length || criteria.type.length) && context.data ? context.data.production.types : selected.production.types}
             chosen={criteria.type} groups={criteria.group} toggle={toggleType} preview={preview.type} open={typesOpen} setOpen={setTypesOpen}
@@ -416,12 +422,12 @@ function CoverageValue({ regions }: { regions: string[] }) {
   );
 }
 
-function OverviewKpis({ animate, data, all, coverage, query }: { animate: boolean; data: CatalogOverview; all: number; coverage: string[]; query: string }) {
+function OverviewKpis({ operator, data, all, coverage, query }: { operator: boolean; data: CatalogOverview; all: number; coverage: string[]; query: string }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
   const pct = all ? t("percent", { value: fmt.decimal((100 * data.total / all).toFixed(1)) }) : "—";
-  const grid = useOverviewCounters(animate, [data.total, data.production.products, data.production.types.length, data.siteSurveyed, all].join(":"), useLocale());
-  const counter = (end: number, label = fmt.number(end), percent = false) => !animate || end <= 0 ? label : (
+  const grid = useOverviewCounters(operator, [data.total, data.production.products, data.production.types.length, data.siteSurveyed, all].join(":"), useLocale());
+  const counter = (end: number, label = fmt.number(end), percent = false) => !operator || end <= 0 ? label : (
     <span className="overview-counter">
       <span>{label}</span>
       <span aria-hidden="true" data-count-to={end} data-count-percent={percent || undefined} />
@@ -449,7 +455,7 @@ function OverviewKpis({ animate, data, all, coverage, query }: { animate: boolea
   ];
   return (
     <div ref={grid} id="op01-kpi-grid" className="overview-kpi-grid">
-      {tiles.map(({ id, label, value, caption, icon }) => <div key={id} className="kpi-card flex flex-col justify-between min-h-[116px] hover:border-slate-300 transition-colors">
+      {tiles.map(({ id, label, value, caption, icon }) => <div key={id} data-kpi-drilldown={operator && (id === "manufacturers" || id === "audited") ? "" : undefined} className="kpi-card flex flex-col justify-between min-h-[116px] hover:border-slate-300 transition-colors">
         <div className="flex items-center justify-between gap-2">
           <span className="overview-kpi-label">{label}</span>
           <span className={`w-8 h-8 rounded-[8px] ${id==="listings"?"bg-violet-50 text-violet-600":id==="types"?"bg-sky-50 text-sky-600":id==="audited"?"bg-emerald-50 text-emerald-600":"bg-blue-50 text-primary"} flex items-center justify-center shrink-0`}><Icon name={icon} className="text-[17px]" /></span>
@@ -464,7 +470,8 @@ function OverviewKpis({ animate, data, all, coverage, query }: { animate: boolea
   );
 }
 
-function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview }: {
+function CommodityGroups({ operator, remainderSelected, toggleRemainder, rows, total, chosen, implied, toggle: select, preview }: {
+  operator:boolean; remainderSelected:boolean; toggleRemainder:()=>void;
   rows: CatalogOverview["production"]["groups"]; total: number; chosen: CommodityGroup[];
   /** Groups of the chosen types when no group is chosen (item 6: a type highlights its group). */
   implied: CommodityGroup[];
@@ -474,6 +481,8 @@ function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview
   const fmt = useFormat();
   const counts = new Map(rows.map(({ group, count }) => [group, count]));
   const small=useSmallScreen();
+  const [hover,setHover]=useState<string|null>(null);
+  const Remainder = operator ? "button" : "div";
   const circumference = 2 * Math.PI * 66;
   const segments = COMMODITY_GROUPS.map((group, index) => ({
     group,
@@ -488,7 +497,7 @@ function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview
   return (
     <section className="imbc-card p-5 flex flex-col justify-between">
       <ChartHeading title={t("groupsTitle")} hint={t("groupsHint")}>{small && <p className="mobile-group-hint">{t("mobileGroupHint")}</p>}</ChartHeading>
-      <div className="flex items-center justify-center my-2.5 relative">
+      <div className="flex items-center justify-center my-2.5 relative" onPointerLeave={()=>setHover(null)}>
         <svg width="166" height="166" viewBox="0 0 180 180" className="overflow-visible" aria-hidden="true">
           <g id="donut-slices-layer" transform="rotate(-90 90 90)">
             <circle cx="90" cy="90" r="66" fill="none" stroke="var(--muted)" strokeWidth="19" />
@@ -497,12 +506,13 @@ function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview
               const visible = Math.max(0, len - 3.2);
               return <circle key={group} data-group-click={group} className="donut-slice" cx="90" cy="90" r="66" fill="none"
                 stroke={GROUP_COLOR[group]} strokeWidth={implied.includes(group) ? 23 : 19} strokeDasharray={`${visible} ${circumference - visible}`}
-                strokeDashoffset={-offset / total * circumference} onClick={() => select(group)} onPointerEnter={() => preview(group)} />;
+                strokeDashoffset={-offset / total * circumference} onClick={() => select(group)} onPointerEnter={() => {if(operator)setHover(t("groupName",{group})+" · "+t(`groups.${group}`));preview(group);}} />;
             })}
-            {ungrouped > 0 && <circle data-group-remainder="" cx="90" cy="90" r="66" fill="none" stroke="#94A3B8" strokeWidth="19"
+            {ungrouped > 0 && <circle onClick={operator?toggleRemainder:undefined} onPointerEnter={operator?()=>setHover(t("ungrouped")):undefined} className={operator?"donut-slice":undefined} data-group-remainder="" cx="90" cy="90" r="66" fill="none" stroke="#94A3B8" strokeWidth="19"
               strokeDasharray={`${Math.max(0, ungrouped / total * circumference - 3.2)} ${circumference}`} strokeDashoffset={-grouped / total * circumference} />}
           </g>
         </svg>
+        {operator && hover && <span role="tooltip" className="absolute bottom-full z-10 max-w-full rounded-md bg-slate-900 px-2 py-1 text-center text-xs text-white pointer-events-none">{hover}</span>}
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4 text-center">
           <span id="donut-center-value" className="kpi-number text-[26px] font-bold text-slate-900 tabular-nums leading-none">{fmt.number(total)}</span>
           <span id="donut-center-label" className="text-[11px] text-slate-500 mt-1">{t("positions")}</span>
@@ -529,17 +539,17 @@ function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview
             </button>
           );
         })}
-        {ungrouped > 0 && (
-          <div data-overview-group-remainder="" className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] border border-dashed border-slate-200 bg-white text-left">
+        {(ungrouped > 0 || (operator && remainderSelected)) && (
+          <Remainder {...(operator?{type:"button" as const,onClick:toggleRemainder,"aria-pressed":remainderSelected}:{})} data-overview-group-remainder="" className="aria-pressed:bg-primary-soft aria-pressed:border-primary-border w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] border border-dashed border-slate-200 bg-white text-left">
             <span className="flex items-center gap-2.5 min-w-0">
-              <span aria-hidden="true" className="w-4 h-4 shrink-0" />
+              {operator ? <span aria-hidden="true" className={`w-4 h-4 rounded-[4px] border flex items-center justify-center shrink-0 ${remainderSelected?"bg-primary border-primary text-white":"bg-white border-slate-300"}`}>{remainderSelected&&<Icon name="check" className="text-[10px]"/>}</span> : <span aria-hidden="true" className="w-4 h-4 shrink-0" />}
               <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: "#94A3B8" }} />
               <span className="min-w-0"><span className="block text-xs font-semibold leading-tight text-slate-900">{t("ungrouped")}</span>
                 <span className="block text-[11px] text-slate-500">{t("ungroupedHint")}</span></span>
             </span>
             <span className="text-right tabular-nums shrink-0"><strong className="block text-xs font-bold text-slate-900">{fmt.number(ungrouped)}</strong>
               <span className="block text-[10.5px] text-slate-400">{t("percent", { value: fmt.decimal(ungroupedShare.toFixed(1)) })}</span></span>
-          </div>
+          </Remainder>
         )}
       </div>
     </section>
@@ -552,11 +562,11 @@ function CommodityGroups({ rows, total, chosen, implied, toggle: select, preview
  * dimmed; with types chosen, those are marked and the rest dimmed. `rows` are counted without the group and type
  * conditions, so a dimmed type keeps its real count for comparison.
  */
-function CommodityTypes({ all, rows, chosen, groups, toggle: select, preview, open, setOpen, measured, error, apply }: { open:boolean; setOpen:(open:boolean)=>void; measured:ProductType[]|undefined; error:ReactNode; all: ProductType[]; rows: ProductType[]; chosen: string[]; groups: CommodityGroup[]; toggle: (value: string) => void; preview: (value: string) => void; apply: (types:string[],catalogue:boolean) => void }) {
+function CommodityTypes({ all, rows, chosen, groups, toggle: select, preview, open, setOpen, measured, error, apply }: { open:boolean; setOpen:(open:boolean)=>void; measured:ProductType[]|undefined; error:ReactNode; all: ProductType[]; rows: ProductType[]; chosen: string[]; groups: CatalogGroupValue[]; toggle: (value: string) => void; preview: (value: string) => void; apply: (types:string[],catalogue:boolean) => void }) {
   const t = useTranslations("portal.overview");
   const fmt = useFormat();
   const tally = new Map(measured?.map(row=>[row.code,row.count]));
-  const inGroup = (group: CommodityGroup | null) => !groups.length || (!!group && groups.includes(group));
+  const inGroup = (group: CommodityGroup | null) => !groups.length || groups.includes(group??"none");
   const ranked = groups.length ? [...rows.filter(({ group }) => inGroup(group)), ...rows.filter(({ group }) => !inGroup(group))] : rows;
   const max = Math.max(1, ...ranked.map(({ count }) => count));
   const first = ranked.slice(0, 8);

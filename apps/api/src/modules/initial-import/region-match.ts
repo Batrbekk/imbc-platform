@@ -305,16 +305,33 @@ export function matchRegion(text: string | null | undefined): RegionMatch {
   return { state: 'unknown' };
 }
 
-export type RegionSource = 'workbook' | 'adata';
 export type RegionDecision =
+  { state: 'matched'; code: RegionCode; source: 'workbook' } | { state: 'ambiguous' | 'unknown' };
+
+/** ABAY-OP-02: classify the workbook Region column independently of legal registration.
+ * Used only to report missing/ambiguous source values; even a match is not a confirmed production site. */
+export function classifyWorkbookRegion(workbookValues: readonly (string | null)[]): RegionDecision {
+  const matches = workbookValues.filter((v): v is string => !!v?.trim()).map(matchRegion);
+  const found = new Set(matches.flatMap((m) => (m.state === 'matched' ? [m.code] : [])));
+  if (found.size > 1 || matches.some((m) => m.state === 'ambiguous')) return { state: 'ambiguous' };
+  if (found.size === 1) return { state: 'matched', code: [...found][0]!, source: 'workbook' };
+  return { state: 'unknown' };
+}
+
+export type RegionSource = 'workbook' | 'adata';
+export type HistoricalRegionDecision =
   { state: 'matched'; code: RegionCode; source: RegionSource } | { state: 'ambiguous' | 'unknown' };
 
 /**
- * Регион компании: сначала столбец Region всех её строк книги аналитика, затем юридический адрес Adata.
+ * ABAY-OP-02: только реконструкция старого запуска для проверки происхождения. Не использовать для заполнения площадки.
+ * Старое правило: сначала столбец Region всех её строк книги аналитика, затем юридический адрес Adata.
  * Строки книги, которые указывают разные регионы, — неоднозначность: адрес Adata решает её, только если называет один
  * из этих регионов. Пустой столбец во всех строках — переход к адресу Adata.
  */
-export function decideRegion(workbookValues: readonly (string | null)[], legalAddress: string | null): RegionDecision {
+export function historicalImportRegion(
+  workbookValues: readonly (string | null)[],
+  legalAddress: string | null,
+): HistoricalRegionDecision {
   const values = workbookValues.filter((v): v is string => Boolean(v && v.trim()));
   const matches = values.map(matchRegion);
   const found = new Set(matches.flatMap((m) => (m.state === 'matched' ? [m.code] : [])));

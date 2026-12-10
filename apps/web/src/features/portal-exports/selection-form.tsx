@@ -2,7 +2,7 @@ import { inputClass as css } from "@/portal/ui/field";
 import { DatePicker } from "@/portal/ui/date-picker";
 import {
   AGAR_PROGRAM_STATUSES,
-  COMMODITY_GROUPS,
+  CATALOG_GROUP_VALUES,
   PROFILE_TIERS,
   UPDATE_STATUSES,
   catalogFilterSchema,
@@ -75,7 +75,7 @@ export function ExportSelectionForm({
 }) {
   const t = useTranslations("portalExports"),
     old = useTranslations("exportSubscriptions"),
-    cat = useTranslations("portal.catalogue"),
+    cat = useTranslations("portal.catalogue"), overview=useTranslations("portal.overview"),
     fresh = useTranslations("catalog.status"),
     fmt = usePortalFormat(),
     ui = useTranslations("portal.ui"),
@@ -156,7 +156,7 @@ export function ExportSelectionForm({
     setSelection((s) => {
       const next = { ...s } as PortalExportSelection & Record<string, unknown>;
       if (groups.length) next.group = groups as PortalExportSelection["group"]; else delete next.group;
-      const kept = (s.type ?? []).filter((code) => { const owner = type.groupOf(code); return !groups.length || owner === undefined || (!!owner && groups.includes(owner)); });
+      const kept = (s.type ?? []).filter((code) => { const owner = type.groupOf(code); return !groups.length || owner === undefined || groups.includes(owner??"none"); });
       if (kept.length) next.type = kept; else delete next.type;
       return next;
     });
@@ -316,7 +316,7 @@ export function ExportSelectionForm({
     if (key === "group" || key === "tier" || key === "updateStatus" || key === "worksWith")
       return (
         key === "group"
-          ? COMMODITY_GROUPS
+          ? CATALOG_GROUP_VALUES
           : key === "tier"
             ? PROFILE_TIERS
             : key === "updateStatus"
@@ -330,7 +330,7 @@ export function ExportSelectionForm({
             : key === "tier"
               ? cat("tier." + v)
               : key === "group"
-                ? cat("groupValue", { group: String(v) })
+                ? v==="none" ? overview("ungrouped") : cat("groupValue", { group: String(v) })
                 : typeof v === "number"
                   ? fmt.number(v)
                   : String(v),
