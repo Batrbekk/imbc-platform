@@ -1285,14 +1285,6 @@ textarea[data-slot].form-textarea:focus-visible,
 [data-slot="select-content"] [data-slot="select-item"] {
   padding: 7px 32px 7px 10px; font-size: var(--text-sm); line-height: 1.4;
 }
-/* Keep a centred form and its trigger still while an open picker uses the viewport below.
-   The popup ends above the existing footer. Closing returns the dialog to its intrinsic size. */
-[data-picker-dialog][data-picker-expanded] {
-  top: calc(50% + var(--picker-room) / 2);
-}
-[data-picker-dialog][data-picker-expanded] > [data-picker-body]::after {
-  content: ""; display: block; height: var(--picker-room);
-}
 /* Floating UI still measures at full size; don't paint stale coordinates from before dialog layout. */
 [data-portal-positioner][data-open]:not([data-portal-placed]) { opacity: 0; pointer-events: none; }
 

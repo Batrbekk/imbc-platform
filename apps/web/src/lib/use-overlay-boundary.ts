@@ -82,7 +82,7 @@ export function useOverlayBoundary<T extends Element>() {
       const roomy = tallest ? roomyBounds(anchor, bounds, tallest) : bounds;
       side = placeOverlay(anchor, tallest, anchor.getBoundingClientRect().width, roomy, Math.min(tallest, 160)).side;
       if (!side) return;
-      // Floating UI can publish its first coordinates from the dialog before its footer moved.
+      // Floating UI can publish provisional coordinates before the collision boundary settles.
       // Keep the list measurable; reveal after two matching layout samples on the chosen side.
       if (popup && !element.hasAttribute("data-portal-placed")) {
         const rect = popup.getBoundingClientRect(),

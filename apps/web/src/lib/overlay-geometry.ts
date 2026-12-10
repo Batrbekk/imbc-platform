@@ -73,6 +73,8 @@ export function roomyBounds(anchor: Element, bounds: Box, natural: number): Box 
   const rect = anchor.getBoundingClientRect();
   const below = bounds.bottom - OVERLAY_MARGIN - rect.bottom - OVERLAY_GAP;
   const above = rect.top - OVERLAY_GAP - bounds.top - OVERLAY_MARGIN;
+  // A compact dialog can still show a scrollable list above its last field without hiding the title.
+  if (anchor.closest(DIALOG) && rect.height > 0 && above >= 2 * rect.height) return bounds;
   if (Math.max(below, above) >= Math.min(natural, COMFORT_HEIGHT)) return bounds;
   return { ...bounds, top: viewport().top };
 }

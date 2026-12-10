@@ -164,19 +164,9 @@ try {
     await capture('edit');
     await name.focus();
     const dialogBox = (e) => {
-      const s = getComputedStyle(e),
-        r = e.getBoundingClientRect();
-      return {
-        top: r.top,
-        height: r.height,
-        styleTop: s.top,
-        translate: s.translate,
-        transform: s.transform,
-        tx: s.getPropertyValue('--tw-translate-x'),
-        ty: s.getPropertyValue('--tw-translate-y'),
-        room: s.getPropertyValue('--picker-room'),
-        ruleTop: s.getPropertyValue('--picker-top'),
-      };
+      const { top, height } = e.getBoundingClientRect();
+      const footerTop = e.querySelector('[data-slot=dialog-footer]').getBoundingClientRect().top;
+      return { top, height, footerTop };
     };
     const closed = await dialog.evaluate(dialogBox),
       nameGeometry = await name.evaluate(measure);
@@ -244,14 +234,18 @@ try {
         path.join(out, 'placement-' + file + '.json'),
         JSON.stringify({ closed, opened, frames, menu }),
       );
-      assert.ok(Math.abs(closed.top - opened.top) < 2, 'dialog moved on open');
+      for (const key of Object.keys(closed)) {
+        assert.ok(Math.abs(closed[key] - opened[key]) < 1, key + ' changed on open');
+      }
       assert.equal(nameGeometry.height, 36);
       assert.equal(stats.height, 36);
       assert.equal(searchText.font, '13px');
       assert.equal(searchText.padding, '12px');
       assert.ok(frames.length > 0);
       const footer = await dialog.locator('[data-slot=dialog-footer]').boundingBox();
-      assert.equal(menu.side, 'bottom');
+      const header = await dialog.locator('[data-slot=dialog-header]').boundingBox();
+      assert.equal(menu.side, 'top');
+      assert.ok(menu.top >= header.y + header.height - 1, 'popup covers dialog header');
       assert.ok(menu.bottom <= footer.y + 1);
       assert.ok(Math.abs(menu.width - stats.width) < 2, 'popup does not match entire control');
       assert.ok(new Set(frames.map((f) => f.join(','))).size <= 1, 'visible popup jumped: ' + JSON.stringify(frames));

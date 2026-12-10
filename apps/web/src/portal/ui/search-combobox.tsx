@@ -1,7 +1,6 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { type ReactNode, useState, useRef, useEffect } from "react";
+import { type ReactNode, useState, useRef } from "react";
 import { useLocale, useTranslations } from "use-intl";
-import { reserveDialogPickerRoom } from "@/lib/dialog-picker-room";
 import { Input } from "@/components/ui/input";
 import {
   Combobox,
@@ -65,16 +64,10 @@ export function SearchCombobox<T>({
 }) {
   const t = useTranslations("portal.ui");
   const anchor = useRef<HTMLDivElement>(null);
-  const releaseRoom = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => releaseRoom.current?.(), []);
   const emptyText = empty === undefined ? t("noResults") : empty;
   return (
     <Combobox<T>
       defaultOpen={initiallyOpen}
-      onOpenChange={(open) => {
-        releaseRoom.current?.();
-        releaseRoom.current = open ? reserveDialogPickerRoom(anchor.current, 260) : undefined;
-      }}
       items={items}
       filter={null}
       value={value}
