@@ -44,7 +44,9 @@ export class CatalogDeliveryController{
  async export(@Auth()auth:AuthContext,@Body()input:unknown,@Req()req:Request,@Res({passthrough:true})res:Response,@Headers(CATALOG_DOWNLOAD_CONTEXT_HEADER)expected?:string){
   requireCatalogContext(auth,expected);
   const f=parseOrThrow(exportInput,input),abort=new AbortController(),aborted=()=>abort.abort();req.once('aborted',aborted);res.once('close',aborted);
-  try{const out=await this.delivery.export(auth.user,f.filters,f.format,abort.signal);const cleanup=()=>{req.removeListener('aborted',aborted);res.removeListener('close',aborted);};out.stream.once('end',cleanup);out.stream.once('close',cleanup);
+  try{const language=req.acceptsLanguages('kk','ru','en');
+   const lang=/^(kk|ru|en)(?:[-,;]|$)/i.test(req.header('Accept-Language')??'') && (language==='kk'||language==='ru'||language==='en') ? language : undefined;
+   const out=await this.delivery.export(auth.user,f.filters,f.format,abort.signal,lang);const cleanup=()=>{req.removeListener('aborted',aborted);res.removeListener('close',aborted);};out.stream.once('end',cleanup);out.stream.once('close',cleanup);
    res.setHeader('X-Export-Contract-Version',String(out.contractVersion));res.setHeader('X-Export-Row-Count',String(out.rowCount));res.setHeader('X-Export-Snapshot-Time',out.snapshotTime);
    return new StreamableFile(out.stream,{type:out.mediaType,length:out.byteSize,disposition:contentDisposition(out.filename)});
   }catch(error){req.removeListener('aborted',aborted);res.removeListener('close',aborted);throw error;}

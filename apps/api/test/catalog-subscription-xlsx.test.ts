@@ -1,7 +1,8 @@
 import ExcelJS from 'exceljs';
+import { exportCompanyNames } from '../src/modules/catalog/catalog-export-facts.js';
 import { describe, expect, it } from 'vitest';
 import {
-  CATALOG_EXPORT_COLUMNS, CatalogWorkbookSizeLimit, catalogXlsx, catalogXlsxBounded, type CatalogExportRow,
+  CATALOG_EXPORT_COLUMNS, CatalogWorkbookSizeLimit, catalogCsv, catalogXlsx, catalogXlsxBounded, type CatalogExportRow,
 } from '../src/modules/catalog/catalog-export.js';
 
 const date = new Date('2026-11-18T08:07:06.000Z');
@@ -60,5 +61,31 @@ describe('bounded scheduled catalog workbook', () => {
     expect(noRows.getWorksheet('Manufacturers')!.actualRowCount).toBe(1);
     expect(noRows.getWorksheet('Metadata')!.getCell('B3').value).toBe(0);
     await expect(catalogXlsxBounded([sample], meta, 32)).rejects.toBeInstanceOf(CatalogWorkbookSizeLimit);
+  });
+});
+
+describe('catalog download in the current language (QA-13/14)', () => {
+  it.each([
+    ['ru','БИН','Уровень компании','Тир 2','Нет'],
+    ['kk','БСН','Компания деңгейі','2-тир','Жоқ'],
+    ['en','BIN','Company tier','Tier 2','No'],
+  ] as const)('renders a real XLSX and CSV in %s without dropping leading zeroes or a registered company name', async (lang,binHeader,tierHeader,tierValue,no) => {
+    const row = [...sample];
+    const [english,primary] = exportCompanyNames('000123456789','  ','000123456789','Registered source');
+    row[at('company_name_en')]=english;row[at('company_legal_name')]=primary;row[at('profile_tier')]='tier_2';
+    const csv=catalogCsv([row],lang).toString('utf8').replace(/^\uFEFF/,'').split('\r\n');
+    const sheet=(await opened(await catalogXlsx([row],meta,lang))).getWorksheet('Manufacturers')!;
+    for(const [name,label] of [['bin',binHeader],['profile_tier',tierHeader]] as const) {
+      expect(csv[0]!.split(';')[at(name)]).toBe('"'+label+'"');
+      expect(sheet.getCell(1,1+at(name)).value).toBe(label);
+    }
+    for(const [name,value] of [['bin','000123456789'],['company_legal_name','Registered source'],['profile_tier',tierValue],['site_surveyed',no]] as const) {
+      expect(csv.slice(1).join('\n')).toContain('"'+value+'"');expect(sheet.getCell(2,1+at(name)).value).toBe(value);
+    }
+    expect(sheet.getCell('A2').type).toBe(ExcelJS.ValueType.String);expect(sheet.getCell('B2').value).toBeNull();
+    expect(csv[0]).not.toContain('company_name_en');expect(csv[0]!.split(';')).toHaveLength(36);
+    expect(exportCompanyNames('000123456789',null,'Source legal name','Registered source')).toEqual([null,'Source legal name']);
+    expect(exportCompanyNames('000123456789','Source EN',null,'000123456789')).toEqual(['Source EN',null]);
+    expect(exportCompanyNames('000123456789',null,' ','000123456789')).toEqual([null,null]);
   });
 });

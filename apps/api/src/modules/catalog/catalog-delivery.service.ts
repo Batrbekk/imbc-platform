@@ -4,7 +4,7 @@ import { privateWorkTenant } from './catalog-private-work.js';
 import { assertOverviewFiltersAllowed } from './catalog-overview.js';
 import {catalogAuthorityStream} from './catalog-authority-stream.js';
 import { Inject, Injectable } from '@nestjs/common';
-import type { CatalogFilter, CatalogProductMatch } from '@imbc/contracts';
+import type { CatalogFilter, CatalogProductMatch, Locale } from '@imbc/contracts';
 import { sql, and } from 'drizzle-orm';
 import { DB,type Database } from '../../database/database.module.js';
 import { AuditService } from '../../common/audit.service.js';
@@ -31,7 +31,7 @@ export class CatalogDeliveryService{
      objectType:'manufacturer_profile',objectId:profileId},tx);
    return {body,filename:`IMBC-${company.bin.replace(/\D/g,'')}-${locale}.pdf`,mediaType:'application/pdf'};
  });}
- async prepareExport(tx:Database,actor:AuthUser,filters:CatalogFilter,scope:'all'|'visible',groupAndType:CatalogProductMatch,budget?:CatalogExportWorkBudget){
+ async prepareExport(tx:Database,actor:AuthUser,filters:CatalogFilter,scope:'all'|'visible',groupAndType:CatalogProductMatch,budget?:CatalogExportWorkBudget,lang?:Locale){
    const policy=await (await import('../../common/policy.js')).policyForTransaction(tx);
    if(policy.can(actor.role,'catalog.search','a_register')!==scope||(scope==='all'&&!policy.can(actor.role,'profile.read','b_manufacturer')))throw new ProblemException(403,'forbidden','Нет прав на это действие');
    // REV-04: «Статус профиля» в выгрузке — только у ролей IMBC со всеми профилями (scope `all`).
@@ -50,7 +50,7 @@ export class CatalogDeliveryService{
    const where=conditions.length?and(...conditions)!:sql`true`;
    const result=await readCatalogExportRows(tx,selection,where,certificateToday(new Date(snapshot.now)),{
      focal:!!policy.can(actor.role,'focal_point.read','b_manufacturer'),tier3:!!policy.can(actor.role,'tier.read_products','a_register'),
-   },budget,snapshot);
+   },budget,snapshot,lang);
    return {...result,snapshotTime:new Date(snapshot.now).toISOString(),selectionBasis:selection==='all'?'internal_matched_profiles_verified_products':'visible_verified_products'};
  }
  async preview(actor:AuthUser,filters:CatalogFilter){return catalogSnapshot(this.db,this.audit,actor,'catalog.export','/v1/catalog/exports/preview',async(tx,auth)=>{
@@ -58,11 +58,11 @@ export class CatalogDeliveryService{
    return {contractVersion:2,rowCount:prepared.rows.length,profileCount:prepared.eligibleIds.length,snapshotTime:prepared.snapshotTime,selectionBasis:prepared.selectionBasis};
  });}
  /** DBML1682: one-off output is streamed, not persisted. The authority snapshot remains owned until response consumption ends. */
- export(actor:AuthUser,filters:CatalogFilter,format:'csv'|'xlsx',signal?:AbortSignal){return catalogAuthorityStream(this.db,this.audit,actor,'catalog.export','/v1/catalog/exports',async(tx,auth)=>{
-   const prepared=await this.prepareExport(tx,actor,filters,auth.scope==='all'?'all':'visible','same-product');
+ export(actor:AuthUser,filters:CatalogFilter,format:'csv'|'xlsx',signal?:AbortSignal,lang?:Locale){return catalogAuthorityStream(this.db,this.audit,actor,'catalog.export','/v1/catalog/exports',async(tx,auth)=>{
+   const prepared=await this.prepareExport(tx,actor,filters,auth.scope==='all'?'all':'visible','same-product',undefined,lang);
    await this.audit.record({userId:actor.id,organizationId:actor.organizationId,action:'catalog.export',objectType:'catalog',diff:{format,filters,contractVersion:2,
      rowCount:prepared.rows.length,profileCount:prepared.eligibleIds.length,snapshotTime:prepared.snapshotTime,selectionBasis:prepared.selectionBasis}},tx);
-   return {body:format==='csv'?catalogCsv(prepared.rows):await catalogXlsx(prepared.rows,{snapshotTime:prepared.snapshotTime,filters}),
+   return {body:format==='csv'?catalogCsv(prepared.rows,lang):await catalogXlsx(prepared.rows,{snapshotTime:prepared.snapshotTime,filters},lang),
      filename:`manufacturers-${prepared.snapshotTime.slice(0,10)}.${format}`,mediaType:format==='csv'?'text/csv; charset=utf-8':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
      rowCount:prepared.rows.length,profileCount:prepared.eligibleIds.length,snapshotTime:prepared.snapshotTime,selectionBasis:prepared.selectionBasis,contractVersion:2 as const};
  },signal);}

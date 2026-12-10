@@ -298,6 +298,7 @@ describe("catalog binary downloads (OPR-13, OPR-14)", () => {
       [`POST ${previewApi}`]: preview(),
       [`POST ${exportApi}`]: (_url, init) => {
         boundTo(init, role, type);
+        expect(new Headers(init?.headers).get("accept-language")).toBe("en");
         expect(JSON.parse(String(init?.body))).toMatchObject({
           format,
           filters: { q: "steel", region: ["KZ-ATY"], surveyed: true, sort: "region" },

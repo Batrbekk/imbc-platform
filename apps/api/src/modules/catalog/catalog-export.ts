@@ -1,6 +1,8 @@
 import { Writable } from 'node:stream';
 import { setImmediate as letZipDrain } from 'node:timers/promises';
 import ExcelJS from 'exceljs';
+import type { Locale } from '@imbc/contracts';
+import { exportBoolean, exportColumnLabel, exportTierLabel } from './catalog-export-labels.js';
 export const CATALOG_EXPORT_COLUMNS = [
  'bin','company_name_en','company_legal_name','legal_form','production_region','production_city','legal_address','production_address','website','company_contact_email','company_phone',
  'focal_point_name','focal_point_position','focal_point_email','focal_point_phone','oked_codes','commodity_group','commodity_type','product_name_en','product_name_ru','tn_ved_code',
@@ -15,9 +17,14 @@ export function literalSpreadsheetText(value:string):string{return /^[\s\u0000-\
 const DATE_ONLY=new Set<number>([CATALOG_EXPORT_COLUMNS.indexOf('last_site_visit_on'),CATALOG_EXPORT_COLUMNS.indexOf('due_diligence_checked_on')]);
 const DATE_TIME_COLUMN=CATALOG_EXPORT_COLUMNS.indexOf('verified_at')+1;
 const iso=(v:Date,column:number)=>DATE_ONLY.has(column)?v.toISOString().slice(0,10):v.toISOString();
-export function catalogCsv(rows:CatalogExportRow[]):Buffer{
+const headers = (lang?: Locale) => CATALOG_EXPORT_COLUMNS.map(key => lang ? exportColumnLabel(key, lang) : key);
+function displayRow(row: CatalogExportRow, lang?: Locale) {
+ return lang ? row.map((v, i) => typeof v === 'boolean' ? exportBoolean(v, lang) :
+   CATALOG_EXPORT_COLUMNS[i] === 'profile_tier' && typeof v === 'string' ? exportTierLabel(v, lang) : v) : row;
+}
+export function catalogCsv(rows:CatalogExportRow[],lang?:Locale):Buffer{
  const cell=(v:CatalogExportCell,column:number)=>`"${(v===null?'':v instanceof Date?iso(v,column):typeof v==='string'?literalSpreadsheetText(v):String(v)).replaceAll('"','""')}"`;
- return Buffer.from('\uFEFF'+[CATALOG_EXPORT_COLUMNS.map(cell).join(';'),...rows.map(r=>r.map(cell).join(';'))].join('\r\n')+'\r\n','utf8');
+ return Buffer.from('\uFEFF'+[headers(lang).map(cell).join(';'),...rows.map(r=>displayRow(r,lang).map(cell).join(';'))].join('\r\n')+'\r\n','utf8');
 }
 type ExportMetadata = {snapshotTime:string;filters:unknown};
 const spreadsheetValues = (row: CatalogExportRow) => row.map(v => typeof v === 'string' ? literalSpreadsheetText(v) : v);
@@ -29,10 +36,10 @@ const metadataRows = (count: number, metadata: ExportMetadata) => [
   ['contract_version','2'], ['snapshot_time',metadata.snapshotTime], ['row_count',count],
   ['filters',JSON.stringify(metadata.filters)],
 ];
-export async function catalogXlsx(rows:CatalogExportRow[],metadata:ExportMetadata):Promise<Buffer>{
+export async function catalogXlsx(rows:CatalogExportRow[],metadata:ExportMetadata,lang?:Locale):Promise<Buffer>{
  const workbook=new ExcelJS.Workbook(),sheet=workbook.addWorksheet('Manufacturers');
- sheet.addRow([...CATALOG_EXPORT_COLUMNS]);
- for(const values of rows)styleCatalogRow(sheet.addRow(spreadsheetValues(values)));
+ sheet.addRow(headers(lang));
+ for(const values of rows)styleCatalogRow(sheet.addRow(spreadsheetValues(displayRow(values,lang))));
  sheet.getRow(1).font={bold:true};sheet.views=[{state:'frozen',ySplit:1}];
  const meta=workbook.addWorksheet('Metadata');meta.addRows(metadataRows(rows.length,metadata));
  return Buffer.from(await workbook.xlsx.writeBuffer());

@@ -398,6 +398,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('full catalog after the joined P
  });
  it('Q02 page beyond last retains exact total and empty items',async()=>{const p=await catalog.search(filter({page:99}),'visible',actors.operator);expect(p.items).toEqual([]);expect(p.total).toBe(1);});
  it('D01 every region drilldown keeps the same distinct population under other filters',async()=>{const f=filter({group:'A'}),d=await catalog.dashboard(f,actors.director);for(const b of d.byRegion){const p=await catalog.search(filter({...f,region:b.region}),'visible',actors.operator);expect(p.total).toBe(b.count);}expect(d.byRegion.reduce((n,b)=>n+b.count,0)).toBe(2);expect(d.total).toBe(1);});
+ it('QA-13/14 localizes the same verified product selection and repeats its primary company name for every product',async()=>{
+  const lang='ru', column=(name:typeof CATALOG_EXPORT_COLUMNS[number])=>CATALOG_EXPORT_COLUMNS.indexOf(name)+1;
+  const expectedUnit=(await pool.query("select t.name from dictionary_entry_translation t join product_line l on l.capacity_unit_id=t.dictionary_entry_id where l.id=$1 and t.language=$2",[g.rows.product_line!.id,lang])).rows[0].name;
+  const csv=await delivery.export(actors.operator,filter(),'csv',undefined,lang);
+  const text=(await readStream(csv.stream)).toString('utf8');await csv.settled;
+  const xlsx=await delivery.export(actors.operator,filter(),'xlsx',undefined,lang);
+  const book=new ExcelJS.Workbook();await book.xlsx.load(await readStream(xlsx.stream) as never);await xlsx.settled;
+  const sheet=book.worksheets[0]!;
+  expect(sheet.actualRowCount).toBe(3);expect(text.split('\r\n').filter(Boolean)).toHaveLength(3);
+  expect(sheet.getCell(1,column('bin')).value).toBe('БИН');expect(text).toContain('"БИН"');expect(text).toContain(expectedUnit);
+  for(let r=2;r<=3;r++){
+   expect(sheet.getCell(r,column('company_legal_name')).value).toBeTruthy();
+   expect(text).toContain(String(sheet.getCell(r,column('company_legal_name')).value));
+   expect(String(sheet.getCell(r,column('production_capacity')).value)).toContain(expectedUnit);
+  }
+ });
  it('E01 standard35 product cardinality and supplied English blank preserve source capacity',async()=>{
   const receipt=await delivery.export(actors.operator,filter(),'csv'),csv=(await readStream(receipt.stream)).toString('utf8');await receipt.settled;
   expect(receipt.rowCount).toBe(2);expect(CATALOG_EXPORT_COLUMNS).toHaveLength(36);expect(csv.charCodeAt(0)).toBe(0xfeff);expect(csv.split('\r\n')).toHaveLength(4);expect(csv).toContain('9007199254740993');expect(csv).toContain("'=formula");

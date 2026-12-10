@@ -1,4 +1,4 @@
-import { productCapacitySchema, splitCompanyName } from '@imbc/contracts';
+import { productCapacitySchema, splitCompanyName, type Locale } from '@imbc/contracts';
 import { legalFormShortRu } from './catalog-company-name.js';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../../database/database.module.js';
@@ -16,6 +16,7 @@ type Facts = {
   bin: string;
   companyNameEn: string | null;
   legalName: string | null;
+  organizationName: string;
   legalFormSource: string | null;
   region: string | null;
   city: string | null;
@@ -53,6 +54,11 @@ type Facts = {
   pendingChanges: boolean;
 };
 
+/** Only the approved profile or its own registered organisation may supply the name. A BIN is not a name. */
+export function exportCompanyNames(bin: string, english: string | null, legal: string | null, registered: string): [string | null, string | null] {
+  const name = (value: string | null) => value?.trim() && value.trim() !== bin ? value.trim() : null;
+  return [name(english), name(legal) ?? name(registered)];
+}
 const day = (value: string | null) => value === null ? null : new Date(`${value}T00:00:00.000Z`);
 
 /** DBML contract 2. Called within the same repeatable-read transaction as the current authority check. */
@@ -64,6 +70,7 @@ export async function readCatalogExportRows(
   permissions: { focal: boolean; tier3: boolean },
   budget?: CatalogExportWorkBudget,
   capabilities: CatalogSelectionCapabilities = currentCatalogCapabilities,
+  lang?: Locale,
 ): Promise<{ rows: CatalogExportRow[]; eligibleIds: string[] }> {
   const result = await tx.execute<Facts>(sql`
     ${scope === 'all' ? sql`${catalogInternalCte(capabilities)},` : sql`WITH`}
@@ -105,7 +112,7 @@ export async function readCatalogExportRows(
       CROSS JOIN LATERAL agar_cdp_expected_tier3(p.id) t WHERE ${permissions.tier3}
     ), dictionary_labels AS MATERIALIZED (
       SELECT e.id,e.code,e.parent_entry_id,d.code AS dictionary,
-        coalesce(max(t.name) FILTER (WHERE t.language='en'),max(t.name) FILTER (WHERE t.language='ru'),
+        coalesce(max(nullif(btrim(t.name),'')) FILTER (WHERE t.language::text=${lang ?? 'en'}),max(t.name) FILTER (WHERE t.language='en'),max(t.name) FILTER (WHERE t.language='ru'),
           max(t.name) FILTER (WHERE t.language='kk'),e.code) AS label
       FROM dictionary_entry e JOIN dictionary d ON d.id=e.dictionary_id
       LEFT JOIN dictionary_entry_translation t ON t.dictionary_entry_id=e.id
@@ -118,7 +125,7 @@ export async function readCatalogExportRows(
       ) GROUP BY e.id,d.code
     ), company AS MATERIALIZED (
       SELECT p.id, p.bin, p.verified_at, p.has_pending_changes, m.id AS main_id,m.organization_id,
-        m.name_en AS "companyNameEn",m.legal_name AS "legalName",m.legal_address AS "legalAddress",
+        m.name_en AS "companyNameEn",m.legal_name AS "legalName",o.name AS "organizationName",m.legal_address AS "legalAddress",
         coalesce(nullif(m.legal_form_source_name,''),(SELECT e.code FROM dictionary_entry e WHERE e.id=m.legal_form_id)) AS "legalFormSource",
         m.website,m.contact_email AS "companyEmail",m.company_phone AS "companyPhone",
         focal.full_name AS "focalName",focal.position AS "focalPosition",focal.email AS "focalEmail",focal.phone AS "focalPhone",
@@ -128,7 +135,7 @@ export async function readCatalogExportRows(
         ${effectiveTierSql(sql`p.id`,sql`survey.visit_started_on IS NOT NULL`,capabilities.manualTier)}::text AS tier,
         coalesce(m.unified_register_registered,false) AS "unifiedRegister",works_with_major_count(p.id) AS "worksWithCount",
         diligence.checked_on::text AS "checkedOn"
-      FROM verified p
+      FROM verified p JOIN organizations o ON o.id=p.organization_id AND o.bin=p.bin
       LEFT JOIN main_information m ON m.section_revision_id=p.main AND m.organization_id=p.organization_id
       LEFT JOIN production n ON n.section_revision_id=p.production AND n.organization_id=p.organization_id
       LEFT JOIN personnel people ON people.section_revision_id=p.personnel AND people.organization_id=p.organization_id
@@ -173,9 +180,9 @@ export async function readCatalogExportRows(
       WHERE EXISTS (SELECT 1 FROM lines l WHERE l.profile_id=p.id)
     )
     ${budget ? sql`, facts AS MATERIALIZED (` : sql``}
-    SELECT ${budget ? sql`l.position_in_list,l.identity_id,` : sql``} c.id AS "profileId",c.bin,c."companyNameEn",c."legalName",c."legalFormSource",region.label AS region,site.city,c."legalAddress",
+    SELECT ${budget ? sql`l.position_in_list,l.identity_id,` : sql``} c.id AS "profileId",c.bin,c."companyNameEn",c."legalName",c."organizationName",c."legalFormSource",region.label AS region,site.city,c."legalAddress",
       site.address AS "productionAddress",c.website,c."companyEmail",c."companyPhone",c."focalName",c."focalPosition",
-      c."focalEmail",c."focalPhone",c.oked,commodity_group.code AS "commodityGroup",commodity_type.label AS "commodityType",
+      c."focalEmail",c."focalPhone",c.oked,${lang ? sql`commodity_group.label` : sql`commodity_group.code`} AS "commodityGroup",commodity_type.label AS "commodityType",
       l.name_en AS "productNameEn",l.name_ru AS "productNameRu",l.tn_ved_code AS "tnVed",coalesce(k.codes,'') AS kpved,
       l.capacity_quantity::text AS "capacityQuantity",unit.label AS "capacityUnit",l.capacity_text AS "capacityText",
       c."workshopCount",c.utilisation,c.headcount,c.certificates,c."visitOn",c.tier,t.product_line_identity_id IS NOT NULL AS tier3,
@@ -205,7 +212,8 @@ export async function readCatalogExportRows(
     const quantity = productCapacitySchema.parse(r.capacityQuantity);
     const capacity = quantity === null ? r.capacityText : [quantity, r.capacityUnit].filter(Boolean).join(' ');
     // Delta v1.4: the short legal form in Russian (ТОО, АО), from the same verified legal name and ОПФ.
-    return [r.bin,r.companyNameEn,r.legalName,legalFormShortRu(splitCompanyName(r.legalName,r.legalFormSource).legalForm),r.region,r.city,r.legalAddress,r.productionAddress,r.website,r.companyEmail,
+    const [english, primary] = exportCompanyNames(r.bin, r.companyNameEn, r.legalName, r.organizationName);
+    return [r.bin,english,primary,legalFormShortRu(splitCompanyName(r.legalName,r.legalFormSource).legalForm),r.region,r.city,r.legalAddress,r.productionAddress,r.website,r.companyEmail,
       r.companyPhone,r.focalName,r.focalPosition,r.focalEmail,r.focalPhone,r.oked,r.commodityGroup,r.commodityType,
       r.productNameEn,r.productNameRu,r.tnVed,r.kpved,capacity,r.workshopCount,productCapacitySchema.parse(r.utilisation),
       r.headcount,r.certificates,r.visitOn!==null,day(r.visitOn),r.tier,r.tier3,
