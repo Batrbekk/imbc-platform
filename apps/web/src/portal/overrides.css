@@ -826,6 +826,17 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
   .profile-sticky-name { max-width: 150px; }
 }
 
+/* ABAY-OP-02: прокручиваемый список обрезает наружную обводку по краям.
+ * На телефоне у строки уже есть собственная граница, а список не прокручивается. */
+@media (min-width: 769px) {
+  #region-bars-list .region-bar-row[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 1px var(--primary-border);
+  }
+  #region-bars-list .region-bar-row:focus-visible {
+    outline-offset: -3px;
+  }
+}
+
 /* B-39 (пакет №2): в списке «Производители по регионам» длинные названия («Восточно-Казахстанская область»,
  * kk «Шығыс Қазақстан облысы») не режутся многоточием: подпись шире и переносится по словам до двух строк;
  * полоса и число справа остаются, полное имя — в тексте кнопки (диктор) и в `title`. */
