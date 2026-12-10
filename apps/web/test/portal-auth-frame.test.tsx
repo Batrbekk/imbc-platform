@@ -185,7 +185,8 @@ describe("AuthField (field, без пароля)", () => {
     ]);
     const label = field.querySelector(".auth-field-caption > label")!;
     expect(label.getAttribute("for")).toBe("auth-email");
-    expect(label.innerHTML).toBe('Email <span aria-hidden="true">*</span>');
+    expect(label.textContent).toBe("Email");
+    expect(label.querySelector('.auth-required-mark[aria-hidden="true"]')).toBeTruthy();
     const input = field.querySelector("input")!;
     expect(input.id).toBe("auth-email");
     expect(input.getAttribute("name")).toBe("email");

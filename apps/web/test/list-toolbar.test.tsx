@@ -67,7 +67,7 @@ describe("Запросы: сортировка не по умолчанию по
     const onChange = vi.fn<(next: FilterModel) => void>();
     const value: FilterModel = { ...defaults, sort: "author", order: "asc" };
     render(intl(<InquiryFilters value={value} onChange={onChange} authors={[]} isOperator />));
-    const slot = document.querySelector(".requests-filters .filter-reset-slot")!;
+    const slot = document.querySelector(".requests-filter-panel [data-list-toolbar] .filter-reset-slot")!;
     expect(slot.getAttribute("data-reset-visible")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: ru.portal.ui.reset }));
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ sort: defaults.sort, order: defaults.order, offset: 0 }));
@@ -76,6 +76,6 @@ describe("Запросы: сортировка не по умолчанию по
   it("исходная сортировка без условий — «Сбросить» скрыт, место занято", () => {
     mockSmallScreen(false);
     render(intl(<InquiryFilters value={defaults} onChange={vi.fn()} authors={[]} isOperator />));
-    expect(document.querySelector(".requests-filters .filter-reset-slot")?.getAttribute("data-reset-visible")).toBe("false");
+    expect(document.querySelector(".requests-filter-panel [data-list-toolbar] .filter-reset-slot")?.getAttribute("data-reset-visible")).toBe("false");
   });
 });

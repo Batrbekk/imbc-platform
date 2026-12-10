@@ -1309,3 +1309,17 @@ textarea[data-slot].form-textarea:focus-visible,
   outline: 2px solid var(--primary); outline-offset: 2px;
 }
 #op01-kpi-grid [data-kpi-drilldown] .kpi-number > a:focus-visible { outline: none; }
+
+/* DES-21.2: desktop duties and their row menus must fit a standard 1152px workspace.
+   Below desktop width the existing scroll/card layouts retain their own minimums. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  [data-screen="OP-02"] .catalogue-table, .lps-table { min-width: 100%; }
+  [data-screen="OP-02"] .catalogue-table :is(th, td), .lps-table :is(th, td) {
+    padding-inline: 8px;
+  }
+  [data-screen="OP-02"] .catalogue-table .badge, .lps-table td .badge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
