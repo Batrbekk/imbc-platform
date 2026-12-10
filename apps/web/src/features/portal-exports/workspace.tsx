@@ -226,7 +226,7 @@ function Workspace({ scope, me, confirmed, sessionError, retrySession }: { scope
       {!history && filter("period", ["daily", "weekly", "monthly"])}
       {filter("format", ["xlsx", "csv"])}
       {history && <PeriodFilter scope="exportHistory" value={{ from: q.from, to: q.to }} onChange={update} />}
-      {filter("state", history ? ["ready", "failed", "processing", "unavailable"] : ["active", "paused"])}
+      {filter("state", history ? ["ready", "delivered", "failed", "processing", "unavailable"] : ["active", "paused"])}
       <Choice
         iconSvg={<SortGlyph direction={q.order} size={14} />}
         id={tab + "-sort"}
@@ -324,7 +324,7 @@ function Workspace({ scope, me, confirmed, sessionError, retrySession }: { scope
   const status = (r: Row) => (
     <Badge
       label={label(r.state)}
-      tone={r.state === "ready" || r.state === "active" ? "success" : r.state === "failed" ? "danger" : "neutral"}
+      tone={r.state === "ready" || r.state === "delivered" || r.state === "active" ? "success" : r.state === "failed" ? "danger" : "neutral"}
     />
   );
   const download = (r: PortalExportJob, primary = false) =>

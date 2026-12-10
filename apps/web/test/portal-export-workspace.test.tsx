@@ -120,6 +120,16 @@ it.each([
   expect(Object.fromEntries(url.searchParams)).toEqual({ expectedAccountId: id, expectedOrganizationId: org });
   expect(calls.mock.calls.some(([, init]) => init?.method && init.method !== "GET")).toBe(false);
 });
+it("shows a streamed catalogue receipt without offering a second download of an unstored file (QA-15)", async () => {
+  const receipt = { ...report, name: "Выгрузка каталога", source: "once", state: "delivered", fileId: null, expiresAt: null };
+  stubApi({"GET /api/auth/me":{body: actor}, ["GET "+root+"/workspace"]:{body:page([])}, ["GET "+root+"/history"]:{body:page([receipt])}});
+  const {user}=renderRoute("/catalog/subscriptions?tab=history",{locale:"ru"});
+  await user.click(await screen.findByRole("button",{name:receipt.name}));
+  const details=within(await screen.findByRole("dialog"));
+  expect(details.getByText("Скачано")).toBeTruthy();
+  expect(details.getByText(receipt.format.toUpperCase())).toBeTruthy();
+  expect(details.queryByRole("link",{name:/Скачать/})).toBeNull();
+});
 it("previews the selected scope, generates a saved CSV and downloads its owner-bound file only", async () => {
   let submitted: Record<string, unknown> | undefined;
   const previews: unknown[] = [];

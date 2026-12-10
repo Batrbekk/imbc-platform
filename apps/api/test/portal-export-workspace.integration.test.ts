@@ -1,3 +1,4 @@
+import { catalogFilterSchema } from '@imbc/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import type { Redis } from 'ioredis';
@@ -332,5 +333,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('OP-06 personal subscriptions an
       receipt.fileId,
     ]);
     expect(storage.keys(env.S3_BUCKET_FILES)).toContain(expired.rows[0].key);
+  });
+  it('QA-15 lists consumed catalogue streams exactly once for their owner and omits aborted downloads and receipts over 90 days', async () => {
+    const db=drizzle(pool,{schema,casing:'snake_case'}), audit=new AuditService(db), storage=new MemoryObjectStorage();
+    const env={S3_BUCKET_FILES:'op06-private'} as Env;
+    const catalog=new CatalogDeliveryService(db,audit,new CatalogService(db,{} as Redis,audit),storage,env);
+    const workspace=new PortalExportWorkspaceService(db,audit,catalog,storage,env);
+    const as=(id:string):AuthUser=>({id,organizationId:org,organizationType:'operator',role:'operator',email:'download@history.local',locale:'ru',fullName:null});
+    const filters=catalogFilterSchema.parse({q:'QA15 synthetic',page:2,pageSize:50});
+    const history=(owner:string)=>workspace.history(as(owner),{expectedAccountId:owner,expectedOrganizationId:org,lang:'ru',state:'delivered'},null);
+    const aborted=await catalog.export(as(actor),filters,'csv');aborted.stream.destroy();await expect(aborted.settled).rejects.toBeTruthy();
+    for(const fmt of ['csv','xlsx'] as const){
+      const outputFilters=fmt==='csv'?catalogFilterSchema.parse({...filters,unifiedRegister:true,eondiris:'no'}):filters;
+      const out=await catalog.export(as(actor),outputFilters,fmt,undefined,'ru');
+      const bytes=[];for await(const piece of out.stream)bytes.push(Buffer.from(piece));
+      expect(Buffer.concat(bytes).length).toBeGreaterThan(0);await out.settled;
+    }
+    const first=await history(actor),second=await history(actor);expect(first.items).toHaveLength(2);
+    expect(second.items).toEqual(first.items);expect(first.items.map(x=>x.format).sort()).toEqual(['csv','xlsx']);
+    for(const row of first.items){expect(row).toMatchObject({source:'once',state:'delivered',name:'Выгрузка каталога',fileId:null,expiresAt:null,rowCount:0,filters:{q:'QA15 synthetic'}});expect(row.filters).not.toHaveProperty('page');}
+    expect((await history(colleague)).items).toEqual([]);
+    // Use a historical success event to exercise the window without editing the append-only audit journal.
+    await pool.query(`insert into audit_entries(at,user_id,organization_id,action,object_type,outcome,diff)
+      select now()-interval '2161 hours',user_id,organization_id,action,object_type,outcome,diff from audit_entries where id=$1`,[first.items[0]!.id]);
+    expect((await history(actor)).items).toEqual(first.items);
   });
 });

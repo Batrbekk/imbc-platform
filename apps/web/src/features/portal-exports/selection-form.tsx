@@ -44,9 +44,9 @@ const fieldKeys = [
   "kpved",
   "headcountMin",
   "headcountMax",
-  "certValidUntil",
   "verifiedFrom",
   "verifiedTo",
+  "certValidUntil",
 ] as const;
 const exportDraftSchema = catalogFilterSchema.refine(exportRegistryConsistent);
 const boolKeys = ["unifiedRegister", "certAnyStatus"] as const;
@@ -421,6 +421,18 @@ export function ExportSelectionForm({
         }),
     });
   }
+  const advancedField = (k: typeof fieldKeys[number]) => (
+    <div key={k} className="block min-w-0">
+      <label id={prefix + "-" + k + "-label"} htmlFor={prefix + "-" + k} className={labelCss}>{t(k)}</label>
+      {k === "verifiedFrom" || k === "verifiedTo" || k === "certValidUntil" ? (
+        <DatePicker id={prefix + "-" + k} value={selection[k] ?? ""} onValueChange={(day) => set(k, day)} />
+      ) : (
+        <input id={prefix + "-" + k} className={css} value={selection[k] ?? ""}
+          type={k.startsWith("headcount") ? "number" : "text"}
+          onChange={(e) => set(k, k.startsWith("headcount") && e.target.value !== "" ? Number(e.target.value) : e.target.value)} />
+      )}
+    </div>
+  );
   const close = () => {
     if (!write.isPending) onClose();
   };
@@ -582,18 +594,13 @@ export function ExportSelectionForm({
               </CollapsibleTrigger>
               <CollapsibleContent className="border-t border-border p-3">
               <div className="subscription-draft-grid">
-                {fieldKeys.map((k) => (
-                  <div key={k} className="block min-w-0">
-                    <label htmlFor={prefix + "-" + k} className={labelCss}>{t(k)}</label>
-                    {k === "verifiedFrom" || k === "verifiedTo" || k === "certValidUntil" ? (
-                      <DatePicker id={prefix + "-" + k} value={selection[k] ?? ""} onValueChange={(day) => set(k, day)} />
-                    ) : (
-                      <input id={prefix + "-" + k} className={css} value={selection[k] ?? ""}
-                        type={k.startsWith("headcount") ? "number" : "text"}
-                        onChange={(e) => set(k, k.startsWith("headcount") && e.target.value !== "" ? Number(e.target.value) : e.target.value)} />
-                    )}
-                  </div>
-                ))}
+                {fieldKeys.filter(k => k !== "verifiedFrom" && k !== "verifiedTo" && k !== "certValidUntil").map(advancedField)}
+                <div role="group" aria-labelledby={prefix + "-verifiedFrom-label " + prefix + "-verifiedTo-label"}
+                  className="subscription-draft-grid col-span-full">
+                  {advancedField("verifiedFrom")}
+                  {advancedField("verifiedTo")}
+                </div>
+                {advancedField("certValidUntil")}
                 {boolKeys.map((k) => (
                   <div key={k} className="subscription-draft-facet min-w-0">
                     <span className={labelCss}>{t(k)}</span>

@@ -3,7 +3,7 @@ import { can, CATALOG_DOWNLOAD_CONTEXT_HEADER, catalogDownloadContext, catalogFi
 import { useQueryClient } from "@tanstack/react-query";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { UNSAFE_DataRouterContext, useNavigation } from "react-router";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import type { Me } from "@/lib/session";
 
@@ -78,11 +78,12 @@ export function useCatalogDownload(
   ready: boolean,
   onCardUnavailable?: () => void,
 ) {
+  const lang = useLocale();
   const client = useQueryClient();
   const router = useContext(UNSAFE_DataRouterContext)?.router;
   const navigation = useNavigation();
   const scope = scopeFor(me, kind);
-  const key = scope && JSON.stringify([kind, scope, target]);
+  const key = scope && JSON.stringify([kind, scope, target, lang]);
   const available = ready && Boolean(key) && navigation.state === "idle";
   const live = useRef<string | null>(null);
   const running = useRef<Operation | null>(null);
@@ -131,7 +132,7 @@ export function useCatalogDownload(
           : await fetch("/api/v1/catalog/exports", {
               ...common,
               method: "POST",
-              headers: { ...headers, "content-type": "application/json" },
+              headers: { ...headers, "content-type": "application/json", "accept-language": lang },
               body: JSON.stringify({
                 format,
                 filters: catalogFilterSchema.parse(Object.fromEntries(new URLSearchParams(target))),

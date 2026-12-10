@@ -1188,6 +1188,7 @@
     "paused": "Приостановлена",
     "ready": "Готово",
     "failed": "Не удалось",
+    "delivered": "Скачано",
     "processing": "Формирование",
     "unavailable": "Недоступно",
     "allManufacturers": "Все производители",
