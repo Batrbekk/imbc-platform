@@ -8,6 +8,7 @@ import { SessionStatus } from "@/components/auth/session-status";
 import { ApiError } from "@/lib/api";
 import { signInDestination } from "@/lib/auth-navigation";
 import { useLogout, useMe } from "@/lib/session";
+import { useSmallScreen } from "@/portal/ui/use-small-screen";
 import { portalNav } from "@/portal/shell/portal-nav";
 import { useInquiryNavCount } from "@/features/portal-inquiries/nav-badge";
 import { PortalShell } from "@/portal/shell/portal-shell";
@@ -30,6 +31,7 @@ export function AppShell() {
   const navigate = useNavigate();
   const me = useMe();
   const logout = useLogout();
+  const mobile = useSmallScreen();
 
   const next = me.data ? signInDestination(me.data, here) : null;
   const params = new URLSearchParams(search);
@@ -82,6 +84,7 @@ export function AppShell() {
   const items = portalNav(role, {
     profilePublished: !me.isError && (me.data.manufacturerExtendedAccess ?? me.data.manufacturerProfilePublished) === true,
     organizationType: me.data.user.organizationType,
+    mobile,
   });
 
   return (

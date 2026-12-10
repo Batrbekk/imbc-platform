@@ -34,7 +34,7 @@ export function WorkEditor({
     { kind, row, remove } = selected;
   const [today] = useState(() => almatyIsoDate(Date.now()));
   const [text, setText] = useState(row?.text ?? ""),
-    [date, setDate] = useState(row?.date ?? today),
+    [date, setDate] = useState(row?.date ?? ""),
     [value, setValue] = useState<boolean | null>(row?.cooperation ?? current),
     [files, setFiles] = useState<WorkFile[]>(row?.attachments ?? []);
   const [uploading, setUploading] = useState(false),
@@ -61,6 +61,7 @@ export function WorkEditor({
         (kind === "cooperation" && value === null))
     ) {
       setError("validation");
+      if (kind === "visit") document.getElementById("final-company-date")?.focus();
       return;
     }
     const fingerprint = JSON.stringify([remove, body]);
@@ -175,9 +176,11 @@ export function WorkEditor({
                 <DatePicker
                   id="final-company-date"
                   name="date"
+                  aria-invalid={error === "validation" || undefined}
+                  aria-describedby={error === "validation" ? "final-company-error" : undefined}
                   max={today}
                   value={date}
-                  onValueChange={(next) => setDate(next)}
+                  onValueChange={(next) => { setDate(next); if (error === "validation") setError(""); }}
                   required
                   disabled={locked}
                 />

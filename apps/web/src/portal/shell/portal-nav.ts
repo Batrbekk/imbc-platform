@@ -23,6 +23,7 @@ export type PortalNavBadge = "tasks" | "requests";
 export interface PortalNavContext {
   /** Профиль производителя опубликован: до этого в меню только профиль и запросы (как в js/rbac.js). */
   profilePublished: boolean;
+  mobile?: boolean;
   organizationType: OrganizationType;
 }
 
@@ -102,7 +103,10 @@ const NAV: Record<Role, Entry[]> = {
     },
     { id:"news", labelKey:"portal.shell.news", icon:"newspaper", to:"/news", show:(role,ctx)=>ctx.organizationType==="operator" && !!can(role,"news.read") },
   ],
-  observer: [overview, manufacturers, localization("/lps")],
+  observer: [overview, manufacturers, localization("/lps"), {
+    id: "news", labelKey: "portal.shell.news", icon: "newspaper", to: "/news",
+    show: (role, ctx) => ctx.mobile === true && ctx.organizationType === "observer" && !!can(role, "news.read"),
+  }],
   director: [overview, manufacturers, localization("/lps"), agarCdp, audit("portal.shell.audit")],
   manufacturer: [
     {id:"overview",labelKey:"portal.shell.overview",icon:"squares-four",to:"/manufacturer/overview",show:(role,ctx)=>role==="manufacturer" && ctx.organizationType==="manufacturer" && !!can(role,"profile.read")},
