@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import tco from "./assets/partners/tco.png";
 import kpo from "./assets/partners/kpo.png";
 import ncoc from "./assets/partners/ncoc.svg";
@@ -9,79 +9,94 @@ import kko from "./assets/partners/kko.png";
 const members = [[tco, "Tengizchevroil (TCO)"], [kpo, "Karachaganak Petroleum Operating (KPO)"], [ncoc, "North Caspian Operating Company (NCOC)"]] as const;
 const associates = [[silleno, "Silleno"], [kmg, "KMG PetroChem"], [kko, "Kalamkas-Khazar Operating"]] as const;
 
-type Labels = { membersLabel: string; associatesLabel: string; pauseLabel: string; playLabel: string; title: string; previousLabel: string; nextLabel: string };
+type Labels = { membersLabel: string; associatesLabel: string; title: string; dragHint: string };
 
-// One native viewport for both membership groups. The second cycle is decorative and completes the seamless loop.
-export function AuthPartners({ membersLabel, associatesLabel, pauseLabel, playLabel, title, previousLabel, nextLabel }: Labels) {
+export function AuthPartners({ membersLabel, associatesLabel, title, dragHint }: Labels) {
   const ref = useRef<HTMLDivElement>(null);
-  const [paused, setPaused] = useState(false);
+  const hintId = useId();
   useEffect(() => {
     const track = ref.current;
-    if (!track || paused || !window.matchMedia) return;
+    if (!track || !window.matchMedia) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let frame = 0, last = 0, fraction = 0;
-    function tick(now: number) {
-      if (!track) return;
-      const elapsed = last ? Math.min(now - last, 64) : 0;
-      last = now;
+    let drag: { id: number; x: number; start: number } | null = null;
+    let frame = 0, last = 0, fraction = 0, resumeAt = 0;
+
+    // The hidden copy makes wrapping visually identical even when dragging back across the first logo.
+    const moveTo = (position: number) => {
       const cycle = track.firstElementChild?.getBoundingClientRect().width ?? 0;
-      if (cycle) {
-        fraction += elapsed * 0.022;
+      if (cycle) track.scrollLeft = ((position % cycle) + cycle) % cycle;
+    };
+    const tick = (now: number) => {
+      if (last && now >= resumeAt) {
+        fraction += Math.min(now - last, 64) * 0.022;
         const step = Math.floor(fraction);
         if (step) {
-          track.scrollLeft = (track.scrollLeft + step) % cycle;
+          moveTo(track.scrollLeft + step);
           fraction -= step;
         }
       }
+      last = now;
       frame = requestAnimationFrame(tick);
-    }
-    function sync() {
+    };
+    const sync = () => {
       cancelAnimationFrame(frame);
       last = 0;
-      if (!document.hidden && !motion.matches && !track?.matches(":hover, :focus-within, :active")) frame = requestAnimationFrame(tick);
+      if (!document.hidden && !motion.matches && !drag && !track.matches(":focus-visible")) {
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    const down = (event: PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0 || drag) return;
+      drag = { id: event.pointerId, x: event.clientX, start: track.scrollLeft };
+      track.setPointerCapture(event.pointerId);
+      track.dataset.dragging = "";
+      sync();
+    };
+    const move = (event: PointerEvent) => {
+      if (drag?.id === event.pointerId) moveTo(drag.start + drag.x - event.clientX);
+    };
+    const end = (event: PointerEvent) => {
+      if (drag?.id !== event.pointerId) return;
+      drag = null;
+      delete track.dataset.dragging;
+      resumeAt = performance.now() + 500;
+      sync();
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.deltaX || event.shiftKey) resumeAt = performance.now() + 500;
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const step = track.querySelector("img")?.getBoundingClientRect().width ?? 90;
+      moveTo(track.scrollLeft + (event.key === "ArrowLeft" ? -step : step));
+      sync();
+    };
+
+    const subscriptions = new AbortController();
+    const options = { signal: subscriptions.signal };
+    track.addEventListener("pointerdown", down, options);
+    track.addEventListener("pointermove", move, options);
+    for (const event of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+      track.addEventListener(event, end, options);
     }
-    const events = ["mouseenter", "mouseleave", "focusin", "focusout", "pointerdown", "pointerup"] as const;
-    for (const event of events) track.addEventListener(event, sync);
-    motion.addEventListener("change", sync);
-    document.addEventListener("visibilitychange", sync);
+    track.addEventListener("wheel", wheel, { ...options, passive: true });
+    track.addEventListener("keydown", key, options);
+    track.addEventListener("focus", sync, options);
+    track.addEventListener("blur", sync, options);
+    motion.addEventListener("change", sync, options);
+    document.addEventListener("visibilitychange", sync, options);
     sync();
     return () => {
+      subscriptions.abort();
       cancelAnimationFrame(frame);
-      for (const event of events) track.removeEventListener(event, sync);
-      motion.removeEventListener("change", sync);
-      document.removeEventListener("visibilitychange", sync);
     };
-  }, [paused]);
-
-  function step(direction: -1 | 1) {
-    const track = ref.current;
-    if (!track) return;
-    setPaused(true);
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const cycle = track.firstElementChild?.getBoundingClientRect().width ?? 0;
-    if (!reduced && direction < 0 && track.scrollLeft < 1) track.scrollLeft = cycle;
-    if (!reduced && direction > 0 && track.scrollLeft >= cycle) track.scrollLeft -= cycle;
-    const logo = track.querySelector("img")?.getBoundingClientRect().width ?? 100;
-    track.scrollBy({ left: direction * logo, behavior: reduced ? "instant" : "smooth" });
-  }
+  }, []);
 
   return <section className="auth-partners" aria-label={title}>
-    <div className="auth-partners-heading">
-      <span>{title}</span>
-      <div className="auth-partner-controls">
-        <button type="button" aria-label={previousLabel} title={previousLabel} onClick={() => step(-1)}>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5" /></svg>
-        </button>
-        <button type="button" className="auth-partner-motion" aria-label={paused ? playLabel : pauseLabel}
-          title={paused ? playLabel : pauseLabel} onClick={() => setPaused(!paused)}>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" stroke="none" d={paused ? "M6 4v12l9-6z" : "M5.5 4h3v12h-3zm6 0h3v12h-3z"} /></svg>
-        </button>
-        <button type="button" aria-label={nextLabel} title={nextLabel} onClick={() => step(1)}>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5" /></svg>
-        </button>
-      </div>
-    </div>
-    <div className="auth-partner-track" tabIndex={0} role="group" aria-label={title} ref={ref}>
+    <div className="auth-partners-heading">{title}</div>
+    <span className="sr-only" id={hintId}>{dragHint}</span>
+    <div className="auth-partner-track" tabIndex={0} role="group" aria-label={title} aria-describedby={hintId} ref={ref}>
       {[false, true].map(copy => <div key={String(copy)} className="auth-partner-cycle" aria-hidden={copy || undefined}>
         {([members, associates] as const).map((logos, index) => <figure key={index}>
           <figcaption>{index === 0 ? membersLabel : associatesLabel}</figcaption>

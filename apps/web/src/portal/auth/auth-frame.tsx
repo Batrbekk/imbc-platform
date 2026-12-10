@@ -26,7 +26,7 @@ export function AuthFrame({ view, children }: { view: AuthView; children: ReactN
   const t = useTranslations("common");
   const partners = useTranslations("portal.auth");
 
-  const logos = view === "login" ? <AuthPartners title={partners("partnersTitle")} previousLabel={partners("previousPartner")} nextLabel={partners("nextPartner")} membersLabel={partners("associationMembers")} associatesLabel={partners("associateMembers")} pauseLabel={partners("pausePartners")} playLabel={partners("playPartners")} /> : null;
+  const logos = view === "login" ? <AuthPartners title={partners("partnersTitle")} dragHint={partners("partnerDragHint")} membersLabel={partners("associationMembers")} associatesLabel={partners("associateMembers")} /> : null;
   useEffect(() => {
     document.body.dataset.auth = view;
     return () => {

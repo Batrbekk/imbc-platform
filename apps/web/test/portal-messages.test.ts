@@ -202,7 +202,7 @@ describe("portal messages", () => {
 
     it("набор ключей portal.auth.* не пуст и совпадает в kk, ru и en", () => {
       const expected = authKeys(portal.ru);
-      expect(expected).toHaveLength(78); // AUTH-01: две группы партнёров, название ленты и четыре действия.
+      expect(expected).toHaveLength(75); // AUTH-01: две группы партнёров, название ленты и подсказка для ручной прокрутки.
       expect(authKeys(portal.kk)).toEqual(expected);
       expect(authKeys(portal.en)).toEqual(expected);
     });

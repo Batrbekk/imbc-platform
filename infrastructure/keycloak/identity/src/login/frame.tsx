@@ -17,7 +17,7 @@ import { languageOrder, languages, type Copy, type Locale } from "./translations
  */
 export function AuthFrame(props: { view: string; kc: KcContext; t: Copy; locale: Locale; children: ReactNode }) {
   const { view, kc, t, locale, children } = props;
-  const logos = view === "login" ? <AuthPartners title={t.partnersTitle} previousLabel={t.previousPartner} nextLabel={t.nextPartner} membersLabel={t.associationMembers} associatesLabel={t.associateMembers} pauseLabel={t.pausePartners} playLabel={t.playPartners} /> : null;
+  const logos = view === "login" ? <AuthPartners title={t.partnersTitle} dragHint={t.partnerDragHint} membersLabel={t.associationMembers} associatesLabel={t.associateMembers} /> : null;
   useEffect(() => {
     document.body.dataset.auth = view;
     return () => {
