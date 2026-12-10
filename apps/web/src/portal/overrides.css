@@ -792,6 +792,9 @@ body:has([data-admin-dialog]) [data-slot="dialog-overlay"] {
 .profile-contact-person { margin-top: 8px; }
 .profile-contact-note { display: block; font-size: 12px; line-height: 1.5; color: var(--muted-foreground); }
 .profile-contact-details > span .button--ghost { margin-left: auto; }
+/* ABAY-OP-06: each phone in a merged contact has its own labelled copy action, including on touch screens. */
+.profile-contact-details > span:has(.profile-contact-action) { flex-wrap: wrap; }
+.profile-contact-details > span .profile-contact-action { margin-inline-start: auto; }
 /* A-14 (пакет №2, SYS-07): «Итого» Adata расходится с суммой столбцов из-за округления провайдера — отметка у суммы
  * и пояснение под таблицей. Цвет и кегль — как у `.adata-note`. */
 .adata-rounding-mark { margin-left: 2px; color: var(--muted-foreground); font-weight: 600; cursor: help; }

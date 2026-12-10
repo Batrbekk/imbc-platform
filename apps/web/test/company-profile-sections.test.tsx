@@ -719,7 +719,7 @@ describe("«Контакты» (GEN-08, GEN-13)", () => {
     const good = cards().find((c) => c.querySelector("h3")?.textContent === "Contact Person 1")!;
     expect(within(good as HTMLElement).getByText(P.write).closest("a")?.getAttribute("href")).toBe("mailto:person1@works.local");
     expect(good.querySelector("p")?.textContent).toBe("Position 1 · Sales");
-    await user.click(within(good as HTMLElement).getByRole("button", { name: P.copy }));
+    await user.click(within(good as HTMLElement).getByRole("button", { name: P.copyPhoneNumber }));
     expect(await navigator.clipboard.readText()).toBe("+77010000001");
   });
 
