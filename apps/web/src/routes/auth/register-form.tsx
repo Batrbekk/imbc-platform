@@ -260,7 +260,14 @@ export function RegisterForm() {
   );
 
   return (
-    <AuthCard wide back title={t("title")} hint={t("subtitle")}>
+    <AuthCard
+      wide
+      back
+      title={t("title")}
+      hint={t.rich("subtitle", {
+        validity: (text) => <strong className="block">{text}</strong>,
+      })}
+    >
       <form id="auth-register-form" ref={formRef} onSubmit={onSubmit} noValidate>
         <section className="auth-form-section">
           <h2>{t("sectionCompany")}</h2>

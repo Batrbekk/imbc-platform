@@ -20,7 +20,7 @@ export function AuthCard({
   children,
 }: {
   title: string;
-  hint?: string;
+  hint?: ReactNode;
   wide?: boolean;
   back?: boolean;
   /** Своё действие в шапке формы вместо ссылки «назад» (шаг кода: выход и вход другим адресом, `AuthExit`). */

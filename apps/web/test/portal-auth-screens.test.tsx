@@ -352,7 +352,10 @@ describe("/register — карточка по register прототипа с п�
     stubApi(TERMS);
     renderRoute("/register", { locale: "ru" });
     await screen.findByRole("checkbox", { name: R.acceptNda.replace("{version}", "2") });
-    const card = expectCard(R.title, { wide: true, hint: R.subtitle });
+    const card = expectCard(R.title, { wide: true });
+    const hint = card.querySelector(".auth-heading > p")!;
+    expect(hint.textContent).toBe("После регистрации на почту придёт ссылка для установки пароля: действует 72 часа");
+    expect(hint.querySelector("strong")?.textContent).toBe("действует 72 часа");
     expect(card.querySelector(":scope > a.auth-back:first-child")!.getAttribute("href")).toBe("/login");
 
     const form = card.querySelector<HTMLFormElement>("form#auth-register-form")!;

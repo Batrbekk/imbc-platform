@@ -2004,7 +2004,7 @@
   },
   "register": {
     "title": "Manufacturer registration",
-    "subtitle": "After registration you will receive a link to set your password (valid for 72 hours)",
+    "subtitle": "After registration you will receive an email with a link to set your password: <validity>valid for 72 hours</validity>",
     "sectionCompany": "Company",
     "sectionConsents": "Agreements",
     "bin": "BIN (12 digits)",
