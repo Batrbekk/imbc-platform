@@ -1,3 +1,4 @@
+import { projectScopeName } from "../lps/scope-name";
 import { SearchInput } from "@/portal/ui/search-input";
 import { LPS_POTENTIALS, type LpsOperatorReference, type LpsPotential, type LpsProject, type LpsProjectOverview, type LpsProjectQuery } from "@imbc/contracts";
 import { Refreshing } from "@/portal/ui/refreshing";
@@ -234,7 +235,7 @@ export function LocalizationProjects({ selection, query, items, total, overview,
   const isMobile=useSmallScreen(), navigate=useNavigate(), actionLabel=useTranslations("portal.ui.rowActions");
   const visibleColumns=columns.filter(column=>!hideBusinessDate||column!=="lastUpdatedOn");
   const references=(values:LpsOperatorReference[])=>values.map(value=>operatorLpsName(value,locale)).join(", ") || "—";
-  const scopeButton=(row:ProjectDisplay)=><button id={"project-open-"+row.id} type="button" className="text-left text-slate-900 font-medium" onClick={event=>open(row.id,event.currentTarget)} aria-label={legacy("openDetails",{company:row.company.name})}>{row.scopeDescription}</button>;
+  const scopeButton=(row:ProjectDisplay)=><button id={"project-open-"+row.id} type="button" className="text-left text-slate-900 font-medium" onClick={event=>open(row.id,event.currentTarget)} aria-label={legacy("openDetails",{company:row.company.name})}>{projectScopeName(row,locale)}</button>;
   const onRowClick=(event:MouseEvent<HTMLElement>,row:ProjectDisplay)=>{
     if(!(event.target instanceof Element)||event.target.closest("a,button,[role=menu]"))return;
     const trigger=event.currentTarget.querySelector<HTMLButtonElement>("[id^='project-open-']");
@@ -271,7 +272,7 @@ export function LocalizationProjects({ selection, query, items, total, overview,
       {pending&&(isMobile?<MobileCardSkeleton cards={3}/>:<SkeletonTable rows={6} columns={visibleColumns.length}/>)}
       {!pending&&!error&&!items.length&&<EmptyFiltered scope="op04" title={legacy("empty")} onReset={clear}/>}
       {!!items.length&&(isMobile?<div className="w-full overflow-x-auto" data-mobile-cards-viewport=""><MobileCardList label={t("title")}>{items.map(row=><MobileRowCard key={row.id}
-        title={row.scopeDescription} open={{fa:"lps",fv:row.id,onClick:()=>{const trigger=document.querySelector<HTMLButtonElement>(`[data-card-key="lps:${row.id}"]`);if(trigger)open(row.id,trigger);}}}
+        title={projectScopeName(row,locale)} open={{fa:"lps",fv:row.id,onClick:()=>{const trigger=document.querySelector<HTMLButtonElement>(`[data-card-key="lps:${row.id}"]`);if(trigger)open(row.id,trigger);}}}
         badges={[<StageBadge key="stage" status={row.status}/>,<PotentialBadge key="potential" value={row.potential}/>]} menu={menu(row)}
         fields={[{label:t("company"),value:<CompanyName row={row}/>},{label:t("regions"),value:field(row,"regions")},{label:t("plannedLaunch"),value:field(row,"plannedLaunch")}]}/>)}</MobileCardList></div>:cards?<div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 bg-slate-50/40">
         {items.map(row=><article key={row.id} data-open-lps={row.id} onClick={e=>onRowClick(e,row)} className="lps-row-trigger bg-white border border-border hover:border-slate-300 hover:shadow-cardHover rounded-[10px] p-4 shadow-xs transition-all flex flex-col justify-between gap-3.5 cursor-pointer">
@@ -332,7 +333,7 @@ export function ProjectDetails({ row, close, status, audience="operator", intern
         <PotentialBadge value={row.potential}/>
       </div>
       <div className="rounded-[10px] border border-border bg-slate-50/70 p-4 space-y-3">
-        <div><div className="text-xs text-slate-500">{t("scopeDescription")}</div><div className="text-sm font-semibold text-slate-900 mt-0.5">{row.scopeDescription}</div></div>
+        <div><div className="text-xs text-slate-500">{t("scopeDescription")}</div><div className="text-sm font-semibold text-slate-900 mt-0.5">{projectScopeName(row,locale)}</div></div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200/70">
           <div><div className="text-xs text-slate-500">{t("regions")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5">{refs(row.regions)}</div></div>
           <div><div className="text-xs text-slate-500">{t("plannedLaunch")}</div><div className="text-[13px] font-medium text-slate-900 mt-0.5 tabular-nums">{launch(row.plannedLaunch)}</div></div>

@@ -1,3 +1,4 @@
+import { projectScopeName } from "./scope-name";
 import { LPS_SORT_COLUMNS, entryDisplayName, type LpsEntryRead, type LpsQuery, type LpsReferenceBase, type LpsSortColumn } from "@imbc/contracts";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,7 @@ export function LpsTable({ rows, query, sort, editable, edit, remove, details, b
   const values = (items: readonly LpsReferenceBase[]) => items.length ? items.map((item) => <div key={item.id}>{name(item)}</div>) : t("unknown");
   const cell = (row: Row, key: LpsSortColumn) => {
     switch (key) {
-      case "company": return <div className="space-y-2"><span className="line-clamp-2 font-medium" title={row.company.name}>{row.company.name}</span><p className="line-clamp-2 text-xs text-muted-foreground" title={row.scopeDescription}><span className="sr-only">{t("columns.scopeDescription")}: </span>{row.scopeDescription}</p><Button type="button" size="sm" variant="outline" disabled={busy} aria-label={t("openDetails", { company: row.company.name })} onClick={(event) => details(row, event.currentTarget)}>{t("details")}</Button></div>;
+      case "company": return <div className="space-y-2"><span className="line-clamp-2 font-medium" title={row.company.name}>{row.company.name}</span><p className="line-clamp-2 text-xs text-muted-foreground" title={projectScopeName(row,locale)}><span className="sr-only">{t("columns.scopeDescription")}: </span>{projectScopeName(row,locale)}</p><Button type="button" size="sm" variant="outline" disabled={busy} aria-label={t("openDetails", { company: row.company.name })} onClick={(event) => details(row, event.currentTarget)}>{t("details")}</Button></div>;
       case "sourceType": return row.sourceType.code === "LC" ? t("lcLegacy") : row.sourceType.code;
       case "countries": return values(row.company.countries);
       case "commodityTypes": return values(row.commodityTypes);
@@ -29,7 +30,8 @@ export function LpsTable({ rows, query, sort, editable, edit, remove, details, b
       case "regions": return row.locations.length ? row.locations.map((location) => <div key={location.id} className="mb-2 min-h-6 last:mb-0">{location.region ? name(location.region) : t("unknown")}</div>) : t("unknown");
       case "contactNames": case "contactTitles": case "emails": case "phones": return null;
       case "plannedLaunch": return launch(row.plannedLaunch);
-      case "scopeDescription": case "comment": return row[key] ?? "—";
+      case "scopeDescription": return projectScopeName(row,locale);
+      case "comment": return row[key] ?? "—";
     }
   };
   return <div className="space-y-2"><p className="text-xs text-muted-foreground">{t("tableDescription")}</p><div role="region" aria-label={t("tableDescription")} tabIndex={0} className="max-w-full overflow-x-auto rounded-lg border [&>[data-slot=table-container]]:overflow-visible"><Table className="min-w-[2600px] text-sm"><TableHeader><TableRow>

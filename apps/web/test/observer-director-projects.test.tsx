@@ -33,7 +33,7 @@ const overview = {
   potentialByStatus: [{ statusId: stage.id, potential: "high", count: 1 }],
 };
 const base = (role: string) => "/api/v1/lps/" + role + "/projects";
-function setup(role: "observer" | "director" | "administrator", extra: Record<string, ApiReply> = {}) {
+function setup(role: "observer" | "director" | "administrator" | "expert", extra: Record<string, ApiReply> = {}) {
   const observed = role === "observer";
   const me = lpsMe(role);
   if (observed) me.user.organizationType = "observer";
@@ -66,6 +66,20 @@ function setup(role: "observer" | "director" | "administrator", extra: Record<st
   });
 }
 describe("Phase B localization projects", () => {
+  it.each([["ru","Отопление, вентиляция и кондиционирование",ru],["kk","Жылу, желдету және кондиционерлеу",kk]] as const)(
+    "QA-08: the same expert project and company have a localized scope in the list and a direct detail URL in %s", async (locale,label,m) => {
+      const project = {id:open.id, company:{id:lpsId(2),name:publicCompany},scopeDescription:"HVAC",status:stage,regions:[],commodityTypes:[],
+        commodityGroups:[],potential:null,plannedLaunch:"TBD",lastUpdatedOn:null,manufacturerProfileId:null};
+      setup("expert",{["GET " + base("expert")]:{body:{items:[project],total:1,offset:0,limit:20}},["GET " + base("expert")+"/"+open.id]:{body:project}});
+      const {user} = renderRoute("/lps",{locale});
+      const row = within((await screen.findByRole("table")).querySelector("tbody tr")! as HTMLElement);
+      expect(row.getByText(publicCompany)).toBeTruthy(); expect(row.getByText(label)).toBeTruthy();
+      await user.click(row.getByRole("button",{name:m.lpsOperator.openDetails.replace("{company}",publicCompany)}));
+      expect(within(await screen.findByRole("dialog",{name:publicCompany})).getByText(label)).toBeTruthy();
+      cleanup();renderRoute("/lps#project="+open.id,{locale});
+      expect(within(await screen.findByRole("dialog",{name:publicCompany})).getByText(label)).toBeTruthy();
+    },
+  );
   it("DES-31: missing region and classification match the detail while an unresolved launch remains a status", async () => {
     const row = { ...open, company: { id: lpsId(2), name: publicCompany }, commodityGroups: [], lastUpdatedOn: null, plannedLaunch: "TBD" };
     const { companyName, ...project } = row; void companyName;
