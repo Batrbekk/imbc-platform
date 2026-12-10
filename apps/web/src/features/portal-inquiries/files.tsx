@@ -267,8 +267,10 @@ export function ThreadFile({
   client,
   id,
   file,
+  variant = "conversation",
 }: {
   client: Pick<Transport, "file">;
+  variant?: "conversation" | "profile";
   id: string;
   file: PortalInquiryAttachment;
 }) {
@@ -311,32 +313,41 @@ export function ThreadFile({
     }
   }
   const viewable = isViewable(file.mimeType);
+  const openFile = () => viewable ? setOpen(true) : void download();
   return (
     <>
-      <div className="conversation-file">
-        <Icon name="file" />
-        <button
-          type="button"
-          className="conversation-file-name"
-          data-file-preview=""
-          title={t("viewFile")}
-          onClick={() => (viewable ? setOpen(true) : void download())}
-          disabled={busy}
-        >
-          <span translate="no">{file.name}</span>
-          <small>{size(file.sizeBytes)}</small>
+      {variant === "profile" ? (
+        <button type="button" className="profile-file-chip" data-file-preview="" title={file.name}
+          onClick={openFile} disabled={busy}>
+          <Icon name="paperclip" />
+          <span className="truncate" translate="no">{file.name}</span>
         </button>
-        <button
-          type="button"
-          data-file-download=""
-          className="conversation-file-action"
-          aria-label={t("download", { name: file.name })}
-          onClick={() => void download()}
-          disabled={busy}
-        >
-          <Icon name="download-simple" />
-        </button>
-      </div>
+      ) : (
+        <div className="conversation-file">
+          <Icon name="file" />
+          <button
+            type="button"
+            className="conversation-file-name"
+            data-file-preview=""
+            title={t("viewFile")}
+            onClick={openFile}
+            disabled={busy}
+          >
+            <span translate="no">{file.name}</span>
+            <small>{size(file.sizeBytes)}</small>
+          </button>
+          <button
+            type="button"
+            data-file-download=""
+            className="conversation-file-action"
+            aria-label={t("download", { name: file.name })}
+            onClick={() => void download()}
+            disabled={busy}
+          >
+            <Icon name="download-simple" />
+          </button>
+        </div>
+      )}
       {error ? (
         <p className="conversation-error" role="alert">
           {t("unavailable")}

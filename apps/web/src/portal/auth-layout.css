@@ -317,18 +317,19 @@ body[data-auth] {
   isolation: isolate;
   gap: 24px;
 }
-/* Decorative gear on the blueprint, behind the figures and outside the reading order. */
+/* AUTH-01: every authentication step uses the same blueprint; leave the number and title clear. */
+#auth-screen { --auth-mechanism: url('./assets/auth-mechanism.svg'); }
 .auth-panel-numbers::before {
   content: '';
   position: absolute;
   z-index: -1;
-  right: -28px;
-  top: -36px;
-  width: 156px;
-  height: 156px;
+  right: -44px;
+  top: -64px;
+  width: min(70%, 305px);
+  aspect-ratio: 326 / 176;
   pointer-events: none;
-  opacity: 0.3;
-  background: url('./assets/auth-gear.svg') center / contain no-repeat;
+  opacity: .64;
+  background: var(--auth-mechanism) center / contain no-repeat;
 }
 .auth-panel-numbers h2 {
   font-size: 16px;
@@ -499,5 +500,35 @@ body[data-auth] {
     max-width: 100%;
     padding-block: 16px;
     margin-block: -16px;
+  }
+}
+
+/* Registration has steps instead of figures: keep the mechanism beside the brand above them. */
+@media (min-width: 1024px) {
+  .auth-panel-inner:has(.auth-panel-steps) .auth-panel-logo {
+    width: 100%;
+  }
+  .auth-panel-inner:has(.auth-panel-steps) .auth-panel-logo::after {
+    content: '';
+    flex: 1;
+    height: 52px;
+    margin-inline-start: 16px;
+    opacity: .64;
+    background: var(--auth-mechanism) right center / contain no-repeat;
+  }
+}
+@media (max-width: 1023.98px) {
+  .auth-bar-inner { position: relative; }
+  .auth-bar-inner::before {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: clamp(52px, 18vw, 104px);
+    height: 42px;
+    filter: brightness(.58) saturate(1.2);
+    background: var(--auth-mechanism) center / contain no-repeat;
   }
 }

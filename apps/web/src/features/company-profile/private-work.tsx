@@ -209,9 +209,9 @@ function Record({ r }: { r: WorkRow }) {
           </p>
         ) : null}
         {r.attachments.length ? (
-          <div className="conversation-attachments">
+          <div className="flex flex-wrap gap-1.5">
             {r.attachments.map((f) => (
-              <ThreadFile key={f.id} client={w.client} id={r.id} file={f} />
+              <ThreadFile variant="profile" key={f.id} client={w.client} id={r.id} file={f} />
             ))}
           </div>
         ) : null}

@@ -393,7 +393,7 @@
   /* P2-03, wave 2 (ретест 04.12.2026): вложения записей «Работы с компанией» и запросов вне панели переписки
    * (Оператор, визиты), ссылки «Взаимодействий» и внутренних страниц IMBC в профиле (ГД), имя файла STR/KTRE в
    * таблице эксперта, переход к переписке из Due Diligence и кнопки «Ответить»/«Открыть» обзора SME. */
-  .conversation-attachments :is(.conversation-file-action, button.conversation-file-name),
+  .profile-work-record button.profile-file-chip,
   [data-director-interactions] a,
   .cell-lines > button.text-link,
   .portal-thread-link,

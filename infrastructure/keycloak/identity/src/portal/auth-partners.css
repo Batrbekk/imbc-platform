@@ -34,15 +34,3 @@
   .auth-partner-cycle figure { padding-inline: 10px; }
   .auth-partner-logos img { width: 78px; height: 46px; padding: 3px 6px; }
 }
-#auth-screen:has([data-auth-view="login"]) .auth-panel-numbers::before {
-  width: min(77%, 325px); height: auto; aspect-ratio: 326/176;
-  right: -20px; top: -64px; opacity: .64; background-image: url("./assets/auth-mechanism.svg");
-}
-@media (max-width: 1023.98px) {
-  #auth-screen:has([data-auth-view="login"]) .auth-bar-inner { position: relative; }
-  #auth-screen:has([data-auth-view="login"]) .auth-bar-inner::before {
-    content: ""; position: absolute; pointer-events: none; left: 50%; top: 50%; transform: translate(-50%, -50%);
-    width: clamp(52px, 18vw, 104px); height: 42px; filter: brightness(.58) saturate(1.2);
-    background: url("./assets/auth-mechanism.svg") center/contain no-repeat;
-  }
-}
