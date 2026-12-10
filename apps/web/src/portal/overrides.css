@@ -1067,9 +1067,17 @@ svg:focus:not(:focus-visible), svg :focus:not(:focus-visible) { outline: none; }
 /* MAN-41: keep required fields in the alert toast, outside the form layout. */
 .portal-toast[data-alert-toast] { align-items: start; border: 1px solid var(--border); background: var(--card); }
 .portal-toast[data-alert-toast] .portal-toast-copy { min-width: 0; justify-items: stretch; }
-.portal-toast-details { pointer-events: auto; min-width: 0; font-size: var(--text-sm); }
-.portal-toast-details summary { cursor: pointer; color: var(--primary); font-weight: 550; padding-block: 4px; }
-.portal-toast-details > ul { max-height: min(36dvh, 18rem); overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
+/* DES-14: the disclosure occupies the full card below its message and close button. */
+.portal-toast-details { grid-column: 1 / -1; pointer-events: auto; min-width: 0; }
+.portal-toast-details [data-slot="collapsible-content"] { max-height: min(44dvh, 20rem); overflow-y: auto; overscroll-behavior: contain; }
+.profile-missing-list { display: grid; gap: var(--space-3); }
+.profile-missing-list > li { display: grid; justify-items: start; gap: var(--space-2); min-width: 0; }
+.profile-missing-list > li + li { padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.profile-missing-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-sm); }
+.profile-missing-heading > a { color: var(--primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.profile-missing-fields { display: grid; gap: var(--space-1); padding-inline-start: var(--space-4); list-style: disc outside; font-size: var(--text-sm); color: var(--slate-text); }
+.profile-missing-fields > li::marker { color: var(--muted-foreground); }
+.profile-missing-list a.button { max-width: 100%; white-space: normal; text-align: start; }
 .profile-documents-grid .profile-document-item :is(h3, p) { overflow-wrap: anywhere; }
 .review-saved-decision { background: var(--card); }
 .review-saved-heading h3 { font-size: 1rem; font-weight: 600; }

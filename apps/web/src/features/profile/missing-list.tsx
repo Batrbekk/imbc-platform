@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 import { useFormat } from "@/i18n/format";
+import { Badge } from "@/portal/ui/badge";
+import { buttonClass } from "@/portal/ui/button";
+import { Icon } from "@/portal/ui/icon";
 import { useCurrentRequirements } from "./current-requirements-data";
 import { useMissingLabelFor, type MissingItem } from "./missing-label";
 import { sectionPath } from "./profile-data";
@@ -71,17 +74,19 @@ export function MissingBySection({
     (kind) => extraKinds.includes(kind) || items.some((item) => item.kind === kind),
   );
   return (
-    <ul className="space-y-2" aria-label={t("missingTitle")}>
+    <ul className="profile-missing-list" aria-label={t("missingTitle")}>
       {kinds.map((kind) => {
         const fields = Array.from(new Map(items.filter(item => item.kind === kind).map(item => [item.path, item])).values());
         return (
           <li key={kind}>
-            <Link className="font-medium underline underline-offset-4" to={sectionPath(kind)} onClick={onNavigate}>
-              {editor(`sections.${kind}`)}
-            </Link>
-            {fields.length > 0 && <span className="tabular-nums"> ({format.number(fields.length)})</span>}
+            <div className="profile-missing-heading">
+              <Link to={sectionPath(kind)} state={{ beginEdit: true }} onClick={onNavigate}>
+                {editor(`sections.${kind}`)}
+              </Link>
+              {fields.length > 0 && <Badge label={format.number(fields.length)} />}
+            </div>
             {fields.length > 0 && (
-              <ul className="mt-1 list-inside list-disc text-sm">
+              <ul className="profile-missing-fields">
                 {fields.map((item) => (
                   <li key={item.path} className="break-words">
                     {label(item)}
@@ -90,6 +95,10 @@ export function MissingBySection({
               </ul>
             )}
             {extra?.(kind)}
+            <Link className={buttonClass({ small: true, primary: kinds.length === 1 })} to={sectionPath(kind)} state={{ beginEdit: true }} onClick={onNavigate}
+              aria-label={`${t("goToFields")}: ${editor(`sections.${kind}`)}`}>
+              {t("goToFields")}<Icon name="arrow-right" />
+            </Link>
           </li>
         );
       })}

@@ -2,6 +2,7 @@ import { type MouseEvent, useEffect, useRef, useSyncExternalStore } from "react"
 import { useTranslations } from "use-intl";
 
 import { AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Disclosure } from "./disclosure";
 import { Icon } from "./icon";
 import { dismissToast, getToasts, subscribeToasts, TOAST_ICONS, toastLift, type ToastItem } from "./toast-store";
 
@@ -78,10 +79,6 @@ function ToastCard({ item, newest }: { item: ToastItem; newest: boolean }) {
           <AlertTitle id={newest ? "sonner-toast-text" : undefined}>{item.message}</AlertTitle>
           <AlertDescription>{item.description}</AlertDescription>
         </> : <strong id={newest ? "sonner-toast-text" : undefined}>{item.message}</strong>}
-        {item.details && <details className="portal-toast-details">
-          <summary>{item.details.label}</summary>
-          {item.details.content}
-        </details>}
         {item.email ? (
           <span className="notice-email" title={t("emailCopy")}>
             <Icon name="envelope-simple" />
@@ -110,6 +107,11 @@ function ToastCard({ item, newest }: { item: ToastItem; newest: boolean }) {
       >
         <Icon name="x" />
       </button>
+      {item.details && (
+        <Disclosure className="portal-toast-details" title={item.details.label} defaultOpen>
+          {item.details.content}
+        </Disclosure>
+      )}
     </article>
   );
 }

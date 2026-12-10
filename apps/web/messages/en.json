@@ -3770,6 +3770,7 @@
     }
   },
   "profileSubmission": {
+    "goToFields": "Go to section",
     "incompleteTitle": "Profile is not ready to submit",
     "actions": "Profile submission",
     "send": "Submit for review",

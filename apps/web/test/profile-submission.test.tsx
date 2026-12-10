@@ -376,7 +376,7 @@ describe("manufacturer Send and Unlock", () => {
     await user.click(dialog.getByRole("checkbox"));
     await user.click(dialog.getByRole("button", { name: en.profileSubmission.confirmSend }));
     await screen.findByText("New safety permit");
-    expect(dialog.getByRole("link", { name: en.profileEditor.sections.documents }).getAttribute("href")).toBe(
+    expect(dialog.getByRole("link", { name: `${en.profileSubmission.goToFields}: ${en.profileEditor.sections.documents}` }).getAttribute("href")).toBe(
       "/profile/documents",
     );
     expect(screen.queryByText(typeId)).toBeNull();
@@ -426,13 +426,18 @@ describe("manufacturer Send and Unlock", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     const notice = await screen.findByRole("alert", { name: s.incompleteTitle });
     expect(notice.closest("#sonner-toast")).toBeTruthy();
-    await user.click(within(notice).getByText(s.missingTitle, {selector:"summary"}));
+    const toggle = within(notice).getByRole("button", { name: s.missingTitle });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await user.click(toggle);
+    expect(within(notice).queryByRole("list", { name: s.missingTitle })).toBeNull();
+    await user.click(toggle);
     const list = await within(notice).findByRole("list", { name: s.missingTitle });
     for (const kind of ["main_information", "contacts", "products", "documents"] as const)
-      expect(within(list).getByRole("link", { name: en.profileEditor.sections[kind] }).getAttribute("href")).toBe(
+      expect(within(list).getByRole("link", { name: `${en.profileSubmission.goToFields}: ${en.profileEditor.sections[kind]}` }).getAttribute("href")).toBe(
         "/profile/" + kind.replaceAll("_", "-"),
       );
-    expect(within(list).getByRole("link", { name: en.profileEditor.sections.production })).toBeTruthy();
+    expect(within(list).getByRole("link", { name: `${en.profileSubmission.goToFields}: ${en.profileEditor.sections.production}` })).toBeTruthy();
+    expect(within(list).getByRole("link", { name: en.profileEditor.sections.production }).getAttribute("href")).toBe("/profile/production");
     expect(within(list).getByText(en.profileEditor.companyPhone)).toBeTruthy();
     expect(within(list).getByText(s.missing.contactsTooFew)).toBeTruthy();
     expect(within(list).getByText("Contact 1 — Phone")).toBeTruthy();
@@ -461,7 +466,7 @@ describe("manufacturer Send and Unlock", () => {
     await user.click(dialog.getByRole("checkbox"));
     await user.click(dialog.getByRole("button", { name: s.confirmSend }));
     const refused = await dialog.findByRole("list", { name: s.missingTitle });
-    expect(within(refused).getByRole("link", { name: en.profileEditor.sections.personnel })).toBeTruthy();
+    expect(within(refused).getByRole("link", { name: `${en.profileSubmission.goToFields}: ${en.profileEditor.sections.personnel}` })).toBeTruthy();
     expect(within(refused).getByText(en.profilePersonnel.organisationCharts)).toBeTruthy();
     expect(postBodies(api.requests)).toHaveLength(1);
   });
